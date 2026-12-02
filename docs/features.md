@@ -45,6 +45,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [The menu bar](how-it-works.md#the-menu-bar)
 - A recording carries on if Oatcake crashes, and is picked up if it opens again within ten minutes.
   [Security](security.md)
+- **Several people are on this microphone**, for a meeting in a room with or without a call: the
+  microphone's voices are told apart after the call instead of all being you, the call's echo on
+  it is dropped, and Oatcake learns your voice the first time you pick it out.
+  [Several people on the microphone](how-it-works.md#several-people-on-the-microphone)
 - An audio or video file recorded somewhere else (a voice memo, a call from another app) imported
   as a recording: transcribed, split into voices and named in Who's who like a call, with nobody
   in it taken to be you. [Importing](importing.md#an-audio-or-video-file)
@@ -75,7 +79,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Transcription on the Mac's Neural Engine, in English, 25 European languages, or Chinese,
   Cantonese, Japanese and Korean, and an English model that leaves out "um", false starts and
   repeated words. [Process](how-it-works.md#2-process), [Speech models](models.md#speech-models)
-- The call side split into voices, with your microphone's echo of the call dropped.
+- The call side split into voices, with your microphone's echo of the call dropped, and the
+  microphone too when several people are on it.
   [Process](how-it-works.md#2-process)
 - Voices recognised from earlier calls by their fingerprints, and names suggested from the
   conversation for the rest. [Process](how-it-works.md#2-process)

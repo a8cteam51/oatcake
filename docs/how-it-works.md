@@ -24,6 +24,7 @@ flowchart TD
     mic --> asr
     sys --> asr
     sys --> voices
+    mic -.->|"several people on it"| voices
     asr --> combine
     voices --> combine
     voices --> match
@@ -237,8 +238,8 @@ A recording started from a reminder's button or a call notice doesn't pass throu
 call**, so it takes the template Oatcake would have suggested there;
 [Regenerate Summary](#regenerate-and-summary-templates) can write the summary again with another.
 
-Your microphone is recorded as you; everything the Mac plays (Zoom, Meet, Slack, anything) is
-recorded as the other people. The call's screen has its title in the toolbar, with its folder
+Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
+everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
 under it. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
@@ -310,7 +311,8 @@ Beside your notes, **Transcript** shows the call as it's said, a moment after ea
 helper, `Oatcake --live`, transcribes the audio as the recorder writes it). Like the points, it
 fills from the bottom: the newest line is just above the strip, level with your newest point.
 While a recording is paused nothing is transcribed; what was said just before the pause is
-shown, and is never run together with what's said after it. Your lines are yours.
+shown, and is never run together with what's said after it. Your lines are yours, unless
+[several people are on the microphone](#several-people-on-the-microphone).
 Each line from the call side gets a fingerprint, and the name of whoever it sounds like: someone
 Oatcake knows by voice, or someone you've named on another line. A line nobody can be sure of gets
 an obviously made-up name, a different one every time ("Mystery Guest", "Captain Placeholder"…).
@@ -335,6 +337,39 @@ catches up from the start two minutes at a time, showing lines as it goes. If it
 the pane says so; turning the live transcript off and on again starts another. Matching uses the same rule
 as review (see [Accuracy](models.md#accuracy)). Settings › General turns the live transcript off,
 or only the naming of voices, which saves about 180 MB of memory during a call.
+
+### Several people on the microphone
+
+For a meeting round a table recorded on the Mac, tick **Several people are on this microphone**
+under Microphone on **Record a call** (it's off for each new call). It's for a meeting with nobody
+on a call, and for one with some people in the room and some on a call. During the call the same
+switch is in the microphone menu at the end of the strip, for when someone walks in, and after it
+on your card in [Who's who](#3-review-whos-who), for when nobody thought of it: there, changing it
+transcribes the call again (asking first if you've named any voices), which can only be done until
+the meeting is saved, as its tracks go then.
+
+While it's on, the live transcript shows the microphone's lines under **Microphone**, with no name:
+anyone in the room could have said them. After the call the microphone's track is split into
+voices as the call audio is, and each gets a card in Who's who beside the call's, with its clips
+and the name of anyone Oatcake knows by voice. With the speakers on, the microphone also hears the
+people on the call: lines that repeat the call audio are dropped as usual, and so is a voice that
+sounds like one of the call's voices and has no more talking than it, which catches the short lines
+the line-by-line check can't judge. Someone in the room who is also heard faintly on the call side
+talks for longer on the microphone, so they stay. With the switch off nothing on the microphone is
+split, so someone talking alone is never made into two people.
+
+You're one of the microphone's voices. The first time, choose **Merge With** and your name on your
+voice's card, as for an [imported file](importing.md#an-audio-or-video-file). Saving keeps that
+voice's fingerprint under your name from Settings, and from then on, in a meeting like this or an
+imported file, the voice that matches it starts merged into you: your card says Oatcake recognised
+your voice, and "Includes Voice 2." with **Undo**. A meeting saved without checking who's who gives
+it your name only when the match is as close as any name needs then. The fingerprint is on the
+[People](#people) page under your name, where **Forget Voice…** removes it (see
+[Security](security.md)).
+
+A microphone across the room hears people less clearly than a headset, so expect more words missed
+or misheard, the quietest people's most. Telling the voices apart holds up (see
+[Accuracy](models.md#accuracy)).
 
 ### Calls are noticed
 
@@ -388,7 +423,8 @@ window or a recording in progress with it. Recordings are analysed one at a time
 speech models and its whole call), the others waiting their turn; the helper stops when Oatcake
 quits, and the analysis starts again from the beginning next time. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
-dropped. Voices you named in the live transcript get those names (a voice takes the name given to
+dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is
+split into voices too. Voices you named in the live transcript get those names (a voice takes the name given to
 the lines it said most of); known voices are recognised from saved voiceprints; other names are
 suggested from the conversation by the summary model, quoting the words that gave it away (not when
 **After a call** is set to save the transcript only: see
@@ -421,7 +457,10 @@ voices with 30+ seconds of speech are saved, so they're recognised next time.
 
 A recording imported from a file has no microphone track, so the card with your name has nothing
 in it and says so: your own voice is one of the other cards, to name like the rest or to merge
-into you. **Undo** on your card puts a voice merged into you back on a card of its own.
+into you. So is a meeting with [several people on the microphone](#several-people-on-the-microphone).
+Once Oatcake knows your voice it starts merged into you. **Undo** on your card puts a voice merged
+into you back on a card of its own. Until a recorded call is saved, your card also has **Several
+people are on this microphone**, which transcribes it again.
 
 When the call came from a calendar event and you confirm a voice under the name the invite has for
 someone (picked from the invite or typed; capitals and spaces around it don't matter), that
