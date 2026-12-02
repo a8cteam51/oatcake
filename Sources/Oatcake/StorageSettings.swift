@@ -8,7 +8,8 @@ extension SettingsView {
         Section {
             Toggle("Let other apps read my meetings", isOn: bind(\.mcpEnabled))
             if model.mcpOffNotSaved, !model.config.mcpEnabled {
-                Text("Oatcake couldn’t save this, so apps you’ve added it to can still read your meetings.")
+                Text(model.mcpAddingOffNotSaved ? "Oatcake couldn’t save this, so apps you’ve added it to can still read your meetings and add to them."
+                                                : "Oatcake couldn’t save this, so apps you’ve added it to can still read your meetings.")
                     .settingsHint(.amber)
                 Button("Retry saving") { model.retrySavingMCPOff() }
             }
@@ -22,7 +23,7 @@ extension SettingsView {
                     Text("Let other apps add to my meetings")
                     Text("They can tick off and add to-dos, add a line to a meeting’s notes and add prep notes to an upcoming call, but never change a transcript or delete anything. What’s said on a call reaches the app’s model when it reads a meeting, so a sentence in a transcript could steer it into writing to your notes or to-dos: check what it adds.")
                 }
-                if model.mcpOffNotSaved, !model.config.mcpWritesEnabled {
+                if model.mcpAddingOffNotSaved, !model.config.mcpWritesEnabled {
                     Text("Oatcake couldn’t save this, so apps you’ve added it to can still add to your meetings.")
                         .settingsHint(.amber)
                     Button("Retry saving") { model.retrySavingMCPOff() }
