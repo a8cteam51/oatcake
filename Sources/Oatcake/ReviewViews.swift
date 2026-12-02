@@ -431,7 +431,8 @@ struct ReviewView: View {
     /// What your card says about where your voice is.
     private func aboutYou(_ analysis: Analysis, recognised: Bool) -> String {
         // Your fingerprint is kept by your name, so without one it can't be: nothing's promised then.
-        let next = model.config.myName.trimmed.isEmpty ? "" : " Oatcake recognises your voice from then on."
+        // Nor is one kept from a voice with too little talking to go by (saveMeeting), hence the half minute.
+        let next = model.config.myName.trimmed.isEmpty ? "" : " If it has at least half a minute of you, Oatcake recognises your voice from then on."
         if recognised { return "Oatcake recognised your voice from before." }
         if imported {
             return "Imported from a file, so your own voice is one of the voices below: name it like the others, or choose Merge With › \(myName) from its ⋯ menu.\(next)"
@@ -439,7 +440,8 @@ struct ReviewView: View {
         if micSplit(analysis) {
             return "Several people were on your microphone, so your voice is one of the voices below: choose Merge With › \(myName) from its ⋯ menu.\(next)"
         }
-        if rec.severalOnMic == true { return "Oatcake heard only one voice on your microphone, so it’s labelled with your name from Settings." }
+        // A single voice found on it would be a card of its own (micSplit): this is when none could be told apart at all.
+        if rec.severalOnMic == true { return "Oatcake couldn’t tell apart any voices on your microphone, so it’s labelled with your name from Settings." }
         return "Labelled with your name from Settings."
     }
 
