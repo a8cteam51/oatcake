@@ -114,6 +114,13 @@
   photos from Gravatar)
   are written to a new temporary file and renamed into place, never through an existing file or
   link.
+- Accessibility access, when you give it for **Leave out what's said while you're muted**, is
+  used for one thing: reading the labels of the buttons and menu items of the calling apps that
+  have your microphone open, while a call is being recorded, to find their mute button. Oatcake
+  doesn't press anything, type anything or read other apps, and the only thing kept is when you
+  were muted (`muted.json`, in the recording, gone with it). It does ask Chromium-based apps to
+  show their pages to Accessibility, as a screen reader does (`AXManualAccessibility`), which
+  lasts until each app quits (`Sources/Oatcake/MuteReader.swift`).
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives
   them to Oatcake, which it is inside), so it records only for Oatcake. As it starts it connects to a socket Oatcake gave it, checks from the system's own
   record of the process at the other end that it is Oatcake, signed with the recorder's own

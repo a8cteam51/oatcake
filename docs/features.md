@@ -77,6 +77,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   repeated words. [Process](how-it-works.md#2-process), [Speech models](models.md#speech-models)
 - The call side split into voices, with your microphone's echo of the call dropped.
   [Process](how-it-works.md#2-process)
+- Your microphone kept to what you said to the call: what it heard while the calling app said you
+  were muted, and other voices near you, are left out. [Process](how-it-works.md#2-process)
 - Voices recognised from earlier calls by their fingerprints, and names suggested from the
   conversation for the rest. [Process](how-it-works.md#2-process)
 - Who's who: play each voice's clips, name it (or pick someone from the invite), merge voices,

@@ -63,6 +63,10 @@ public struct Analysis: Codable, Sendable {
     public var embeddingModel: String?
     /// Why the language model's name suggestions were skipped, when they were.
     public var nameSuggestionError: String? = nil
+    /// Mic lines left out because the calling app said you were muted, and because they were in
+    /// someone else's voice. nil in analyses made before these were left out.
+    public var mutedLinesRemoved: Int? = nil
+    public var otherVoiceLinesRemoved: Int? = nil
 }
 
 extension Analysis {
@@ -79,6 +83,8 @@ extension Analysis {
         lines = try c.decode([Line].self, forKey: .lines)
         speakers = try c.decode([SpeakerInfo].self, forKey: .speakers)
         echoLinesRemoved = try c.decode(Int.self, forKey: .echoLinesRemoved)
+        mutedLinesRemoved = try c.decodeIfPresent(Int.self, forKey: .mutedLinesRemoved)
+        otherVoiceLinesRemoved = try c.decodeIfPresent(Int.self, forKey: .otherVoiceLinesRemoved)
         me = try c.decodeIfPresent(Me.self, forKey: .me)
         warnings = try c.decode([String].self, forKey: .warnings)
         embeddingModel = try c.decodeIfPresent(String.self, forKey: .embeddingModel)
@@ -186,8 +192,23 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     }
 
     report(.init(stage: .transcribingMic, fraction: 0))
-    let micLines = try await transcriber.transcribe(micTrack.samples()) { report(.init(stage: .transcribingMic, fraction: $0)) }
-        .map { Line(speaker: me, start: $0.start + meta.micOffset, end: $0.end + meta.micOffset, text: $0.text) }
+    let muted = MuteLog.load(dir)
+    var micLines: [Line] = []
+    // The microphone's own voices, to tell yours from anyone near you (myVoiceLines). Its samples are
+    // let go before the call audio's are made.
+    var micTurns: [Turn] = []
+    var micPrints: [String: [Float]] = [:]
+    do {
+        let samples = micTrack.samples()
+        micLines = try await transcriber.transcribe(samples) { report(.init(stage: .transcribingMic, fraction: $0)) }
+            .map { Line(speaker: me, start: $0.start + meta.micOffset, end: $0.end + meta.micOffset, text: $0.text) }
+        if config.onlyMyVoice, micLines.count >= 2 {
+            (micTurns, micPrints) = try await diarize(samples, diarizer: diarizer)
+            micTurns = micTurns.map { Turn(start: $0.start + meta.micOffset, end: $0.end + meta.micOffset, speaker: $0.speaker) }
+        }
+    }
+    // What the microphone heard while the calling app said you were muted wasn't said to the call.
+    let unmutedMic = micLines.filter { !saidWhileMuted($0.start, $0.end, muted) }
 
     report(.init(stage: .transcribingCall, fraction: 0))
     let system = systemTrack.samples()
@@ -201,7 +222,9 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
         .map { Line(speaker: $0.speaker, start: $0.start + meta.systemOffset, end: $0.end + meta.systemOffset, text: $0.text) }
 
     // On speakers, the mic also hears the other side. Drop mic lines that repeat call audio.
-    let keptMic = micLines.filter { !isEcho($0, systemLines) }
+    let unechoed = unmutedMic.filter { !isEcho($0, systemLines) }
+    // Then anyone else the microphone heard, near you.
+    let (keptMic, otherVoices) = myVoiceLines(unechoed, turns: micTurns, prints: micPrints)
     let lines = (keptMic + systemLines).sorted { $0.start < $1.start }
 
     report(.init(stage: .matchingVoices))
@@ -233,9 +256,10 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
 
     let analysis = Analysis(title: call.title, startedAt: meta.startedAt, endedAt: meta.endedAt, lines: lines,
                             speakers: speakers.sorted { $0.seconds > $1.seconds },
-                            echoLinesRemoved: micLines.count - keptMic.count, me: meInfo,
-                            warnings: warnings(meta, jargonMissed: transcriber.jargonMissed),
-                            embeddingModel: voiceprintModel)
+                            echoLinesRemoved: unmutedMic.count - unechoed.count, me: meInfo,
+                            warnings: warnings(meta, jargonMissed: transcriber.jargonMissed) + micWarnings(otherVoices: otherVoices),
+                            embeddingModel: voiceprintModel,
+                            mutedLinesRemoved: micLines.count - unmutedMic.count, otherVoiceLinesRemoved: otherVoices)
     // Before analysis.json, so a quit can't leave the app's part (Recordings.lastStepFile) unmarked.
     FileManager.default.createFile(atPath: dir.appendingPathComponent(Recordings.lastStepFile).path, contents: nil)
     try writeAtomic(dir.appendingPathComponent("analysis.json"), try encodeJSON(analysis))
@@ -249,6 +273,14 @@ func warnings(_ meta: RecorderMeta, jargonMissed: Bool = false) -> [String] {
         + (jargonMissed
             ? ["This transcript was made without your jargon: the model that listens for it couldn’t be downloaded or opened. Oatcake tries again at your next call."]
             : [])
+}
+
+/// What Who's who says about lines left out of your microphone for being in someone else's voice:
+/// on a call where people in the room with you were talking to it too, they shouldn't have been.
+func micWarnings(otherVoices: Int) -> [String] {
+    guard otherVoices > 0 else { return [] }
+    let lines = otherVoices == 1 ? "1 line" : "\(otherVoices) lines"
+    return ["Left out \(lines) your microphone heard in someone else’s voice. If people in the room with you were on the call too, turn off Only your voice from the microphone in Settings › General and process the recording again."]
 }
 
 /**

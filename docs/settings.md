@@ -19,6 +19,14 @@ Settings, with **Open notification settings**.
 - **Microphone:** "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's
   unplugged, then the Mac's input until it's back. It can also be changed on the record screen
   and during the call (see [Record](how-it-works.md#1-record)).
+- **Leave out what's said while you're muted** (on to start with): while the calling app says
+  you're muted, what your microphone hears stays out of the transcript. Oatcake reads the app's
+  mute button, which needs Accessibility access (System Settings › Privacy & Security ›
+  Accessibility); macOS asks when you turn this on, and Settings says while it's missing. See
+  [Process](how-it-works.md#2-process).
+- **Only your voice from the microphone** (on to start with): leaves out mic lines in someone
+  else's voice, such as people talking near you. Turn it off when people in the room with you are
+  on the call through your microphone.
 - **Live transcript** (on to start with): shows what's being said beside your notes during the
   call (see [Live transcript](how-it-works.md#live-transcript)).
 - **Name voices during the call** (on to start with): names the people Oatcake knows by voice in

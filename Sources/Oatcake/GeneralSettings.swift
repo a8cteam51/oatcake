@@ -29,6 +29,24 @@ extension SettingsView {
                     Text(hint.text).foregroundStyle(hint.color)
                 }
             }
+            Toggle(isOn: Binding(get: { config.skipMutedMic }, set: { on in
+                model.saveConfig(with(model.config) { $0.skipMutedMic = on })
+                if on, !MuteReader.hasAccess { MuteReader.askForAccess() }
+            })) {
+                Text("Leave out what’s said while you’re muted")
+                Text("While Zoom, Teams, Meet, Slack or another calling app says you’re muted, what your microphone hears doesn’t go into the transcript. Oatcake reads the app’s mute button, which needs Accessibility access.")
+            }
+            if config.skipMutedMic, !MuteReader.hasAccess {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Oatcake doesn’t have Accessibility access yet, so it can’t tell when you’re muted.").settingsHint(.amber)
+                    Button("Open Accessibility settings") { MuteReader.openSettings() }
+                        .controlSize(.small)
+                }
+            }
+            Toggle(isOn: bind(\.onlyMyVoice)) {
+                Text("Only your voice from the microphone")
+                Text("Leaves out lines your microphone hears in someone else’s voice, such as people talking near you. Turn this off if people in the room with you are on the call through your microphone.")
+            }
             Toggle(isOn: bind(\.liveTranscript)) {
                 Text("Live transcript")
                 Text("Shows what’s being said beside your notes during the call, transcribed on your Mac.")
