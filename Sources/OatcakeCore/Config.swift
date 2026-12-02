@@ -259,10 +259,11 @@ public struct Config: Codable, Equatable, Sendable {
     /// request), but only from the Meetings folder as it was when this was turned on.
     public var mcpEnabled = false
     public var mcpApprovedRoot: MCPServer.RootIdentity?
-    /// Settings › People › Show photos from Gravatar: for each person Oatcake recognises who has an
-    /// email address, gravatar.com is asked for a photo, by the SHA-256 of the address. Off unless
-    /// you turn it on: it's the one thing about a person that Oatcake sends anywhere.
-    public var gravatarPhotos = false
+    /// Settings › People › Show photos and profiles from Gravatar: for each person with an email
+    /// address (gravatarPeople), Gravatar is asked for their photo and public profile, by the SHA-256
+    /// of the address. On to start with, and switched on once for settings saved while it was off to
+    /// start with (gravatarOnByDefault): turned off after that, it stays off.
+    public var gravatarPhotos = true
     /// Google Calendar's names for blocks that aren't calls.
     public static let defaultIgnoredEvents = ["Focus time", "Out of office", "Working location", "Task"]
     /// Events ignored one at a time from Upcoming, or a recurring one's whole series (isIgnored).
@@ -354,7 +355,11 @@ public struct Config: Codable, Equatable, Sendable {
         todosEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .todosEnabled)) ?? base.todosEnabled
         mcpEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)) ?? false
         mcpApprovedRoot = try? c.decodeIfPresent(MCPServer.RootIdentity.self, forKey: .mcpApprovedRoot)
-        gravatarPhotos = (try? c.decodeIfPresent(Bool.self, forKey: .gravatarPhotos)) ?? false
+        // Gravatar was off to start with up to 0.7.0, and the switch was saved whether or not anyone
+        // had touched it, so a file from then can't say who turned it off. It's switched on once:
+        // the file isn't marked as having had that until it's next saved, which marks it, so from
+        // then on the switch is read as it was left.
+        gravatarPhotos = c.contains(.gravatarOnByDefault) ? ((try? c.decodeIfPresent(Bool.self, forKey: .gravatarPhotos)) ?? true) : true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -389,10 +394,12 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(mcpEnabled, forKey: .mcpEnabled)
         try c.encodeIfPresent(mcpApprovedRoot, forKey: .mcpApprovedRoot)
         try c.encode(gravatarPhotos, forKey: .gravatarPhotos)
+        // That the switch was switched on once, so it isn't again (see init(from:)).
+        try c.encode(true, forKey: .gravatarOnByDefault)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mcpEnabled, mcpApprovedRoot, recordingNotice, askQuestions, gravatarPhotos
+        case mcpEnabled, mcpApprovedRoot, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes
     }
 
