@@ -50,27 +50,21 @@ func newestIn(_ folder: TreeNode?, _ count: Int) -> [TreeNode] {
 
 // MARK: - People
 
-/// "Jane Doe" from an attendee, or from "jane.doe@…" when the invite has no name.
-func attendeeName(_ a: CalendarEvent.Attendee) -> String {
-    if let name = a.name, !name.isEmpty { return name }
-    return (a.email.split(separator: "@").first.map(String.init) ?? a.email)
-        .split(whereSeparator: { "._-".contains($0) }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-}
-
-/// The other people coming to an event: not you, not anyone who declined, not rooms, and each name once.
-func otherAttendees(_ event: CalendarEvent, myName: String) -> [CalendarEvent.Attendee] {
+/// The other people coming to an event: not you, not anyone who declined, not rooms, and each name
+/// once. Names are as attendeeName gives them, with Gravatar's (`names`) for invites that only had an address.
+func otherAttendees(_ event: CalendarEvent, myName: String, names: [String: String] = [:]) -> [CalendarEvent.Attendee] {
     let me = myName.lowercased()
     let first = me.split(separator: " ").first.map(String.init) ?? me
     var seen = Set<String>()
     return event.attendees.filter {
-        let n = attendeeName($0).lowercased()
+        let n = attendeeName($0, names: names).lowercased()
         return $0.declined != true && $0.resource != true && n != me && n != first && seen.insert(n).inserted
     }
 }
 
 /// Those people's email addresses, by the name each is listed under, for the ones the invite gives one for.
-func attendeeEmails(_ attendees: [CalendarEvent.Attendee]) -> [String: String] {
-    Dictionary(attendees.filter { !$0.email.trimmed.isEmpty }.map { (attendeeName($0), $0.email) }, uniquingKeysWith: { first, _ in first })
+func attendeeEmails(_ attendees: [CalendarEvent.Attendee], names: [String: String] = [:]) -> [String: String] {
+    Dictionary(attendees.filter { !$0.email.trimmed.isEmpty }.map { (attendeeName($0, names: names), $0.email) }, uniquingKeysWith: { first, _ in first })
 }
 
 /// Labels that aren't a person: their avatars are grey.

@@ -86,6 +86,8 @@ struct AppServices {
     var showFolder: @MainActor () -> Void = {}
     /// The people Oatcake recognises may have changed (a call saved, a speaker renamed): their photos are looked at again.
     var peopleChanged: @MainActor () -> Void = {}
+    /// The names on people's Gravatar profiles, by address, for invites that only have an address (attendeeName).
+    var gravatarNames: @MainActor () -> [String: String] = { [:] }
 }
 
 @MainActor @Observable
@@ -223,7 +225,8 @@ final class AppModel {
     let updater = Updater()
     let ask = AskChat()
     let briefs = CallBriefs()
-    /// Photos from Gravatar for the people Oatcake recognises, for Avatar: empty unless Settings › People has them on.
+    /// Photos and profiles from Gravatar for the people with an email address, for Avatar and a person's page:
+    /// empty while Settings › People has Gravatar off.
     let photos = PersonPhotos()
     /// Turning off "Let other apps read my meetings" couldn't be saved, so apps can still read them.
     private(set) var mcpOffNotSaved = false
@@ -265,8 +268,10 @@ final class AppModel {
                               selection: { [unowned self] in self.selection },
                               select: { [unowned self] in self.selection = $0 },
                               showFolder: { [unowned self] in self.backToMeetings() },
-                              peopleChanged: { [unowned self] in self.photos.refresh() })
+                              peopleChanged: { [unowned self] in self.photos.refresh() },
+                              gravatarNames: { [unowned self] in self.photos.names })
         photos.config = { [unowned self] in self.config }
+        photos.events = { [unowned self] in self.calendar.events }
         library.app = app
         recording.app = app
         jobs.app = app
@@ -283,7 +288,11 @@ final class AppModel {
         ask.openChanged = { [unowned self] was in
             self.listMayHaveChanged(was: self.listShown(self.selection, askOpen: was, crowded: self.askCrowdsList))
         }
-        calendar.changed = { [unowned self] in self.recording.updateMenuBar() }
+        calendar.changed = { [unowned self] in
+            self.recording.updateMenuBar()
+            // Someone new on an invite is looked up on Gravatar.
+            self.photos.calendarChanged()
+        }
         calendar.recordingEvent = { [unowned self] in self.recording.live?.eventId }
         recording.folderForEvent = { [unowned self] title, recurring in
             try self.library.meetings.folderForEvent(title: title, recurring: recurring, in: self.library.tree)
@@ -344,7 +353,7 @@ final class AppModel {
         jobs.unchecked = Recordings.unchecked()
         // Where Oatcake was is put back once that read is in (restorePlace).
         refresh()
-        // With the switch off (as it starts), this asks nothing and clears away any photos left on disk.
+        // With the switch off, this asks nothing and clears away anything fetched that was left on disk.
         photos.refresh()
         calendar.start()
         timers.append(Timer.common(every: 30) { _ in
@@ -697,7 +706,7 @@ final class AppModel {
         config = saved
         persistSettings(disablingMCP: mcpChanged && !saved.mcpEnabled)
         recording.settingsChanged(saved)
-        // Turned on: Gravatar is asked. Turned off: whatever is still being asked is stopped, and the photos are deleted.
+        // Turned on: Gravatar is asked. Turned off: whatever is still being asked is stopped, and what was fetched is deleted.
         if photosChanged { photos.refresh() }
         // To-dos turned off while their page is open: back to the meetings.
         if !saved.todosEnabled, selection == .todos { openFolder(folder) }

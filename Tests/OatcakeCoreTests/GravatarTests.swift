@@ -36,12 +36,16 @@ import Testing
             try Voiceprints(model: voiceprintModel, people: people.mapValues { .init(samples: [sample], email: $0) }).save(voiceprints)
         }
 
-        /// The cache, asking `standIn` in Gravatar's place, by this test's clock.
-        func cache(asking standIn: StandIn) -> AvatarCache { cache(at: standIn.address) }
+        /// The cache, asking `standIn` in Gravatar's place for photos and `profiles` for profiles
+        /// (nothing listens at port 1, so with none, a profile can't be reached), by this test's clock.
+        func cache(asking standIn: StandIn, profiles: StandIn? = nil) -> AvatarCache {
+            cache(at: standIn.address, profiles: profiles?.address ?? "http://127.0.0.1:1")
+        }
 
-        func cache(at address: String) -> AvatarCache {
+        func cache(at address: String, profiles: String? = nil) -> AvatarCache {
             var cache = AvatarCache(folder: avatars)
             cache.base = URL(string: address)!
+            cache.api = URL(string: profiles ?? address)!
             cache.now = { [clock] in clock.value }
             return cache
         }
@@ -56,6 +60,7 @@ import Testing
     }
 
     private static var photosOn: Config { with(Config.defaults()) { $0.gravatarPhotos = true } }
+    private static var photosOff: Config { with(Config.defaults()) { $0.gravatarPhotos = false } }
     private static func path(_ email: String) -> String { "/avatar/\(Gravatar.hash(email))?s=160&d=404" }
 
     /// What's sent for an address is the SHA-256 of it, trimmed and in lower case, and nothing else of it.
@@ -194,14 +199,13 @@ import Testing
         let png = try Self.png()
         let gravatar = try await StandIn { _ in .init(headers: ["Content-Type": "image/png"], body: png) }
         let cache = home.cache(asking: gravatar)
-        #expect(!Config.defaults().gravatarPhotos)
 
-        #expect(await cache.refresh(Config.defaults(), voiceprints: home.voiceprints).isEmpty)
+        #expect(await cache.refresh(Self.photosOff, voiceprints: home.voiceprints).isEmpty)
         #expect(gravatar.requests.isEmpty && !FileManager.default.fileExists(atPath: home.avatars.path))
 
         #expect(await cache.refresh(Self.photosOn, voiceprints: home.voiceprints).count == 1)
         #expect(gravatar.requests.count == 1 && home.kept() == [Self.janeHash, "checked.json"])
-        #expect(await cache.refresh(Config.defaults(), voiceprints: home.voiceprints).isEmpty)
+        #expect(await cache.refresh(Self.photosOff, voiceprints: home.voiceprints).isEmpty)
         #expect(gravatar.requests.count == 1 && !FileManager.default.fileExists(atPath: home.avatars.path))
         // Nobody with an address: nothing is asked and no folder is made.
         try removeVoiceEmail("Jane Doe", file: home.voiceprints)
@@ -234,4 +238,234 @@ import Testing
         #expect(await cache.refresh(Self.photosOn, voiceprints: home.voiceprints).keys.sorted() == ["Joe Bloggs"])
         #expect(gravatar.requests.count == 4)
     }
+
+    // MARK: Profiles
+
+    /// A profile as Gravatar's API sends one without a key (the Profile schema in its OpenAPI
+    /// description, api.gravatar.com/v3/openapi), made up for Jane Doe.
+    private static func profileJSON(name: String = "Jane Doe") -> Data {
+        let json: [String: Any] = [
+            "hash": janeHash, "display_name": name, "profile_url": "https://gravatar.com/example",
+            "avatar_url": "https://0.gravatar.com/avatar/\(janeHash)", "avatar_alt_text": "",
+            "location": "Leeds,\u{202E} UK ", "job_title": "Engineer", "company": "Example Ltd",
+            "description": "Builds bridges.\n\n\n[Click here](https://example.net) # not a heading\n<b>bold</b>",
+            "verified_accounts": [
+                ["service_type": "mastodon", "service_label": "Mastodon", "service_icon": "https://gravatar.com/icons/mastodon.svg",
+                 "url": "https://example.com/@janedoe", "is_hidden": false],
+                ["service_type": "tumblr", "service_label": "Tumblr", "service_icon": "https://gravatar.com/icons/tumblr.svg",
+                 "url": "https://janedoe.example.com/", "is_hidden": true],
+                ["service_type": "other", "service_label": "Mail", "service_icon": "https://gravatar.com/icons/mail.svg",
+                 "url": "mailto:jane.doe@example.com", "is_hidden": false],
+            ],
+            "pronunciation": "", "pronouns": "she/her",
+        ]
+        return try! JSONSerialization.data(withJSONObject: json)
+    }
+
+    private static let janeProfile = GravatarProfile(
+        displayName: "Jane Doe", jobTitle: "Engineer", company: "Example Ltd", location: "Leeds, UK",
+        bio: "Builds bridges.\n[Click here](https://example.net) # not a heading\n<b>bold</b>",
+        accounts: [.init(service: "Mastodon", url: URL(string: "https://example.com/@janedoe")!)])
+
+    /// What's kept of a profile is its own words, plain: nothing that can't be seen, no blank lines,
+    /// and only the verified accounts the profile shows that are web pages.
+    @Test func whatIsKeptOfAProfile() throws {
+        #expect(Gravatar.profileURL(hash: Self.janeHash, at: Gravatar.apiAddress).absoluteString == "https://api.gravatar.com/v3/profiles/\(Self.janeHash)")
+        #expect(Gravatar.profile(from: Self.profileJSON()) == Self.janeProfile)
+        #expect(Gravatar.profile(from: Data("<html>Sign in</html>".utf8)) == nil && Gravatar.profile(from: Data("[1]".utf8)) == nil)
+        // Long text is cut short; a profile with nothing on it is nothing.
+        let long = try JSONSerialization.data(withJSONObject: ["display_name": String(repeating: "a", count: 300), "description": String(repeating: "b ", count: 900)])
+        let cut = try #require(Gravatar.profile(from: long))
+        #expect(cut.displayName?.count == 100 && cut.displayName?.hasSuffix("…") == true && (cut.bio?.count ?? 0) <= 1_000)
+        #expect(try #require(Gravatar.profile(from: Data(#"{"display_name":" ","location":"","verified_accounts":[]}"#.utf8))).isEmpty)
+    }
+
+    /// A person's page draws the profile as Markdown: the person's own words come out as written,
+    /// with no link, heading or HTML of their own, and each verified account is a link whose text is
+    /// where it goes, so a click on it opens straight away.
+    @Test func aProfileAsAPageShowsIt() throws {
+        let markdown = Self.janeProfile.markdown
+        let shown = try AttributedString(markdown: markdown, options: .init(interpretedSyntax: .full))
+        let text = String(shown.characters)
+        #expect(text.contains("Jane Doe") && text.contains("Engineer, Example Ltd") && text.contains("Leeds, UK"))
+        #expect(text.contains("[Click here](https://example.net) # not a heading") && text.contains("<b>bold</b>"))
+        #expect(text.contains("From their public Gravatar profile."))
+        let links = shown.runs.compactMap { run in run.link.map { (String(shown[run.range].characters), $0) } }
+        #expect(links.count == 1 && links.first?.0 == "example.com/@janedoe" && links.first?.1 == URL(string: "https://example.com/@janedoe"))
+        #expect(linkClick(text: "example.com/@janedoe", url: URL(string: "https://example.com/@janedoe")!) == .open)
+        // Nothing is a heading or a list: every block is a paragraph.
+        #expect(shown.runs.allSatisfy { $0.presentationIntent?.components.allSatisfy { if case .paragraph = $0.kind { true } else { false } } ?? true })
+    }
+
+    /// A profile is kept on this Mac, in a file only you can read, and asked about again after a
+    /// week; "no profile" is remembered for 30 days. The request carries the hash and nothing else.
+    @Test func keepsAProfileForAWeek() async throws {
+        let home = try Home(["Jane Doe": Self.jane, "John Smith": "john.smith@example.com"])
+        defer { home.remove() }
+        let photos = try await StandIn { _ in .init(status: 404) }
+        let profiles = try await StandIn { request in
+            request.path == "/v3/profiles/\(Self.janeHash)" ? .init(headers: ["Content-Type": "application/json", "Set-Cookie": "visitor=1"], body: Self.profileJSON())
+                : .init(status: 404, headers: ["Content-Type": "application/json"], body: Data(#"{"error":"Profile not found"}"#.utf8))
+        }
+        let cache = home.cache(asking: photos, profiles: profiles)
+        let addresses = [Self.jane, "john.smith@example.com"]
+
+        let found = await cache.refresh(Self.photosOn, addresses: addresses)
+        #expect(found.profiles == [Self.jane: Self.janeProfile] && found.photos.isEmpty)
+        let file = home.avatars.appendingPathComponent(Self.janeHash + ".json")
+        #expect(try Self.mode(file) == 0o600 && home.kept() == ["\(Self.janeHash).json", "checked.json"])
+        #expect(cache.entries()[Gravatar.hash("john.smith@example.com")]?.profile == false)
+        #expect(profiles.requests.map(\.path).sorted() == ["/v3/profiles/\(Self.janeHash)", "/v3/profiles/\(Gravatar.hash("john.smith@example.com"))"].sorted())
+        #expect(profiles.requests.allSatisfy {
+            $0.headers["user-agent"] == "Oatcake" && $0.headers["accept"] == "application/json" && $0.headers["cookie"] == nil
+                && $0.headers["authorization"] == nil && $0.body.isEmpty
+        })
+
+        // For a week nothing is asked; then the profile is, and the miss isn't until its 30 days are up.
+        home.wait(7 * 86_400 - 60)
+        #expect(await cache.refresh(Self.photosOn, addresses: addresses).profiles.count == 1)
+        #expect(profiles.requests.count == 2)
+        home.wait(120)
+        await cache.refresh(Self.photosOn, addresses: addresses)
+        #expect(profiles.requests.count == 3 && profiles.requests.last?.path == "/v3/profiles/\(Self.janeHash)")
+        #expect(profiles.requests.allSatisfy { $0.headers["cookie"] == nil })
+        home.wait(23 * 86_400)
+        await cache.refresh(Self.photosOn, addresses: addresses)
+        #expect(profiles.requests.count == 5 && photos.requests.count == 4)
+        // Off, the profiles go with the photos.
+        #expect(await cache.refresh(Self.photosOff, addresses: addresses) == GravatarFound() && !FileManager.default.fileExists(atPath: home.avatars.path))
+    }
+
+    /// Gravatar answers only so many profile requests an hour without a key. Told it has had too
+    /// many, Oatcake asks for no more profiles in that pass (photos go on), and tries again an hour later.
+    @Test func stopsWhenGravatarIsBusy() async throws {
+        let home = try Home([:])
+        defer { home.remove() }
+        let photos = try await StandIn { _ in .init(status: 404) }
+        let busy = Locked(true)
+        let profiles = try await StandIn { _ in
+            busy.value ? .init(status: 429, headers: ["Content-Type": "application/json"], body: Data(#"{"error":"Rate limit exceeded","code":"rate_limit_exceeded"}"#.utf8))
+                : .init(status: 404)
+        }
+        let cache = home.cache(asking: photos, profiles: profiles)
+        let addresses = ["jane.doe@example.com", "john.doe@example.com", "jane.smith@example.com", "john.smith@example.com", "joe.bloggs@example.com", "richard.roe@example.com"]
+
+        await cache.refresh(Self.photosOn, addresses: addresses)
+        #expect(photos.requests.count == 6)
+        #expect((1...AvatarCache.atOnce).contains(profiles.requests.count))
+        #expect(cache.entries().values.allSatisfy { $0.profile == nil })
+
+        home.wait(3_540)
+        await cache.refresh(Self.photosOn, addresses: addresses)
+        let asked = profiles.requests.count
+        // Those that weren't asked are still due, but nothing is asked until the hour is up.
+        #expect(asked <= AvatarCache.atOnce * 2 && photos.requests.count == 6)
+        busy.value = false
+        home.wait(3_660)
+        await cache.refresh(Self.photosOn, addresses: addresses)
+        #expect(Set(profiles.requests.dropFirst(asked).map(\.path)).count == 6 && cache.entries().values.allSatisfy { $0.profile == false })
+    }
+
+    /// Someone who's no longer on an invite has their photo and profile deleted at once, but a miss is
+    /// remembered for its 30 days, so they aren't asked about again if they come back sooner.
+    @Test func aMissOutlastsTheInvite() async throws {
+        let home = try Home(["Jane Doe": Self.jane, "John Smith": "john.smith@example.com"])
+        defer { home.remove() }
+        let png = try Self.png()
+        let photos = try await StandIn { request in
+            request.path == Self.path("john.smith@example.com") ? .init(headers: ["Content-Type": "image/png"], body: png) : .init(status: 404)
+        }
+        let profiles = try await StandIn { _ in .init(status: 404) }
+        let cache = home.cache(asking: photos, profiles: profiles)
+        let john = Gravatar.hash("john.smith@example.com")
+        #expect(await cache.refresh(Self.photosOn, voiceprints: home.voiceprints).keys.sorted() == ["John Smith"])
+        #expect(photos.requests.count == 2 && profiles.requests.count == 2)
+
+        try removeVoiceEmail("Jane Doe", file: home.voiceprints)
+        try removeVoiceEmail("John Smith", file: home.voiceprints)
+        #expect(await cache.refresh(Self.photosOn, voiceprints: home.voiceprints).isEmpty)
+        let entries = cache.entries()
+        #expect(home.kept() == ["checked.json"] && entries.count == 2)
+        #expect(entries[Self.janeHash]?.photo == false && entries[Self.janeHash]?.profile == false)
+        #expect(entries[john]?.photo == nil && entries[john]?.profile == false)
+
+        // Back a week later: Jane isn't asked about again, and John only for his photo, which went.
+        home.wait(7 * 86_400)
+        try setVoiceEmail("Jane Doe", to: Self.jane, file: home.voiceprints)
+        try setVoiceEmail("John Smith", to: "john.smith@example.com", file: home.voiceprints)
+        #expect(await cache.refresh(Self.photosOn, voiceprints: home.voiceprints).keys.sorted() == ["John Smith"])
+        #expect(photos.requests.count == 3 && profiles.requests.count == 2 && photos.requests.last?.path == Self.path("john.smith@example.com"))
+
+        // Gone again for 30 days: the miss goes too.
+        try removeVoiceEmail("Jane Doe", file: home.voiceprints)
+        home.wait(30 * 86_400)
+        await cache.refresh(Self.photosOn, voiceprints: home.voiceprints)
+        #expect(cache.entries()[Self.janeHash] == nil)
+    }
+
+    // MARK: Who's asked about
+
+    /// An invite that only has someone's address calls them by their Gravatar name, if there is one.
+    @Test func namesFromGravatar() {
+        let named = CalendarEvent.Attendee(name: "Jane Doe", email: "jdoe@example.com")
+        let bare = CalendarEvent.Attendee(name: nil, email: "JDoe@example.com")
+        let other = CalendarEvent.Attendee(name: nil, email: "john.smith@example.com")
+        let names = ["jdoe@example.com": "Jane Q. Doe", "john.smith@example.com": " "]
+        #expect(attendeeName(named, names: names) == "Jane Doe")
+        #expect(attendeeName(bare, names: names) == "Jane Q. Doe" && attendeeName(bare) == "JDoe")
+        #expect(attendeeName(other, names: names) == "John Smith")
+    }
+
+    /// Everyone with an address is asked about: people recognised by voice, then the people on the
+    /// calls of the last day, today and tomorrow, you among them; never rooms or anyone who declined,
+    /// and one address for each name.
+    @Test func whoIsAskedAbout() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = parseISO("2026-12-02T10:00:00.000Z")!
+        func event(_ id: String, _ start: String, hours: Double = 1, allDay: Bool = false, _ attendees: [CalendarEvent.Attendee]) -> CalendarEvent {
+            let begins = parseISO(start)!
+            return CalendarEvent(id: id, title: id, start: isoString(begins), end: isoString(begins.addingTimeInterval(hours * 3_600)), allDay: allDay, attendees: attendees)
+        }
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let voices = [KnownVoice(name: "Jane Doe", calls: 2, email: "jane.doe@example.com"), KnownVoice(name: "Joe Bloggs", calls: 1, email: nil),
+                      KnownVoice(name: "Richard Roe", calls: 1, email: "Richard.Roe@Example.com ")]
+        let events = [
+            event("tomorrow", "2026-12-03T15:00:00.000Z", [person("Jane Smith", "jane.smith@example.com"), person(nil, "jsmith@example.com")]),
+            event("yesterday", "2026-12-01T13:00:00.000Z", [person("John Doe", "john.doe@example.com"), person("Jane Doe", "jane@example.org")]),
+            event("today", "2026-12-02T11:00:00.000Z", [
+                person("John Smith", "john.smith@example.com"),
+                CalendarEvent.Attendee(name: "Declined Person", email: "declined@example.com", declined: true),
+                CalendarEvent.Attendee(name: "Room 1", email: "room1@resource.example.com", resource: true),
+                person("Nobody", "not an address"),
+            ]),
+            event("last week", "2026-11-25T10:00:00.000Z", [person("Old Contact", "old@example.com")]),
+            event("too long ago", "2026-12-01T08:00:00.000Z", [person("Too Early", "early@example.com")]),
+            event("day after tomorrow", "2026-12-04T09:00:00.000Z", [person("Too Late", "late@example.com")]),
+            event("holiday", "2026-12-02T00:00:00.000Z", hours: 24, allDay: true, [person("All Day", "allday@example.com")]),
+        ]
+        let people = gravatarPeople(voices: voices, events: events, now: now, names: ["jsmith@example.com": "Jane Q. Smith"], calendar: calendar)
+        #expect(people.map(\.name) == ["Jane Doe", "Richard Roe", "John Doe", "John Smith", "Jane Smith", "Jane Q. Smith"])
+        #expect(people.map(\.email) == ["jane.doe@example.com", "richard.roe@example.com", "john.doe@example.com", "john.smith@example.com",
+                                        "jane.smith@example.com", "jsmith@example.com"])
+    }
+}
+
+/// A pass for the people in voiceprints.json, as the app would give them, with what's found by name.
+extension AvatarCache {
+    private func voices(_ voiceprints: URL) -> [GravatarPerson] { gravatarPeople(voices: knownVoices(voiceprints), events: [], now: now()) }
+
+    func refresh(_ config: Config, voiceprints: URL) async -> [String: URL] {
+        let people = voices(voiceprints)
+        return byName(await refresh(config, addresses: people.map(\.email)).photos, people)
+    }
+
+    func photos(voiceprints: URL) -> [String: URL] {
+        let people = voices(voiceprints)
+        return byName(found(people.map(\.email)).photos, people)
+    }
+}
+
+private func byName<T>(_ found: [String: T], _ people: [GravatarPerson]) -> [String: T] {
+    Dictionary(people.compactMap { person in found[person.email].map { (person.name, $0) } }, uniquingKeysWith: { first, _ in first })
 }
