@@ -22,8 +22,8 @@ private struct ColorChoice: View {
 /**
  * People: everyone named in a saved meeting, and everyone whose voice Oatcake recognises. Clicking
  * someone opens their page (the meetings they were in and the to-dos they own). Their ⋯ menu chooses
- * their colour and, for a voice Oatcake recognises, renames, merges or forgets it and removes its
- * email address: what Settings › People used to list.
+ * their colour and, for a voice Oatcake recognises, renames, merges or forgets it and adds, changes
+ * or removes its email address: what Settings › People used to list.
  */
 struct PeopleView: View {
     @Environment(AppModel.self) private var model
@@ -36,6 +36,8 @@ struct PeopleView: View {
     /// not each time the page is drawn (every letter typed into Rename draws it).
     @ViewState private var everyone: [PersonSummary] = []
     @ViewState private var renaming: KnownVoice?
+    /// Whose email address is being added or changed.
+    @ViewState private var addressing: KnownVoice?
     @ViewState private var forgetting: KnownVoice?
     /// Who's being merged, and into whom: asked first, as the two can't be told apart again.
     @ViewState private var merging: (voice: KnownVoice, into: KnownVoice, dropsOldest: Bool)?
@@ -120,6 +122,14 @@ struct PeopleView: View {
                      + (m.dropsOldest ? " Oatcake keeps \(maxSamplesPerPerson) fingerprints for one person, so the oldest of theirs go." : ""))
             }
         }
+        .alert(addressing.map { "\($0.email == nil ? "Add" : "Change") \($0.name)’s email address" } ?? "",
+               isPresented: Binding(get: { addressing != nil }, set: { if !$0 { addressing = nil } })) {
+            TextField("Email address", text: $draft)
+            Button("Save") { if let voice = addressing { change { try setVoiceEmail(voice.name, to: draft) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Kept with their voice on this Mac. While Settings › People has Gravatar on, their photo and public profile are looked up by a scrambled form of it. A later call whose invite has another address for them under this name replaces it.")
+        }
         .alert("Forget \(forgetting?.name ?? "")’s voice?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } })) {
             Button("Forget", role: .destructive) { if let voice = forgetting { change { try forgetVoice(voice.name) } } }
             Button("Cancel", role: .cancel) {}
@@ -178,7 +188,7 @@ struct PeopleView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("More for \(person.name)")
-            .help(person.voice == nil ? "Show their \(what) or choose their colour" : "Show their \(what), choose their colour, or rename, merge or forget their voice")
+            .help(person.voice == nil ? "Show their \(what) or choose their colour" : "Show their \(what), choose their colour, rename, merge or forget their voice, or add or change their email address")
         }
         .padding(.vertical, 8)
         .contextMenu { actions(person) }
@@ -204,6 +214,10 @@ struct PeopleView: View {
                 }
             }
             Button("Forget Voice…") { forgetting = voice }
+            Button(voice.email == nil ? "Add Email…" : "Change Email…") {
+                draft = voice.email ?? ""
+                addressing = voice
+            }
             if voice.email != nil { Button("Remove Email") { change { try removeVoiceEmail(voice.name) } } }
         }
     }
@@ -214,7 +228,7 @@ struct PeopleView: View {
         return [meetings,
                 person.lastMet.map { "last \(compactDate($0))" },
                 todos && person.openTodos > 0 ? "\(person.openTodos) open to-do\(person.openTodos == 1 ? "" : "s")" : nil,
-                // Their address from a calendar invite, if a call has given them one. It stays on this Mac.
+                // Their address, from a calendar invite or typed here, if they have one. It stays on this Mac.
                 person.voice?.email]
             .compactMap { $0 }.joined(separator: " · ")
     }
@@ -231,7 +245,7 @@ struct PeopleView: View {
     private func change(_ work: () throws -> Void) {
         do { try work() } catch { model.toast(error.localizedDescription, isError: true) }
         voices = knownVoices()
-        // Someone forgotten, or an email address removed or moved to another name: their photo goes or moves too.
+        // Someone forgotten, or an email address added, changed, removed or moved to another name: their photo and profile follow.
         model.photos.refresh()
     }
 }

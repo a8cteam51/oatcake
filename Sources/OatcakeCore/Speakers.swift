@@ -91,8 +91,9 @@ struct Voiceprints: Codable {
     struct Person: Codable {
         var samples: [Sample]
         /// Their address on a calendar invite, from a call where a voice was confirmed under the name
-        /// the invite has for them (addVoiceEmails). Kept in this file and nowhere else: it's what
-        /// Gravatar is asked about, scrambled, when Settings › People has photos turned on.
+        /// the invite has for them (addVoiceEmails), or as you typed it on the People page
+        /// (setVoiceEmail). Kept in this file and nowhere else: it's what Gravatar is asked about,
+        /// scrambled, while Settings › People has Gravatar turned on.
         var email: String?
     }
 
@@ -150,7 +151,7 @@ public struct KnownVoice: Identifiable, Equatable, Sendable {
     /// fingerprints no longer match.
     public var calls: Int
     public var lastSaved: Date?
-    /// Their address from a calendar invite, if a call has given them one.
+    /// Their address, from a calendar invite or typed on the People page, if they have one.
     public var email: String?
     public var id: String { name }
 }
@@ -289,6 +290,24 @@ func addVoiceEmails(_ emails: [String: String], file: URL = Paths.voiceprints) t
         changed = true
     }
     if changed { try prints.save(file) }
+}
+
+/**
+ * People › Add Email… or Change Email…: someone saved with no address, or the wrong one, gets the
+ * one you type. Blank removes it, as Remove Email does. A later call whose invite lists them
+ * under this name with another address replaces it, as it would one from an invite.
+ */
+public func setVoiceEmail(_ name: String, to typed: String, file: URL = Paths.voiceprints) throws {
+    var prints = Voiceprints.load(file)
+    guard prints.people[name] != nil else { throw OatcakeError("Oatcake doesn't know \(name)'s voice any more.") }
+    var email: String?
+    if !typed.trimmed.isEmpty {
+        guard let address = inviteEmail(typed) else { throw OatcakeError("“\(typed.trimmed)” isn’t an email address. Type one like jane.doe@example.com.") }
+        email = address
+    }
+    guard prints.people[name]?.email != email else { return }
+    prints.people[name]?.email = email
+    try prints.save(file)
 }
 
 /// People › Remove Email: the address goes and the person stays. A later call whose invite

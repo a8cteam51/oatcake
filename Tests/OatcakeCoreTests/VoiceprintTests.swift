@@ -95,6 +95,16 @@ import Testing
         try removeVoiceEmail("John Smith", file: file)
         try removeVoiceEmail("Nobody", file: file)
         #expect(emails() == ["John Smith": nil, "Joe Bloggs": "richard.roe@example.com"])
+
+        // An address typed on the People page: someone saved without one gets it, trimmed, and it
+        // changes; something that isn't an address is refused; a blank one removes it.
+        try setVoiceEmail("John Smith", to: "  john.smith@example.net ", file: file)
+        #expect(emails()["John Smith"] == "john.smith@example.net")
+        #expect(throws: OatcakeError.self) { try setVoiceEmail("John Smith", to: "John Smith", file: file) }
+        #expect(throws: OatcakeError.self) { try setVoiceEmail("Nobody", to: "nobody@example.com", file: file) }
+        #expect(emails() == ["John Smith": "john.smith@example.net", "Joe Bloggs": "richard.roe@example.com"])
+        try setVoiceEmail("John Smith", to: " ", file: file)
+        #expect(emails() == ["John Smith": nil, "Joe Bloggs": "richard.roe@example.com"])
         #expect(Set(Voiceprints.load(file).people["John Smith"]?.samples.map(\.call) ?? []) == ["a", "b"])
         try forgetVoice("Joe Bloggs", file: file)
         #expect(emails() == ["John Smith": nil] && !readText(file).contains("@"))
