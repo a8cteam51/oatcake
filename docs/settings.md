@@ -127,18 +127,23 @@ Settings, with **Open notification settings**.
 
 The people themselves are on the
 [People](how-it-works.md#people) page in the main window, where a voice Oatcake recognises is
-renamed, merged or forgotten, someone's colour is chosen and an email address is removed.
-**Show People** opens it.
+renamed, merged or forgotten, someone's colour is chosen and an email address is added, changed
+or removed. **Show People** opens it.
 
-- **Show photos from Gravatar** (off to start with): shows a person's photo in place of the
-  coloured circle and initial, everywhere their avatar is drawn, when they have an email address
-  and a photo on [Gravatar](https://gravatar.com). For each person Oatcake recognises who has an email address,
-  Oatcake asks gravatar.com for a photo, sending a scrambled form (SHA-256) of the address;
-  Gravatar also sees this Mac's internet address and when it asked. Photos are kept on this Mac
-  and asked about again every 30 days, and so is "no photo", so the same address isn't asked about
-  each time. People on an invite whom Oatcake doesn't recognise by voice aren't looked up. Turned
-  off, nothing is sent and the photos already fetched are deleted. [Security](security.md) says
-  exactly what's sent and kept. Copied and shared text never includes a photo.
+- **Show photos and profiles from Gravatar** (on to start with): shows a person's photo in place
+  of the coloured circle and initial, everywhere their avatar is drawn, and their public profile
+  (name, job title and company, location, bio and verified accounts) on their page, when they have
+  an email address and a [Gravatar](https://gravatar.com). Everyone with an address is looked up:
+  the people Oatcake recognises by voice who have one, and the people invited to the calls under
+  Upcoming and to those of the last day, you among them when an invite lists you by your name. An
+  invite that only has someone's address calls them by the name on their profile. For each,
+  Oatcake asks Gravatar for the photo and the profile, sending a scrambled form (SHA-256) of the
+  address; Gravatar also sees this Mac's internet address and when it asked. Nothing from your
+  calls is sent. Photos are kept on this Mac and asked about again every 30 days, profiles every
+  7, and "none" for 30, so the same address isn't asked about each time. Turned off, nothing is
+  sent and what was fetched is deleted. A copy updated from a version that had this off to start
+  with has it switched on once; turned off after that, it stays off. [Security](security.md) says
+  exactly what's sent and kept. Copied and shared text never includes a photo or a profile.
 
 ## Models
 

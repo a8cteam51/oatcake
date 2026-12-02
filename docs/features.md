@@ -87,12 +87,14 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - **Rename People** for a saved meeting: put a wrong name right, name a "Voice 2", swap two
   names or make two speakers one. [Rename People](how-it-works.md#rename-people)
 - A People page: everyone in your saved meetings and every voice Oatcake recognises, each a click
-  from their meetings and to-dos, with a voice renamed, merged or forgotten and a colour chosen
-  from there. [People](how-it-works.md#people)
+  from their meetings and to-dos, with a voice renamed, merged or forgotten, its email address
+  added or changed, and a colour chosen from there. [People](how-it-works.md#people)
 - The email address a calendar invite has for someone, kept with their voice once you've confirmed
-  it's them, and their photo from Gravatar in place of the letter avatar if you turn that on (it's
-  off to start with: it sends a scrambled form of each address to gravatar.com).
-  [People](settings.md#people)
+  it's them. [People](settings.md#people)
+- Photos and public profiles from Gravatar for everyone with an email address, voices and invited
+  people alike: the photo in place of the letter avatar, the profile on the person's page, and the
+  profile's name for someone an invite only has the address of. On to start with; it sends a
+  scrambled form of each address to Gravatar. [People](settings.md#people)
 
 ## Summaries and to-dos
 
@@ -145,8 +147,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   right when it's open. It narrows to about half a laptop's screen, the meeting list folding away
   for Ask and the sidebar making way for the meeting. [The window](how-it-works.md#the-window)
 - A page for each person: the meetings they were in and the to-dos they own, a click away from
-  their name in a meeting, on a to-do or on the People page. It's made from the Meetings folder
-  alone; nothing about anyone is looked up. [The window](how-it-works.md#the-window)
+  their name in a meeting, on a to-do or on the People page, made from the Meetings folder, with
+  their public Gravatar profile above them when Oatcake has their address.
+  [The window](how-it-works.md#the-window)
 - Each meeting a folder of Markdown (`summary.md`, `todo.md`, `transcript.md`, `notes.md`) and
   `meeting.json` in a Meetings folder you choose, kept in step with Finder.
   [Save](how-it-works.md#4-save)

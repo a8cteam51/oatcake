@@ -59,7 +59,9 @@ Tell the people on the call that you're recording. Oatcake records their side of
 what they say and, once you've put a name to a voice, keeps a fingerprint of that voice on your
 Mac so it can recognise them next time (the People page lists them, and **Forget Voice…** removes
 one). When the call came from a calendar event, it also keeps the email address the invite has for
-them, beside the fingerprint (**Remove Email** there removes it); nothing is sent anywhere about
-them unless you turn on **Show photos from Gravatar** ([People](settings.md#people)). Whether
+them, beside the fingerprint (**Remove Email** there removes it). With **Show photos and
+profiles from Gravatar** on, as it is to start with ([People](settings.md#people)), a scrambled
+form of each address, theirs and those of the people invited to your calls, is sent to Gravatar
+for their photo and public profile; nothing from the call is. Whether
 you need their agreement depends on where you and they are; asking costs nothing.
 **Copy recording notice**, on a call's screen, gives you a sentence to paste into the call's chat.

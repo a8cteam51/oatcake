@@ -74,44 +74,74 @@
   access…** there, when the permission for calendars you'd added has been reset), reads only
   the calendars you add (from a day ago to two weeks ahead), never changes them, and doesn't cache
   their events on disk as it does a feed's: `private.json` holds only each one's name, colour and
-  identifier on this Mac. Nothing is fetched or sent for them over the network. Oatcake is signed
+  identifier on this Mac. Nothing is fetched for them over the network; what's sent because of
+  them is Gravatar's lookups for the people on their invites (below). Oatcake is signed
   as using calendars (`Resources/Oatcake.entitlements`), which the hardened runtime needs before
   macOS will ask.
-- A call's audio, transcript, notes, summary and to-dos never leave your Mac (a model server of
-  your own on your network, if you've set one, is sent the transcript and your notes). One thing
-  about a person can, and only if you turn it on: **Show photos from Gravatar** (Settings ›
-  People, off to start with). With it on, for each person Oatcake recognises by voice who has an email address,
-  Oatcake asks `https://gravatar.com/avatar/…` for a photo. The request carries the SHA-256 of
-  that address (trimmed, in lower case) and nothing else about them: not the address itself, their
-  name, or anything from a call. The hash isn't anonymous: anyone who knows or guesses the
-  address can work out the same hash and match it. Gravatar (which Automattic runs) also sees this
-  Mac's internet address and when it asked, as any server does, and that the request comes from
-  Oatcake; it's asked whether or not the person has a photo there. No cookies are sent or kept, the
-  connection keeps nothing on disk, the address has to be `https`, and a redirect is followed only
-  to gravatar.com or a host of its own, never anywhere else.
-  - **When:** each address is asked about once, then again 30 days later, whether the answer was
-    a photo or none. A request that fails (offline, no answer) is tried again after an hour, and
-    one whose answer isn't kept (not an image, too large, a redirect elsewhere, an error from the
-    server) after a day. Oatcake looks for addresses that are due when it opens,
-    when the switch is turned on, when the people it recognises change, and once an hour while
-    it's open. Calendar attendees it doesn't recognise by voice are never asked about.
-  - **What's kept:** an answer is kept only if it says it's an image, is under 1 MB and can be
-    drawn. It goes in `avatars` in Oatcake's data folder, in a file named by the hash, beside
-    `checked.json` (each hash, when it was asked about, and whether there was a photo). Only your
-    user account can read them (mode 0600, the folder 0700). Turning the switch off stops anything
-    still being asked and deletes the folder; forgetting someone, removing their email address or a
-    newer address taking its place deletes their photo.
-- An email address reaches a person in one way: a call started from a calendar event carries the
-  invited people's names and addresses in its working folder in Oatcake's data folder
-  (`call.json`, which goes with that folder once the call is saved and its voices have been
+- No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
+  transcript, notes, summary and to-dos stay on it (a model server of your own on your network,
+  if you've set one, is sent the transcript and your notes). What does go out, and why:
+  - **Models:** the speech models and the language model are downloaded once each, from Hugging
+    Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
+  - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
+    Oatcake fetches the newest release's `latest.json` from GitHub (see [Updates](updates.md)).
+  - **Calendar feeds:** a calendar added by its private address is fetched from that address, at
+    most once an hour. A calendar added from this Mac isn't fetched over the network at all.
+  - **Gravatar:** **Show photos and profiles from Gravatar** (Settings › People) is on to start
+    with. A copy updated from a version that had it off to start with has it switched on once,
+    since those versions saved the switch as off whether or not anyone had touched it; turned off
+    after that, it stays off. With it on, for each person with an email address, Oatcake asks
+    `https://gravatar.com/avatar/…` for their photo and `https://api.gravatar.com/v3/profiles/…`
+    for their public profile, with no API key. Each request carries the SHA-256 of that address
+    (trimmed, in lower case) and nothing else about them: not the address itself, their name, or
+    anything from a call. The hash isn't anonymous: anyone who knows or guesses the address can
+    work out the same hash and match it, so the hashes asked about add up to a list of the people
+    you have calls with. Gravatar (which Automattic runs) also sees this Mac's internet address and
+    when it asked, as any server does, and that the request comes from Oatcake; it's asked whether
+    or not the person has a photo or a profile there. No cookies are sent or kept, the connection
+    keeps nothing on disk, the address has to be `https`, and a redirect is followed only to
+    gravatar.com or a host of its own, never anywhere else.
+    - **Who:** the people Oatcake recognises by voice who have an email address, then everyone
+      invited to the calls under Upcoming (today's and tomorrow's) and to those of the last day,
+      you among them under your name when an invite lists you by it. Not rooms, not anyone who
+      declined, and one address for each name. An invitee's address isn't kept for this: it's read
+      from the calendar each time.
+    - **When:** a photo is asked about again 30 days after it last was, and a profile after 7. An
+      address with no photo or no profile isn't asked about again for 30 days, even if its person
+      leaves the calendar and comes back sooner. A request that fails (offline, no answer) is tried
+      again after an hour, and so is a profile Gravatar wouldn't give because it had been asked
+      for too many (100 an hour without a key): once it says so, no more profiles are asked for
+      until a later pass. One whose answer isn't kept (not an image or a profile, too large, a
+      redirect elsewhere, an error from the server) is tried again after a day. Oatcake looks for
+      addresses that are due when it opens, when the switch is turned on, when the people it
+      recognises or the calendar change, and once an hour while it's open.
+    - **What's kept:** a photo only if it says it's an image, is under 1 MB and can be drawn; of a
+      profile, only the name on it, job title, company, location, bio and the verified accounts it
+      shows (four at most without a key) whose addresses are web pages, each as plain text and cut
+      short if it's long. They go in `avatars` in Oatcake's data folder, in files named by the hash
+      (the profile's ends in `.json`), beside `checked.json` (each hash, when it was asked about,
+      and what came back). Only your user account can read them (mode 0600, the folder 0700).
+      Turning the switch off stops anything still being asked and deletes the folder. An address
+      nobody has any more (someone forgotten, their address removed or replaced, a call gone from
+      the calendar) has its photo and profile deleted; that it had none is kept until its 30 days
+      are up.
+    - **Where it shows:** a photo in place of the letter avatar, and the profile on the person's
+      page, as text: none of it is read as Markdown or HTML, and each verified account's link has
+      its address as its text and is opened as a summary's links are (above). The name on a
+      profile also names someone an invite only has the address of. Copied and shared text never
+      includes a photo or a profile.
+- An email address reaches a person Oatcake recognises in two ways. A call started from a calendar
+  event carries the invited people's names and addresses in its working folder in Oatcake's data
+  folder (`call.json`, which goes with that folder once the call is saved and its voices have been
   checked), and when you confirm a voice in Who's who under the name the invite has for someone,
   that person's entry in `voiceprints.json` gets the invite's address for them. Never from a name
   the model guessed or one nobody checked, never for you, and only for someone Oatcake has a
-  fingerprint for. It's kept there and nowhere else: not in a meeting's files, not in anything
-  given to the language model, and not where the MCP server reads. The People page shows it, and
-  **Remove Email** takes it away.
+  fingerprint for. Or you type it on the People page (**Add Email…** or **Change Email…**). It's
+  kept there and nowhere else: not in a meeting's files, not in anything given to the language
+  model, and not where the MCP server reads. The People page shows it, and **Remove Email** takes
+  it away.
 - Files Oatcake rewrites (meeting Markdown, config, voiceprints, calendar, the calendar address,
-  photos from Gravatar)
+  photos and profiles from Gravatar)
   are written to a new temporary file and renamed into place, never through an existing file or
   link.
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives

@@ -368,7 +368,7 @@ private struct FirstLaunch: View {
                 OatcakeMark(size: 76).anchorPreference(key: MarkBounds.self, value: .bounds) { $0 }
             }
         } description: {
-            Text("Record a call, and its summary, to-dos and transcript appear here. Everything stays on this Mac, as Markdown in the folder you chose.")
+            Text("Record a call, and its summary, to-dos and transcript appear here, as Markdown in the folder you chose. No cloud AI. No training on your calls. Your recordings never leave your Mac.")
                 .frame(maxWidth: 400)
         } actions: {
             if !sidebarShown {
