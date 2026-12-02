@@ -46,6 +46,14 @@ public struct CalendarSource: Codable, Equatable, Identifiable, Sendable {
         directory.appendingPathComponent(fetchID == Self.legacyCacheID ? "calendar.json" : "calendar-\(fetchID.uuidString).json")
     }
 
+    /// Whether a file in the data folder is a calendar's cache (cacheFile), for the MCP server, which
+    /// reads the events without the calendars themselves: their addresses are secrets.
+    static func isCacheFile(_ name: String) -> Bool {
+        guard name != "calendar.json" else { return true }
+        guard name.hasPrefix("calendar-"), name.hasSuffix(".json") else { return false }
+        return UUID(uuidString: String(name.dropFirst("calendar-".count).dropLast(".json".count))) != nil
+    }
+
     public mutating func replaceAddress(_ address: String) {
         guard isFromShell || self.address != address else { return }
         // Saved meetings keep the source ID, but a replacement feed must never use the old cache.

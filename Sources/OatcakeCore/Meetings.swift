@@ -319,6 +319,18 @@ public final class Meetings: @unchecked Sendable {
         try update(rel, .todo) { OatcakeCore.addTodo($0, text) }
     }
 
+    /// Ticks or unticks the to-do `text` in a meeting's todo.md ("" is the Meetings folder's own),
+    /// read afresh (markTodo). False when no to-do there has that text: nothing was written.
+    func markTodo(_ rel: String, text: String, done: Bool) throws -> Bool {
+        try update(rel, .todo) { OatcakeCore.markTodo($0, text: text, done: done) }
+    }
+
+    /// Adds a line to the end of a meeting's notes.md, read afresh, so typing in the window that's
+    /// still waiting to be saved goes beside it rather than over it (MeetingEdits).
+    func addNote(_ rel: String, _ text: String) throws {
+        try update(rel, .notes) { OatcakeCore.addNote($0, text) }
+    }
+
     /// Rewrites a to-do in a meeting's todo.md ("" is the Meetings folder's own), read afresh, or
     /// takes it out when `body` is nil. False when it isn't in the file any more: nothing was written.
     public func editTodo(_ rel: String, line: Int, text: String, to body: String?) throws -> Bool {

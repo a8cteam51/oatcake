@@ -46,6 +46,13 @@ public enum PrepNotes {
         }
     }
 
+    /// Adds points after an event's prep as it's saved now (an app adding prep over MCP), and returns
+    /// all of it. Adding, not replacing: what you've written yourself stays.
+    static func add(_ event: String, _ notes: [String], to file: URL = Paths.prep, now: Date = Date()) throws -> [String] {
+        try save(event, load(event, from: file) + notes, to: file, now: now)
+        return load(event, from: file)
+    }
+
     private static func all(_ file: URL) -> [String: Entry] { tryJSON([String: Entry].self, file) ?? [:] }
 }
 

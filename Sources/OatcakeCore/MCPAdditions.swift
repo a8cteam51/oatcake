@@ -1,0 +1,89 @@
+import Foundation
+
+/**
+ * What an app may add over MCP while Settings › Storage lets it (Config.mcpWritesEnabled, which
+ * needs reading on too): to-dos ticked, unticked and added, a line at the end of a meeting's notes,
+ * and points added to an upcoming call's prep notes. Never the transcript, and nothing taken away.
+ *
+ * Each goes through the window's own saving. A meeting's file is read afresh and written back in one
+ * step (Meetings.update), so a change made meanwhile isn't written over, and typing in the window
+ * that's still waiting to be saved goes beside the file rather than over it (MeetingEdits). Prep goes
+ * through PrepNotes, as New recording's does.
+ */
+struct MCPAdditions {
+    /// The Meetings folder as it was approved, for checking a path names a meeting.
+    let library: MeetingMCP
+    let meetings: Meetings
+    let config: Config
+    /// Oatcake's data folder, where prep.json and the calendars' caches are.
+    let data: URL
+    let now: Date
+
+    private var prepFile: URL { data.appendingPathComponent(Paths.prep.lastPathComponent) }
+
+    func call(_ name: String, _ args: [String: Any]) -> Result<[String: Any], OatcakeError> {
+        let path = args["path"] as? String ?? ""
+        let noMeeting = OatcakeError("There’s no saved meeting at that path. browse_meetings gives each meeting’s path.")
+        do {
+            switch name {
+            case "tick_todo":
+                let text = args["text"] as? String ?? "", done = (args["done"] as? NSNumber)?.boolValue ?? false
+                guard path.isEmpty || library.isMeeting(path) else { return .failure(noMeeting) }
+                guard try meetings.markTodo(path, text: text, done: done) else {
+                    return .failure(OatcakeError("There’s no to-do “\(text)” in that list. list_todos gives each to-do’s path and text."))
+                }
+                return .success(["path": path, "text": text, "done": done])
+            case "add_todo":
+                guard let text = oneLine(args["text"]) else { return .failure(OatcakeError("Give the to-do as one line of text.")) }
+                guard path.isEmpty || library.isMeeting(path) else { return .failure(noMeeting) }
+                // As the window adds them: on your own list (the To-dos page) it's yours unless it names someone.
+                let todo = path.isEmpty ? typedTodo(text, owner: config.myName) : typedTodo(text)
+                try meetings.addTodo(path, todo)
+                return .success(["path": path, "todo": todo])
+            case "add_note":
+                guard let text = oneLine(args["text"]) else { return .failure(OatcakeError("Give the note as one line of text.")) }
+                guard !path.isEmpty, library.isMeeting(path) else { return .failure(noMeeting) }
+                try meetings.addNote(path, text)
+                return .success(["path": path, "note": text.trimmed])
+            case "list_upcoming_calls":
+                return .success(["calls": upcoming().map { call in
+                    ["event": call.id, "title": call.title, "start": call.start, "end": call.end, "prep": PrepNotes.load(call.id, from: prepFile)]
+                }])
+            case "add_prep_notes":
+                guard let call = upcoming().first(where: { $0.id == args["event"] as? String }) else {
+                    return .failure(OatcakeError("That isn’t one of the upcoming calls. list_upcoming_calls gives each call’s event."))
+                }
+                let points = prepLines(args["notes"] as? String ?? "")
+                guard !points.isEmpty else { return .failure(OatcakeError("Give at least one prep note.")) }
+                return .success(["event": call.id, "title": call.title, "prep": try PrepNotes.add(call.id, points, to: prepFile, now: now)])
+            default:
+                return .failure(OatcakeError("Invalid input or meeting unavailable."))
+            }
+        } catch let error as OatcakeError {
+            return .failure(error)
+        } catch {
+            return .failure(OatcakeError(error.localizedDescription))
+        }
+    }
+
+    /// A to-do or a note is one line: one with line breaks in it would become several, or a to-do
+    /// that isn't one.
+    private func oneLine(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmed, !text.isEmpty, !text.contains(where: \.isNewline) else { return nil }
+        return text
+    }
+
+    /**
+     * The calls prep can be added to: those Upcoming shows (through the end of tomorrow, without the
+     * ones you ignore) that haven't started yet, read from the calendars' caches. One that has
+     * started may be being recorded, and its prep has gone into the call already. This Mac's own
+     * calendars have no cache: the app reads them through EventKit, which this process isn't allowed.
+     */
+    private func upcoming() -> [CalendarEvent] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: data, includingPropertiesForKeys: nil)) ?? []
+        let feeds = files.filter { CalendarSource.isCacheFile($0.lastPathComponent) }.sorted { $0.path < $1.path }
+        let events = MergedCalendar(feeds.map { (UUID(), CalendarCache.load($0).events) }).events
+            .filter { !ignoredEvent($0.title, config.ignoredEvents) && !isIgnored($0, config.ignoredCalendarEvents) }
+        return upcomingCalls(events, at: now).filter { $0.startDate > now }
+    }
+}

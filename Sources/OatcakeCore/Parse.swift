@@ -186,6 +186,24 @@ public func addTodo(_ markdown: String, _ text: String) -> String {
     return "\(base.isEmpty ? "" : base + "\n")- [ ] \(text.trimmed)\n"
 }
 
+/**
+ * todo.md with the to-do `text` ticked (`done`) or unticked, for an app that knows a to-do only by
+ * its text (list_todos over MCP). Of several with that text, the first that isn't so already: asked
+ * twice, the second tick is a no-op rather than an untick. nil when no to-do has that text.
+ */
+func markTodo(_ markdown: String, text: String, done: Bool) -> String? {
+    let named = parseTodos(markdown).filter { $0.text == text }
+    guard !named.isEmpty else { return nil }
+    return named.first { $0.done != done }.map { toggleTodo(markdown, line: $0.line) } ?? markdown
+}
+
+/// notes.md with a new line at the end, as a note without a time: an app adding to the notes after
+/// the call wasn't there to give one.
+func addNote(_ markdown: String, _ text: String) -> String {
+    let base = markdown.replacingOccurrences(of: #"\s*$"#, with: "", options: .regularExpression)
+    return "\(base.isEmpty ? "" : base + "\n")- \(text.trimmed)\n"
+}
+
 /// A day said the way it is in a call ("tomorrow", "Friday", "next week", "end of the month"), worked
 /// out from the day of the meeting. A weekday is the next one, the meeting's own day included.
 private func relativeDue(_ due: String, from met: Date) -> Date? {
