@@ -237,6 +237,8 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     let clips = dir.appendingPathComponent("clips", isDirectory: true)
     try FileManager.default.createDirectory(at: clips, withIntermediateDirectories: true)
     let voiceprints = Voiceprints.load(file)
+    // You're among the voices only in a file's sound or on a microphone several people share.
+    let callVoiceprints = call.imported == true ? voiceprints : voiceprints.without(you: config.myName)
     let byLetter = Dictionary(letters.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
     let given = liveNameSuggestions(LiveNames.load(dir), turns: turns, letters: letters)
     // From the lines rather than the turns: when diarisation finds nothing, the call audio is all
@@ -245,7 +247,7 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     let speakers: [SpeakerInfo] = try systemLines.map(\.speaker).filter { seen.insert($0).inserted }.map { id in
         let own = turns.filter { letters[$0.speaker] == id }
         let embedding = byLetter[id].flatMap { prints[$0] }
-        let voice = embedding.flatMap { voiceprints.match($0) }
+        let voice = embedding.flatMap { callVoiceprints.match($0) }
         let quotes = try clipsFor(systemLines.filter { $0.speaker == id }, prefix: id, offset: meta.systemOffset, into: clips) { slice(system, $0, $1) }
         let seconds = own.isEmpty
             ? systemLines.filter { $0.speaker == id }.reduce(0) { $0 + $1.end - $1.start }

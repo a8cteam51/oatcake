@@ -128,6 +128,68 @@ import Testing
         #expect(files.transcript.hasPrefix("**[00:01] Me:** Morning.") && files.meta.participants == ["Me", "Jane Doe"])
     }
 
+    /// Your own voice merged into you from a microphone several people were on, or from a file, is
+    /// kept under your name, so Oatcake knows you next time; one merged into you from a call's audio
+    /// isn't, and with no name in Settings there's nothing to keep it by. Fingerprints are made up.
+    @Test func yourVoiceIsKeptFromATrackYouShare() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let prints = tmp.appendingPathComponent("voiceprints.json")
+        var config = Config.defaults()
+        config.myName = "Jane Doe"
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        config.keepAudio = true
+        func recording(_ id: String, _ speakers: [SpeakerInfo], imported: Bool? = nil) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let lines = speakers.enumerated().map { Line(speaker: $1.id, start: Double($0 * 10), end: Double($0 * 10 + 5), text: "Line \($0 + 1).") }
+            let analysis = Analysis(title: "Room", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z", lines: lines,
+                                    speakers: speakers, echoLinesRemoved: 0, me: Analysis.Me(seconds: 0, quotes: []), warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Room", folder: "", startedAt: Date(), state: .processed, imported: imported)
+        }
+        func voice(_ id: String, _ seconds: Double, _ embedding: [Float], microphone: Bool? = nil) -> SpeakerInfo {
+            SpeakerInfo(id: id, seconds: seconds, embedding: embedding, suggestion: nil, quotes: [], microphone: microphone)
+        }
+        func yours() -> [[Float]] { Voiceprints.load(prints).people["Jane Doe"]?.samples.map(\.embedding) ?? [] }
+
+        // A meeting in a room with a call: A on the call, C and D on the microphone, C being you.
+        let room = try recording("2026-11-10T14-00-00-000Z", [voice("A", 600, [1, 0, 0]), voice("C", 300, [0, 1, 0], microphone: true),
+                                                             voice("D", 200, [0, 0, 1], microphone: true)])
+        let path = try saveMeeting(config, room, decisions: ["A": .name("John Smith"), "C": .merge(into: me), "D": .name("Joe Bloggs")], folder: "", voiceprints: prints)
+        #expect(yours() == [[0, 1, 0]] && Set(Voiceprints.load(prints).people.keys) == ["Jane Doe", "John Smith", "Joe Bloggs"])
+        let files = try Meetings(root: config.meetingsRoot).read(path)
+        #expect(files.transcript.contains("**[00:10] Jane Doe:** Line 2.") && files.meta.participants == ["Jane Doe", "John Smith", "Joe Bloggs"])
+
+        // A voice from the call's audio merged into you is left alone.
+        let call = try recording("2026-11-11T14-00-00-000Z", [voice("A", 600, [0.6, 0.8, 0]), voice("B", 300, [1, 0, 0])])
+        try saveMeeting(config, call, decisions: ["A": .merge(into: me), "B": .name("John Smith")], folder: "", voiceprints: prints)
+        #expect(yours() == [[0, 1, 0]])
+
+        // A file's voice merged into you is yours, and so is one merged into a voice that was.
+        let file = try recording("2026-11-12T14-00-00-000Z", [voice("A", 100, [0, 0.8, 0.6]), voice("B", 40, [0, 0.6, 0.8])], imported: true)
+        try saveMeeting(config, file, decisions: ["A": .merge(into: "B"), "B": .merge(into: me)], folder: "", voiceprints: prints)
+        #expect(yours() == [[0, 1, 0], [0, 0.8, 0.6]])
+
+        // With no name of your own there's nothing to keep it under.
+        config.myName = " "
+        let nameless = try recording("2026-11-13T14-00-00-000Z", [voice("C", 300, [0, 1, 0], microphone: true)])
+        try saveMeeting(config, nameless, decisions: ["C": .merge(into: me)], folder: "", voiceprints: prints)
+        #expect(yours().count == 2 && Voiceprints.load(prints).people["Me"] == nil)
+    }
+
+    /// Next time, a voice that matches the fingerprint kept of you is you: Who's who starts with it
+    /// merged into you. Only a voice match, under your name as Settings has it.
+    @Test func recognisedAsYouByVoiceOnly() {
+        func voice(_ name: String, _ how: Suggestion.How) -> SpeakerInfo {
+            SpeakerInfo(id: "C", seconds: 60, embedding: nil, suggestion: Suggestion(name: name, how: how, detail: "", score: 0.9), quotes: [], microphone: true)
+        }
+        #expect(recognisedAsYou(voice("Jane Doe", .voice), myName: " jane doe "))
+        #expect(!recognisedAsYou(voice("Jane Doe", .transcript), myName: "Jane Doe") && !recognisedAsYou(voice("Jane Doe", .live), myName: "Jane Doe"))
+        #expect(!recognisedAsYou(voice("Jane Smith", .voice), myName: "Jane Doe") && !recognisedAsYou(voice("", .voice), myName: " "))
+        #expect(!recognisedAsYou(SpeakerInfo(id: "C", seconds: 60, embedding: nil, suggestion: nil, quotes: []), myName: "Jane Doe"))
+    }
+
     /// Two calls with the same title that started in the same minute are two meetings; saving one again reuses its own folder.
     @Test func sameMinuteCallsKeepTheirOwnFolders() async throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
