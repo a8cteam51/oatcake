@@ -82,6 +82,7 @@ final class RecordingController {
             // Set only when they change: one that's set to what it was already doesn't redraw anything.
             if state != status.state { state = status.state }
             if paused != (status.paused == true) { paused = status.paused == true }
+            if status.elapsed != oldValue.elapsed { elapsedSeenAt = Date() }
         }
     }
     /// Starting, recording, stopped or failed, as `status` last said.
@@ -127,8 +128,18 @@ final class RecordingController {
     private var callOffered = false
     private var callSeen = false
     private var callOverSince: Date?
-    /// Whether a calling app has the microphone right now, as of the last look.
+    /// Whether a calling app has the microphone right now, as of the last look, and which.
     private var callOnMic = false
+    private var callApps: [String] = []
+    /// Whether the calling app says you're muted, looked at twice a second while recording, and the
+    /// stretches it has said so for (kept in the recording as muted.json, for the analysis).
+    private let muteReader = MuteReader()
+    private var muteTracker = MuteTracker()
+    private var readingMute = false
+    private var mutedSavedAt = Date.distantPast
+    /// When the recorder's clock last moved on: it says the time once a second, and a look at the
+    /// calling app in between is timed from then.
+    private var elapsedSeenAt = Date()
     /// Keep recording was chosen: this recording doesn't stop by itself any more.
     private var keepsRecording = false
     /// The recording is being stopped or cancelled, so the recorder going is expected.
@@ -260,6 +271,7 @@ final class RecordingController {
         callSeen = false
         callOverSince = nil
         resetLiveState()
+        muteTracker = MuteTracker(spans: MuteLog.load(rec.dir))
         statusTimer?.invalidate()
         statusTimer = Timer.common(every: 0.5) { _ in
             Task { @MainActor in
@@ -267,6 +279,7 @@ final class RecordingController {
                 self.status = Recordings.status(live)
                 self.followPause()
                 self.trackSilence()
+                self.trackMute()
                 self.updateMenuBar()
             }
         }
@@ -327,6 +340,8 @@ final class RecordingController {
         if let liveQuestion { app.withdraw(liveQuestion) }
         liveQuestion = nil
         stopLiveTranscript()
+        // What the analysis needs to know about muting, whatever hadn't been written yet.
+        if let live { saveMuted(muteTracker.stop(), live, now: true) }
         live = nil
         statusTimer?.invalidate()
         statusTimer = nil
@@ -597,6 +612,47 @@ final class RecordingController {
         }
     }
 
+    // MARK: - Muted
+
+    /// Twice a second while recording a call: does the calling app say you're muted? Only with the
+    /// setting on and Accessibility access given; paused, or with no calling app on the microphone,
+    /// a muted stretch ends.
+    private func trackMute() {
+        guard let rec = live, config.skipMutedMic, !readingMute else { return }
+        guard status.state == .recording, !pausedOrPausing, callOnMic, let elapsed = status.elapsed else {
+            return saveMuted(muteTracker.stop(), rec)
+        }
+        let at = elapsed + min(1.5, Date().timeIntervalSince(elapsedSeenAt))
+        let apps = callApps
+        let reader = muteReader
+        readingMute = true
+        Task {
+            // Off the main thread: it walks the calling app's buttons.
+            let state = await Task.detached { reader.state(apps: apps) }.value
+            readingMute = false
+            guard live?.id == rec.id, !pausedOrPausing else { return }
+            saveMuted(muteTracker.observe(state, at: at), rec)
+        }
+    }
+
+    /// Writes muted.json when a stretch starts or ends, and every few seconds while one goes on, so a
+    /// crash loses little of it.
+    private func saveMuted(_ change: MuteTracker.Change, _ rec: Recording, now: Bool = false) {
+        guard change != .none || now, !muteTracker.spans.isEmpty else { return }
+        if change == .extended, !now, Date().timeIntervalSince(mutedSavedAt) < 5 { return }
+        try? MuteLog.save(muteTracker.spans, in: rec.dir)
+        mutedSavedAt = Date()
+        if change == .closed || change == .opened { liveShown = shownLiveLines() }
+    }
+
+    /// The live transcript as the screen shows it: without echoes, and without what your microphone
+    /// heard while you were muted.
+    private func shownLiveLines() -> [LiveTranscriptLine] {
+        let spans = config.skipMutedMic ? muteTracker.spans : []
+        let offset = status.micOffset ?? 0
+        return liveTranscript(liveLines).filter { $0.track != .mic || !saidWhileMuted($0.start + offset, $0.end + offset, spans) }
+    }
+
     // MARK: - Calls
 
     /// Every couple of seconds: is a calling app using the microphone? A call that starts while
@@ -612,6 +668,7 @@ final class RecordingController {
         let apps = await Task.detached { CallDetector.appsOnCall() }.value
         checkingCall = false
         callOnMic = !apps.isEmpty
+        callApps = apps
         let now = Date()
         guard !apps.isEmpty else {
             callSince = nil
@@ -729,7 +786,7 @@ final class RecordingController {
                     for change in event.names ?? [] {
                         if let i = self.liveLines.firstIndex(where: { $0.id == change.line }) { self.liveLines[i].speaker = change.name }
                     }
-                    if event.line != nil || event.names?.isEmpty == false { self.liveShown = liveTranscript(self.liveLines) }
+                    if event.line != nil || event.names?.isEmpty == false { self.liveShown = self.shownLiveLines() }
                     if let stage = event.stage { self.liveState = .at(stage) }
                     if let error = event.error { self.liveState = .stopped(error) }
                 }
@@ -770,7 +827,7 @@ final class RecordingController {
             // taken back stays until the helper has decided again.
             if let name, let i = liveLines.firstIndex(where: { $0.id == line.id }) {
                 liveLines[i].speaker = name
-                liveShown = liveTranscript(liveLines)
+                liveShown = shownLiveLines()
             }
         } catch {
             toast("Couldn’t keep that name: \(error.localizedDescription)", isError: true)

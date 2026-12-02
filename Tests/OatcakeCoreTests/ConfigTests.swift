@@ -181,6 +181,8 @@ import Testing
         changed.runInBackground = false
         changed.callNotice = false
         changed.autoStop = false
+        changed.skipMutedMic = false
+        changed.onlyMyVoice = false
         changed.liveTranscript = false
         changed.liveVoices = false
         changed.afterCall = .saveTranscript

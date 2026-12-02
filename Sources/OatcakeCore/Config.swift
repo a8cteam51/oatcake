@@ -221,6 +221,11 @@ public struct Config: Codable, Equatable, Sendable {
     public var callNotice: Bool
     /// Stop recording once the calling app has let go of the microphone and the call audio has gone quiet.
     public var autoStop: Bool
+    /// Leave out what the microphone hears while the calling app says you're muted. Needs
+    /// Accessibility access, to read the app's mute button; without it, nothing is left out.
+    public var skipMutedMic = true
+    /// Leave out mic lines in someone else's voice: people talking near you, not on the call.
+    public var onlyMyVoice = true
     /// Transcribe during the call, for the live transcript beside your notes.
     public var liveTranscript: Bool
     /// Name the voices in the live transcript: people Oatcake knows by voice, and anyone you name on a
@@ -355,6 +360,8 @@ public struct Config: Codable, Equatable, Sendable {
         mcpEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)) ?? false
         mcpApprovedRoot = try? c.decodeIfPresent(MCPServer.RootIdentity.self, forKey: .mcpApprovedRoot)
         gravatarPhotos = (try? c.decodeIfPresent(Bool.self, forKey: .gravatarPhotos)) ?? false
+        skipMutedMic = (try? c.decodeIfPresent(Bool.self, forKey: .skipMutedMic)) ?? base.skipMutedMic
+        onlyMyVoice = (try? c.decodeIfPresent(Bool.self, forKey: .onlyMyVoice)) ?? base.onlyMyVoice
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -389,10 +396,12 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(mcpEnabled, forKey: .mcpEnabled)
         try c.encodeIfPresent(mcpApprovedRoot, forKey: .mcpApprovedRoot)
         try c.encode(gravatarPhotos, forKey: .gravatarPhotos)
+        try c.encode(skipMutedMic, forKey: .skipMutedMic)
+        try c.encode(onlyMyVoice, forKey: .onlyMyVoice)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mcpEnabled, mcpApprovedRoot, recordingNotice, askQuestions, gravatarPhotos
+        case mcpEnabled, mcpApprovedRoot, recordingNotice, askQuestions, gravatarPhotos, skipMutedMic, onlyMyVoice
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes
     }
 

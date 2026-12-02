@@ -20,7 +20,7 @@ public enum CallDetector {
     ]
 
     /// The calling app a bundle ID belongs to, if it is one.
-    static func callingApp(_ bundleID: String) -> String? {
+    public static func callingApp(_ bundleID: String) -> String? {
         let id = bundleID.lowercased()
         return callingApps.first { app in
             guard id.hasPrefix(app.prefix) else { return false }

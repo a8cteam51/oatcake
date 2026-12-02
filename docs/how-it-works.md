@@ -11,7 +11,7 @@ flowchart TD
     subgraph process["2 · Process: speech models on this Mac's Neural Engine (FluidAudio)"]
         asr["Silero VAD finds speech,<br/>Parakeet (or Bark, or SenseVoice)<br/>turns it into text"]
         voices["pyannote finds speaker turns,<br/>WeSpeaker fingerprints each voice<br/>→ speakers A, B, C…"]
-        combine["Who said what<br/>call-audio text split by speaker turns;<br/>mic lines that echo the call dropped"]
+        combine["Who said what<br/>call-audio text split by speaker turns;<br/>mic lines that echo the call,<br/>said while muted, or in another voice dropped"]
         match["Voiceprint match against<br/>people you've confirmed before"]
         prints[("voiceprints.json")]
     end
@@ -388,7 +388,29 @@ window or a recording in progress with it. Recordings are analysed one at a time
 speech models and its whole call), the others waiting their turn; the helper stops when Oatcake
 quits, and the analysis starts again from the beginning next time. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
-dropped. Voices you named in the live transcript get those names (a voice takes the name given to
+dropped, and so is what your microphone heard that wasn't said to the call:
+
+- **While you were muted.** During the call Oatcake looks twice a second at the calling app's own
+  mute button (Zoom's Meeting menu item, Teams', Meet's or Slack's button), through macOS's
+  Accessibility API as a screen reader would, and keeps the stretches it said you were muted in the
+  recording as `muted.json`. A mic line mostly said in one is left out, of the live transcript as
+  well. A stretch ends at the last look that saw you muted, so what you say just after unmuting is
+  kept. Only labels that can be about nothing but your own microphone count ("Unmute audio",
+  "Turn on microphone"; a bare "Unmute" only with the toolbar's shortcut after it), so a
+  participant's Mute button in a host's list doesn't fool it. An app without one, or with
+  Accessibility access not given, says nothing, and nothing is left out for it. Chromium-based
+  apps and browsers (Chrome, Slack, Arc, Edge…) keep a page's buttons hidden from Accessibility
+  until something asks; Oatcake asks, as a screen reader would, and that stays on until the app
+  quits. A Meet tab that isn't the one showing can't be read. The code is
+  `Sources/Oatcake/MuteReader.swift` and `Sources/OatcakeCore/MicFilter.swift`.
+- **In someone else's voice.** The microphone track is split into voices too, the way the call
+  audio is. Yours is the one that says most of what's left (after the muted and echoed lines), as
+  it's your microphone; a line mostly in another voice, whose fingerprint doesn't sound like yours,
+  is left out, and Who's who says how many were. Anything less clear (a line two voices share, a
+  voice too short to fingerprint) stays. With people in the room on the call through your
+  microphone, turn off **Only your voice from the microphone**.
+
+Both are switches in Settings › General, on to start with. Voices you named in the live transcript get those names (a voice takes the name given to
 the lines it said most of); known voices are recognised from saved voiceprints; other names are
 suggested from the conversation by the summary model, quoting the words that gave it away (not when
 **After a call** is set to save the transcript only: see
