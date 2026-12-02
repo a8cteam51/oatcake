@@ -187,6 +187,8 @@ struct ReviewView: View {
     private var rechecking: Bool { rec.state == .saved }
     /// Made from a file: there's no microphone track, and your own voice is one of the voices.
     private var imported: Bool { rec.imported == true }
+    /// Several people were on the microphone and its voices were told apart: yours is one of them.
+    private func micSplit(_ analysis: Analysis) -> Bool { analysis.speakers.contains { $0.microphone == true } }
 
     var body: some View {
         Group {
@@ -389,17 +391,19 @@ struct ReviewView: View {
             }
 
             card {
+                // A file, or a microphone several people were on: you're one of the voices below, and
+                // this card has talking of its own only once one of them is merged into you.
+                let oneOfThem = imported || micSplit(analysis)
                 HStack(spacing: 10) {
                     Avatar(name: myName, size: 30, remember: false, color: colors[myName])
                     VStack(alignment: .leading, spacing: 1) {
-                        // A file has no microphone track: you're in it once one of its voices is merged into you.
-                        Text(imported ? myName : "\(myName) · your microphone").fontWeight(.semibold)
-                        Text(imported && yours.isEmpty ? "No voice yet" : "\(longDuration(meTalk)) talking").font(.callout).foregroundStyle(.secondary)
+                        Text(oneOfThem ? myName : "\(myName) · your microphone").fontWeight(.semibold)
+                        Text(oneOfThem && yours.isEmpty ? "No voice yet" : "\(longDuration(meTalk)) talking").font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 if let quotes = analysis.me?.quotes, !quotes.isEmpty { clips(quotes) }
-                Text(imported ? "Imported from a file, so your own voice is one of the voices below: name it like the others, or choose Merge With › \(myName) from its ⋯ menu."
-                     : "Labelled with your name from Settings.").font(.callout).foregroundStyle(.secondary)
+                Text(aboutYou(analysis))
+                    .font(.callout).foregroundStyle(.secondary)
                 // A voice merged into you has no card of its own to undo it from.
                 if !mine.isEmpty {
                     HStack(spacing: 4) {
@@ -408,9 +412,29 @@ struct ReviewView: View {
                     }
                     .font(.callout).foregroundStyle(.secondary)
                 }
+                // Until it's saved, while its tracks are there to analyse again.
+                if !imported && !rechecking {
+                    Toggle("Several people are on this microphone", isOn: Binding(get: { rec.severalOnMic == true },
+                                                                                set: { model.jobs.reanalyse(rec, severalOnMic: $0) }))
+                        .toggleStyle(.checkbox)
+                        .disabled(saving || saved)
+                        .help("Tell apart the voices your microphone heard: the call is transcribed again")
+                }
             }
             ForEach(visible, id: \.id) { s in voiceCard(analysis, s, visible: visible, colors: colors) }
         }
+    }
+
+    /// What your card says about where your voice is.
+    private func aboutYou(_ analysis: Analysis) -> String {
+        if imported {
+            return "Imported from a file, so your own voice is one of the voices below: name it like the others, or choose Merge With › \(myName) from its ⋯ menu."
+        }
+        if micSplit(analysis) {
+            return "Several people were on your microphone, so your voice is one of the voices below: choose Merge With › \(myName) from its ⋯ menu."
+        }
+        if rec.severalOnMic == true { return "Oatcake heard only one voice on your microphone, so it’s labelled with your name from Settings." }
+        return "Labelled with your name from Settings."
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -444,7 +468,7 @@ struct ReviewView: View {
                     } else {
                         if !v.mixed {
                             Menu("Merge With") {
-                                Button(imported ? myName : "\(myName) (your microphone)") { voices[s.id]?.into = me }
+                                Button(imported || micSplit(analysis) ? myName : "\(myName) (your microphone)") { voices[s.id]?.into = me }
                                 ForEach(targets, id: \.id) { o in
                                     Button(voices[o.id].map { $0.name.trimmed.isEmpty ? label(analysis, o.id) : $0.name.trimmed } ?? label(analysis, o.id)) {
                                         voices[s.id]?.into = o.id
