@@ -261,11 +261,17 @@ public final class Meetings: @unchecked Sendable {
     /// arriving as one is ticked, say).
     private static let changing = NSLock()
 
+    /// Makes one change under `changing`, and under a lock on the Meetings folder that the MCP
+    /// server, another process, takes for its changes too (holdingFolderLock).
+    private func changingFiles<T>(_ body: () throws -> T) throws -> T {
+        try Self.changing.withLock { try holdingFolderLock(root) { try body() } }
+    }
+
     /// Saves an edit made in the app. Only the meeting's Markdown files can be written.
     public func write(_ rel: String, _ file: MeetingFile, _ content: String) throws {
         let target = try resolveInside(root, rel).appendingPathComponent(file.rawValue)
         if content.isEmpty && !FileManager.default.exists(target) { return }
-        try Self.changing.withLock { try writeAtomic(target, content) }
+        try changingFiles { try writeAtomic(target, content) }
     }
 
     /// Saves typing from the app, but only over the file as it was when `loaded` was read from it. If
@@ -281,7 +287,7 @@ public final class Meetings: @unchecked Sendable {
     public func setAside(_ rel: String, _ file: MeetingFile, _ content: String) throws -> String {
         let dir = try resolveInside(root, rel)
         let base = (file.rawValue as NSString).deletingPathExtension
-        return try Self.changing.withLock {
+        return try changingFiles {
             var n = 1
             while FileManager.default.exists(dir.appendingPathComponent(asideName(base, n))) { n += 1 }
             try writeAtomic(dir.appendingPathComponent(asideName(base, n)), content)
@@ -297,7 +303,7 @@ public final class Meetings: @unchecked Sendable {
     func update(_ rel: String, _ file: MeetingFile, _ change: (String) throws -> String?) throws -> Bool {
         let dir = try resolveInside(root, rel)
         let target = dir.appendingPathComponent(file.rawValue)
-        return try Self.changing.withLock {
+        return try changingFiles {
             // A link out of the Meetings folder isn't read; what's written takes its place (writeAtomic).
             let now = fileInside(root, dir, file.rawValue).map(readText) ?? ""
             guard let changed = try change(now) else { return false }
@@ -334,12 +340,7 @@ public final class Meetings: @unchecked Sendable {
     /// Rewrites a to-do in a meeting's todo.md ("" is the Meetings folder's own), read afresh, or
     /// takes it out when `body` is nil. False when it isn't in the file any more: nothing was written.
     public func editTodo(_ rel: String, line: Int, text: String, to body: String?) throws -> Bool {
-        let dir = try resolveInside(root, rel)
-        let file = dir.appendingPathComponent(MeetingFile.todo.rawValue)
-        let now = fileInside(root, dir, MeetingFile.todo.rawValue).map(readText) ?? ""
-        guard let changed = OatcakeCore.editTodo(now, line: line, text: text, to: body) else { return false }
-        try writeAtomic(file, changed)
-        return true
+        try update(rel, .todo) { OatcakeCore.editTodo($0, line: line, text: text, to: body) }
     }
 
     /// A meeting's todo.md on its own ("" is the Meetings folder's own), without the rest of the

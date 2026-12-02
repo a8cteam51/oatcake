@@ -34,6 +34,31 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    /// New recording changes prep as it's saved now, not as the screen last showed it: a point an app
+    /// added over MCP meanwhile stays when the screen adds one, and when it removes one by its text.
+    @Test func changesKeepAPointAddedMeanwhile() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-prep-\(UUID().uuidString)/prep.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let call = "weekly@example.com@2026-12-03T10:00:00.000Z"
+        try PrepNotes.save(call, ["Pricing", "Who signs?"], to: file)
+        // The screen shows Pricing and Who signs?; an app adds Timeline.
+        #expect(try PrepNotes.add(call, ["Timeline"], to: file) == ["Pricing", "Who signs?", "Timeline"])
+        // Removed by its text from the file as it is now, so Timeline stays.
+        #expect(try PrepNotes.remove(call, "Who signs?", from: file) == ["Pricing", "Timeline"])
+        // Added on the screen after the app's point, which stays.
+        #expect(try PrepNotes.add(call, [" Budget ", ""], to: file) == ["Pricing", "Timeline", "Budget"])
+        #expect(PrepNotes.load(call, from: file) == ["Pricing", "Timeline", "Budget"])
+        // A point removed meanwhile (or never there) leaves the rest; of two the same, one goes.
+        #expect(try PrepNotes.remove(call, "Who signs?", from: file) == ["Pricing", "Timeline", "Budget"])
+        try PrepNotes.add(call, ["Pricing"], to: file)
+        #expect(try PrepNotes.remove(call, "Pricing", from: file) == ["Timeline", "Budget", "Pricing"])
+        // The last one gone, the call's prep is forgotten, and so is the file with nothing else in it.
+        for point in ["Timeline", "Budget", "Pricing"] { try PrepNotes.remove(call, point, from: file) }
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        // A recording that isn't from the calendar keeps its prep under "".
+        #expect(try PrepNotes.add(nil, ["Ask about the rota"], to: file) == ["Ask about the rota"] && PrepNotes.load(nil, from: file) == ["Ask about the rota"])
+    }
+
     /// Prep follows its call when the call moves within its day, and prep saved by an earlier version is still found.
     @Test func prepFollowsACallThatMoves() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-prep-\(UUID().uuidString)/prep.json")

@@ -18,8 +18,11 @@ struct NewRecordingView: View {
     @ViewState private var newName = ""
     @ViewState private var title = ""
     @ViewState private var summaryTemplate: String?
+    /// The prep as it was last saved, by this screen or by an app over MCP.
     @ViewState private var prep: [String] = []
     @ViewState private var prepDraft = ""
+    /// Watches Oatcake's data folder while the screen is open, for prep an app adds over MCP.
+    @ViewState private var prepWatcher: FolderWatcher?
     @ViewState private var error = ""
     @ViewState private var starting = false
     @ViewState private var devices: [InputDevice]?
@@ -90,6 +93,10 @@ struct NewRecordingView: View {
                 takeBriefFolder()
                 focus = .title
             }
+            // prep.json is in the data folder, which the Meetings folder's watch doesn't reach. The same
+            // kind of watch, for as long as the screen is open: prep an app adds shows without reopening it.
+            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent()) { reloadPrep() }
+            reloadPrep()
             await refreshDevices()
         }
         .task(id: candidateKey) { await loadPrevious() }
@@ -103,7 +110,10 @@ struct NewRecordingView: View {
         // A point typed but not entered is kept too. Not once the call is being recorded, from here
         // or from a reminder: its prep notes have gone into the call, and saving them again would
         // bring them back for the next time.
-        .onDisappear { if !starting && (event == nil || model.recording.live?.eventId != event?.id) { addPrep(prepDraft) } }
+        .onDisappear {
+            prepWatcher = nil
+            if !starting && (event == nil || model.recording.live?.eventId != event?.id) { addPrep(prepDraft) }
+        }
     }
 
     /**
@@ -393,12 +403,12 @@ struct NewRecordingView: View {
                 Spacer()
                 Text("Kept until the call, then carried into its notes").font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(Array(prep.enumerated()), id: \.offset) { index, p in
+            ForEach(Array(prep.enumerated()), id: \.offset) { _, p in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Chip(text: "Prep", style: .prep)
                     Text(p).textSelection(.enabled)
                     Spacer(minLength: 8)
-                    Button { setPrep(prep.enumerated().filter { $0.offset != index }.map(\.element)) } label: {
+                    Button { changePrep { try PrepNotes.remove(event?.id, p) } } label: {
                         // 24 points to click around a small ✕, which stays on the line's baseline.
                         Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
                             .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] }
@@ -421,16 +431,32 @@ struct NewRecordingView: View {
         }
     }
 
-    /// Prep notes are saved as they change, so they're still here when you come back to this call.
-    private func setPrep(_ notes: [String]) {
-        prep = notes
-        do { try PrepNotes.save(event?.id, notes) } catch { model.toast(error.localizedDescription, isError: true) }
+    /**
+     * Prep notes are saved as they change, so they're still here when you come back to this call. Each
+     * change is made to the prep as it's saved now, not as this screen last showed it (an app may
+     * have added to it over MCP), and the screen then shows what was saved. False when it couldn't be.
+     */
+    @discardableResult
+    private func changePrep(_ change: () throws -> [String]) -> Bool {
+        do {
+            prep = try change()
+            return true
+        } catch {
+            model.toast(error.localizedDescription, isError: true)
+            return false
+        }
     }
 
     private func addPrep(_ text: String) {
         let lines = prepLines(text)
-        prepDraft = ""
-        if !lines.isEmpty { setPrep(prep + lines) }
+        // Kept in the field if it couldn't be saved, rather than lost.
+        if lines.isEmpty || changePrep({ try PrepNotes.add(event?.id, lines) }) { prepDraft = "" }
+    }
+
+    /// The prep as it's saved now, when it isn't what's shown: an app has added to it.
+    private func reloadPrep() {
+        let saved = PrepNotes.load(event?.id)
+        if saved != prep { prep = saved }
     }
 
     private func start() {
@@ -448,7 +474,8 @@ struct NewRecordingView: View {
                     target = try model.library.meetings.createFolder(in: "", named: newName)
                 }
             }
-            let notes = prep + prepLines(prepDraft)
+            // As saved at this moment, with anything an app has added since the screen last looked.
+            let notes = PrepNotes.load(event?.id) + prepLines(prepDraft)
             let name = title.trimmed.isEmpty ? (folderName.isEmpty ? "Untitled meeting" : folderName) : title.trimmed
             try model.recording.startRecording(title: name, folder: target,
                                      options: .init(eventId: event?.id, prep: notes,
