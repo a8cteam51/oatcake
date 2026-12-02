@@ -624,6 +624,20 @@ Right-click one of your own list's to-dos to **Edit** it in place (Return saves,
 or **Delete** it. If you keep your tasks somewhere else, turn off
 [Collect to-dos](settings.md#general) in Settings › General.
 
+### Changes from other apps
+
+An app you've let add to your meetings over MCP
+([Settings › Storage](settings.md#other-apps-local-mcp-server)) changes the same files the window
+does: it ticks, unticks and adds to-dos in a meeting's `todo.md` or the Meetings folder's own, adds
+a line (without a time) at the end of a meeting's `notes.md`, and adds points to an upcoming call's
+prep notes. Each change is made to the file as it is at that moment, as the window's are. An open
+meeting and the To-dos page show it a moment later, as they show a change made in Finder. Anything
+you've typed in the same file that hasn't been saved yet stays as you typed it, and when it's
+saved it goes beside the file (`notes (your version).md`, say) rather than over the app's change.
+Prep an app adds while New recording is already open for that call isn't shown there, and doesn't
+go into a recording started from that screen; a change to the prep there writes over it. Open New
+recording again to see it.
+
 ### Organising meetings
 
 Organise meetings by dragging them onto folders, or with **Move To** in a meeting's menus, which

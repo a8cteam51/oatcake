@@ -283,6 +283,31 @@ If the Meetings folder is moved or replaced outside Oatcake, apps can't read it 
 approved again: check the folder in Storage and turn the switch off and on again, or choose the
 intended folder there.
 
+While reading is on, **Let other apps add to my meetings** lets the same apps add to them too. It's
+a switch of its own, off to start with, and turning reading off turns it off as well. An app can
+then tick a to-do off or untick it, add a to-do to a meeting or to your own list, add a line at
+the end of a meeting's notes, and add points to the prep notes of a call that hasn't started yet.
+It can't change a transcript, and it can't delete or replace anything. The app sees five more
+tools while it's on, and none of them while it's off: `tick_todo`, `add_todo`, `add_note`,
+`list_upcoming_calls` and `add_prep_notes`. The server checks both switches before every change,
+so turning this off stops apps adding at once; an app that was already running when you turned it
+on sees the new tools once it's restarted.
+
+What's said on a call reaches the app's model when it reads a meeting, so a sentence in a
+transcript could steer that model into writing to your notes or to-dos. Settings says so beside
+the switch. Turn it on for an app you'd trust with that, and check what it adds.
+
+Each change goes through the same saving as the window's: the file is read as it is at that
+moment and written back in one step, so a change never lands on top of one made meanwhile (see
+[Changes from other apps](how-it-works.md#changes-from-other-apps)). A to-do is found by its text,
+as `list_todos` gives it. One added to your own list is yours unless it names someone, as on the
+To-dos page, and with [Collect to-dos](#general) off none can be added or ticked. A line added to
+a meeting's notes has no time in the call. Upcoming calls are the ones Upcoming lists that haven't
+started yet (through the end of tomorrow, without those you ignore), read from what Oatcake last
+fetched from calendars connected by their private iCal address; calls on this Mac's own calendars
+aren't offered, and the calendar's addresses aren't read. An app is given each call's title,
+start, end and prep notes, not who's invited.
+
 ## Updates
 
 - **Check now**, and what's new in a release that's waiting, with **Install and relaunch…**, which asks first as the sidebar's **Update…** does (or the
