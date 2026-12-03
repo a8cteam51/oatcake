@@ -38,6 +38,17 @@ public func suggestedDecisions(_ analysis: Analysis) -> [String: Decision] {
     })
 }
 
+/**
+ * A voice Oatcake recognised as you, from the fingerprint it keeps of you once you've merged your
+ * own voice into you (see saveMeeting): Who's who starts with it merged into you. Only a voice
+ * match counts, as a name the model guessed is never yours (namesIn).
+ */
+public func recognisedAsYou(_ speaker: SpeakerInfo, myName: String) -> Bool {
+    let mine = myName.trimmed.lowercased()
+    guard !mine.isEmpty, let suggestion = speaker.suggestion, suggestion.how == .voice else { return false }
+    return suggestion.name.trimmed.lowercased() == mine
+}
+
 /// Whether these decisions leave out a voice that's in the meeting as it was saved without checking.
 /// Its to-dos go with it when the meeting is saved again; what the summary says of it can only go by
 /// writing the summary again, which is the app's to ask for.
@@ -86,9 +97,16 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
             return analysis.speakers.contains { $0.id == s.id } ? voiceLabel(analysis, s.id) : "Call audio"
         }
     }
-    /// Only a name typed or accepted in review is worth remembering: not "Voice 2", "Several people" or you.
+    /// Only a name typed or accepted in review is worth remembering: not "Voice 2" or "Several people".
+    /// Nor, as a rule, a voice merged into you: on a call that's the call audio, where you'd only be
+    /// heard coming back through the call app. A voice merged into you from a track you share with
+    /// others (the microphone with several people on it, or a file's sound) is your own, and is kept
+    /// under your name, so you're recognised next time. With no name in Settings, there's nothing to
+    /// keep it under.
     func rememberedName(_ id: String) -> String? {
         if case .name(let name)? = settled(id)?.decision, !name.trimmed.isEmpty { return name.trimmed }
+        let yours = analysis.speakers.first { $0.id == id }.map { $0.microphone == true || rec.imported == true } ?? false
+        if settled(id) == nil, yours, !config.myName.trimmed.isEmpty { return config.myName.trimmed }
         return nil
     }
 
@@ -146,6 +164,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         var recording: String
         var template: String?
         var calendarIDs: [UUID]?
+        var series: String?
         var length: Double?
     }
     // A call that was paused ran longer by the clock than was recorded: how long it is, under its
@@ -156,7 +175,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     try writeAtomic(out.appendingPathComponent("meeting.json"),
                     try encodeJSON(Meta(title: title, startedAt: analysis.startedAt, endedAt: analysis.endedAt,
                                         participants: participants, recording: rec.id, template: template, calendarIDs: rec.calendarIDs,
-                                        length: length)) + "\n")
+                                        series: rec.series, length: length)) + "\n")
 
     // Naming voices later: the summary and to-dos say the new names where they said the old ones.
     if existing != nil, let before = Recordings.savedInfo(rec.dir)?.names {

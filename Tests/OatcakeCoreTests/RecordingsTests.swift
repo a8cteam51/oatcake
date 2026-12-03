@@ -93,7 +93,8 @@ import Testing
     @Test func statesFromFiles() throws {
         let recordings = try folder()
         defer { try? FileManager.default.removeItem(at: recordings) }
-        let meta = try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:00:00Z", endedAt: "2026-11-10T14:30:00Z", micOffset: 0.2, systemOffset: 0.1))
+        // Its audio started a minute and 21 seconds after Record was pressed (macOS asked about the microphone).
+        let meta = try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:01:21Z", endedAt: "2026-11-10T14:30:00Z", micOffset: 0.2, systemOffset: 0))
         _ = try make("2026-11-10T14-00-00-000Z", in: recordings)
         _ = try make("2026-11-11T14-00-00-000Z", in: recordings, files: ["meta.json": meta])
         _ = try make("2026-11-12T14-00-00-000Z", in: recordings, files: ["meta.json": meta, "analysis.json": "{}"])
@@ -107,6 +108,8 @@ import Testing
         #expect(all.map(\.state) == [.saved, .processed, .recorded, .recording])
         #expect(all.first?.id == "2026-11-13T14-00-00-000Z" && all.first?.folder == "Team" && all.first?.attendees == ["Jane"])
         #expect(all.first?.endedAt == parseISO("2026-11-10T14:30:00Z") && all.last?.endedAt == nil)
+        // One that's over started when its audio did, as its meeting will say; one still recording, when Record was pressed.
+        #expect(all.first?.startedAt == parseISO("2026-11-10T14:01:21Z") && all.last?.startedAt == parseISO("2026-11-10T14:00:00.000Z"))
         #expect(Recordings.get("2026-11-11T14-00-00-000Z", recordings: recordings)?.state == .recorded)
         #expect(Recordings.get("2026-11-14T14-00-00-000Z", recordings: recordings) == nil)
         #expect(Recordings.list(recordings: recordings.appendingPathComponent("nowhere")).isEmpty)
@@ -119,6 +122,34 @@ import Testing
             .write(to: invited.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
         let read = Recordings.get("2026-11-15T14-00-00-000Z", recordings: recordings)
         #expect(read?.attendees == ["Jane Doe", "Joe Bloggs"] && read?.attendeeEmails == ["Jane Doe": "jane.doe@example.com"])
+    }
+
+    /// Several people on the microphone is said on the call (during it, or in Who's who) and read back
+    /// with the recording. Said in Who's who, the call is analysed again: it goes back to waiting to
+    /// be transcribed, with what it was given during the call kept.
+    @Test func severalPeopleOnTheMicrophone() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let meta = try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:00:00Z", endedAt: "2026-11-10T14:30:00Z", micOffset: 0, systemOffset: 0))
+        let id = "2026-11-10T14-00-00-000Z"
+        let dir = try make(id, in: recordings, files: ["meta.json": meta, "analysis.json": "{}", "last-step": "", "notes.json": "[]", "live-names.json": "[]"])
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("clips"), withIntermediateDirectories: true)
+        // Off unless it's said: call.json written before there was such a thing reads as off.
+        #expect(Recordings.get(id, recordings: recordings)?.severalOnMic == nil)
+
+        try Recordings.setSeveralOnMic(dir, true)
+        let on = try #require(Recordings.get(id, recordings: recordings))
+        #expect(on.severalOnMic == true && on.title == "Weekly sync" && on.folder == "Team" && on.attendees == ["Jane"] && on.state == .processed)
+        Recordings.clearAnalysis(dir)
+        #expect(Recordings.get(id, recordings: recordings)?.state == .recorded && Recordings.waiting(except: [], recordings: recordings).map(\.id) == [id])
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        #expect(left == ["call.json", "live-names.json", "meta.json", "notes.json"])
+
+        // Taken back, it's left out of call.json, as for a call that never had it.
+        try Recordings.setSeveralOnMic(dir, false)
+        #expect(Recordings.get(id, recordings: recordings)?.severalOnMic == nil && !readText(dir.appendingPathComponent("call.json")).contains("severalOnMic"))
+        // A recording whose call.json can't be read isn't changed.
+        #expect(throws: (any Error).self) { try Recordings.setSeveralOnMic(recordings.appendingPathComponent("nowhere"), true) }
     }
 
     /// Notes are kept by the recording's ID, which is only ever its start time: nothing else names a folder.
@@ -163,16 +194,17 @@ import Testing
         Recordings.finishInterrupted(rec)
         #expect(readText(dir.appendingPathComponent("meta.json")) == "{}")
 
-        // Its last status said where each track starts: the tracks line up, and nothing is a guess.
+        // Its last status said where each track starts, and when the first did: the tracks line up,
+        // nothing is a guess, and the recording starts with its audio.
         let id2 = "2026-11-10T15-00-00-000Z"
         let dir2 = try make(id2, in: recordings, files: [
-            "status.json": try encodeJSON(RecorderStatus(state: .recording, elapsed: 1500, micOffset: 1200.5, systemOffset: 0.2)),
+            "status.json": try encodeJSON(RecorderStatus(state: .recording, elapsed: 1500, micOffset: 1200.5, systemOffset: 0, startedAt: "2026-11-10T15:01:21Z")),
         ])
         try Data(count: 3200).write(to: dir2.appendingPathComponent("mic.pcm"))
         try Data(count: 3200).write(to: dir2.appendingPathComponent("system.pcm"))
         Recordings.finishInterrupted(try #require(Recordings.get(id2, recordings: recordings)))
         let known = try readJSON(RecorderMeta.self, dir2.appendingPathComponent("meta.json"))
-        #expect(known.micOffset == 1200.5 && known.systemOffset == 0.2 && known.interrupted == nil)
+        #expect(known.micOffset == 1200.5 && known.systemOffset == 0 && known.interrupted == nil && known.startedAt == "2026-11-10T15:01:21Z")
     }
 
     /// Pause and Resume are asked for through the recording's folder, and where the recorder says it
@@ -235,5 +267,30 @@ import Testing
         #expect(Recordings.waiting(except: ["2026-11-13T14-00-00-000Z"], recordings: recordings).count == 2)
         // The longer track's length: three seconds.
         #expect(Recordings.audioSeconds(waiting[0]) == 3 && Recordings.audioSeconds(waiting[1]) == 0)
+    }
+
+    /// The line asking you to let everyone know is there from the start of each recording until the
+    /// notice is copied or the line dismissed. That's kept in the recording, so it stays answered when
+    /// the recording is picked up again after a relaunch, and the recording is still being recorded.
+    @Test func recordingNoticePrompt() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let id = "2026-11-10T14-00-00-000Z"
+        let dir = try make(id, in: recordings)
+        let other = try make("2026-11-10T15-00-00-000Z", in: recordings)
+        #expect(!RecordingNoticePrompt.answered(dir))
+        #expect(RecordingNoticePrompt.shows(answered: false, state: .starting, failed: false))
+        #expect(RecordingNoticePrompt.shows(answered: false, state: .recording, failed: false))
+        // Nothing is being recorded: the recorder couldn't start, or has stopped.
+        #expect(!RecordingNoticePrompt.shows(answered: false, state: .starting, failed: true))
+        #expect(!RecordingNoticePrompt.shows(answered: false, state: .error, failed: false))
+        #expect(!RecordingNoticePrompt.shows(answered: false, state: .stopped, failed: false))
+
+        try RecordingNoticePrompt.answer(dir)
+        #expect(RecordingNoticePrompt.answered(dir) && !RecordingNoticePrompt.answered(other))
+        #expect(!RecordingNoticePrompt.shows(answered: true, state: .recording, failed: false))
+        try RecordingNoticePrompt.answer(dir)
+        #expect(RecordingNoticePrompt.answered(dir))
+        #expect(Recordings.get(id, recordings: recordings)?.state == .recording)
     }
 }

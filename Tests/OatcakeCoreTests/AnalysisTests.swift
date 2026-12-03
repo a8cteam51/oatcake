@@ -227,6 +227,48 @@ import Testing
         #expect(try JSONDecoder().decode(LiveEvent.self, from: Data(#"{"error":"The speech models couldn’t be loaded"}"#.utf8)).error != nil)
     }
 
+    /// With several people on the microphone, its voices take the letters after the call's, and its
+    /// lines are split between them as the call's are.
+    @Test func microphoneVoicesFollowTheCalls() {
+        let call = [Turn(start: 0, end: 5, speaker: "S1"), Turn(start: 5, end: 9, speaker: "S2")]
+        let mic = [Turn(start: 10, end: 14, speaker: "S2"), Turn(start: 14, end: 20, speaker: "S1")]
+        let letters = speakerLetters(call)
+        let micLetters = speakerLetters(mic, from: letters.count)
+        #expect(letters == ["S1": "A", "S2": "B"] && micLetters == ["S2": "C", "S1": "D"])
+        let words = [Word(text: "Shall", start: 10, end: 10.4), Word(text: "we?", start: 10.4, end: 11), Word(text: "Yes.", start: 15, end: 15.5)]
+        let lines = splitBySpeaker(Utterance(start: 10, end: 15.5, text: "Shall we? Yes.", words: words), turns: mic, letters: micLetters)
+        #expect(lines.map(\.speaker) == ["C", "D"] && lines.map(\.text) == ["Shall we?", "Yes."])
+    }
+
+    /// A voice on the microphone that sounds like one of the call's, with no more talking than it, is
+    /// the call coming out of the speakers, and goes; the people in the room stay. Made-up
+    /// fingerprints: the score is the cosine between them.
+    @Test func echoVoicesGo() {
+        let unit = { (degrees: Double) -> [Float] in [Float(cos(degrees * .pi / 180)), Float(sin(degrees * .pi / 180))] }
+        let call = ["A": unit(0), "B": unit(90)]
+        // C is A's echo (0.94), D B's (cos 40° = 0.77), E someone in the room (0.26 at best: cos 75°).
+        let mic = ["C": unit(20), "D": unit(130), "E": unit(-75)]
+        let seconds = ["A": 300.0, "B": 120, "C": 40, "D": 12, "E": 200]
+        #expect(echoVoices(mic, call: call, seconds: seconds) == ["C", "D"])
+        // Just short of the bar a voice match needs stays.
+        #expect(echoVoices(["C": unit(54)], call: ["A": unit(0)], seconds: seconds).isEmpty)
+        #expect(echoVoices(["C": unit(52)], call: ["A": unit(0)], seconds: seconds) == ["C"])
+        // No call audio: nothing on the microphone is an echo of it.
+        #expect(echoVoices(mic, call: [:], seconds: seconds).isEmpty)
+        // Someone in the room also heard a little on the call side talks more on the microphone than
+        // there: they stay. Against a call voice split in two, the two together count.
+        #expect(echoVoices(["E": unit(10)], call: ["A": unit(0)], seconds: ["A": 24, "E": 81]).isEmpty)
+        #expect(echoVoices(["E": unit(10)], call: ["A": unit(0), "B": unit(20)], seconds: ["A": 50, "B": 40, "E": 81]) == ["E"])
+    }
+
+    /// An analysis.json written before the microphone could be split reads with every voice the call's.
+    @Test func voicesFromBeforeTheMicrophoneWasSplit() throws {
+        let older = #"{"id":"A","seconds":40,"quotes":[]}"#
+        #expect(try JSONDecoder().decode(SpeakerInfo.self, from: Data(older.utf8)).microphone == nil)
+        let mic = SpeakerInfo(id: "C", seconds: 40, embedding: [1, 0], suggestion: nil, quotes: [], microphone: true)
+        #expect(try JSONDecoder().decode(SpeakerInfo.self, from: Data(try encodeJSON(mic).utf8)) == mic)
+    }
+
     /// A call with more voices than letters doesn't give two of them the same one.
     @Test func lettersPastZ() {
         #expect([0, 1, 25, 26, 27, 51, 52, 701, 702].map(speakerLetter) == ["A", "B", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"])

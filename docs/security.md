@@ -122,6 +122,15 @@
   fingerprint for. It's kept there and nowhere else: not in a meeting's files, not in anything
   given to the language model, and not where the MCP server reads. The People page shows it, and
   **Remove Email** takes it away.
+- A fingerprint of your own voice is kept only once you've picked out your voice in Who's who for a
+  meeting with [several people on the microphone](how-it-works.md#several-people-on-the-microphone)
+  or a file you imported (**Merge With** and your name): that voice's fingerprint goes into
+  `voiceprints.json` under your name from Settings, one a meeting and the 10 newest, as for anyone
+  else. Nothing of you is kept from an ordinary call, where your microphone is taken to be you, and
+  nothing when Settings has no name for you. From then on the voice that matches it starts merged
+  into you in Who's who. It's matched against the microphone's voices and a file's, never against
+  a call's own audio or in the live transcript. It's on the People page under your name, where
+  **Forget Voice…** deletes it.
 - Files Oatcake rewrites (meeting Markdown, config, voiceprints, calendar, the calendar address,
   photos from Gravatar)
   are written to a new temporary file and renamed into place, never through an existing file or

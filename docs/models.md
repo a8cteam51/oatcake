@@ -169,6 +169,28 @@ at most 0.34 against anyone else; a match needs 0.6 and a lead of 0.1 over the n
 Expect to merge a split voice now and then, and to mark a voice "mixed" when two people sound
 alike.
 
+From one microphone on the table rather than everyone's headsets (what
+[several people on the microphone](how-it-works.md#several-people-on-the-microphone) is for), on
+three AMI meetings of four people each (ES2004a, IS1009a and ES2004c), the right four voices were
+found every time, and 94–97% of the speech went to the right voice against 96–98% from the
+headsets (counted over the time when one person speaks and has a line, so not comparable with the
+76–78% above). Transcription suffers: more words were missed or wrong in every meeting, and the
+quietest people lost the most.
+
+| Word error rate | Headsets | Table microphone |
+|---|---|---|
+| ES2004a | 22.4% | 37.3% |
+| IS1009a | 25.4% | 30.9% |
+| ES2004c | 20.1% | 23.5% |
+
+Fingerprints kept from the table microphone matched the same person in another meeting's at
+0.85–0.94 (anyone else 0.47 at most), and ones kept from headsets matched them at 0.74–0.84, so
+people Oatcake knows from calls are recognised in a room, and so are you once it has your voice.
+With two of ES2004a's people on a call (their own headsets as the call audio) and the table
+microphone hearing all four, the two in the room were the microphone's only voices: the voices
+that echoed the call scored 0.78–0.90 against the call voices they echoed, and the people in the
+room 0.29 at most, except for one of them who was also faintly on the call side's headsets.
+
 The live transcript names voices one line at a time, by the same rule. Replaying ES2004c (39
 minutes) as a call, with voiceprints from ES2004a, 91% of the speaking time was named right and 1%
 wrong (a line two people shared). With nobody known and one line of 4 s or more named by hand for
