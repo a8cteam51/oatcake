@@ -139,6 +139,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A To-dos page gathering every meeting's, by due date, folder or owner, with your own list
   besides, whose to-dos can be edited or deleted there. ⌘Z undoes a tick.
   [To-dos](how-it-works.md#to-dos)
+- Your own to-dos added to a list in the Reminders app as each call is saved, with their due
+  dates and the meeting's name. Off to start with, and one way: a tick in Reminders stays there.
+  [General](settings.md#general)
 - To-dos can be turned off altogether. [General](settings.md#general)
 - Qwen3.6 35B-A3B or Qwen3.5 4B, by this Mac's memory (or Google's Gemma 4 26B-A4B or 12B
   instead; Qwen3 8B and 4B are still there for those who chose them), downloaded and run by
