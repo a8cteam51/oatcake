@@ -440,9 +440,9 @@ private enum NoteFocus: Hashable {
 }
 
 /// The column a line's time is in, and the gap before its words: the same for the points and for the
-/// field, so their times and their words line up.
-private func timeColumn(_ textScale: Double) -> CGFloat { 58 * TextScale.clamped(textScale) }
-private let timeGap: CGFloat = 10
+/// field, so their times and their words line up. Record a call's field has "Prep" there.
+func timeColumn(_ textScale: Double) -> CGFloat { 58 * TextScale.clamped(textScale) }
+let timeGap: CGFloat = 10
 
 /**
  * Typing the call's notes, which the points and the field share. The notes are one list, kept by the
@@ -623,10 +623,31 @@ private struct LiveBar: View {
     @Binding var notesInset: CGFloat
 
     var body: some View {
-        HStack(spacing: 16) {
-            LiveMeters()
+        CallStrip(mic: .recording) {
             LiveEntry(rec: rec, focus: focus, notesInset: $notesInset)
-            LiveMicPicker()
+        }
+    }
+}
+
+/**
+ * The strip across the bottom of the call screen, and of Record a call before it: the levels, a field
+ * in a glass capsule, and the microphone. One view for both, so nothing in it moves when recording
+ * starts. Before the call the levels are unlit (the microphone isn't opened) and the microphone named
+ * is the one that will record (MicSource).
+ */
+struct CallStrip<Field: View>: View {
+    let mic: MicSource
+    /// Only the microphone's symbol and the menu's arrow, where Record a call is one narrow column.
+    var compactMic = false
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        // Before the call, read in the order they go: the levels, the field, then the microphone. (The
+        // call screen's are left in the order VoiceOver finds them.)
+        HStack(spacing: 16) {
+            LiveMeters(lit: mic.isRecording).accessibilitySortPriority(mic.isRecording ? 0 : 3)
+            field.accessibilitySortPriority(mic.isRecording ? 0 : 2)
+            LiveMicPicker(source: mic, compact: compactMic).accessibilitySortPriority(mic.isRecording ? 0 : 1)
         }
         .padding(.leading, 24)
         .padding(.trailing, 20)
@@ -637,20 +658,40 @@ private struct LiveBar: View {
     }
 }
 
-/// The levels: drawn again with each status from the recorder.
-private struct LiveMeters: View {
-    @Environment(AppModel.self) private var model
+/// The field in the strip, in its glass capsule: what goes in the time's column (the time a point
+/// will have; "Prep" before the call), then the words.
+struct StripField<Slot: View, Words: View>: View {
+    @AppStorage(TextScale.key) private var textScale = 1.0
+    @ViewBuilder var slot: Slot
+    @ViewBuilder var words: Words
 
     var body: some View {
-        let status = model.recording.status
+        HStack(alignment: .firstTextBaseline, spacing: timeGap) {
+            slot.frame(width: timeColumn(textScale), alignment: .leading)
+            words
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .floatingGlass(in: Capsule())
+    }
+}
+
+/// The levels: drawn again with each status from the recorder. Unlit before the call (`lit` false),
+/// with the same room, so they don't move when it starts.
+private struct LiveMeters: View {
+    @Environment(AppModel.self) private var model
+    var lit = true
+
+    var body: some View {
+        let status = lit ? model.recording.status : RecorderStatus(state: .starting)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Meter(label: "You", level: status.micLevel)
-                SilenceMark(since: model.recording.micQuietSince, help: "Your microphone has been silent")
+                SilenceMark(since: lit ? model.recording.micQuietSince : nil, help: "Your microphone has been silent")
             }
             HStack(spacing: 4) {
                 Meter(label: "Call", level: status.systemLevel)
-                SilenceMark(since: model.recording.callQuietSince, help: "No call audio")
+                SilenceMark(since: lit ? model.recording.callQuietSince : nil, help: "No call audio")
             }
         }
         .fixedSize()
@@ -692,29 +733,25 @@ private struct LiveEntry: View {
     let rec: Recording
     var focus: FocusState<NoteFocus?>.Binding
     @Binding var notesInset: CGFloat
-    @AppStorage(TextScale.key) private var textScale = 1.0
 
     var body: some View {
         let editing = NoteEditing(recording: model.recording, id: rec.id, focus: focus)
         let line = editing.lines.last
-        HStack(alignment: .firstTextBaseline, spacing: timeGap) {
+        StripField {
             Group {
                 // The call's clock, ticking (only its chip is drawn again for it), until typing starts;
                 // then the time the point is stamped with.
                 if let at = line?.at { Chip(text: clock(at), style: .pending) } else { PendingChip() }
             }
-            .frame(width: timeColumn(textScale), alignment: .leading)
             // The points start where this does, so their times and words line up with the field's.
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(liveSpace)).minX } action: { notesInset = $0 }
+        } words: {
             if let line {
                 NoteField(line: line, placeholder: "Type a point, then Return", editing: editing)
             } else {
                 Spacer()
             }
         }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, minHeight: 40)
-        .floatingGlass(in: Capsule())
     }
 }
 
@@ -731,14 +768,45 @@ private struct LiveEntry: View {
     return ("Recording from \(device.name).", .secondary, false)
 }
 
+/**
+ * Which microphone the strip's picker, and the line about it above the strip, describe: on the call
+ * screen, the one the recorder is using; before the call (Record a call), the one that will record,
+ * from the microphones there are, which that screen keeps (nil until they've been looked for).
+ */
+enum MicSource {
+    case recording
+    case upcoming(Binding<[InputDevice]?>)
+
+    var isRecording: Bool { if case .recording = self { true } else { false } }
+
+    /// The microphones to choose from, when they're kept by the screen.
+    var upcoming: Binding<[InputDevice]?>? { if case .upcoming(let devices) = self { devices } else { nil } }
+
+    /// The microphone to name, what to say of it, in what colour, and whether that's a warning.
+    @MainActor func status(_ model: AppModel) -> (name: String, text: String, color: Color, warn: Bool) {
+        guard let devices = upcoming else {
+            let mic = micStatus(model)
+            return (model.recording.status.micDevice?.name ?? model.config.mic?.name ?? "Same as Mac", mic.text, mic.color, mic.warn)
+        }
+        let mic = upcomingMic(model.config.mic, devices.wrappedValue)
+        return (mic.name, mic.text, mic.color, mic.warn)
+    }
+}
+
 /// The microphone, at the end of the strip, with the others to choose from: drawn again with each
-/// status from the recorder, as it names the one in use.
-private struct LiveMicPicker: View {
+/// status from the recorder, as it names the one in use. Before the call it names the one that will
+/// record, while "Same as Mac" stays ticked in its menu when that's the choice, and "Several people"
+/// is Record a call's own switch rather than in the menu.
+struct LiveMicPicker: View {
     @Environment(AppModel.self) private var model
+    var source = MicSource.recording
+    /// Its symbol and the menu's arrow only.
+    var compact = false
     @ViewState private var devices: [InputDevice] = []
 
     var body: some View {
-        let mic = micStatus(model)
+        let mic = source.status(model)
+        let devices = source.upcoming.map { $0.wrappedValue ?? [] } ?? devices
         return Menu {
             Section("Microphone") {
                 ForEach(micChoices(model.config.mic, devices), id: \.value) { choice in
@@ -749,35 +817,69 @@ private struct LiveMicPicker: View {
                     }
                 }
             }
-            Divider()
-            // For when someone walks in, or the box wasn't ticked on Record a call.
-            Toggle("Several People Are on This Microphone", isOn: Binding(get: { model.recording.live?.severalOnMic == true },
-                                                                      set: { model.recording.setSeveralOnMic($0) }))
+            if source.isRecording {
+                Divider()
+                // For when someone walks in, or the switch wasn't turned on on Record a call.
+                Toggle("Several People Are on This Microphone", isOn: Binding(get: { model.recording.live?.severalOnMic == true },
+                                                                          set: { model.recording.setSeveralOnMic($0) }))
+            }
             Divider()
             Text("Call audio is everything your Mac plays. It’s always recorded, so Oatcake can tell the voices apart.")
         } label: {
-            Label(model.recording.status.micDevice?.name ?? model.config.mic?.name ?? "Same as Mac", systemImage: mic.warn ? "exclamationmark.triangle" : "mic")
+            let label = Label(mic.name, systemImage: mic.warn ? "exclamationmark.triangle" : "mic")
+            if compact { label.labelStyle(.iconOnly) } else { label }
         }
         .fixedSize()
         .help(mic.text)
         // Looked for again as the pointer reaches the menu, so a microphone plugged in since is there:
         // a menu keeps its clicks to itself, so a tap gesture on it can't be relied on to run.
-        .onHover { inside in if inside { Task { devices = (try? await Recordings.listInputs()) ?? devices } } }
-        .task { devices = (try? await Recordings.listInputs()) ?? [] }
+        .onHover { inside in if inside { Task { await lookForMicrophones(keeping: true) } } }
+        .task { await lookForMicrophones(keeping: false) }
+    }
+
+    /// The microphones there are now; if they can't be listed, the ones there were (`keeping`) or none.
+    private func lookForMicrophones(keeping: Bool) async {
+        let found = try? await Recordings.listInputs()
+        if let upcoming = source.upcoming {
+            upcoming.wrappedValue = found ?? (keeping ? upcoming.wrappedValue : nil) ?? []
+        } else {
+            devices = found ?? (keeping ? devices : [])
+        }
     }
 }
 
 /// What's wrong with the microphone, when something is: a line above the strip, as the menu at its end
-/// only names the one in use. Drawn again with each status from the recorder.
-private struct LiveMicWarning: View {
+/// only names the one in use. Drawn again with each status from the recorder. Before the call
+/// (Record a call) it's a band across the screen, its words at the end over the picker.
+struct LiveMicWarning: View {
     @Environment(AppModel.self) private var model
-    let inset: CGFloat
+    var inset: CGFloat = 0
+    var source = MicSource.recording
+    @AppStorage(TextScale.key) private var textScale = 1.0
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let mic = micStatus(model)
-        if mic.warn {
+        let mic = source.status(model)
+        if mic.warn && source.isRecording {
             Label(mic.text, systemImage: "mic").font(.callout).foregroundStyle(mic.color).lineLimit(2)
                 .padding(.leading, inset).padding(.trailing, 24).padding(.bottom, 12)
+        } else if mic.warn {
+            // A microphone that isn't connected is a warning, in amber words. None at all is a failure:
+            // its words are in the primary colour, as a band's are, since red ones would be too faint on its tint.
+            let tone: NoticeTone = mic.color == .red ? .failure : .warning
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: tone.symbol()).foregroundStyle(tone.symbolColor).accessibilityHidden(true)
+                Text(mic.text).foregroundStyle(tone == .warning ? AnyShapeStyle(Color.amber) : AnyShapeStyle(.primary))
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 13 * TextScale.clamped(textScale)))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 20)
+            .background { tone.fill }
+            .overlay(alignment: .top) { tone.edge(contrast).frame(height: 1) }
+            .accessibilityElement(children: .combine)
         }
     }
 }

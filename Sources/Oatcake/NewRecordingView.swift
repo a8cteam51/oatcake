@@ -569,6 +569,19 @@ func micHint(_ mic: MicChoice?, _ devices: [InputDevice]) -> (text: String, colo
     return ("Records from \(mic?.name ?? current.name).", .secondary)
 }
 
+/**
+ * Before the call: the microphone that will record (the one chosen, or the Mac's own when "Same as
+ * Mac" is chosen or the one chosen isn't connected), what to say of it (micHint), in what colour, and
+ * whether that's a warning: the one chosen isn't connected, or there's none. Nothing is said until
+ * the microphones have been looked for.
+ */
+func upcomingMic(_ mic: MicChoice?, _ devices: [InputDevice]?) -> (name: String, text: String, color: Color, warn: Bool) {
+    guard let devices else { return (mic?.name ?? "Same as Mac", "", .secondary, false) }
+    let hint = micHint(mic, devices)
+    let using = devices.first { $0.uid == mic?.uid } ?? devices.first(where: \.isDefault) ?? devices.first
+    return (using?.name ?? mic?.name ?? "Same as Mac", hint.text, hint.color, using == nil || (mic != nil && using?.uid != mic?.uid))
+}
+
 func chooseMic(_ value: String, _ devices: [InputDevice], current: MicChoice?) -> MicChoice? {
     if value == sameAsMac { return nil }
     return devices.first { $0.uid == value }.map { MicChoice(uid: $0.uid, name: $0.name) } ?? current
