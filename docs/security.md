@@ -6,7 +6,8 @@
   a meeting elsewhere inside it works as that meeting. A meeting's own file (its summary, notes,
   to-dos, transcript, draft, chapters or `meeting.json`) that's a link out of the folder counts as not there:
   it isn't read, shown, searched or listed, and saving replaces the link rather than writing through
-  it. The MCP server follows no links at all. The Meetings folder itself is only changed through
+  it. The MCP server follows no links when it reads, and adds to a meeting only at a path it can
+  reach without one, saving as the window does. The Meetings folder itself is only changed through
   the folder picker. The app itself never records: the recorder app captures audio on its own.
 - Summaries and answers are drawn as Markdown with any HTML shown as text. Links in Ask's answers
   and in a brief to anything but a meeting are shown as text, not made clickable. A web link in a
@@ -58,6 +59,17 @@
   Ask's first step are held to a fixed shape, a chapter's time is kept only as the time of a line
   in the transcript, a time on a point in a summary is kept only if a line of the transcript
   starts at it (and dropped otherwise, never moved), and links are handled as above.
+- Letting other apps add to your meetings over MCP is a switch of its own, off to start with,
+  and only on while they may read them too. What's said on a call reaches the app's model when it
+  reads a meeting, so a sentence in a transcript could steer that model into writing to your notes
+  or to-dos, and Settings says so beside the switch. What it can do is kept small: tick, untick or
+  add a to-do, add a line at the end of a meeting's notes, and add points to the prep notes of a
+  call that hasn't started or been recorded yet. It can't change a transcript, delete or replace
+  anything, or write anywhere but a saved meeting in the approved Meetings folder, the folder's own to-do list and the
+  prep notes in Oatcake's data folder. The settings are read before every change, and the tools
+  aren't even listed to an app while the switch is off. For upcoming calls it reads the events
+  Oatcake last fetched, never the calendar's addresses, and gives an app each call's title and
+  times, not who's invited.
 - Your notes are copied into a summary by Oatcake itself, under **Your notes**, never by the
   model, which isn't shown that section when it changes a summary and can't write one under that
   heading. The section is left out of whatever takes a summary to other people (Copy Summary,

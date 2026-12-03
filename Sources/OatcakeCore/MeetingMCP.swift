@@ -106,6 +106,14 @@ final class MeetingMCP: Sendable {
         }
     }
 
+    /// Whether `path` names a saved meeting, by the same rules as `read_meeting`: inside the folder,
+    /// nothing hidden, nothing past a meeting, nothing through a link.
+    func isMeeting(_ path: String) -> Bool {
+        atMeeting(fd, Array(path.utf8.split(separator: 47, omittingEmptySubsequences: false))[...]) { dir in
+            file(dir, "meeting.json") != nil ? true : nil
+        } ?? false
+    }
+
     private func atMeeting<T>(_ dir: Int32, _ path: ArraySlice<Substring.UTF8View>, _ body: (Int32) -> T?) -> T? {
         guard let part = path.first else { return body(dir) }
         guard !part.isEmpty, part.first != 46, path.count <= 128, !part.contains(0), !part.contains(47) else { return nil }

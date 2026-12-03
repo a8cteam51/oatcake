@@ -228,8 +228,11 @@ final class AppModel {
     /// Photos and profiles from Gravatar for the people with an email address, for Avatar and a person's page:
     /// empty while Settings › People has Gravatar off.
     let photos = PersonPhotos()
-    /// Turning off "Let other apps read my meetings" couldn't be saved, so apps can still read them.
+    /// Turning off "Let other apps read my meetings", or "Let other apps add to my meetings", couldn't
+    /// be saved, so apps can still do what it allowed.
     private(set) var mcpOffNotSaved = false
+    /// What couldn't be saved turned adding off as well, so apps can still add as well as read.
+    private(set) var mcpAddingOffNotSaved = false
     /// Why the settings couldn't be read at launch, until it has been shown.
     private var configProblem: String?
     private var timers: [Timer] = []
@@ -706,9 +709,12 @@ final class AppModel {
         saved.mcpApprovedRoot = mcpChanged
             ? (saved.mcpEnabled ? try? MCPServer.RootIdentity.approve(saved.meetingsRoot) : nil)
             : config.mcpApprovedRoot
+        // Adding goes with reading: turned on again later, apps may read, and adding waits to be asked for.
+        if !saved.mcpEnabled { saved.mcpWritesEnabled = false }
+        let writesOff = config.mcpWritesEnabled && !saved.mcpWritesEnabled
         let photosChanged = saved.gravatarPhotos != config.gravatarPhotos
         config = saved
-        persistSettings(disablingMCP: mcpChanged && !saved.mcpEnabled)
+        persistSettings(disablingMCP: (mcpChanged && !saved.mcpEnabled) || writesOff, disablingAdding: writesOff)
         recording.settingsChanged(saved)
         // Turned on: Gravatar is asked. Turned off: whatever is still being asked is stopped, and what was fetched is deleted.
         if photosChanged { photos.refresh() }
@@ -744,16 +750,18 @@ final class AppModel {
     }
 
     func retrySavingMCPOff() {
-        guard mcpOffNotSaved, !config.mcpEnabled else { return }
+        guard mcpOffNotSaved, !config.mcpEnabled || !config.mcpWritesEnabled else { return }
         persistSettings(disablingMCP: true)
     }
 
-    private func persistSettings(disablingMCP: Bool = false, movingLibrary: Bool = false) {
+    private func persistSettings(disablingMCP: Bool = false, disablingAdding: Bool = false, movingLibrary: Bool = false) {
         do {
             try config.save()
             mcpOffNotSaved = false
+            mcpAddingOffNotSaved = false
         } catch {
             if disablingMCP { mcpOffNotSaved = true }
+            if disablingAdding { mcpAddingOffNotSaved = true }
             let detail = movingLibrary ? ", so Oatcake will be back on the old folder next time" : ""
             toast("Couldn’t save your settings\(detail): \(error.localizedDescription)", isError: true)
         }

@@ -5,10 +5,11 @@ import Testing
 struct MCPTests {
     @Test func settingDefaultsOffAndRoundTrips() throws {
         var config = try JSONDecoder().decode(Config.self, from: Data("{}".utf8))
-        #expect(!config.mcpEnabled)
+        #expect(!config.mcpEnabled && !config.mcpWritesEnabled && !Config.defaults().mcpWritesEnabled)
         config.mcpEnabled = true
+        config.mcpWritesEnabled = true
         let restored = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(config))
-        #expect(restored.mcpEnabled)
+        #expect(restored.mcpEnabled && restored.mcpWritesEnabled)
     }
 
     @Test func configurationNamesTheExecutableAndFlag() throws {
@@ -31,6 +32,8 @@ struct MCPTests {
         let fixture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         var root: URL { fixture.appendingPathComponent("Meetings") }
         var outside: URL { fixture.appendingPathComponent("Private") }
+        /// Oatcake's data folder: prep notes and the calendars' caches.
+        var data: URL { fixture.appendingPathComponent("Data") }
 
         init() throws {
             let fm = FileManager.default
@@ -63,13 +66,18 @@ struct MCPTests {
 
         func remove() { try? FileManager.default.removeItem(at: fixture) }
 
-        func config(enabled: Bool = true, approved: MCPServer.RootIdentity?) -> Config {
+        func config(enabled: Bool = true, writes: Bool = false, approved: MCPServer.RootIdentity?) -> Config {
             var config = Config.defaults()
+            config.myName = "Joe Bloggs"
             config.outputDir = root.path
             config.mcpEnabled = enabled
+            config.mcpWritesEnabled = writes
             config.mcpApprovedRoot = approved
             return config
         }
+
+        func read(_ file: String, in dir: URL) -> String? { try? String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8) }
+        var meeting: URL { root.appendingPathComponent("Projects/Launch") }
     }
 
     /// Runs the server over the real line transport: each request on its own line, end of input after
@@ -269,6 +277,202 @@ struct MCPTests {
         current.mcpApprovedRoot = try MCPServer.RootIdentity.approve(moved)
         let chosen = try text(session(server, [browse])[0])
         #expect(chosen.contains("Projects/Launch") && !chosen.contains("Replacement"))
+    }
+
+    private func listed(_ line: String) throws -> [String] {
+        try #require(try result(line)["tools"] as? [[String: Any]]).compactMap { $0["name"] as? String }
+    }
+
+    /// The tools that add are only listed while both switches are on, and refused whenever adding is
+    /// off, however the app came to know of them. Nothing is written while they're refused.
+    @Test func addingIsListedAndAnsweredOnlyWhileOn() throws {
+        let library = try Library()
+        defer { library.remove() }
+        let approved = try MCPServer.RootIdentity.approve(library.root)
+        var current = library.config(approved: approved)
+        let server = MCPServer(loadConfig: { current }, data: library.data)
+        let list = #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
+        let reading = ["browse_meetings", "search_meetings", "read_meeting", "list_todos"]
+        let adding = ["tick_todo", "add_todo", "add_note", "list_upcoming_calls", "add_prep_notes"]
+        let calls = [call(2, "tick_todo", #"{"path":"Projects/Launch","text":"Send agenda","done":true}"#),
+                     call(3, "add_todo", #"{"path":"","text":"Call the venue"}"#),
+                     call(4, "add_note", #"{"path":"Projects/Launch","text":"Ask about the rota"}"#),
+                     call(5, "list_upcoming_calls"),
+                     call(6, "add_prep_notes", #"{"event":"weekly@example.com@2026-12-03T10:00:00.000Z","notes":"Pricing"}"#)]
+        let untouched = { (library.read("todo.md", in: library.meeting), library.read("notes.md", in: library.meeting), library.read("todo.md", in: library.root)) }
+        let before = untouched()
+
+        let readOnly = try session(server, [list] + calls)
+        #expect(try listed(readOnly[0]) == reading)
+        for line in readOnly.dropFirst() {
+            #expect(try failed(line) && text(line).contains("Let other apps add to my meetings"))
+        }
+        // Adding on with reading off (a hand-edited file): nothing is listed for it, and nothing goes through.
+        current = library.config(enabled: false, writes: true, approved: approved)
+        let readingOff = try session(server, [list] + calls)
+        #expect(try listed(readingOff[0]) == reading)
+        #expect(try readingOff.dropFirst().allSatisfy { try failed($0) && text($0).contains("Let other apps read my meetings") })
+        #expect(untouched() == before && !FileManager.default.fileExists(atPath: library.data.appendingPathComponent("prep.json").path))
+
+        current = library.config(writes: true, approved: approved)
+        let on = try session(server, [list])
+        #expect(try listed(on[0]) == reading + adding)
+        let tools = try #require(try result(on[0])["tools"] as? [[String: Any]])
+        let tick = try #require(tools.first { $0["name"] as? String == "tick_todo" })
+        #expect((tick["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == false)
+        #expect((tick["annotations"] as? [String: Any])?["destructiveHint"] as? Bool == false)
+        #expect(((tick["inputSchema"] as? [String: Any])?["required"] as? [String]) == ["path", "text", "done"])
+        let upcoming = try #require(tools.first { $0["name"] as? String == "list_upcoming_calls" })
+        #expect((upcoming["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
+
+        // Turned off while the app still has the list: the next call is refused.
+        current = library.config(approved: approved)
+        #expect(try failed(session(server, [calls[0]])[0]) && untouched() == before)
+
+        // A folder put in the Meetings folder's place isn't written to.
+        current = library.config(writes: true, approved: approved)
+        try FileManager.default.moveItem(at: library.root, to: library.fixture.appendingPathComponent("Original"))
+        try FileManager.default.createDirectory(at: library.root, withIntermediateDirectories: true)
+        #expect(try failed(session(server, [calls[1]])[0]))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: library.root.path).isEmpty)
+    }
+
+    /// Ticks, unticks and additions land in the files the window reads, written as the window writes
+    /// them, and only in saved meetings (or your own list) inside the approved folder.
+    @Test func addsToMeetingsAsTheWindowDoes() throws {
+        let library = try Library()
+        defer { library.remove() }
+        var current = library.config(writes: true, approved: try MCPServer.RootIdentity.approve(library.root))
+        let server = MCPServer(loadConfig: { current }, data: library.data)
+        let transcript = try Data(contentsOf: library.meeting.appendingPathComponent("transcript.md"))
+        let lines = try session(server, [
+            call(1, "tick_todo", #"{"path":"Projects/Launch","text":"Send agenda","done":true}"#),
+            call(2, "tick_todo", #"{"path":"Projects/Launch","text":"Send agenda","done":true}"#),
+            call(3, "tick_todo", #"{"path":"","text":"Read notes","done":false}"#),
+            call(4, "add_todo", #"{"path":"Projects/Launch","text":"Book the room - Jane Doe - due Fri, Nov 6"}"#),
+            call(5, "add_todo", #"{"path":"","text":"Call the venue"}"#),
+            call(6, "add_note", #"{"path":"Projects/Launch","text":"  Ask about the rota "}"#),
+            call(7, "add_note", #"{"path":"Linked","text":"Not through the link"}"#),
+        ])
+        #expect(lines.count == 7)
+        #expect(try lines.allSatisfy { try !failed($0) })
+        #expect(library.read("todo.md", in: library.meeting) == "- [x] Send agenda\n- [x] Close review\n- [ ] Book the room — Jane Doe — due Fri, Nov 6\n")
+        // Your own list's to-dos are yours unless they name someone, as on the To-dos page.
+        #expect(library.read("todo.md", in: library.root) == "- [ ] Read notes\n- [ ] Call the venue — Joe Bloggs\n")
+        #expect(library.read("notes.md", in: library.meeting) == "Budget approved\n- [added] Ask about the rota\n")
+        // A notes file that's a link out of the folder is replaced, not written through.
+        #expect(library.read("notes.md", in: library.root.appendingPathComponent("Linked")) == "- [added] Not through the link\n")
+        #expect(library.read("summary.md", in: library.outside) == "PRIVATE EXTERNAL")
+        #expect(try Data(contentsOf: library.meeting.appendingPathComponent("transcript.md")) == transcript)
+
+        let refused = try session(server, [
+            call(1, "add_note", #"{"path":"","text":"Nowhere"}"#),
+            call(2, "add_note", #"{"path":"Projects","text":"A folder"}"#),
+            call(3, "add_note", #"{"path":"../Private","text":"Outside"}"#),
+            call(4, "add_note", #"{"path":"Outside","text":"Through a link"}"#),
+            call(5, "add_todo", #"{"path":".hidden","text":"Hidden"}"#),
+            call(6, "add_todo", #"{"path":"Projects/Launch/Backup","text":"Past a meeting"}"#),
+            call(7, "tick_todo", #"{"path":"Projects/Launch","text":"Never there","done":true}"#),
+            call(8, "add_todo", #"{"path":"Projects/Launch","text":"One\n- [x] Two"}"#),
+            call(9, "add_note", #"{"path":"Projects/Launch","text":"  "}"#),
+        ])
+        #expect(refused.count == 9)
+        #expect(try refused.allSatisfy(failed))
+        #expect(try text(refused[6]).contains("list_todos"))
+        #expect(!FileManager.default.fileExists(atPath: library.root.appendingPathComponent("notes.md").path))
+        #expect(!FileManager.default.fileExists(atPath: library.root.appendingPathComponent("Projects/notes.md").path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: library.outside.path).sorted() == ["meeting.json", "summary.md"])
+        #expect(library.read("todo.md", in: library.root.appendingPathComponent(".hidden")) == nil)
+        #expect(library.read("todo.md", in: library.meeting.appendingPathComponent("Backup")) == nil)
+        #expect(library.read("todo.md", in: library.meeting) == "- [x] Send agenda\n- [x] Close review\n- [ ] Book the room — Jane Doe — due Fri, Nov 6\n")
+
+        // Only JSON's true and false will do for done, and nothing beyond the arguments named.
+        let malformed = try session(server, [
+            call(1, "tick_todo", #"{"path":"","text":"Read notes","done":"true"}"#),
+            call(2, "tick_todo", #"{"path":"","text":"Read notes","done":1}"#),
+            call(3, "add_todo", #"{"path":"","text":"Call the venue","owner":"Jane Doe"}"#),
+        ])
+        #expect(malformed.allSatisfy { $0.contains("-32602") })
+
+        // With Collect to-dos off, to-dos can't be added or ticked either; notes still can.
+        current.todosEnabled = false
+        let off = try session(server, [call(1, "add_todo", #"{"path":"","text":"Hidden away"}"#),
+                                       call(2, "tick_todo", #"{"path":"","text":"Read notes","done":true}"#),
+                                       call(3, "add_note", #"{"path":"Projects/Launch","text":"Still a note"}"#)])
+        #expect(try failed(off[0]) && text(off[0]).contains("Collect to-dos") && failed(off[1]) && !failed(off[2]))
+        #expect(library.read("todo.md", in: library.root) == "- [ ] Read notes\n- [ ] Call the venue — Joe Bloggs\n")
+    }
+
+    /// Typing in the window that's still waiting to be saved when an app adds a note isn't written
+    /// over the app's line: it goes beside it, as it does when anything else changed the file.
+    @Test func typingWaitingInTheWindowGoesBeside() throws {
+        let library = try Library()
+        defer { library.remove() }
+        let config = library.config(writes: true, approved: try MCPServer.RootIdentity.approve(library.root))
+        let server = MCPServer(loadConfig: { config }, data: library.data)
+        var edits = MeetingEdits()
+        edits.typed("Budget approved\nTyped in the window", in: "Projects/Launch", .notes, before: "Budget approved")
+        #expect(try !failed(session(server, [call(1, "add_note", #"{"path":"Projects/Launch","text":"From the app"}"#)])[0]))
+        let key = MeetingEdits.Key(meeting: "Projects/Launch", file: .notes)
+        #expect(edits.save(to: Meetings(root: library.root)) == [.setAside(key, "notes (your version).md")])
+        #expect(library.read("notes.md", in: library.meeting) == "Budget approved\n- [added] From the app\n")
+        #expect(library.read("notes (your version).md", in: library.meeting) == "Budget approved\nTyped in the window")
+    }
+
+    /// Prep goes to calls that haven't started, as Upcoming lists them, read from the calendars' caches;
+    /// it's added after what's there, never put in its place.
+    @Test func prepForUpcomingCalls() throws {
+        let library = try Library()
+        defer { library.remove() }
+        var config = library.config(writes: true, approved: try MCPServer.RootIdentity.approve(library.root))
+        config.ignoredEvents = ["Lunch"]
+        let now = Date()
+        func event(_ uid: String, _ title: String, in hours: Double, allDay: Bool = false) -> CalendarEvent {
+            let start = isoString(now.addingTimeInterval(hours * 3600))
+            return CalendarEvent(id: "\(uid)@\(start)", title: title, start: start, end: isoString(now.addingTimeInterval((hours + 1) * 3600)),
+                                 allDay: allDay, attendees: [CalendarEvent.Attendee(name: "Jane Doe", email: "jane.doe@example.com")])
+        }
+        let weekly = event("weekly@example.com", "Weekly sync", in: 2), started = event("started@example.com", "Kickoff", in: -0.2)
+        let ignored = event("ignored@example.com", "Design review", in: 3)
+        config.ignoredCalendarEvents = [.occurrence(ignored)]
+        try CalendarCache(events: [weekly, started, ignored, event("lunch@example.com", "Lunch with John Smith", in: 1),
+                                   event("later@example.com", "Planning", in: 96), event("day@example.com", "Offsite", in: 4, allDay: true)])
+            .save(to: library.data.appendingPathComponent("calendar-\(UUID().uuidString).json"))
+        let legacy = event("legacy@example.com", "One-to-one", in: 5)
+        // Recorded before its start, from a reminder: its prep went into the call when it started.
+        let early = event("early@example.com", "Standup", in: 0.5)
+        try CalendarCache(events: [legacy, weekly, early]).save(to: library.data.appendingPathComponent("calendar.json"))
+        let recording = library.data.appendingPathComponent("recordings/2026-12-03T09-00-00-000Z", isDirectory: true)
+        try FileManager.default.createDirectory(at: recording, withIntermediateDirectories: true)
+        try #"{"title":"Standup","folder":"","startedAt":"2026-12-03T09:00:00.000Z","eventId":"\#(early.id)"}"#
+            .write(to: recording.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
+        try CalendarCache(events: [event("stray@example.com", "Not a cache", in: 2)]).save(to: library.data.appendingPathComponent("calendar-old.json"))
+        let prep = library.data.appendingPathComponent("prep.json")
+        try PrepNotes.save(weekly.id, ["Pricing"], to: prep)
+        let server = MCPServer(loadConfig: { config }, data: library.data)
+
+        let lines = try session(server, [
+            call(1, "list_upcoming_calls"),
+            call(2, "add_prep_notes", #"{"event":"\#(weekly.id)","notes":"- Renewal terms\n\n2. Who signs?\n"}"#),
+            call(3, "add_prep_notes", #"{"event":"\#(started.id)","notes":"Too late"}"#),
+            call(4, "add_prep_notes", #"{"event":"\#(ignored.id)","notes":"Ignored"}"#),
+            call(5, "add_prep_notes", #"{"event":"nobody@example.com@2026-12-03T10:00:00.000Z","notes":"Unknown"}"#),
+            call(6, "add_prep_notes", #"{"event":"\#(legacy.id)","notes":" \n- "}"#),
+            call(7, "add_prep_notes", #"{"event":"\#(early.id)","notes":"Too late as well"}"#),
+        ])
+        #expect(lines.count == 7)
+        let calls = try #require((try result(lines[0])["structuredContent"] as? [String: Any])?["calls"] as? [[String: Any]])
+        #expect(calls.compactMap { $0["event"] as? String } == [weekly.id, legacy.id])
+        #expect(calls.first?["prep"] as? [String] == ["Pricing"] && calls.first?["title"] as? String == "Weekly sync")
+        // Who's invited isn't part of it: it's there to choose a call.
+        #expect(!lines[0].contains("jane.doe@example.com"))
+        #expect(try !failed(lines[1]))
+        #expect(PrepNotes.load(weekly.id, from: prep) == ["Pricing", "Renewal terms", "Who signs?"])
+        #expect(try lines[2...].allSatisfy(failed))
+        // The call recorded early isn't listed, and prep for it is refused with why.
+        #expect(try text(lines[6]).contains("recorded already") && PrepNotes.load(early.id, from: prep).isEmpty)
+        #expect(PrepNotes.load(started.id, from: prep).isEmpty && PrepNotes.load(legacy.id, from: prep).isEmpty)
+        #expect(try readJSON([String: PrepNotes.Entry].self, prep).keys.sorted() == [PrepNotes.key(weekly.id)])
     }
 
     @Test func oversizedMessageIsSkipped() throws {

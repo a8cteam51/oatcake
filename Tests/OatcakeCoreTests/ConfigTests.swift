@@ -196,6 +196,7 @@ import Testing
         changed.todosEnabled = false
         changed.mcpEnabled = true
         changed.mcpApprovedRoot = try MCPServer.RootIdentity.approve(dir)
+        changed.mcpWritesEnabled = true
         changed.ignoredCalendarEvents = [IgnoredEvent(id: "e", series: true, title: "Weekly sync", start: nil, end: nil)]
         changed.dismissedIgnoreSuggestions = [DismissedIgnoreSuggestion(series: "series-demo-b", title: "Weekly sync")]
         changed.reminderMinutes = [10, 1]
