@@ -43,6 +43,8 @@ final class Jobs {
     var app = AppServices()
     /// The language model: summaries wait for it, and name suggestions start it downloading.
     private let downloads: ModelDownloads
+    /// A recording has been saved as this meeting (its path), by Who's who or by itself.
+    var callSaved: @MainActor (_ recording: String, _ meeting: String) -> Void = { _, _ in }
     private var config: Config { app.config() }
     private func toast(_ text: String, isError: Bool = false) { app.toast(text, isError) }
     private func refresh() { app.refresh() }
@@ -247,6 +249,7 @@ final class Jobs {
                 try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
             }.value
             reviewDrafts.removeValue(forKey: id)
+            callSaved(id, path)
             if withSummary { writeSummary(path) }
             tidySavedRecordings()
             toast("“\(rec.title)” saved to \(folderPath(folder))")
@@ -387,6 +390,7 @@ final class Jobs {
         }.value
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)
+        callSaved(rec.id, path)
         writeSummary(path)
         tidySavedRecordings()
         app.peopleChanged()

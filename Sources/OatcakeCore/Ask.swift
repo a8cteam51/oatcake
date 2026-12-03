@@ -115,12 +115,17 @@ public func askPeople(_ meetings: [TreeNode], besides me: String, limit: Int = 1
         .prefix(limit).map(\.name)
 }
 
+/// Ask's rules wherever it's asked, during a call too (askDuringCall): whose words a line is, and
+/// how to answer.
+let checkWhoIsSpeaking = "A transcript line belongs to the person named at its start, so check who is speaking before you say that someone said or agreed to something."
+let answerConcisely = "Answer in concise Markdown."
+
 private func askSystem(_ config: Config) -> String {
     [
         "You answer \(config.myName)'s questions about their meetings, from the meetings written out below. Each one starts with a tag like [M1].",
-        "Use only what the meetings say, and name who said or decided each thing. A transcript line belongs to the person named at its start, so check who is speaking before you say that someone said or agreed to something.",
+        "Use only what the meetings say, and name who said or decided each thing. \(checkWhoIsSpeaking)",
         "After each point, cite where it comes from: the meeting's tag and the [mm:ss] time of the transcript line you rely on, like [M1 12:34], or the tag alone, like [M1], for something from \(config.todosEnabled ? "a summary, notes or to-dos" : "a summary or notes").",
-        "If the meetings below don't answer the question, say so rather than guessing. Answer in concise Markdown.",
+        "If the meetings below don't answer the question, say so rather than guessing. \(answerConcisely)",
         config.jargonLine,
     ].filter { !$0.isEmpty }.joined(separator: " ")
 }
@@ -260,9 +265,10 @@ func questionWords(_ question: String) -> [String] {
 /**
  * A transcript as it's given to the model: whole when it fits in `tokens`. When it doesn't, the
  * paragraphs that share a word with the question, each with the one before and after it, in order;
- * or its start, when none do.
+ * or, when none do, its start (or its end, with `latest`: a call still going, where what was said
+ * last is what's most often asked about).
  */
-func transcriptFor(_ transcript: String, question: String, tokens: Int) -> (text: String, whole: Bool) {
+func transcriptFor(_ transcript: String, question: String, tokens: Int, latest: Bool = false) -> (text: String, whole: Bool) {
     if LocalModels.tokens(in: transcript) <= tokens { return (transcript.trimmed, true) }
     let paragraphs = transcript.components(separatedBy: "\n\n").filter { !$0.trimmed.isEmpty }
     let words = questionWords(question)
@@ -271,17 +277,18 @@ func transcriptFor(_ transcript: String, question: String, tokens: Int) -> (text
         let folded = foldedForSearch(paragraph)
         if words.contains(where: folded.contains) { wanted.formUnion([i - 1, i, i + 1]) }
     }
+    let fromEnd = latest && wanted.isEmpty
     var kept: [String] = []
     var used = 0
-    for (i, paragraph) in paragraphs.enumerated() where wanted.isEmpty || wanted.contains(i) {
+    for (i, paragraph) in (fromEnd ? Array(paragraphs.enumerated().reversed()) : Array(paragraphs.enumerated())) where wanted.isEmpty || wanted.contains(i) {
         used += LocalModels.tokens(in: paragraph) + 1
         if used > tokens, !kept.isEmpty { break }
         kept.append(paragraph)
     }
-    return (kept.joined(separator: "\n\n"), false)
+    return ((fromEnd ? kept.reversed() : kept).joined(separator: "\n\n"), false)
 }
 
-private func historyBlock(_ history: [AskExchange]) -> String {
+func historyBlock(_ history: [AskExchange]) -> String {
     guard !history.isEmpty else { return "" }
     let recent = history.suffix(4).map { turn -> String in
         // Without the links: the meetings they pointed to may not be in front of the model now.
@@ -385,6 +392,9 @@ func matchScores(_ counts: [String: (counts: [Int], length: Int)]) -> [String: D
 
 private let hrefCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/")
 
+/// A meeting folder's path as a link's target in an answer: percent-encoded.
+func meetingHref(_ path: String) -> String { path.addingPercentEncoding(withAllowedCharacters: hrefCharacters) ?? path }
+
 /**
  * The model cites a meeting by its tag: "[M2]", or "[M2 12:34]" for a line of its transcript. Here
  * each becomes a Markdown link the app opens: to the meeting (its target is the meeting folder's
@@ -395,7 +405,7 @@ private let hrefCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvw
 func citationLinks(_ answer: String, sources: [String], hasOpenMeeting: Bool = true, now: Date = Date(),
                    locale: Locale = .autoupdatingCurrent) -> String {
     let time = try! NSRegularExpression(pattern: stampForm)
-    func href(_ path: String) -> String { path.addingPercentEncoding(withAllowedCharacters: hrefCharacters) ?? path }
+    let href = meetingHref
     func label(_ path: String) -> String {
         meetingLinkText(path, now: now, locale: locale) ?? ((path as NSString).lastPathComponent).replacingOccurrences(of: "]", with: "\\]")
     }
@@ -417,9 +427,26 @@ func citationLinks(_ answer: String, sources: [String], hasOpenMeeting: Bool = t
         if times.isEmpty { return "[\(label(path))](\(href(path)))" }
         return times.map { "[\(hasOpenMeeting && n == 1 ? $0 : "\(label(path)) · \($0)")](\(href(path))#\($0))" }.joined(separator: ", ")
     }
-    // With only the open meeting in front of it, a bare "[12:34]" can only be a time in that one.
+    // With only the open meeting in front of it, a bare "[12:34]" can only be a time in that one, and
+    // so can each in "[12:34, 15:02]": they're linked, as a tag's are. Words with them ("[02:05,
+    // notes]") say something (that it's a note), so they stay in their brackets, the times linked.
     if hasOpenMeeting, sources.count == 1 {
-        out = replacing(out, "\\[(\(stampForm))\\](?!\\()") { g in g[1].map { "[\($0)](\(href(sources[0]))#\($0))" } }
+        out = replacing(out, "\\[((?:\(stampForm))[^\\]\\[]*)\\](?!\\()") { g in
+            guard let inside = g[1] else { return nil }
+            let whole = NSRange(inside.startIndex..., in: inside)
+            let link = { (stamp: Substring) in "[\(stamp)](\(href(sources[0]))#\(stamp))" }
+            let found = time.matches(in: inside, range: whole).compactMap { Range($0.range, in: inside) }
+            let words = time.stringByReplacingMatches(in: inside, range: whole, withTemplate: "")
+            if words.trimmingCharacters(in: CharacterSet(charactersIn: ",;").union(.whitespaces)).isEmpty {
+                return found.map { link(inside[$0]) }.joined(separator: ", ")
+            }
+            var linked = "", from = inside.startIndex
+            for range in found {
+                linked += inside[from..<range.lowerBound] + link(inside[range])
+                from = range.upperBound
+            }
+            return "\\[\(linked)\(inside[from...])\\]"
+        }
     }
     return out
 }

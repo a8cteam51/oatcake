@@ -793,6 +793,17 @@ final class RecordingController {
         liveRun = nil
     }
 
+    /// The call being recorded as far as it has got, for Ask: the live transcript as its pane shows
+    /// it (none when it's turned off) and the notes as typed. Nil without a call, or for one that
+    /// couldn't be recorded.
+    func callSoFar() -> CallSoFar? {
+        guard let live, recorderFailure == nil else { return nil }
+        let notes = (liveNotes[live.id] ?? []).filter { !$0.text.trimmed.isEmpty }.map { Note(at: $0.prep ? nil : $0.at ?? 0, text: $0.text.trimmed) }
+        return CallSoFar(recording: live.id, title: live.title, startedAt: live.startedAt, attendees: live.attendees ?? [],
+                         elapsed: started ? status.elapsed ?? 0 : 0, lines: config.liveTranscript ? liveShown : nil,
+                         severalOnMic: live.severalOnMic == true, notes: notes)
+    }
+
     /// You've said who said a line of the live transcript (nil: you take it back). It's kept in the
     /// recording, where the helper follows it for the rest of the call and Who's who finds it after.
     func nameLiveLine(_ line: LiveTranscriptLine, as name: String?) {
