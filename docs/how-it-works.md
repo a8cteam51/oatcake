@@ -212,16 +212,27 @@ has finished. **Quit Oatcake** (⌘Q) stops Oatcake and its call checks regardle
 
 ## 1. Record
 
-**Record a call**, or click an event under Upcoming. Pick the folder (a calendar event picks the
-folder named like it, or the one its earlier meetings are in, or offers a new one for a recurring
-event); leave the title blank to use the folder's name. The screen shows the event's attendees
-(their names, and the email addresses the invite has for them, stay with the recording until it's
-saved, for [Who's who](#3-review-whos-who)), each with their photo from Gravatar, and its **Join
-the call** button, the open to-dos
-from the latest earlier meeting in that folder
-that has any (ticking one updates its `todo.md`), and takes prep notes, which open the call's
-notes: type them one at a time or paste a list, which becomes a note per line. They're kept for
-that call until it's recorded (for about 30 days), so you can write them ahead and come back.
+**Record a call**, or click an event under Upcoming. The screen has the call's title at the top,
+then its time and calendars, its attendees and one box of settings: the folder, the
+[summary template](settings.md#summaries) if you have any, and **Several people are on this microphone**.
+Pick the folder: a calendar event picks the folder named like it, or the one its earlier meetings
+are in. An event with neither is offered **New folder, "…"** named after it (chosen to start with
+for a recurring event; a one-off goes at the top level unless you choose it), and renaming the call
+doesn't rename that folder. With no event, the new folder offered is named after the title you
+type, or "Untitled meeting" while it's blank. Leave the title blank to use the folder's name, or
+"Untitled meeting" at the top level. The attendees' names, and the email addresses the invite has
+for them, stay with the recording until it's saved, for [Who's who](#3-review-whos-who), each with
+their photo from Gravatar. **Start recording**, **Join the call** and **Cancel** follow the box.
+
+Beside them is what you bring to the call: at the top, the open to-dos from the latest earlier
+meeting in that folder that has any (ticking one updates its `todo.md`) and the Brief; at the
+bottom, the prep notes, which open the call's notes. Type them one at a time into the field at the
+bottom of the screen, the one points are typed into during the call, or paste a list, which becomes
+a note per line. They're kept for that call until it's recorded (for about 30 days), so you can
+write them ahead and come back. The microphone menu at the end of that strip names the microphone
+that will record, and a line above it says when the one chosen isn't connected or there's none.
+In a narrow window, or with bigger text, the screen is one column, with the buttons kept in view
+below it.
 Someone the invite only has the address of is called by the name on their Gravatar profile, if
 they have one, here and in Who's who.
 
@@ -283,8 +294,8 @@ first if you've typed notes. The recording starts when the first audio arrives, 
 call's clock and every time in it: time spent on macOS's questions isn't in the transcript, the
 saved audio or the meeting's start time, and a point typed before then is stamped 00:00.
 
-Pick the microphone on the record screen, from the mic button during the call, or in Settings ›
-General: "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's unplugged,
+Pick the microphone from the menu at the end of the strip, on Record a call and during the call,
+or in Settings › General: "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's unplugged,
 then the Mac's input until it's back. Changing mic mid-call carries on recording, with the switch
 filled with silence so your track stays lined up with the call. The call audio is watched the same
 way: if it stops arriving (the Mac slept with its lid closed) or its format changes (headphones
@@ -371,8 +382,8 @@ or only the naming of voices, which saves about 180 MB of memory during a call.
 
 ### Several people on the microphone
 
-For a meeting round a table recorded on the Mac, tick **Several people are on this microphone**
-under Microphone on **Record a call** (it's off for each new call). It's for a meeting with nobody
+For a meeting round a table recorded on the Mac, switch on **Several people are on this
+microphone** on **Record a call** (it's off for each new call). It's for a meeting with nobody
 on a call, and for one with some people in the room and some on a call. During the call the same
 switch is in the microphone menu at the end of the strip, for when someone walks in, and after it
 on your card in [Who's who](#3-review-whos-who), for when nobody thought of it: there, changing it

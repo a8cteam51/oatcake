@@ -78,9 +78,49 @@ public func suggestedFolder(forCall title: String, recurring: Bool, series: Stri
         let parent = (earlier.path as NSString).deletingLastPathComponent
         return parent.isEmpty ? .topLevel : .existing(parent)
     }
-    // Folder names can't contain "/" or ":" ("John & Jane 1:1" becomes "John & Jane 1-1").
-    return recurring ? .new(title.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)) : .topLevel
+    return recurring ? .new(newFolderName(forCall: title)) : .topLevel
 }
+
+/// What a call with no title is called.
+public let untitledMeeting = "Untitled meeting"
+
+/**
+ * The name a new folder for a call is made with: its title without what a folder's name can't have
+ * ("John & Jane 1:1" becomes "John & Jane 1-1", and a dot it starts with goes; see safeName), or
+ * "Calls" when nothing is left. Record a call's folder pop-up offers it by this name, and
+ * Meetings.folderForEvent makes the same folder for a call started from a notification.
+ */
+public func newFolderName(forCall title: String) -> String {
+    let name = safeName(title)
+    return name.isEmpty ? "Calls" : name
+}
+
+/**
+ * The new folder Record a call's folder pop-up offers, by the name it's made with, or nil when it
+ * offers none. A calendar event's is named after the event, and editing the call's title doesn't
+ * rename it. It's offered only while the event has no folder (`suggested` isn't one that's there):
+ * then it's chosen to start with for a recurring event, and a one-off still goes at the top level
+ * unless it's chosen. With no event it's named after the title as typed, or "Untitled meeting"
+ * while that's blank, so a one-off call can still go in a folder of its own.
+ */
+public func newFolderChoice(event: (title: String, suggested: CallFolder)?, typedTitle: String) -> String? {
+    guard let event else { return newFolderName(forCall: typedTitle.trimmed.isEmpty ? untitledMeeting : typedTitle) }
+    if case .existing = event.suggested { return nil }
+    return newFolderName(forCall: event.title)
+}
+
+/**
+ * Whether Record a call's form and its column of to-dos, brief and prep notes go side by side in
+ * `width` points, at View › Bigger Text's `textScale`: the form needs 520 points and the column
+ * 400, each growing with the text. Otherwise they're one column, the form above the rest.
+ */
+public func recordCallSideBySide(width: Double, textScale: Double) -> Bool {
+    width >= (recordCallNarrowestForm + recordCallSideColumn) * textScale
+}
+
+/// The narrowest Record a call's form is beside its other column, and that column's width, at the default text size.
+public let recordCallNarrowestForm = 520.0
+public let recordCallSideColumn = 400.0
 
 /// A brief's two parts as Home shows them, side by side: the Markdown under its "Agreed last time"
 /// heading and under its "Still open" one, without the headings.

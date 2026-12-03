@@ -179,6 +179,46 @@ import Testing
         #expect(suggestedFolder(forCall: "Team", recurring: false, in: nil) == .topLevel)
     }
 
+    /// Record a call's "New folder" choice is named after a calendar event, whatever the call's title
+    /// is changed to, and offered only while the event has no folder. With no event it follows the
+    /// title as typed, "Untitled meeting" while that's blank. The folder made has the name shown, the
+    /// same one a call started from a notification gets.
+    @Test func newFolderForACall() throws {
+        #expect(newFolderName(forCall: "John & Jane 1:1") == "John & Jane 1-1")
+        #expect(newFolderName(forCall: " .Weekly:  sync ") == "Weekly- sync")
+        #expect(newFolderName(forCall: "...") == "Calls")
+        // A calendar event: its own title, not the one typed, and none once it has a folder.
+        #expect(newFolderChoice(event: ("Moonbase Supply Check", .new("Moonbase Supply Check")), typedTitle: "Moonbase, rescheduled") == "Moonbase Supply Check")
+        #expect(newFolderChoice(event: ("Coffee: Jane", .topLevel), typedTitle: "Coffee: Jane") == "Coffee- Jane")
+        #expect(newFolderChoice(event: ("Supplier call", .existing("Clients")), typedTitle: "Supplier call") == nil)
+        // ⌘N, with no event.
+        #expect(newFolderChoice(event: nil, typedTitle: "") == "Untitled meeting")
+        #expect(newFolderChoice(event: nil, typedTitle: " \n") == "Untitled meeting")
+        #expect(newFolderChoice(event: nil, typedTitle: "Board: Q1 plan") == "Board- Q1 plan")
+
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let library = Meetings(root: meetings.root)
+        // The pop-up's name, the suggestion's and the folder made are one.
+        let title = " .Weekly:  sync "
+        let name = try #require(newFolderChoice(event: (title, suggestedFolder(forCall: title, recurring: true, in: library.tree())), typedTitle: ""))
+        #expect(suggestedFolder(forCall: title, recurring: true, in: library.tree()) == .new(name))
+        #expect(try library.createFolder(in: "", named: name) == name)
+        #expect(try library.folderForEvent(title: "Board: Q1 plan", recurring: true) == newFolderChoice(event: nil, typedTitle: "Board: Q1 plan"))
+        #expect(try library.createFolder(in: "", named: try #require(newFolderChoice(event: nil, typedTitle: ""))) == "Untitled meeting")
+    }
+
+    /// Record a call's two columns need 520 points for the form and 400 beside it, more with bigger text.
+    @Test func recordACallsColumns() {
+        #expect(recordCallSideBySide(width: 1020, textScale: 1))
+        #expect(recordCallSideBySide(width: 920, textScale: 1))
+        #expect(!recordCallSideBySide(width: 919, textScale: 1))
+        #expect(!recordCallSideBySide(width: 460, textScale: 1))
+        #expect(!recordCallSideBySide(width: 1020, textScale: 1.6))
+        #expect(recordCallSideBySide(width: 1472, textScale: 1.6))
+        #expect(recordCallSideBySide(width: 920, textScale: 0.85))
+    }
+
     /// Home shows a brief's two parts side by side, split at the headings the model writes them under.
     @Test func briefsTwoParts() {
         let link = "[Weekly sync · Nov 9](Team/2026-11-09%201000%20Weekly%20sync)"

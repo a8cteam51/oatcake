@@ -69,7 +69,7 @@ Settings, with **Open notification settings**.
   and start time appear on more than one feed, it gets one row with all its dots and one reminder.
   With no calendars connected, Home offers **Connect calendar** and the sidebar hides Upcoming.
 
-  **Record a call** shows the matching calendars’ names and dots above Attendees. When you save
+  **Record a call** shows the matching calendars’ names and dots on the event's line, under its title. When you save
   the meeting, the dots appear in the meeting list. The meeting file keeps only
   local calendar IDs, not names or addresses. The dots reflect your current colours and disappear
   if you remove a calendar. Older meetings without calendar information don’t get a dot.

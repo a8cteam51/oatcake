@@ -461,6 +461,8 @@ struct TodoRow<Caption: View, Trailing: View>: View {
     /// The task as shown, when it's more than its words (Find's marks in a meeting).
     var task: AttributedString?
     var alignment = VerticalAlignment.top
+    /// The tick box's circle (TodoCheckbox).
+    var checkboxSize: CGFloat = 15
     let tick: () -> Void
     @ViewBuilder var caption: Caption
     @ViewBuilder var trailing: Trailing
@@ -468,7 +470,7 @@ struct TodoRow<Caption: View, Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: alignment, spacing: 10) {
-            TodoCheckbox(checked: todo.done, what: todo.text, action: tick)
+            TodoCheckbox(checked: todo.done, what: todo.text, size: checkboxSize, action: tick)
                 .padding(.top, alignment == .top ? 1 : 0)
             VStack(alignment: .leading, spacing: 3) {
                 Text(task ?? AttributedString(todo.text))

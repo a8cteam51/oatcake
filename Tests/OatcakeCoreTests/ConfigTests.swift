@@ -31,6 +31,10 @@ import Testing
         config.summaryTemplates = [SummaryTemplate(name: "1:1", instructions: "Wins."), SummaryTemplate(name: " ", instructions: "Unnamed."),
                                    SummaryTemplate(name: "Empty", instructions: "  ")]
         #expect(config.summaryTemplateChoices.map(\.name) == ["1:1"])
+        // Record a call offers them once there's one to choose: the unnamed and empty ones don't count.
+        #expect(config.offersSummaryTemplates)
+        config.summaryTemplates.removeFirst()
+        #expect(!config.offersSummaryTemplates && !Config.defaults().offersSummaryTemplates)
     }
 
     /// Saved questions: none to start with, they read back, and Ask offers those with a name and a
