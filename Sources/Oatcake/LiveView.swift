@@ -45,6 +45,10 @@ struct LiveView: View {
         }
         .coordinateSpace(.named(liveSpace))
         .toolbar { toolbar }
+        // A time clicked in an answer from Ask is shown in the transcript, which comes back if it was hidden.
+        .onChange(of: model.ask.activeCitation) { _, cited in
+            if let cited, callRecording(inPath: cited.path) == rec.id, model.config.liveTranscript, !showTranscript { showTranscript = true }
+        }
         .onDisappear { model.recording.saveLiveNotes(rec.id) }
         // The voiceprints file is read off the main thread.
         .task { knownVoices = await Task.detached { knownPeople() }.value }
@@ -144,6 +148,10 @@ struct LiveView: View {
                     .buttonStyle(.borderedProminent)
                     .help("Stop recording (⇧⌘R)")
             }
+        }
+        // At the toolbar's trailing end, as on Home and a meeting. Not while Ask is open: its toggle closes it.
+        if model.canAsk && !model.askShown {
+            ToolbarItem(placement: .automatic) { AskButton() }
         }
     }
 
@@ -274,11 +282,22 @@ private struct LiveTranscriptPane: View {
     /// New lines are followed while you're at the end; scrolled up to read back, or to say who a voice
     /// is, the transcript stays where you are.
     @ViewState private var following = true
+    /// The transcript is longer than the pane, so it can be scrolled away from its end.
+    @ViewState private var overflows = false
     @AppStorage(TextScale.key) private var textScale = 1.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The line a time in an answer from Ask was clicked for, marked while Ask is open (its chip,
+    /// filled in, says which): the last to start by then, as in a meeting's transcript.
+    private func cited(_ lines: [LiveTranscriptLine]) -> String? {
+        guard let cited = model.ask.activeCitation, callRecording(inPath: cited.path) == rec.id, model.askShown else { return nil }
+        let at = seconds(cited.stamp)
+        return (lines.last { $0.start < at + 1 } ?? lines.first)?.id
+    }
+
     var body: some View {
         let lines = model.recording.liveShown
+        let citedLine = cited(lines)
         let myName = model.config.myName.isEmpty ? "You" : model.config.myName
         // Names as text, in the shade that reads against the window (the avatar's own is too close to it).
         let colors = provisionalNameColors([myName] + Set(lines.compactMap(\.speaker)).sorted())
@@ -342,6 +361,11 @@ private struct LiveTranscriptPane: View {
                                         Text(line.text).font(.scaled(.callout, textScale)).textSelection(.enabled)
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                // Out past the line's edges, so marking it doesn't move it.
+                                .background(RoundedRectangle(cornerRadius: 8).fill(line.id == citedLine ? Color.accentColor.opacity(0.14) : .clear)
+                                    .padding(.horizontal, -6).padding(.vertical, -4))
+                                .id(line.id)
                             }
                             if let stopped { Text(stopped).font(.callout).foregroundStyle(.red) }
                             if model.recording.paused && stopped == nil {
@@ -365,6 +389,14 @@ private struct LiveTranscriptPane: View {
                     if phase != .animating { following = context.geometry.visibleRect.maxY >= context.geometry.contentSize.height - 30 }
                 }
                 .onChange(of: lines.count) { if following { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("end", anchor: .bottom) } } }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.containerSize.height + 1 } action: { overflows = $1 }
+                // To the line a time in an answer was clicked for, which stays where it is as new lines arrive.
+                // When every line fits there's nowhere to scroll, and it stays following (no Jump to latest).
+                .onChange(of: model.ask.activeCitation) {
+                    guard let citedLine = cited(lines) else { return }
+                    if overflows { following = false }
+                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(citedLine, anchor: .center) }
+                }
                 .overlay(alignment: .bottom) {
                     if !following {
                         Button {

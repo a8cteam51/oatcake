@@ -57,10 +57,41 @@ final class AskChat {
     func send(_ question: String, meeting: String?, config: Config, downloads: ModelDownloads, meetings: Meetings) {
         // Shown first, so a question asked from the menu with the column closed starts on its scope.
         show(meetingOpen: meeting != nil)
-        let history = turns.compactMap { turn in turn.answer.map { AskExchange(question: turn.question, answer: $0) } }
-        let turn = AskTurn(question: question)
         // As it is now: the menu may be changed while the model is still on its way.
         let scope = scope
+        run(question, downloads: downloads) { history, step, _ in
+            try await OatcakeCore.ask(config, meeting: meeting, question: question, history: history, meetings: meetings, scope: scope, onStep: step)
+        }
+    }
+
+    /// What a question waits for while the model loads, which the first question during a call
+    /// usually does: it isn't loaded when the call starts, so a call nobody asks about costs nothing.
+    static let loadingStep = "Loading the language model"
+
+    /// A question asked on the call's screen, about `call`: the call as far as it had got when it
+    /// was asked. It carries on if the call ends meanwhile, and its answer joins the conversation.
+    func sendDuringCall(_ question: String, call: CallSoFar, config: Config, downloads: ModelDownloads) {
+        show(meetingOpen: false)
+        run(question, downloads: downloads) { history, step, loading in
+            try await askDuringCall(config, call: call, question: question, history: history, onStep: step, loading: loading)
+        }
+    }
+
+    /// The call a conversation asked about has been saved as `meeting`: the times in its answers go
+    /// to that meeting now, as they would had it been asked about there.
+    func callSaved(_ recording: String, as meeting: String) {
+        for i in turns.indices {
+            if let answer = turns[i].answer { turns[i].answer = pointCallLinks(answer, from: recording, to: meeting) }
+        }
+        if let cited = activeCitation, callRecording(inPath: cited.path) == recording { activeCitation = AskCitation(path: meeting, stamp: cited.stamp) }
+    }
+
+    /// Adds a question and has `answer` answer it, with the conversation so far, a way to say what it's
+    /// doing, and one to say the model is being loaded first.
+    private func run(_ question: String, downloads: ModelDownloads,
+                     answer: @escaping @MainActor ([AskExchange], @escaping @Sendable (String) -> Void, @escaping @Sendable () -> Void) async throws -> String) {
+        let history = turns.compactMap { turn in turn.answer.map { AskExchange(question: turn.question, answer: $0) } }
+        let turn = AskTurn(question: question)
         turns.append(turn)
         tasks[turn.id] = Task {
             do {
@@ -74,10 +105,12 @@ final class AskChat {
                 defer { waiting.cancel() }
                 try await downloads.ensureModel()
                 waiting.cancel()
-                let answer = try await OatcakeCore.ask(config, meeting: meeting, question: question, history: history, meetings: meetings, scope: scope) { step in
+                let said = try await answer(history, { step in
                     Task { @MainActor in self.update(turn.id) { $0.step = step } }
-                }
-                update(turn.id) { $0.answer = answer }
+                }, {
+                    Task { @MainActor in self.update(turn.id) { $0.step = Self.loadingStep } }
+                })
+                update(turn.id) { $0.answer = said }
             } catch {
                 let message = error.localizedDescription
                 update(turn.id) { if Task.isCancelled || isCancellation(error) { $0.stopped = true } else { $0.error = message } }

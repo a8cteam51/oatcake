@@ -13,7 +13,7 @@ describes the menus.
 | ⇧⌘N | New folder | File › New Folder |
 | ⌘R | Refresh calendars | File › Refresh Calendars |
 | ⌥⌘F | Search every meeting | Edit › Search Meetings |
-| ⌘L | Open Ask's column, with the keyboard in its field, on Home or in a meeting; close it again | Edit › Ask About Your Meetings (Hide Ask while it's open) |
+| ⌘L | Open Ask's column, with the keyboard in its field, on Home, in a meeting or during a call; close it again | Edit › Ask About Your Meetings (Ask About This Call on a call's screen; Hide Ask while it's open) |
 | Escape | Close Ask's column, wherever the keyboard is | |
 | ⌘[ and ⌘] | Back and Forward, after following a to-do's link, a citation in Ask, a search result, a link in a summary or a person's name | Go › Back, Go › Forward |
 | ⌘+, ⌘- and ⌘0 | Bigger text, smaller text and actual size | View |

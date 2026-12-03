@@ -383,5 +383,115 @@ import Testing
         let start = transcriptFor(whole, question: "What happened?", tokens: 2_000)
         #expect(!start.whole && start.text.hasPrefix(turns[0]) && LocalModels.tokens(in: start.text) <= 2_000)
         #expect(questionWords("What did Joe Bloggs say about the Café budget?") == ["bloggs", "cafe", "budget"])
+        // During a call, with nothing that matches, it's the latest lines that are kept.
+        let latest = transcriptFor(whole, question: "What happened?", tokens: 2_000, latest: true)
+        #expect(!latest.whole && latest.text.hasSuffix(turns[59]) && !latest.text.contains(turns[0]) && LocalModels.tokens(in: latest.text) <= 2_000)
+        #expect(transcriptFor(whole, question: "What was the zebra budget?", tokens: 2_000, latest: true).text == near.text)
+    }
+
+    // MARK: During a call
+
+    let callStart = gregorian.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 14))!
+
+    /// A made-up call 14 minutes in: two lines from the other side (one named, one not), one of
+    /// yours, a note typed during it and a prep note.
+    func supplierCall(lines: [LiveTranscriptLine]? = [
+        LiveTranscriptLine(track: .system, start: 724.2, end: 731, text: "The tables arrive on the fourteenth of January.", speaker: "John Smith"),
+        LiveTranscriptLine(track: .mic, start: 750, end: 754, text: "Can you send the quote by Friday?"),
+        LiveTranscriptLine(track: .system, start: 780, end: 786, text: "Two hundred and forty units at eighteen pounds each."),
+    ], notes: [Note] = [Note(at: nil, text: "Ask about the deposit"), Note(at: 125, text: "Leeds warehouse")]) -> CallSoFar {
+        CallSoFar(recording: "2026-12-03T14-00-00-000Z", title: "Supplier call", startedAt: callStart, attendees: ["John Smith"],
+                  elapsed: 845, lines: lines, notes: notes)
+    }
+
+    /// Ask during a call: the transcript so far and the notes, Ask's rules, and the times cited
+    /// linking to the call. A server of your own needs no loading.
+    @Test func askDuringACall() async throws {
+        let model = try await StandIn.model { _ in "John Smith said the tables arrive on 14 January [12:04], and she noted the Leeds warehouse [02:05]." }
+        var config = model.config
+        config.myName = "Jane Doe"
+        let loaded = Locked(0)
+        let history = [AskExchange(question: "Who is on the call?", answer: "John Smith [12:04](.call/2026-12-03T14-00-00-000Z#12:04).")]
+        let answer = try await askDuringCall(config, call: supplierCall(), question: "When do the tables arrive?", history: history, now: callStart,
+                                             loading: { loaded.value += 1 })
+        let call = ".call/2026-12-03T14-00-00-000Z"
+        #expect(answer == "John Smith said the tables arrive on 14 January [12:04](\(call)#12:04), and they noted the Leeds warehouse [02:05](\(call)#02:05).")
+        #expect(loaded.value == 0 && model.requests.count == 1 && model.requests[0].leavesSampling)
+        let (system, user) = model.requests[0].messages
+        #expect(system.hasPrefix("You answer Jane Doe's questions during a call that is still going") && system.contains("check who is speaking")
+                && system.contains("like [12:34]"))
+        #expect(user.hasPrefix("Supplier call · Thu, Dec 3, 2026 (the call Jane Doe is on now, still going)\nInvited: John Smith\n\nTranscript so far ("))
+        // Each line is put down to whoever the screen says, and the transcript comes before the notes,
+        // so the next question, with more said, reads only what's new.
+        let transcript = "**[12:04] John Smith:** The tables arrive on the fourteenth of January.\n\n**[12:30] Jane Doe:** Can you send the quote by Friday?\n\n**[13:00] Someone on the call:** Two hundred and forty units at eighteen pounds each."
+        let notes = "Jane Doe's own notes ([mm:ss] is when each was started):\n- Ask about the deposit\n- [02:05] Leeds warehouse"
+        #expect(user.contains(transcript + "\n\n" + notes + "\n\n"))
+        #expect(user.hasSuffix("Earlier in this conversation:\nQuestion: Who is on the call?\nAnswer: John Smith 12:04.\n\nToday is Thu, Dec 3, 2026, and the call is 14:05 in.\nQuestion: When do the tables arrive?"))
+
+        // Several people on the microphone: its lines aren't put down to you.
+        var room = supplierCall()
+        room.severalOnMic = true
+        _ = try await askDuringCall(config, call: room, question: "Anything?", now: callStart)
+        #expect(model.requests[1].messages.user.contains("**[12:30] Someone in the room:** Can you send the quote by Friday?"))
+    }
+
+    /// With the live transcript off, the notes are all there is, and the model is told so. With
+    /// nothing heard and no notes, it's said without asking the model (so without loading it).
+    @Test func askDuringACallWithLittleToGoOn() async throws {
+        let model = try await StandIn.model { _ in "From the notes: the Leeds warehouse [02:05]." }
+        var config = model.config
+        config.myName = "Jane Doe"
+        _ = try await askDuringCall(config, call: supplierCall(lines: nil), question: "Where do they deliver?", now: callStart)
+        let user = model.requests[0].messages.user
+        #expect(user.contains("There's no transcript: the live transcript is turned off, so only the notes are given.") && !user.contains("**["))
+        #expect(user.contains("- [02:05] Leeds warehouse"))
+        // Nothing transcribed yet, but a note: the model reads the note.
+        _ = try await askDuringCall(config, call: supplierCall(lines: []), question: "Where?", now: callStart)
+        #expect(model.requests[1].messages.user.contains("Nothing has been transcribed yet."))
+
+        let blank = Note(at: 30, text: "  ")
+        let off = try await askDuringCall(config, call: supplierCall(lines: nil, notes: [blank]), question: "Where?", now: callStart)
+        #expect(off.hasPrefix("There’s nothing to ask about yet: the live transcript is off"))
+        let early = try await askDuringCall(config, call: supplierCall(lines: [], notes: []), question: "Where?", now: callStart)
+        #expect(early.hasPrefix("Nothing has been transcribed yet."))
+        #expect(model.requests.count == 2)
+    }
+
+    /// A long call keeps what's nearest the question, or else the latest of it.
+    @Test func longCallDuringIt() {
+        var config = Config.defaults()
+        config.myName = "Jane Doe"
+        let lines = (0..<400).map { LiveTranscriptLine(track: .system, start: Double($0) * 10, end: Double($0) * 10 + 8,
+                                                         text: $0 == 100 ? "The zebra budget is nine thousand." : "Line \($0) " + String(repeating: "filler ", count: 30)) }
+        let call = supplierCall(lines: lines, notes: [])
+        let zebra = callText(config, call, question: "What was the zebra budget?", tokens: 3_000)
+        #expect(zebra.contains("the parts nearest the question") && zebra.contains("zebra budget") && !zebra.contains("Line 399 "))
+        let latest = callText(config, call, question: "What happened?", tokens: 3_000)
+        #expect(latest.contains("Line 399 ") && !latest.contains("Line 0 ") && LocalModels.tokens(in: latest) <= 3_100)
+    }
+
+    /// The times in an answer during a call link to the call; once it's saved, to the meeting.
+    @Test func callLinks() {
+        let call = callPath("2026-12-03T14-00-00-000Z")
+        #expect(callRecording(inPath: call) == "2026-12-03T14-00-00-000Z" && callRecording(inPath: "Team/2026-12-03 1400 Supplier call") == nil)
+        let answer = "Friday [12:30](\(call)#12:30), the call [Supplier call](\(call)), elsewhere [01:00](Team/x#01:00)."
+        let saved = pointCallLinks(answer, from: "2026-12-03T14-00-00-000Z", to: "Suppliers/2026-12-03 1400 Supplier call")
+        #expect(saved == "Friday [12:30](Suppliers/2026-12-03%201400%20Supplier%20call#12:30), the call [Supplier call](Suppliers/2026-12-03%201400%20Supplier%20call), elsewhere [01:00](Team/x#01:00).")
+        // Another call's links are left alone.
+        #expect(pointCallLinks(answer, from: "2026-12-04T09-00-00-000Z", to: "x") == answer)
+    }
+
+    /// The model is loaded at the first question that needs it, and whatever is waiting is told so.
+    @Test func loadingIsSaid() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-loading-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // No model file here, nor llama.cpp's server in a test: it's told, then the start fails.
+        let server = ModelServer(data: dir, models: dir, ollama: OllamaModels(directory: dir, notes: dir))
+        let loaded = Locked(0)
+        await #expect(throws: (any Error).self) {
+            try await withModel(LlmConfig(model: "qwen3.5-4b"), tokens: 100, server: server, loading: { loaded.value += 1 }) { _, _ in "" }
+        }
+        #expect(loaded.value == 1)
     }
 }

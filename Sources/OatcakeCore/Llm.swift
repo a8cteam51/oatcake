@@ -237,17 +237,19 @@ public func checkModel(_ llm: LlmConfig, server: ModelServer = .shared) async th
  * Runs `work` with the model that's set in Settings, with room for a prompt of `tokens` tokens and
  * its reply. For one of Oatcake's own models this starts its server if it isn't running, with the
  * smallest window that fits (never more than this Mac has memory for), and keeps it as it is until
- * `work` is done. `work` is also told how many tokens the window holds. `server` is Oatcake's one
+ * `work` is done. `work` is also told how many tokens the window holds. `loading` is told when the
+ * server has to be started first (a server of your own never is). `server` is Oatcake's one
  * server, except in tests.
  */
 public func withModel<T: Sendable>(_ config: LlmConfig, tokens: Int, server: ModelServer = .shared,
+                                    loading: @Sendable () -> Void = {},
                                     _ work: (LocalChat, Int) async throws -> T) async throws -> T {
     guard let model = LocalModels.find(config.model) else {
         // A server of your own decides its window: the one you've told Oatcake, or else Qwen's native one.
         return try await work(LocalChat(own: config.own), config.own.contextBudget)
     }
     let context = min(LocalModels.context(forTokens: tokens), LocalModels.maxContext(model))
-    let chat = try await server.lease(model, context: context)
+    let chat = try await server.lease(model, context: context, loading: loading)
     do {
         let result = try await work(chat, context)
         await server.release()

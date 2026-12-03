@@ -360,6 +360,8 @@ Oatcake knows by voice, or someone you've named on another line. A line nobody c
 an obviously made-up name, a different one every time ("Mystery Guest", "Captain Placeholder"…).
 The transcript follows each new line while you're at its end. Scroll up to read back and it stays
 where you are, with **Jump to latest** to take you back down.
+[Ask](#ask-during-a-call), at the right of the call's toolbar, answers questions about the call so
+far.
 
 Each line has its speaker's avatar beside it, as a meeting's transcript does: their photo from
 Gravatar if [Settings › People](settings.md#people) has those turned on, or else their initial. A
@@ -815,3 +817,32 @@ at any time, from **Edit › Ask a Saved Question** (which opens Ask's column to
 from a new chat, where yours are listed by name above Oatcake's own suggestions. Picking one asks
 it straight away, about the meeting that's open or from Home. **Edit Saved Questions…** in the
 bookmark's menu opens Settings on them.
+
+### Ask during a call
+
+On the call's screen, **Ask** at the right of the toolbar (or ⌘L, **Edit › Ask About This Call**)
+opens the same column, headed **This call**. A question there is answered from what the live
+transcript has heard so far and your notes for the call, prep notes included, and nothing else:
+not the other meetings, and the model still never opens a file or runs anything. The call is read
+as it is when you ask; a line said while the answer is being written is in the next one. Your lines
+are put down to you (or to "someone in the room" when
+[several people are on the microphone](#several-people-on-the-microphone)), and the call's to the
+names they have, or to "someone on the call", never the made-up names the pane shows. A call too
+long to give whole is cut to the parts nearest the question, or else the latest.
+
+Answers cite the time into the call, as the call's screen shows it. Clicking one marks that line in
+the live transcript and scrolls to it, showing the transcript if it was hidden. A note's time is
+cited the same way, and a prep note is said to be from the notes.
+
+The model isn't loaded when a call starts, only at the first question, so a call nobody asks about
+takes no more memory. That first answer waits while it loads, and says so (**Loading the language
+model**, with a line saying later ones are quicker). It's loaded with room for about an hour of
+talk, so it isn't loaded again as the call goes on, and the summary of a call that long uses it as
+it is. If the model isn't there yet, the question waits for its download (a call starts it when the
+model is missing) and shows how far it has got. With nothing heard yet and no notes, Ask says so without
+loading the model. With the live transcript turned off, Ask reads only your notes, and says so.
+
+Ending the call doesn't stop an answer: it's finished from what was asked, while the call is
+transcribed. The conversation stays in Ask's column, like any other, until you start a new chat or
+quit; once the call is saved, its times open the meeting's transcript instead. A conversation
+started during a call carries on as **All meetings**.

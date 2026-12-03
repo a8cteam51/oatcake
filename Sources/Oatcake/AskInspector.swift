@@ -9,7 +9,7 @@ struct AskButton: View {
     var body: some View {
         Button { model.toggleAsk() } label: { Label("Ask", systemImage: "bubble.left") }
             .labelStyle(.titleAndIcon)
-            .help("Ask about your meetings (⌘L)")
+            .help(model.askingAboutCall ? "Ask about this call (⌘L)" : "Ask about your meetings (⌘L)")
     }
 }
 
@@ -32,6 +32,8 @@ struct AskInspector: View {
 
     /// The meeting a question is asked beside, or nil on Home.
     private var path: String? { model.openMeetingPath }
+    /// On the call's screen: questions are about the call so far.
+    private var onCall: Bool { model.askingAboutCall }
 
     var body: some View {
         let chat = model.ask
@@ -60,7 +62,16 @@ struct AskInspector: View {
             return .handled
         }
         .environment(\.openURL, OpenURLAction { url in
-            guard let rel = meetingPath(from: url), model.library.tree?.find(rel)?.kind == .meeting else { return .discarded }
+            guard let rel = meetingPath(from: url) else { return .discarded }
+            if let recording = callRecording(inPath: rel) {
+                // A time in an answer during the call: its line in the live transcript is marked and
+                // shown (LiveView), while the call goes on. Once it's saved, the link is to the meeting.
+                guard recording == model.recording.live?.id, let stamp = meetingStamp(from: url) else { return .discarded }
+                chat.activeCitation = AskCitation(path: rel, stamp: stamp)
+                if model.selection != .live { model.selection = .live }
+                return .handled
+            }
+            guard model.library.tree?.find(rel)?.kind == .meeting else { return .discarded }
             let stamp = meetingStamp(from: url)
             // The time clicked is marked: its chip here, and the line it opens in the transcript. A
             // link to a whole meeting has no line to mark.
@@ -104,7 +115,13 @@ struct AskInspector: View {
             ToolbarItem(placement: .automatic) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Ask").font(.headline).accessibilityAddTraits(.isHeader)
-                    scopeMenu
+                    if onCall {
+                        // Nothing to choose: a question during a call is about the call.
+                        Text("This call").font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityLabel("Ask looks through: This call")
+                    } else {
+                        scopeMenu
+                    }
                 }
             }
             .withoutCapsule()
@@ -190,6 +207,19 @@ struct AskInspector: View {
         return questions
     }
 
+    /// On the call's screen: what's easy to miss while you're talking, or looking away.
+    private let callSuggestions = ["Catch me up on the last five minutes", "What has been decided so far?", "Who has said they’ll do something, and what?"]
+
+    /// Before the first question: what Ask reads from where you are.
+    private var introduction: String {
+        if onCall {
+            return model.config.liveTranscript ? "Ask anything about this call so far. Answers link to the moments they draw on."
+                : "The live transcript is off, so Ask reads only your notes for this call. Answers link to the notes they draw on."
+        }
+        return model.ask.scope == .thisMeeting ? "Ask anything about this meeting. Answers link to the moments they draw on."
+            : "Ask anything across your meetings. Answers link to the meetings they draw on."
+    }
+
     /// Beside a meeting. Earlier meetings are only asked about when Ask looks through more than this one.
     private var meetingSuggestions: [String] {
         ["What did we decide in this call?"]
@@ -210,15 +240,14 @@ struct AskInspector: View {
                     }
                     if chat.turns.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(chat.scope == .thisMeeting ? "Ask anything about this meeting. Answers link to the moments they draw on."
-                                 : "Ask anything across your meetings. Answers link to the meetings they draw on.")
+                            Text(introduction)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             // Yours first, by the names you gave them, then Oatcake's own.
                             ForEach(model.config.askQuestionChoices, id: \.self) { saved in
                                 Button(saved.name) { submit(saved.question) }.buttonStyle(.link).help(saved.question.trimmed)
                             }
-                            ForEach(path == nil ? homeSuggestions : meetingSuggestions, id: \.self) { q in
+                            ForEach(onCall ? callSuggestions : path == nil ? homeSuggestions : meetingSuggestions, id: \.self) { q in
                                 Button(q) { submit(q) }.buttonStyle(.link).multilineTextAlignment(.leading)
                             }
                         }
@@ -260,6 +289,13 @@ struct AskInspector: View {
                     }
                     .foregroundStyle(.secondary)
                 }
+                // It isn't loaded until a question needs it (the first during a call, usually), so
+                // this wait is said to be a one-off.
+                if turn.step == AskChat.loadingStep {
+                    Text("The first answer waits while it loads; later ones are quicker.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -268,6 +304,7 @@ struct AskInspector: View {
 
     private var placeholder: String {
         if !model.ask.turns.isEmpty { return "Ask a follow-up…" }
+        if onCall { return "Ask about this call…" }
         if path == nil { return "Ask about your meetings…" }
         return model.ask.scope == .thisMeeting ? "Ask about this meeting…" : "Ask about this meeting, or any other…"
     }
@@ -323,6 +360,7 @@ struct AskInspector: View {
         // Only what was typed is cleared by sending it: a saved question or a suggestion can be
         // chosen part-way through typing another, which stays in the field.
         if text == nil { draft = "" }
+        if onCall { return model.askAboutCall(question) }
         model.ask.send(question, meeting: path, config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }
 }
