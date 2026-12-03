@@ -279,6 +279,254 @@ import Testing
         #expect(server.requests.count == asked)
     }
 
+    @Test func onlyAnExactOllamaBlobSkipsTheDownload() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-unit-\(UUID().uuidString)")
+        let blobs = dir.appendingPathComponent("blobs")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = OllamaModels(directory: dir, notes: dir.appendingPathComponent("notes"))
+        let content = Data("exact model".utf8)
+        let server = try await StandIn { _ in StandIn.Response(body: content) }
+        let model = testModel(url: server.address + "/test.gguf",
+                              sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined(),
+                              bytes: Int64(content.count))
+        let blob = blobs.appendingPathComponent("sha256-\(model.sha256)")
+        let owned = LocalModels.file(model, in: dir.appendingPathComponent("oatcake"))
+        let partial = blob.appendingPathExtension("partial")
+        try content.write(to: partial)
+        #expect(await store.verifiedFile(model) == nil)
+
+        try content.write(to: blob)
+        #expect(await store.verifiedFile(model) == blob)
+        try await ModelDownload.fetch(model, to: owned, available: 0, ollama: store) { _ in }
+        #expect(server.requests.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: owned.deletingLastPathComponent().path))
+        let ownDirectory = owned.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: ownDirectory, withIntermediateDirectories: true)
+        try Data("unfinished".utf8).write(to: owned.appendingPathExtension("part"))
+        LocalModels.removePartialDownload(model, in: ownDirectory)
+        #expect(!LocalModels.hasPartialDownload(model, in: ownDirectory))
+        #expect(try Data(contentsOf: blob) == content)
+
+        let before = try #require(try FileManager.default.attributesOfItem(atPath: blob.path)[.modificationDate] as? Date)
+        let other = Data(repeating: 1, count: content.count)
+        try other.write(to: blob, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: before], ofItemAtPath: blob.path)
+        #expect(store.hasCandidate(model))
+        #expect(await store.verifiedFile(model) == nil)
+        try await ModelDownload.fetch(model, to: owned, available: .max, ollama: store) { _ in }
+        #expect(server.requests.count == 1)
+        #expect(try Data(contentsOf: owned) == content)
+        #expect(try Data(contentsOf: blob) == other)
+
+        try FileManager.default.removeItem(at: blob)
+        #expect(await store.verifiedFile(model) == nil)
+        try FileManager.default.createSymbolicLink(at: blob, withDestinationURL: partial)
+        #expect(!store.hasCandidate(model))
+        #expect(await store.verifiedFile(model) == nil)
+        try FileManager.default.removeItem(at: blob)
+        try content.write(to: blob)
+        #expect(await store.verifiedFile(model) == blob)
+        LocalModels.removePartialDownload(model, in: ownDirectory)
+        #expect(try Data(contentsOf: owned) == content)
+    }
+
+    @Test func cancelledOllamaStartupIsNotReportedAsMissing() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-cancel-\(UUID().uuidString)")
+        let blobs = dir.appendingPathComponent("blobs")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let content = Data("shared model".utf8)
+        let digest = SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined()
+        let model = testModel(url: "https://example.com/test.gguf", sha256: digest, bytes: Int64(content.count))
+        let store = OllamaModels(directory: dir, notes: dir.appendingPathComponent("notes"))
+        let blob = blobs.appendingPathComponent("sha256-\(digest)")
+        try content.write(to: blob)
+        let stopped = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.fileForStartup(model)
+        }
+        await #expect(throws: CancellationError.self) { _ = try await stopped.value }
+        #expect(try await store.fileForStartup(model) == blob)
+        try FileManager.default.removeItem(at: blob)
+        await #expect(throws: OatcakeError(modelNotDownloadedMessage)) { _ = try await store.fileForStartup(model) }
+    }
+
+    enum OllamaArrival: CaseIterable, Sendable {
+        case successfulTransfer, failedTransfer, lockedPartial, noMatch
+    }
+
+    /// Ollama gets the same file while Oatcake's download is under way. A transfer that failed falls
+    /// back on Ollama's copy; one that finished is kept, since Ollama's can be removed at any time.
+    @Test(arguments: OllamaArrival.allCases)
+    func ollamaBlobArrivingDuringDownload(arrival: OllamaArrival) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-race-\(UUID().uuidString)")
+        let blobs = dir.appendingPathComponent("blobs")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let content = Data("the model on both servers".utf8)
+        let digest = SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined()
+        let blob = blobs.appendingPathComponent("sha256-\(digest)")
+        let remote = try await StandIn { _ in
+            // Publish only after Oatcake has decided to start the transfer.
+            if arrival != .noMatch {
+                do { try content.write(to: blob, options: .atomic) }
+                catch { return StandIn.Response(status: 500) }
+            }
+            return arrival == .successfulTransfer ? StandIn.Response(body: content) : StandIn.Response(status: 503)
+        }
+        let model = testModel(url: remote.address + "/test.gguf", sha256: digest, bytes: Int64(content.count))
+        let ownDirectory = dir.appendingPathComponent("oatcake")
+        let owned = LocalModels.file(model, in: ownDirectory)
+        let partial = owned.appendingPathExtension("part")
+        let partialBytes = Data(content.prefix(4))
+        if arrival != .successfulTransfer {
+            try FileManager.default.createDirectory(at: ownDirectory, withIntermediateDirectories: true)
+            try partialBytes.write(to: partial)
+        }
+        if arrival == .lockedPartial {
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: partial.path)
+        }
+        defer {
+            if arrival == .lockedPartial {
+                try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: partial.path)
+            }
+        }
+        let store = OllamaModels(directory: dir, notes: ownDirectory)
+        if arrival == .noMatch {
+            await #expect(throws: OatcakeError("The download of Test model failed (HTTP 503).")) {
+                try await ModelDownload.fetch(model, to: owned, available: .max, ollama: store) { _ in }
+            }
+        } else {
+            try await ModelDownload.fetch(model, to: owned, available: .max, ollama: store) { _ in }
+            #expect(try Data(contentsOf: blob) == content)
+        }
+        #expect(remote.requests.count == 1)
+        if arrival == .successfulTransfer {
+            #expect(try Data(contentsOf: owned) == content)
+        } else {
+            #expect(!FileManager.default.fileExists(atPath: owned.path))
+        }
+        if arrival == .lockedPartial || arrival == .noMatch {
+            #expect(try Data(contentsOf: partial) == partialBytes)
+        } else {
+            #expect(!LocalModels.hasPartialDownload(model, in: ownDirectory))
+        }
+    }
+
+    /// What a check of Ollama's copy found is noted in Oatcake's own folder, so starting again doesn't
+    /// read gigabytes again. A file that has changed in any way is read again.
+    @Test func ollamaCheckIsNotedUntilTheFileChanges() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-note-\(UUID().uuidString)")
+        let ollama = dir.appendingPathComponent("ollama"), blobs = ollama.appendingPathComponent("blobs")
+        let notes = dir.appendingPathComponent("oatcake")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let content = Data("a model Ollama has".utf8)
+        let model = testModel(url: "https://example.com/test.gguf", sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined(),
+                              bytes: Int64(content.count))
+        let blob = blobs.appendingPathComponent("sha256-\(model.sha256)")
+        try content.write(to: blob)
+        let reads = Reads()
+        // A new store each time is Oatcake started again: it knows only what was noted.
+        let store = { OllamaModels(directory: ollama, notes: notes) { reads.add(); return try ModelDownload.sha256(of: $0) } }
+
+        let first = store()
+        #expect(await first.verifiedFile(model) == blob)
+        #expect(await first.verifiedFile(model) == blob)
+        #expect(await store().verifiedFile(model) == blob)
+        #expect(reads.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: notes.path) == ["test.gguf.ollama-checked"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: ollama.path) == ["blobs"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: blobs.path) == [blob.lastPathComponent])
+
+        // Another modification date: read again.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000)], ofItemAtPath: blob.path)
+        #expect(await store().verifiedFile(model) == blob)
+        #expect(reads.count == 2)
+
+        // Other bytes of the same size, in a new file: read again, and that they don't match is noted too.
+        try Data(repeating: 1, count: content.count).write(to: blob, options: .atomic)
+        #expect(await store().verifiedFile(model) == nil)
+        #expect(await store().verifiedFile(model) == nil)
+        #expect(reads.count == 3)
+
+        // A read that fails isn't tried again at once (Settings looks every two seconds), only once
+        // the file changes.
+        let failing = OllamaModels(directory: ollama, notes: notes) { _ in
+            reads.add()
+            throw CocoaError(.fileReadUnknown)
+        }
+        try content.write(to: blob, options: .atomic)
+        #expect(await failing.verifiedFile(model) == nil)
+        #expect(await failing.verifiedFile(model) == nil)
+        #expect(reads.count == 4)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_060)], ofItemAtPath: blob.path)
+        #expect(await failing.verifiedFile(model) == nil)
+        #expect(reads.count == 5)
+        #expect(await store().verifiedFile(model) == blob)
+    }
+
+    /// A model can start without a download when Oatcake has its own copy, or Ollama's is the same file.
+    @Test func readyWithItsOwnCopyOrOllamasIdenticalOne() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-ready-\(UUID().uuidString)")
+        let blobs = dir.appendingPathComponent("ollama/blobs"), own = dir.appendingPathComponent("oatcake")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let content = Data("a model to be ready".utf8)
+        let model = testModel(url: "https://example.com/test.gguf", sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined(),
+                              bytes: Int64(content.count))
+        let blob = blobs.appendingPathComponent("sha256-\(model.sha256)")
+        let store = OllamaModels(directory: dir.appendingPathComponent("ollama"), notes: own)
+        #expect(await LocalModels.isReady(model, in: own, ollama: store) == false)
+
+        // Ollama's file has the name, but not the bytes.
+        try Data(repeating: 2, count: content.count).write(to: blob)
+        #expect(await LocalModels.isReady(model, in: own, ollama: store) == false)
+        try content.write(to: blob, options: .atomic)
+        #expect(await LocalModels.isReady(model, in: own, ollama: store))
+        try FileManager.default.removeItem(at: blob)
+        #expect(await LocalModels.isReady(model, in: own, ollama: store) == false)
+
+        try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        try content.write(to: LocalModels.file(model, in: own))
+        #expect(await LocalModels.isReady(model, in: own, ollama: store))
+    }
+
+    /// Opt in with an isolated Ollama store containing the exact pinned Qwen3 4B GGUF and a llama.cpp build.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["OATCAKE_TEST_OLLAMA_REUSE"] == "1"))
+    func realOllamaModelReuse() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-check-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = try #require(LocalModels.find("qwen3-4b"))
+        let file = LocalModels.file(model, in: dir)
+        // Its note goes in this test's folder, not Oatcake's own.
+        let ollama = OllamaModels(directory: OllamaModels.defaultDirectory, notes: dir)
+        // Force any attempt to download a second copy to fail before contacting the network.
+        try await ModelDownload.fetch(model, to: file, available: 0, ollama: ollama) { _ in }
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(!LocalModels.hasPartialDownload(model, in: dir))
+        let server = ModelServer(data: dir, models: dir, ollama: ollama)
+        do {
+            try Data("unfinished".utf8).write(to: file.appendingPathExtension("part"))
+            _ = try await server.lease(model, context: LocalModels.context(forTokens: 100))
+            LocalModels.removePartialDownload(model, in: dir)
+            #expect(!LocalModels.hasPartialDownload(model, in: dir))
+            let result = try await checkModel(LlmConfig(model: model.id), server: server)
+            await server.release()
+            await server.stop()
+            guard case .replied(let reply) = result else {
+                Issue.record("Expected a real reply from the reused model")
+                return
+            }
+            #expect(reply.lowercased().contains("ok"))
+        } catch {
+            await server.stop()
+            throw error
+        }
+    }
+
     /// The model's file is read again before it's started only when its size or modification date
     /// has changed since it last passed: reading 5 GB every time would hold up every summary.
     @Test func modelFileCheckedWhenItChanges() throws {
@@ -434,6 +682,14 @@ import Testing
         let failing = try await StandIn { _ in StandIn.Response(status: 404, body: Data(#"{"error":"model not found"}"#.utf8)) }
         await #expect(throws: OatcakeError.self) { _ = try await checkModel(failing.config.llm) }
     }
+}
+
+/// How many times a test's Ollama store has read a file through.
+private final class Reads: @unchecked Sendable {
+    private let lock = NSLock()
+    private var reads = 0
+    var count: Int { lock.withLock { reads } }
+    func add() { lock.withLock { reads += 1 } }
 }
 
 /// A made-up model file for the download and checksum tests, otherwise like Qwen3 4B.

@@ -32,13 +32,16 @@ final class ModelDownloads {
     func downloadModel(_ model: LocalModel) -> Task<Void, Error> {
         if let task = modelDownloadTasks[model.id] { return task }
         modelDownloadErrors.removeValue(forKey: model.id)
-        modelDownloads[model.id] = 0
         let task = Task {
             defer {
                 modelDownloadTasks.removeValue(forKey: model.id)
                 modelDownloads.removeValue(forKey: model.id)
                 modelsVersion += 1
             }
+            let shared = await OllamaModels.shared.verifiedFile(model)
+            try Task.checkCancellation()
+            if shared != nil { return }
+            modelDownloads[model.id] = 0
             // A connection that drops part-way is tried again by itself, a little later each time: the
             // file carries on from where it stopped. Not after Stop, and not when the download never
             // got going (no room on the disk, a refusal from the server) or failed after it was whole.
@@ -70,6 +73,17 @@ final class ModelDownloads {
 
     func stopModelDownload(_ model: LocalModel) { modelDownloadTasks[model.id]?.cancel() }
 
+    /// A partial file isn't the one llama.cpp is using. Leave any running model alone.
+    func removePartialDownload(_ model: LocalModel) {
+        let download = modelDownloadTasks[model.id]
+        download?.cancel()
+        Task {
+            _ = try? await download?.value
+            LocalModels.removePartialDownload(model)
+            modelsVersion += 1
+        }
+    }
+
     /// Deletes a model's file, stopping its download or the model itself first.
     func removeModel(_ model: LocalModel) {
         let download = modelDownloadTasks[model.id]
@@ -82,16 +96,17 @@ final class ModelDownloads {
         }
     }
 
-    /// Waits for the chosen model to be on this Mac, downloading it if it isn't. A server of your
-    /// own needs nothing.
+    /// Waits for the chosen model to be on this Mac, downloading it if it isn't. Ollama's identical
+    /// copy will do, even while Oatcake's own is still on its way. A server of your own needs nothing.
     func ensureModel() async throws {
-        guard let chosenModel, !LocalModels.isDownloaded(chosenModel) else { return }
+        guard let chosenModel, !(await LocalModels.isReady(chosenModel)) else { return }
         let download = downloadModel(chosenModel)
         // Looked at again every so often, so that whatever is waiting (a question, say) can be
-        // stopped without stopping the download.
+        // stopped without stopping the download, and can go ahead with Ollama's copy if it arrives.
         while modelDownloadTasks[chosenModel.id] != nil {
             try Task.checkCancellation()
             try await Task.sleep(for: .milliseconds(300))
+            if await LocalModels.isReady(chosenModel) { return }
         }
         do {
             try await download.value
