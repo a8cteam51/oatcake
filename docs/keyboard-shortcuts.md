@@ -77,6 +77,6 @@ Search keeps its words and results when you open one: ⌥⌘F and ↓ go on to t
 
 | Keys | What it does |
 |---|---|
-| Return | Start recording, on Record a call (in the prep notes, it adds the point typed instead) |
+| Return | Start recording, on Record a call (in the prep field at the bottom, it adds the note typed instead) |
 | Escape | Cancel Record a call, back to where you were before |
 | ⌘S | Save in Who's who, or Update meeting for one saved without checking |
