@@ -194,8 +194,6 @@ private struct SavedMeeting {
         #expect(tryJSON(TodoRemindersRecord.self, record)?.waiting.isEmpty == true)
     }
 
-    /// Off to start with, and off for settings saved before there was a switch. (Kept as set:
-    /// ConfigTests.everySettingIsSavedAndReadBack.)
     /// A meeting whose to-dos still haven't been written 30 days after its save is forgotten, so the
     /// record doesn't keep meetings that were deleted or never got their to-dos.
     @Test func aLongWaitIsForgotten() throws {
@@ -215,6 +213,8 @@ private struct SavedMeeting {
         #expect(store.titles == ["Send the deck"])
     }
 
+    /// Off to start with, and off for settings saved before there was a switch. (Kept as set:
+    /// ConfigTests.everySettingIsSavedAndReadBack.)
     @Test func offToStartWith() throws {
         #expect(!Config.defaults().todosToReminders && Config.defaults().remindersList == nil)
         let older = try JSONDecoder().decode(Config.self, from: Data(#"{"myName":"Jane Doe"}"#.utf8))
