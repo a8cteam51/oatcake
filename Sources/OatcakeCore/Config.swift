@@ -255,6 +255,11 @@ public struct Config: Codable, Equatable, Sendable {
     /// To-dos: collected from each call with its summary, and shown on the To-dos page and in each
     /// meeting. Off, none are collected or shown; todo.md files already saved are left as they are.
     public var todosEnabled: Bool
+    /// Settings › General › Add my to-dos to Reminders: the to-dos that are yours from each call saved
+    /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.
+    public var todosToReminders = false
+    /// The Reminders list they go to: its identifier on this Mac (EKCalendar.calendarIdentifier).
+    public var remindersList: String?
     /// Other apps may read the saved meetings over MCP (`Oatcake --mcp`, which reads this for every
     /// request), but only from the Meetings folder as it was when this was turned on.
     public var mcpEnabled = false
@@ -362,6 +367,8 @@ public struct Config: Codable, Equatable, Sendable {
         reminderMinutes = minutes.isEmpty ? base.reminderMinutes : minutes
         afterCall = (try? c.decodeIfPresent(AfterCall.self, forKey: .afterCall)) ?? base.afterCall
         todosEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .todosEnabled)) ?? base.todosEnabled
+        todosToReminders = (try? c.decodeIfPresent(Bool.self, forKey: .todosToReminders)) ?? false
+        remindersList = try? c.decodeIfPresent(String.self, forKey: .remindersList)
         mcpEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)) ?? false
         mcpApprovedRoot = try? c.decodeIfPresent(MCPServer.RootIdentity.self, forKey: .mcpApprovedRoot)
         mcpWritesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpWritesEnabled)) ?? false
@@ -402,6 +409,8 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(reminderMinutes, forKey: .reminderMinutes)
         try c.encode(afterCall, forKey: .afterCall)
         try c.encode(todosEnabled, forKey: .todosEnabled)
+        try c.encode(todosToReminders, forKey: .todosToReminders)
+        try c.encodeIfPresent(remindersList, forKey: .remindersList)
         try c.encode(mcpEnabled, forKey: .mcpEnabled)
         try c.encodeIfPresent(mcpApprovedRoot, forKey: .mcpApprovedRoot)
         try c.encode(mcpWritesEnabled, forKey: .mcpWritesEnabled)
@@ -412,6 +421,7 @@ public struct Config: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
+        case todosToReminders, remindersList
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 
@@ -447,6 +457,9 @@ public struct Config: Codable, Equatable, Sendable {
     /// What the model is told when it collects to-dos: which things count (yours, or Oatcake's own),
     /// then the shape to give them in, which stays Oatcake's.
     public var todosTask: String { (todoInstructions.trimmed.isEmpty ? defaultTodoInstructions : todoInstructions.trimmed) + "\n" + todosFormat }
+
+    /// Your to-dos go to Reminders: the switch is on, with a list chosen, and to-dos are collected at all.
+    public var sendsTodosToReminders: Bool { todosEnabled && todosToReminders && remindersList != nil }
 
     /// What the model is told when it writes a draft for sharing: yours, or Oatcake's own.
     public var sharingTask: String { sharingInstructions.trimmed.isEmpty ? defaultSharingInstructions : sharingInstructions.trimmed }
