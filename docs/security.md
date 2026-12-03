@@ -39,7 +39,12 @@
 - The language model and the program that runs it are fixed builds. The model's file is checked
   against its SHA-256 when it's downloaded, and again before the model is started whenever the
   file's size or modification date has changed since it last passed; a file changed without
-  changing either isn't noticed. llama.cpp's server comes from a release archive checked against
+  changing either isn't noticed. Until Oatcake has its own copy, it may run the model's file from
+  Ollama's folder instead (`~/.ollama/models`, or `OLLAMA_MODELS`), where it is: only reading it,
+  never changing or removing it, and only once its SHA-256 matches the pinned value. It's read
+  through again whenever the file's size, dates or place on the disk change, and the note of what
+  was found is kept in Oatcake's own folder, not Ollama's.
+  llama.cpp's server comes from a release archive checked against
   its SHA-256 when Oatcake is built (`Scripts/bundle.sh`), and is checked again before each start
   as part of the app (below). It listens only on this Mac's own address, at a port picked each
   time, behind a key made up each time, and is told nothing but text: it can't open files, run
@@ -140,6 +145,15 @@
   kept there and nowhere else: not in a meeting's files, not in anything given to the language
   model, and not where the MCP server reads. The People page shows it, and **Remove Email** takes
   it away.
+- A fingerprint of your own voice is kept only once you've picked out your voice in Who's who for a
+  meeting with [several people on the microphone](how-it-works.md#several-people-on-the-microphone)
+  or a file you imported (**Merge With** and your name): that voice's fingerprint goes into
+  `voiceprints.json` under your name from Settings, one a meeting and the 10 newest, as for anyone
+  else. Nothing of you is kept from an ordinary call, where your microphone is taken to be you, and
+  nothing when Settings has no name for you. From then on the voice that matches it starts merged
+  into you in Who's who. It's matched against the microphone's voices and a file's, never against
+  a call's own audio or in the live transcript. It's on the People page under your name, where
+  **Forget Voice…** deletes it.
 - Files Oatcake rewrites (meeting Markdown, config, voiceprints, calendar, the calendar address,
   photos and profiles from Gravatar)
   are written to a new temporary file and renamed into place, never through an existing file or

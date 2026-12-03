@@ -23,11 +23,16 @@ struct NewRecordingView: View {
     @ViewState private var error = ""
     @ViewState private var starting = false
     @ViewState private var devices: [InputDevice]?
+    /// Several people are on the microphone: off for each new call, as most calls have only you on it.
+    @ViewState private var severalOnMic = false
     @ViewState private var previous: (path: String, date: Date?, todo: String)?
     @ViewState private var ticked = Set<Int>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
     @ViewState private var briefSources: [String] = []
     @ViewState private var ready = false
+    /// Whether the chosen model can start without a download, once that's known. Found in a task, not
+    /// the body: the first look at Ollama's copy reads all of it.
+    @ViewState private var modelReady: Bool?
     private enum Field { case title, prep }
     @FocusState private var focus: Field?
 
@@ -35,6 +40,9 @@ struct NewRecordingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 // No "Record a call" above the form: the toolbar says that, directly above.
+                if let event, model.config.suggestsIgnoringSeries(of: event) {
+                    ignoreSuggestion(for: event)
+                }
                 if let event { Label(eventWhen(event), systemImage: "calendar").foregroundStyle(.secondary) }
                 form
                 if model.config.todosEnabled, !openTodos.isEmpty { previousTodos }
@@ -43,11 +51,14 @@ struct NewRecordingView: View {
                 if !error.isEmpty { Notice(tone: .red) { Text(error) } }
                 VStack(alignment: .leading, spacing: 10) {
                     // Said before it happens, where it's read before Start recording: the first recording
-                    // brings a download of several gigabytes with it.
+                    // brings a download of several gigabytes with it, unless Ollama's copy matched.
                     let _ = model.downloads.modelsVersion
-                    if let chosen = model.downloads.chosenModel, !LocalModels.isDownloaded(chosen), model.downloads.modelDownloads[chosen.id] == nil {
-                        Label("The language model that writes summaries (\(chosen.downloadSize)) starts downloading when you start recording.",
-                              systemImage: "arrow.down.circle")
+                    if let chosen = model.downloads.chosenModel, !LocalModels.isDownloaded(chosen), modelReady != true,
+                       model.downloads.modelDownloads[chosen.id] == nil {
+                        let detail = modelReady == nil && OllamaModels.shared.hasCandidate(chosen)
+                            ? "Oatcake will use the model it found in Ollama if it’s an exact match. Otherwise, it downloads \(chosen.downloadSize)."
+                            : "The language model that writes summaries (\(chosen.downloadSize)) starts downloading when you start recording."
+                        Label(detail, systemImage: "arrow.down.circle")
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     let returnStarts = !starting && focus != .prep && !model.searching
@@ -92,6 +103,11 @@ struct NewRecordingView: View {
             }
             await refreshDevices()
         }
+        .task(id: modelKey) {
+            modelReady = nil
+            guard let chosen = model.downloads.chosenModel else { return }
+            modelReady = await LocalModels.isReady(chosen)
+        }
         .task(id: candidateKey) { await loadPrevious() }
         .task(id: briefKey) { await loadBriefSources() }
         .onChange(of: folder) { if ready { forgetBriefForAnotherFolder() } }
@@ -108,7 +124,7 @@ struct NewRecordingView: View {
 
     /**
      * Where a calendar event's recording goes: the folder named like the event (punctuation ignored),
-     * or else where the latest meeting of the same name is. Failing both, a recurring event gets a new
+     * or else where the latest meeting of its series is. Failing both, a recurring event gets a new
      * folder named after it and a one-off goes at the top level. Without an event, the folder selected
      * in the sidebar. (Meetings.folderForEvent makes the same choice for a call started from a notification.)
      */
@@ -121,8 +137,8 @@ struct NewRecordingView: View {
             return
         }
         let tree = model.library.tree
-        summaryTemplate = suggestedSummaryTemplate(for: event.title, in: tree, config: model.config)
-        let suggestion = suggestedFolder(forCall: event.title, recurring: event.seriesId != nil, in: tree)
+        summaryTemplate = suggestedSummaryTemplate(for: event.title, series: event.seriesId, in: tree, config: model.config)
+        let suggestion = suggestedFolder(forCall: event.title, recurring: event.seriesId != nil, series: event.seriesId, in: tree)
         folder = pickerValue(suggestion)
         if case .new(let name) = suggestion { newName = name }
     }
@@ -133,6 +149,33 @@ struct NewRecordingView: View {
 
     private var folderName: String {
         folder == newFolder ? newName.trimmed : folder == topLevel ? "" : baseName(folder)
+    }
+
+    /// Grey, a hint rather than a warning: a matching title doesn't show that this series replaced the ignored one.
+    private func ignoreSuggestion(for event: CalendarEvent) -> some View {
+        Notice(tone: .grey, symbol: "eye.slash") {
+            Text("You ignored another recurring event called “\(event.title)”, and this one may have replaced it. It stays in Upcoming unless you ignore it too.")
+                .fixedSize(horizontal: false, vertical: true)
+            // Side by side, or one above the other where a narrow window has no room for both.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { ignoreSuggestionActions(for: event) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 6) { ignoreSuggestionActions(for: event) }
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    @ViewBuilder private func ignoreSuggestionActions(for event: CalendarEvent) -> some View {
+        // The call has gone from Upcoming, so its page goes too rather than offering to record an ignored call.
+        Button("Ignore this and following events") {
+            model.ignore(event, series: true)
+            model.cancelNewRecording()
+        }
+        Button("Dismiss") {
+            model.saveConfig(with(model.config) { $0.dismissIgnoreSuggestion(for: event) })
+        }
+        .buttonStyle(.link)
     }
 
     private var form: some View {
@@ -186,6 +229,14 @@ struct NewRecordingView: View {
                     if let devices {
                         let hint = micHint(model.config.mic, devices)
                         Text(hint.text).font(.caption).foregroundStyle(hint.color)
+                    }
+                    Toggle("Several people are on this microphone", isOn: $severalOnMic)
+                        .toggleStyle(.checkbox)
+                        .padding(.top, 4)
+                        .help("For a meeting in a room: Oatcake tells apart the voices your microphone hears, instead of labelling them all as you")
+                    if severalOnMic {
+                        Text("Their voices are told apart after the call, as the call’s are.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -303,27 +354,28 @@ struct NewRecordingView: View {
         forgetBriefForAnotherFolder()
     }
 
-    /// A brief is written from the chosen folder's meetings, so one written for another folder isn't
-    /// this call's any more: it goes, and one still being written is stopped.
+    /// A brief is kept with the folder chosen when it was asked for, which coming back to the screen
+    /// chooses again (takeBriefFolder). Choosing another lets it go, and one still being written is
+    /// stopped, so the folder taken again is never one you've since moved away from.
     private func forgetBriefForAnotherFolder() {
         if let kept = model.briefs[event?.id], kept.folder != folder { model.briefs.forget(event?.id) }
     }
 
-    /// Looked for again when the folder changes, and when anything in the Meetings folder does: a
-    /// summary may have been written since.
+    /// Looked for again when the folder changes (a call with no event is briefed from the folder
+    /// chosen), and when anything in the Meetings folder does: a summary may have been written since.
     private var briefKey: String { "\(folder)\n\(model.library.diskVersion)" }
 
-    /// The call's earlier meetings, newest first: the chosen folder's, or for a calendar call that
-    /// has none there, the ones with its title.
-    private func earlier(in tree: TreeNode) -> [String] {
-        earlierMeetingPaths(in: tree, folder: folder, eventTitle: event?.title)
-    }
+    /// Looked at again when another model is chosen, and when a model's file arrives or goes.
+    private var modelKey: String { "\(model.downloads.chosenModel?.id ?? "")\n\(model.downloads.modelsVersion)" }
 
-    /// Which earlier meetings have a summary is read from their files, off the main thread.
+    /// Which of the call's earlier meetings have a summary: found, and read from their files, off the
+    /// main thread.
     private func loadBriefSources() async {
         guard let tree = model.library.tree else { return }
-        let meetings = model.library.meetings, earlier = earlier(in: tree)
-        let found = await Task.detached { OatcakeCore.briefSources(meetings, earlier: earlier) }.value
+        let meetings = model.library.meetings, folder = folder, event = event
+        let found = await offTaskThreads {
+            OatcakeCore.briefSources(meetings, earlier: earlierMeetingPaths(in: tree, folder: folder, event: event))
+        }
         // Another folder was chosen meanwhile: its own read is on its way.
         if !Task.isCancelled { briefSources = found }
     }
@@ -331,8 +383,8 @@ struct NewRecordingView: View {
     /// From the meetings as they are when it's asked for, not as they were when the section was drawn.
     private func writeBrief() {
         guard let tree = model.library.tree else { return }
-        model.briefs.write(for: event?.id, folder: folder, suggested: suggested, earlier: earlier(in: tree), config: model.config,
-                           downloads: model.downloads, meetings: model.library.meetings)
+        model.briefs.write(for: event?.id, folder: folder, suggested: suggested, earlier: earlierMeetingPaths(in: tree, folder: folder, event: event),
+                           config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }
 
     /// "From the last 3 meetings’ summaries and to-dos": what the model is given, said before it's asked.
@@ -453,11 +505,12 @@ struct NewRecordingView: View {
             let notes = prep + prepLines(prepDraft)
             let name = title.trimmed.isEmpty ? (folderName.isEmpty ? "Untitled meeting" : folderName) : title.trimmed
             try model.recording.startRecording(title: name, folder: target,
-                                     options: .init(eventId: event?.id, prep: notes,
+                                     options: .init(eventId: event?.id, series: event?.seriesId, prep: notes,
                                                     attendees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
                                                     attendeeEmails: event.map { attendeeEmails(others($0), names: model.photos.names) } ?? [:],
                                                     summaryTemplate: model.config.summaryTemplate(named: summaryTemplate)?.name,
-                                                    calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? []))
+                                                    calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? [],
+                                                    severalOnMic: severalOnMic))
         } catch {
             self.error = error.localizedDescription
             starting = false

@@ -2,9 +2,11 @@
 // It's one of Qwen's or Google's open models (Oatcake starts with the best of Qwen's that fits this
 // Mac's memory), run by llama.cpp's server: a
 // small program inside Oatcake that is started on this Mac's own address (127.0.0.1) when there's
-// something to write and stopped when there's been nothing for a while. The model's file is downloaded once, from a fixed revision on
-// Hugging Face, and checked against its SHA-256 when it arrives and again whenever its size or
-// modification date has changed since. Nothing is sent anywhere.
+// something to write and stopped when there's been nothing for a while. The model's file comes from a
+// fixed revision on Hugging Face, and is checked against its SHA-256 when it arrives and again whenever
+// its size or modification date has changed since. Until Oatcake has its own copy, Ollama's copy of the
+// identical file is used where it is, read but never changed, once its SHA-256 matches. Nothing is
+// sent anywhere.
 
 import CryptoKit
 import Foundation
@@ -180,15 +182,32 @@ public enum LocalModels {
         ((try? FileManager.default.attributesOfItem(atPath: file(model, in: directory).path))?[.size] as? Int64) == model.bytes
     }
 
+    /// Whether the model can be started without downloading it: Oatcake's own copy is here, or Ollama
+    /// has the identical file. Asked before starting a download or waiting for one, so neither
+    /// happens when Ollama's copy will do. The first look at Ollama's copy reads all of it, so this
+    /// isn't for a view's body.
+    public static func isReady(_ model: LocalModel, in directory: URL = directory, ollama: OllamaModels = .shared) async -> Bool {
+        if isDownloaded(model, in: directory) { return true }
+        return await ollama.verifiedFile(model) != nil
+    }
+
     /// Whether a download of the model was left part-way: its file so far is still on the disk.
     public static func hasPartialDownload(_ model: LocalModel, in directory: URL = directory) -> Bool {
-        FileManager.default.exists(file(model, in: directory).appendingPathExtension("part"))
+        FileManager.default.exists(partialFile(model, in: directory))
+    }
+
+    public static func removePartialDownload(_ model: LocalModel, in directory: URL = directory) {
+        try? FileManager.default.removeItem(at: partialFile(model, in: directory))
+    }
+
+    private static func partialFile(_ model: LocalModel, in directory: URL) -> URL {
+        file(model, in: directory).appendingPathExtension("part")
     }
 
     /// Removes a model's file (and a download of it that was left part-way).
     public static func remove(_ model: LocalModel, in directory: URL = directory) {
         try? FileManager.default.removeItem(at: file(model, in: directory))
-        try? FileManager.default.removeItem(at: file(model, in: directory).appendingPathExtension("part"))
+        removePartialDownload(model, in: directory)
         try? FileManager.default.removeItem(at: checkedNote(model, in: directory))
     }
 
@@ -257,8 +276,17 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     /// and its SHA-256 is the one expected.
     /// `available` is the room on the disk, in bytes, when a test wants to say.
     public static func fetch(_ model: LocalModel, to file: URL? = nil, available: Int64? = nil, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await fetch(model, to: file, available: available, ollama: .shared, progress: progress)
+    }
+
+    static func fetch(_ model: LocalModel, to file: URL?, available: Int64?, ollama: OllamaModels,
+                      progress: @escaping @Sendable (Double) -> Void) async throws {
         let file = file ?? LocalModels.file(model)
         if ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int64) == model.bytes { return }
+        try Task.checkCancellation()
+        let sharedFile = await ollama.verifiedFile(model)
+        try Task.checkCancellation()
+        if sharedFile != nil { return }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let part = file.appendingPathExtension("part")
         // Said before it starts, rather than found out when the disk fills: what's still to come, and a gigabyte to spare.
@@ -269,10 +297,23 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
             throw OatcakeError("There isn’t room on this Mac to download \(model.title): it needs \(gb(model.bytes - have + 1_000_000_000)) free, and there’s \(gb(max(0, free))). Free some space, then try again.")
         }
         let download = ModelDownload(model, part: part, progress: progress)
-        try await download.run()
-        guard try sha256(of: download.part) == model.sha256 else {
-            try? FileManager.default.removeItem(at: download.part)
-            throw OatcakeError("The download of \(model.title) didn’t match its checksum, so it was thrown away. Try again.")
+        do {
+            try await download.run()
+            guard try sha256(of: part) == model.sha256 else {
+                try? FileManager.default.removeItem(at: part)
+                throw OatcakeError("The download of \(model.title) didn’t match its checksum, so it was thrown away. Try again.")
+            }
+        } catch {
+            if isCancellation(error) { throw error }
+            // Ollama may have got the same file meanwhile, and it does instead. Only a transfer that
+            // failed falls back on it: one that finished is kept, because Ollama's copy can be removed
+            // in Ollama at any time, and gigabytes thrown away would have to come down again.
+            let newlyShared = await ollama.verifiedFile(model)
+            try Task.checkCancellation()
+            guard newlyShared != nil else { throw error }
+            // A partial we can't remove shouldn't stop us using a verified model.
+            try? FileManager.default.removeItem(at: part)
+            return
         }
         try? FileManager.default.removeItem(at: file)
         try FileManager.default.moveItem(at: download.part, to: file)
@@ -365,7 +406,11 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        while true {
+            try Task.checkCancellation()
+            guard let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty else { break }
+            hasher.update(data: chunk)
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
@@ -396,17 +441,19 @@ public actor ModelServer {
     }
 
     /// Where the note of its process ID and its log go, and where the models' files are: Oatcake's
-    /// own folders, except in tests.
+    /// own folders (and Ollama's), except in tests.
     private let pidFile: URL
     let log: URL
     private let data: URL
     private let models: URL
+    private let ollama: OllamaModels
 
-    public init(data: URL = Paths.data, models: URL = LocalModels.directory) {
+    public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared) {
         self.data = data
         pidFile = Self.pidFile(in: data)
         log = data.appendingPathComponent("model-server.log")
         self.models = models
+        self.ollama = ollama
     }
 
     private static func pidFile(in data: URL) -> URL { data.appendingPathComponent("model-server.pid") }
@@ -448,15 +495,21 @@ public actor ModelServer {
         // OATCAKE_LLAMA_DIR is a development copy's own.
         let app = Bundle.main.bundleURL
         if app.pathExtension == "app", binary.path.hasPrefix(app.path + "/") { try Self.checkSealed(app) }
-        guard LocalModels.isDownloaded(model, in: models) else { throw OatcakeError(modelNotDownloadedMessage) }
-        try LocalModels.verify(model, in: models)
+        let file: URL
+        if LocalModels.isDownloaded(model, in: models) {
+            try LocalModels.verify(model, in: models)
+            file = LocalModels.file(model, in: models)
+        } else {
+            file = try await ollama.fileForStartup(model)
+        }
+        try Task.checkCancellation()
 
         let port = try Self.freePort()
         let key = UUID().uuidString
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let server = Process()
         server.executableURL = binary
-        server.arguments = Self.arguments(model, file: LocalModels.file(model, in: models), port: port, context: context)
+        server.arguments = Self.arguments(model, file: file, port: port, context: context)
         // The key goes in its environment: a command line can be read by every account on the Mac.
         server.environment = ShellEnvironment.childEnvironment().merging(["LLAMA_API_KEY": key]) { $1 }
         server.standardInput = FileHandle.nullDevice

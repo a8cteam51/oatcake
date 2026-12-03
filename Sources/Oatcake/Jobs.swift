@@ -200,7 +200,7 @@ final class Jobs {
         // asks nothing of the model: the call is saved without its guesses anyway (suggestedDecisions),
         // and waiting for them held the save up. Naming its voices later starts without them.
         if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled, hasUnnamedVoices(rec.dir) {
-            if let chosenModel = downloads.chosenModel, !LocalModels.isDownloaded(chosenModel) { downloads.downloadModel(chosenModel) }
+            if let chosenModel = downloads.chosenModel, !(await LocalModels.isReady(chosenModel)) { downloads.downloadModel(chosenModel) }
             if config.afterCall != .saveTranscript {
                 progress[id] = JobProgress(stage: .suggestingNames)
                 await suggestNames(rec.dir, config: config)
@@ -327,6 +327,31 @@ final class Jobs {
     func retry(_ rec: Recording) {
         progress[rec.id] = JobProgress()
         analyse(rec.id)
+    }
+
+    /**
+     * Who's who's "Several people are on this microphone": says so (or not) and analyses the call again,
+     * as its voices change. Only until it's saved, while its tracks are still there. Anything set on
+     * the screen goes with the old voices, so that's asked about first.
+     */
+    func reanalyse(_ rec: Recording, severalOnMic: Bool) {
+        let again = { [self] in
+            try Recordings.setSeveralOnMic(rec.dir, severalOnMic)
+            // Without its analysis it's a recording waiting to be transcribed, so a failure is said
+            // there, with Try again, rather than leaving the old voices on show.
+            Recordings.clearAnalysis(rec.dir)
+            reviewDrafts.removeValue(forKey: rec.id)
+            retry(rec)
+            refresh()
+        }
+        guard reviewDrafts[rec.id]?.edited == true else {
+            do { try again() } catch { toast("Couldn’t transcribe “\(rec.title)” again: \(error.localizedDescription)", isError: true) }
+            return
+        }
+        app.confirm(Confirmation(title: "Transcribe this call again?",
+                                 text: severalOnMic ? "Oatcake tells apart the voices on your microphone, and the names you’ve set here are cleared."
+                                     : "Your microphone is labelled as you again, and the names you’ve set here are cleared.",
+                                 ok: "Transcribe again", cancel: "Cancel", destructive: false, action: again))
     }
 
     func discard(_ rec: Recording) {

@@ -1,7 +1,7 @@
 // Imports an audio or video file as a recording: its sound becomes the call audio of a recording's
 // folder, beside an empty microphone track. From there it's a recording like any other: transcribed,
 // split into voices and checked in Who's who. Nobody in a file is taken to be you, which is why its
-// sound is the call audio (the only track whose voices are told apart) and not the microphone's.
+// sound is the call audio (the track whose voices are always told apart) and not the microphone's.
 
 import AVFoundation
 import Foundation

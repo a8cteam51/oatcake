@@ -115,6 +115,13 @@ struct Voiceprints: Codable {
     func scores(_ embedding: [Float]) -> [String: Float] {
         people.compactMapValues { person in person.samples.map { cosine(embedding, $0.embedding) }.max() }
     }
+
+    /// Everyone but you: on a call you recorded, you're on the microphone, so a voice from the call
+    /// audio isn't matched to the fingerprint kept of you (saveMeeting).
+    func without(you myName: String) -> Voiceprints {
+        let mine = myName.trimmed.lowercased()
+        return Voiceprints(model: model, people: people.filter { $0.key.trimmed.lowercased() != mine || mine.isEmpty })
+    }
 }
 
 public func knownPeople(_ file: URL = Paths.voiceprints) -> [String] {

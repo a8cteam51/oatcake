@@ -30,9 +30,10 @@ Settings, with **Open notification settings**.
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).
 - **Offer to record when a call starts** and **Stop recording when the call ends** (both on to
   start with): see [Calls are noticed](how-it-works.md#calls-are-noticed).
-- **Recording notice:** the sentence that **Copy recording notice**, on a call's screen and in the
-  Recording menu, puts on the clipboard for the call's chat. Empty means Oatcake's own: "I'm
-  recording this call so I can take notes. Tell me if you'd rather I didn't."
+- **Recording notice:** the sentence that **Copy recording notice**, at the top of a call's screen
+  (asked for there as the recording starts) and in the Recording menu, puts on the clipboard for the
+  call's chat. Empty means Oatcake's own: "I'm recording this call so I can take notes. Tell me if
+  you'd rather I didn't."
 - **Collect to-dos** (on to start with). Turned off, no to-dos are asked for when a summary is
   written, and the To-dos page, the sidebar's counts, each meeting's checklist, Regenerate to-dos
   and the to-do settings are hidden; Copy, Share, search, Ask, a brief on Record a call and
@@ -122,6 +123,12 @@ Settings, with **Open notification settings**.
   in your calendar, and **Stop ignoring** here brings one back (the list shows once there are
   some). An occurrence its organiser moves shows again (its ID includes its start), and so does the
   rest of a series changed with Google's "this and following events" (that gives it a new UID).
+  If you open a recurring call with the same title as a series you ignored, but it isn't that
+  series (the calendar may have replaced it), **Record a call** says so. Nothing is ignored unless
+  you choose **Ignore this and following events** there, which ignores the new series and takes you
+  back to where you were. **Dismiss** hides the message for the new series without ignoring it.
+  Oatcake forgets that once you stop ignoring the old series, or ignore the new one, so the message
+  can show again later.
 
 ## People
 
@@ -164,7 +171,11 @@ or removed. **Show People** opens it.
   16,384. Under the list of models, whether the chosen one is on this Mac (or a server's details),
   and **Check it works**: **Download now** fetches the
   chosen model straight away rather than at your first call, **Stop** stops a download, **Remove…**
-  deletes it (or **Remove partial download…**), each asking first, and **Test** asks it for one word. A model on a
+  deletes it (or **Remove partial download…**), each asking first, and **Test** asks it for one word.
+  When Oatcake has no copy of its own and Ollama has the identical file, the row says **Using
+  Ollama's copy** of the model and shows the file's full path, rather than offering a download;
+  **Checking the copy in Ollama…** shows while Oatcake reads the file to make sure it's identical
+  (see [Reusing an Ollama model](models.md#language-model)). A model on a
   server of your own that reasons first can still be reasoning when the test's room for that word
   runs out: it answered, so that's a pass too. Choosing one of Oatcake's models sets the
   reasoning switches in Settings › Summaries to what suits it, and a note under the chosen model

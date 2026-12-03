@@ -15,6 +15,9 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     /// Meetings folder (relative path) picked when the recording started; "" is the top level.
     public var folder: String?
     public var summaryTemplate: String?
+    /// The recurring calendar event it was started from, by the UID its occurrences share
+    /// (CalendarEvent.seriesId): kept with the meeting, so the series' later calls know it as theirs.
+    public var series: String?
     /// The calendar event it was started from, if any, and who else was invited to it.
     public var eventId: String?
     public var attendees: [String]?
@@ -22,6 +25,8 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     /// one). Read once, when the call is saved, to give a person Oatcake recognises their address.
     public var attendeeEmails: [String: String]?
     public var calendarIDs: [UUID]?
+    /// When its audio started (the recorder's meta.json), as its meeting will say, once it's over;
+    /// until then, when it was started (call.json), however long macOS's permission questions took.
     public var startedAt: Date
     /// When recording stopped (from the recorder's meta.json).
     public var endedAt: Date?
@@ -29,6 +34,9 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     /// Made from an audio or video file rather than recorded: all of its sound is the call audio, so
     /// your own voice is among the voices to name and the microphone track is empty.
     public var imported: Bool?
+    /// Several people are on the microphone (a meeting in a room): its voices are told apart, as the
+    /// call audio's are, rather than all taken to be you.
+    public var severalOnMic: Bool?
 }
 
 public struct InputDevice: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -74,12 +82,15 @@ struct CallInfo: Codable {
     var folder: String?
     var startedAt: String
     var eventId: String?
+    var series: String?
     var attendees: [String]?
     var attendeeEmails: [String: String]?
     var calendarIDs: [UUID]?
     var summaryTemplate: String?
     /// Made from a file (importRecording), not by the recorder.
     var imported: Bool?
+    /// Recording.severalOnMic.
+    var severalOnMic: Bool?
 }
 
 public enum Recordings {
@@ -148,6 +159,8 @@ public enum Recordings {
     public struct StartOptions: Sendable {
         /// The calendar event this call was started from.
         public var eventId: String?
+        /// That event's series, when it recurs (CalendarEvent.seriesId).
+        public var series: String?
         /// Prep notes written before the call; they open the call's notes.
         public var prep: [String] = []
         /// The other people on the event's invite: offered as names in Who's who.
@@ -156,14 +169,18 @@ public enum Recordings {
         public var attendeeEmails: [String: String] = [:]
         public var summaryTemplate: String?
         public var calendarIDs: [UUID]
-        public init(eventId: String? = nil, prep: [String] = [], attendees: [String] = [], attendeeEmails: [String: String] = [:],
-                    summaryTemplate: String? = nil, calendarIDs: [UUID] = []) {
+        /// Several people are on the microphone (Record a call's checkbox).
+        public var severalOnMic: Bool
+        public init(eventId: String? = nil, series: String? = nil, prep: [String] = [], attendees: [String] = [], attendeeEmails: [String: String] = [:],
+                    summaryTemplate: String? = nil, calendarIDs: [UUID] = [], severalOnMic: Bool = false) {
             self.eventId = eventId
+            self.series = series
             self.prep = prep
             self.attendees = attendees
             self.attendeeEmails = attendeeEmails
             self.summaryTemplate = summaryTemplate
             self.calendarIDs = calendarIDs
+            self.severalOnMic = severalOnMic
         }
     }
 
@@ -182,19 +199,22 @@ public enum Recordings {
         do {
             let calendarIDs = options.calendarIDs.isEmpty ? nil : options.calendarIDs
             let emails = options.attendeeEmails.isEmpty ? nil : options.attendeeEmails
+            let several = options.severalOnMic ? true : nil
             try writeAtomic(dir.appendingPathComponent("call.json"),
                             try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), eventId: options.eventId,
+                                                    series: options.series,
                                                     attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate)))
+                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate, severalOnMic: several)))
             let prep = options.prep.map(\.trimmed).filter { !$0.isEmpty }
             if !prep.isEmpty { try saveNotes(id, prep.map { Note(at: nil, text: $0) }, recordings: recordings) }
             try setMic(dir, uid: micUid)
             try writeAtomic(dir.appendingPathComponent(RecorderFile.owner), String(getpid()))
             // The recorder only records for Oatcake: it asks at this socket whether this folder's recording is wanted.
             let socket = try door.expect(dir)
-            let rec = Recording(id: id, dir: dir, title: title, folder: folder, summaryTemplate: options.summaryTemplate, eventId: options.eventId,
+            let rec = Recording(id: id, dir: dir, title: title, folder: folder, summaryTemplate: options.summaryTemplate,
+                                series: options.series, eventId: options.eventId,
                                 attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                calendarIDs: calendarIDs, startedAt: startedAt, state: .recording)
+                                calendarIDs: calendarIDs, startedAt: startedAt, state: .recording, severalOnMic: several)
             return (rec, socket)
         } catch {
             try? FileManager.default.removeItem(at: dir)
@@ -271,9 +291,9 @@ public enum Recordings {
      * A recording whose recorder stopped without writing meta.json: it crashed, was killed, or never got
      * past the permission prompt. Writes a meta.json from what's on disk, so the audio it did capture is
      * processed like any other recording (and can be discarded from Needs review if there's nothing).
-     * Where each track starts, and where it was paused, is in the recorder's last status; a track
-     * with audio that it doesn't give a start for is taken as starting with the recording, a guess
-     * Who's who mentions.
+     * Where each track starts (and when the first of them did), and where it was paused, is in the
+     * recorder's last status; a track with audio that it doesn't give a start for is taken as
+     * starting with the recording, a guess Who's who mentions.
      */
     public static func finishInterrupted(_ rec: Recording) {
         let fm = FileManager.default
@@ -285,7 +305,8 @@ public enum Recordings {
         let mic = status?.micOffset, system = status?.systemOffset
         let guessed = (mic == nil && size(rec.dir.appendingPathComponent(RecorderFile.micTrack)) > 0)
             || (system == nil && size(rec.dir.appendingPathComponent(RecorderFile.systemTrack)) > 0)
-        let meta = RecorderMeta(startedAt: isoString(rec.startedAt), endedAt: isoString(modified),
+        // A status from a recorder that didn't say counts its offsets from when it started, which is about when Record was pressed.
+        let meta = RecorderMeta(startedAt: status?.startedAt ?? isoString(rec.startedAt), endedAt: isoString(modified),
                                 micOffset: mic ?? 0, systemOffset: system ?? 0, interrupted: guessed ? true : nil,
                                 micPauses: status?.micPauses, systemPauses: status?.systemPauses)
         if let text = try? encodeJSON(meta) { try? writeAtomic(rec.dir.appendingPathComponent(RecorderFile.meta), text) }
@@ -331,10 +352,13 @@ public enum Recordings {
             guard let call = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json")) else { return nil }
             let has = { fm.exists(dir.appendingPathComponent($0)) }
             let state: Recording.State = has("saved.json") ? .saved : has("analysis.json") ? .processed : has(RecorderFile.meta) ? .recorded : .recording
-            let endedAt = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)).flatMap { parseISO($0.endedAt) }
+            let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
             return Recording(id: id, dir: dir, title: call.title, folder: call.folder, summaryTemplate: call.summaryTemplate,
+                             series: call.series,
                              eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
-                             startedAt: parseISO(call.startedAt) ?? Date(), endedAt: endedAt, state: state, imported: call.imported)
+                             startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
+                             endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
+                             severalOnMic: call.severalOnMic)
         }
     }
 
@@ -356,6 +380,25 @@ public enum Recordings {
 
     /// The notes typed for the recording whose folder this is.
     static func notes(in dir: URL) -> [Note] { tryJSON([Note].self, dir.appendingPathComponent("notes.json")) ?? [] }
+
+    /**
+     * Says whether several people are on a recording's microphone: during the call, from its screen,
+     * or in Who's who before it's saved, which then has it analysed again (clearAnalysis). Kept in
+     * call.json, which the analysis reads.
+     */
+    public static func setSeveralOnMic(_ dir: URL, _ on: Bool) throws {
+        let file = dir.appendingPathComponent("call.json")
+        var call = try readJSON(CallInfo.self, file)
+        call.severalOnMic = on ? true : nil
+        try writeAtomic(file, try encodeJSON(call))
+    }
+
+    /// Takes a recording back to how it was before it was analysed, so it's analysed again: its
+    /// analysis, the clips cut for Who's who, and the mark that the app's part of it was due. The
+    /// tracks, notes and names given during the call stay.
+    public static func clearAnalysis(_ dir: URL) {
+        for name in ["analysis.json", "clips", lastStepFile] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+    }
 
     public static func discard(_ id: String, recordings: URL = Paths.recordings) throws {
         try FileManager.default.removeItem(at: try dir(id, recordings: recordings))
@@ -481,5 +524,28 @@ public struct PauseAsk: Equatable, Sendable {
     public func outcome(_ status: RecorderStatus, now: Date) -> Outcome {
         if (status.paused == true) == paused { return .done }
         return now.timeIntervalSince(at) >= Self.patience ? .ignored : .waiting
+    }
+}
+
+/**
+ * The line at the top of a call's screen that asks you to let everyone on the call know it's being
+ * recorded, with Copy recording notice. Oatcake has no part in the call, so it can't tell them
+ * itself; this makes the notice hard to miss without forcing it on you. It's there from when a
+ * recording starts, however it was started, until you copy the notice (from the line or the
+ * Recording menu) or dismiss it.
+ */
+public enum RecordingNoticePrompt {
+    /// Left in the recording's folder once you've copied the notice or dismissed the line, so a
+    /// recording picked up again when Oatcake reopens mid-call doesn't ask again.
+    static let file = "notice-answered"
+
+    public static func answered(_ dir: URL) -> Bool { FileManager.default.exists(dir.appendingPathComponent(file)) }
+
+    public static func answer(_ dir: URL) throws { try writeAtomic(dir.appendingPathComponent(file), "") }
+
+    /// Whether the line shows. Not while nothing is being recorded (the recorder couldn't start, or
+    /// has stopped): there's nothing to tell anyone then. Paused is still recording the call.
+    public static func shows(answered: Bool, state: RecorderStatus.State, failed: Bool) -> Bool {
+        !answered && !failed && (state == .starting || state == .recording)
     }
 }

@@ -51,6 +51,7 @@ struct LiveView: View {
     }
 
     /// At the top of the notes: the call's link, and the sentence that tells people it's being recorded.
+    /// Until that's copied or dismissed, it's asked for, so it's hard to miss (RecordingNoticePrompt).
     private var actions: some View {
         HStack(spacing: 8) {
             // Recording often starts before joining: the event's call link stays to hand.
@@ -58,10 +59,22 @@ struct LiveView: View {
                 Button { NSWorkspace.shared.open(link) } label: { Label("Join the call", systemImage: "video") }
                     .help("Opens \(callApp(link.absoluteString) ?? "the call")")
             }
-            // The people on the call are told by you: this is the sentence, ready to paste.
-            Button { model.copyRecordingNotice() } label: { Label("Copy recording notice", systemImage: "doc.on.doc") }
-                .help("Copies “\(model.config.recordingNoticeText)” to paste into the call’s chat")
+            if model.recording.asksForNotice {
+                Text("Let everyone know you’re recording.").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                copyNotice.buttonStyle(.borderedProminent)
+                Button("Dismiss") { model.recording.answerNotice() }
+                    .buttonStyle(.link)
+                    .help("Stop asking for this call: Copy recording notice stays here and in the Recording menu")
+            } else {
+                copyNotice
+            }
         }
+    }
+
+    /// The people on the call are told by you: this is the sentence, ready to paste.
+    private var copyNotice: some View {
+        Button { model.copyRecordingNotice() } label: { Label("Copy recording notice", systemImage: "doc.on.doc") }
+            .help("Copies “\(model.config.recordingNoticeText)” to paste into the call’s chat")
     }
 
     // MARK: Header
@@ -249,9 +262,11 @@ private struct LiveClock: View {
 
 // MARK: Live transcript
 
-/// What's been said so far, a moment after each pause. Your microphone is you. A line from the call
-/// side has the name of whoever it sounds like, when voices are named (Settings › General), and
-/// otherwise an obviously made-up name of its own until the call is over and the voices are told apart.
+/// What's been said so far, a moment after each pause. Your microphone is you, unless several people
+/// are on it: then its lines have no name until the voices are told apart after the call. A line
+/// from the call side has the name of whoever it sounds like, when voices are named (Settings ›
+/// General), and otherwise an obviously made-up name of its own until the call is over and the
+/// voices are told apart.
 private struct LiveTranscriptPane: View {
     @Environment(AppModel.self) private var model
     let rec: Recording
@@ -269,6 +284,8 @@ private struct LiveTranscriptPane: View {
         let colors = provisionalNameColors([myName] + Set(lines.compactMap(\.speaker)).sorted())
         let mine = colors[myName] ?? .primary
         let namesVoices = model.config.liveVoices
+        // Anyone in the room could have said a line on the microphone, so it isn't put down to you.
+        let micIsYou = model.recording.live?.severalOnMic != true
         let state = model.recording.liveState
         let stopped: String? = if case .stopped(let why) = state { "The live transcript stopped: \(why)" } else { nil }
         return VStack(alignment: .leading, spacing: 0) {
@@ -297,9 +314,9 @@ private struct LiveTranscriptPane: View {
                                     // Whose line it is, as a meeting's transcript shows them: their photo
                                     // from Gravatar when Settings › People has those on (Avatar), or their
                                     // initial. A voice with no name yet has nobody's.
-                                    if line.track == .mic {
+                                    if line.track == .mic && micIsYou {
                                         Avatar(name: myName, size: 24, remember: false)
-                                    } else if namesVoices, let name = line.speaker {
+                                    } else if line.track == .system, namesVoices, let name = line.speaker {
                                         Avatar(name: name, size: 24, remember: false)
                                     } else {
                                         Image(systemName: "person.fill").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -309,7 +326,11 @@ private struct LiveTranscriptPane: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack {
                                             if line.track == .mic {
-                                                Text(myName).fontWeight(.semibold).foregroundStyle(mine)
+                                                if micIsYou {
+                                                    Text(myName).fontWeight(.semibold).foregroundStyle(mine)
+                                                } else {
+                                                    Text("Microphone").fontWeight(.semibold).foregroundStyle(.secondary)
+                                                }
                                             } else if namesVoices {
                                                 speaker(line, myName: myName, color: line.speaker.flatMap { colors[$0] })
                                             } else {
@@ -728,6 +749,10 @@ private struct LiveMicPicker: View {
                     }
                 }
             }
+            Divider()
+            // For when someone walks in, or the box wasn't ticked on Record a call.
+            Toggle("Several People Are on This Microphone", isOn: Binding(get: { model.recording.live?.severalOnMic == true },
+                                                                      set: { model.recording.setSeveralOnMic($0) }))
             Divider()
             Text("Call audio is everything your Mac plays. It’s always recorded, so Oatcake can tell the voices apart.")
         } label: {

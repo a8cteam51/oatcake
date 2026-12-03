@@ -94,7 +94,18 @@ words, how it did in the tests below.
   SHA-256 when it has downloaded, and again before the model is started whenever its size or
   modification date has changed since it last passed; one that doesn't match is thrown away and
   downloaded again the next time it's needed. A download that's interrupted carries on from where
-  it stopped. Settings › Models shows how far it has got, downloads it on request and removes it.
+  it stopped. Settings › Models shows download progress and lets you download or remove Oatcake's copy.
+- **Reusing an Ollama model.** If Oatcake doesn't have its own copy, it checks Ollama's model folder
+  (`~/.ollama/models`, or `OLLAMA_MODELS` if set for Oatcake). It uses the file in place only if its
+  SHA-256 matches the exact GGUF Oatcake would download. A matching model name is not enough: a
+  different quantization or an MLX build won't match. The whole file is read once to check it, and
+  again only when it changes (its size, dates or place on the disk); what the check found is noted
+  in Oatcake's own folder, so starting Oatcake again doesn't read it again. Settings › Models shows
+  the full path of a reused file. Ollama doesn't need to be running, and Oatcake never changes or
+  removes Ollama's files. A download of Oatcake's own that had already started still finishes and is
+  kept, since Ollama's copy can be removed at any time. If you remove the model in Ollama while
+  Oatcake is starting it, the start may fail; try again after restoring it or letting Oatcake
+  download its own copy.
 - **What runs it.** llama.cpp's server, inside Oatcake.app (MIT; the build is named in
   `Scripts/bundle.sh`, which checks it against its SHA-256; before each start Oatcake checks that
   its signature over the app still covers the server and its libraries: see
@@ -168,6 +179,28 @@ Voiceprints from one meeting scored 0.85–0.95 against the same person in anoth
 at most 0.34 against anyone else; a match needs 0.6 and a lead of 0.1 over the next person.
 Expect to merge a split voice now and then, and to mark a voice "mixed" when two people sound
 alike.
+
+From one microphone on the table rather than everyone's headsets (what
+[several people on the microphone](how-it-works.md#several-people-on-the-microphone) is for), on
+three AMI meetings of four people each (ES2004a, IS1009a and ES2004c), the right four voices were
+found every time, and 94–97% of the speech went to the right voice against 96–98% from the
+headsets (counted over the time when one person speaks and has a line, so not comparable with the
+76–78% above). Transcription suffers: more words were missed or wrong in every meeting, and the
+quietest people lost the most.
+
+| Word error rate | Headsets | Table microphone |
+|---|---|---|
+| ES2004a | 22.4% | 37.3% |
+| IS1009a | 25.4% | 30.9% |
+| ES2004c | 20.1% | 23.5% |
+
+Fingerprints kept from the table microphone matched the same person in another meeting's at
+0.85–0.94 (anyone else 0.47 at most), and ones kept from headsets matched them at 0.74–0.84, so
+people Oatcake knows from calls are recognised in a room, and so are you once it has your voice.
+With two of ES2004a's people on a call (their own headsets as the call audio) and the table
+microphone hearing all four, the two in the room were the microphone's only voices: the voices
+that echoed the call scored 0.78–0.90 against the call voices they echoed, and the people in the
+room 0.29 at most, except for one of them who was also faintly on the call side's headsets.
 
 The live transcript names voices one line at a time, by the same rule. Replaying ES2004c (39
 minutes) as a call, with voiceprints from ES2004a, 91% of the speaking time was named right and 1%

@@ -136,6 +136,18 @@ import Testing
         #expect(Voiceprints(model: voiceprintModel, people: [:]).match(unit(0)) == nil)
     }
 
+    /// On a call you recorded you're on the microphone, so the call's voices are matched against
+    /// everyone but you; whatever the case and the space around your name.
+    @Test func callVoicesAreNotYou() {
+        let sample = { (v: [Float]) in Voiceprints.Sample(embedding: v, call: "c", at: "2026-11-01T10:00:00.000Z") }
+        let prints = Voiceprints(model: voiceprintModel, people: ["Jane Doe": .init(samples: [sample([1, 0])]), "John Smith": .init(samples: [sample([0, 1])])])
+        #expect(prints.match([1, 0])?.name == "Jane Doe")
+        let others = prints.without(you: " jane doe ")
+        #expect(others.match([1, 0]) == nil && others.match([0, 1])?.name == "John Smith" && Set(others.people.keys) == ["John Smith"])
+        // No name of your own: nobody is left out.
+        #expect(prints.without(you: "").people.count == 2)
+    }
+
     /// Ten fingerprints a person at most (the newest), and one for each call.
     @Test func keepsTheNewestTenAndOneACall() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("voiceprints-\(UUID().uuidString).json")
