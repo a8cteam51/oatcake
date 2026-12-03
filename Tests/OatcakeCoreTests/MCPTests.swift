@@ -359,9 +359,9 @@ struct MCPTests {
         #expect(library.read("todo.md", in: library.meeting) == "- [x] Send agenda\n- [x] Close review\n- [ ] Book the room — Jane Doe — due Fri, Nov 6\n")
         // Your own list's to-dos are yours unless they name someone, as on the To-dos page.
         #expect(library.read("todo.md", in: library.root) == "- [ ] Read notes\n- [ ] Call the venue — Joe Bloggs\n")
-        #expect(library.read("notes.md", in: library.meeting) == "Budget approved\n- Ask about the rota\n")
+        #expect(library.read("notes.md", in: library.meeting) == "Budget approved\n- [added] Ask about the rota\n")
         // A notes file that's a link out of the folder is replaced, not written through.
-        #expect(library.read("notes.md", in: library.root.appendingPathComponent("Linked")) == "- Not through the link\n")
+        #expect(library.read("notes.md", in: library.root.appendingPathComponent("Linked")) == "- [added] Not through the link\n")
         #expect(library.read("summary.md", in: library.outside) == "PRIVATE EXTERNAL")
         #expect(try Data(contentsOf: library.meeting.appendingPathComponent("transcript.md")) == transcript)
 
@@ -415,7 +415,7 @@ struct MCPTests {
         #expect(try !failed(session(server, [call(1, "add_note", #"{"path":"Projects/Launch","text":"From the app"}"#)])[0]))
         let key = MeetingEdits.Key(meeting: "Projects/Launch", file: .notes)
         #expect(edits.save(to: Meetings(root: library.root)) == [.setAside(key, "notes (your version).md")])
-        #expect(library.read("notes.md", in: library.meeting) == "Budget approved\n- From the app\n")
+        #expect(library.read("notes.md", in: library.meeting) == "Budget approved\n- [added] From the app\n")
         #expect(library.read("notes (your version).md", in: library.meeting) == "Budget approved\nTyped in the window")
     }
 

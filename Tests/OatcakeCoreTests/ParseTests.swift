@@ -48,11 +48,17 @@ import Testing
         #expect(markTodo(md, text: "Send the", done: true) == nil && markTodo("", text: "Book room", done: true) == nil)
     }
 
-    /// A line added to the notes after the call, by another app: at the end, as a note without a time.
+    /// A line added to the notes after the call, by another app: at the end, marked "[added]" where a
+    /// time would be, so it isn't taken for a prep note.
     @Test func addedNotes() {
-        #expect(addNote("- [03:09] Budget agreed\n\n", " Ask about the rota ") == "- [03:09] Budget agreed\n- Ask about the rota\n")
-        #expect(addNote("", "Ask about the rota") == "- Ask about the rota\n")
-        #expect(parseNotes(addNote("- [03:09] Budget agreed", "Ask about the rota")).last == NoteLine(stamp: nil, text: "Ask about the rota"))
+        #expect(addNote("- [03:09] Budget agreed\n\n", " Ask about the rota ") == "- [03:09] Budget agreed\n- [added] Ask about the rota\n")
+        #expect(addNote("", "Ask about the rota") == "- [added] Ask about the rota\n")
+        #expect(parseNotes(addNote("- Prep question\n- [03:09] Budget agreed", "Ask about the rota")) == [
+            NoteLine(stamp: nil, text: "Prep question"), NoteLine(stamp: "03:09", text: "Budget agreed"),
+            NoteLine(stamp: nil, text: "Ask about the rota", added: true),
+        ])
+        // Only the mark itself: another word in brackets is the note's own.
+        #expect(parseNotes("- [Added] Mine\n- [added later] Mine too\n") == [NoteLine(stamp: nil, text: "[Added] Mine"), NoteLine(stamp: nil, text: "[added later] Mine too")])
     }
 
     /// A to-do edited from the To-dos page: found as a tick finds it, its box kept, and typed back the way it was written.

@@ -7,7 +7,7 @@ extension MeetingView {
         return VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(notes.enumerated()), id: \.offset) { _, n in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Chip(text: n.stamp ?? "Prep", style: n.stamp == nil ? .prep : .normal)
+                    Chip(text: n.stamp ?? (n.added ? "Added" : "Prep"), style: n.stamp == nil ? .prep : .normal)
                     Text(marked(n.text)).font(.system(size: 13 * scale)).textSelection(.enabled)
                 }
             }

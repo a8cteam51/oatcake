@@ -98,6 +98,14 @@ import Testing
         #expect(summaryTimesFormat.contains("[12:34]") && summaryTimesFormat.contains("no time rather than guess"))
         // The model has the notes to steer by, and is told the section isn't its to write.
         #expect(asked.contains("[00:03] Deck timing") && asked.contains("write a section for them"))
+        #expect(!asked.contains("added after the call"))
+        // A prep note is from before the call, and a line another app added afterwards (addNote) is
+        // said to be that, not taken for prep.
+        try meetings.write(rel, .notes, addNote("- Ask about the rota\n- [00:03] Deck timing\n", "Jane booked the room"))
+        _ = try await draftSummary(config, meeting: rel, only: .summary)
+        let marked = server.requests[1].messages.user
+        #expect(marked.contains("[before the call] Ask about the rota") && marked.contains("[added after the call] Jane booked the room"))
+        #expect(marked.contains("\"added after the call\" = added later"))
 
         // Edited while the model wrote: the notes as they are when the summary is written.
         try store.write(rel, .notes, "- [00:03] Deck timing\n- Budget!\n")

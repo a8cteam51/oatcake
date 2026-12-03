@@ -63,18 +63,23 @@ public func parseTranscript(_ markdown: String) -> [TranscriptLine] {
 }
 
 public struct NoteLine: Equatable, Sendable {
-    /// nil for a prep note written before the call.
+    /// nil for a prep note written before the call, and for a line added after it.
     public var stamp: String?
     public var text: String
+    /// Added after the call, by an app Oatcake lets add to meetings: "- [added] …" (addNote).
+    public var added = false
 }
 
-private let noteFormat = try! NSRegularExpression(pattern: #"^\s*[-*]\s+(?:\[\#(stampPattern)\]\s+)?(.*)$"#)
+/// What marks a line added to a meeting's notes after the call, where a time would be.
+let addedNoteMark = "added"
+
+private let noteFormat = try! NSRegularExpression(pattern: #"^\s*[-*]\s+(?:\[(?:\#(stampPattern)|(\#(addedNoteMark)))\]\s+)?(.*)$"#)
 
 public func parseNotes(_ markdown: String) -> [NoteLine] {
     markdown.components(separatedBy: "\n").compactMap { line in
-        guard let g = firstMatch(noteFormat, line), let text = g[2]?.trimmed, !text.isEmpty,
+        guard let g = firstMatch(noteFormat, line), let text = g[3]?.trimmed, !text.isEmpty,
               text.range(of: #"^\*\*[^*]+:\*\*"#, options: .regularExpression) == nil else { return nil }
-        return NoteLine(stamp: g[1].map(padStamp), text: text)
+        return NoteLine(stamp: g[1].map(padStamp), text: text, added: g[2] != nil)
     }
 }
 
@@ -197,11 +202,11 @@ func markTodo(_ markdown: String, text: String, done: Bool) -> String? {
     return named.first { $0.done != done }.map { toggleTodo(markdown, line: $0.line) } ?? markdown
 }
 
-/// notes.md with a new line at the end, as a note without a time: an app adding to the notes after
-/// the call wasn't there to give one.
+/// notes.md with a new line at the end, marked "[added]" where a time would be: an app adding to the
+/// notes after the call wasn't there to give one, and a line without either is a prep note.
 func addNote(_ markdown: String, _ text: String) -> String {
     let base = markdown.replacingOccurrences(of: #"\s*$"#, with: "", options: .regularExpression)
-    return "\(base.isEmpty ? "" : base + "\n")- \(text.trimmed)\n"
+    return "\(base.isEmpty ? "" : base + "\n")- [\(addedNoteMark)] \(text.trimmed)\n"
 }
 
 /// A day said the way it is in a call ("tomorrow", "Friday", "next week", "end of the month"), worked

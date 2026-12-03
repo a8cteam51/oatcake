@@ -346,7 +346,7 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     let meetings = Meetings(root: config.meetingsRoot)
     let files = try meetings.read(rel)
     guard !files.transcript.trimmed.isEmpty else { throw OatcakeError("This meeting has no transcript to summarise.") }
-    let notes = parseNotes(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text) }
+    let notes = parseNotes(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text, added: $0.added) }
     let name: String? = switch template {
     case .meetings: files.meta.template
     case .picked(let name): name
@@ -388,9 +388,11 @@ func recordingPauses(_ dir: URL) -> [Double] {
     return (meta.micPauses ?? []).map { $0 + meta.micOffset } + (meta.systemPauses ?? []).map { $0 + meta.systemOffset }
 }
 
-/// "- [12:34] point", or "- point" for a prep note written before the call.
+/// "- [12:34] point", "- point" for a prep note written before the call, or "- [added] point" for one
+/// added after it.
 private func notesMarkdown(_ notes: [Note]) -> String {
-    notes.map { n in n.at.map { "- [\(clock($0))] \(n.text)" } ?? "- \(n.text)" }.joined(separator: "\n") + "\n"
+    notes.map { n in n.at.map { "- [\(clock($0))] \(n.text)" } ?? (n.added ? "- [\(addedNoteMark)] \(n.text)" : "- \(n.text)") }
+        .joined(separator: "\n") + "\n"
 }
 
 /// Room kept for the model's reasoning and its reply.
@@ -447,12 +449,14 @@ private func summarise(_ config: Config, title: String, participants: [String], 
                        summaryTask: String) async throws -> SummaryDraft {
     // The notes stay the note-taker's own: Oatcake copies them in under "Your notes" when the summary
     // is written (withYourNotes). Here they only tell the model what mattered.
+    // A line added after the call is said to be, so it isn't taken for prep; the key mentions it only when there is one.
+    let added = notes.contains(where: \.added) ? "; \"added after the call\" = added later" : ""
     let notesBlock = notes.isEmpty ? "" : ([
         "\(config.myName) took these notes ([mm:ss] = time into the call; \"before the call\" = prep written",
-        "beforehand). They are added to the end of the summary as they are, so don't copy them into it or",
+        "beforehand\(added)). They are added to the end of the summary as they are, so don't copy them into it or",
         "write a section for them. Treat them as a signal of what mattered most to the note-taker: cover",
         "those topics fully, with the details from the transcript around each timestamp.",
-    ] + notes.map { "[\($0.at.map(clock) ?? "before the call")] \($0.text)" }).joined(separator: "\n")
+    ] + notes.map { "[\($0.at.map(clock) ?? ($0.added ? "added after the call" : "before the call"))] \($0.text)" }).joined(separator: "\n")
     let head = ["Meeting: \(title)", "Participants: \(participants.joined(separator: ", "))", config.jargonLine, notesBlock]
         .filter { !$0.isEmpty }.joined(separator: "\n")
     let system = ChatMessage("system", notesSystem)

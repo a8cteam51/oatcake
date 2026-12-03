@@ -190,7 +190,7 @@ public final class MCPServer {
             tool("add_todo", "Add an open to-do at the end of a meeting's to-dos or Oatcake's own list. Only when the user asks.",
                  ["path": list, "text": "One line. An owner and a due date can follow after dashes: Send the deck - Jane Doe - due Fri, Nov 6. On Oatcake's own list, a to-do that names nobody is the user's."],
                  changes: true),
-            tool("add_note", "Add a line at the end of a saved meeting's notes (the user's own notes, not the transcript). Only when the user asks.",
+            tool("add_note", "Add a line at the end of a saved meeting's notes (the user's own notes, not the transcript), marked as added after the call. Only when the user asks.",
                  ["path": "The meeting's library-relative path.", "text": "One line."], changes: true),
             tool("list_upcoming_calls", "List the calendar's calls that haven't started yet, through the end of tomorrow, with any prep notes they have. Only calendars connected by a private iCal address are read: calls on the Mac's own calendars aren't listed."),
             tool("add_prep_notes", "Add points to an upcoming call's prep notes, after any already there. They become the first lines of the call's notes when it's recorded. Only when the user asks.",
