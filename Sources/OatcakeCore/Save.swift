@@ -164,6 +164,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         var recording: String
         var template: String?
         var calendarIDs: [UUID]?
+        var series: String?
         var length: Double?
     }
     // A call that was paused ran longer by the clock than was recorded: how long it is, under its
@@ -174,7 +175,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     try writeAtomic(out.appendingPathComponent("meeting.json"),
                     try encodeJSON(Meta(title: title, startedAt: analysis.startedAt, endedAt: analysis.endedAt,
                                         participants: participants, recording: rec.id, template: template, calendarIDs: rec.calendarIDs,
-                                        length: length)) + "\n")
+                                        series: rec.series, length: length)) + "\n")
 
     // Naming voices later: the summary and to-dos say the new names where they said the old ones.
     if existing != nil, let before = Recordings.savedInfo(rec.dir)?.names {
