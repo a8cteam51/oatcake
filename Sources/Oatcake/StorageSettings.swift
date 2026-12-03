@@ -37,6 +37,10 @@ extension SettingsView {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .background(.quaternary.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                    // Named as a group around the text, not as the text itself: a name on selectable
+                    // text sent SwiftUI round in a loop when VoiceOver read it just after it appeared,
+                    // and Oatcake crashed (#262). Inside the group, the text can still be read and selected.
+                    .accessibilityElement(children: .contain)
                     .accessibilityLabel("MCP configuration")
             }
         } header: {
