@@ -15,8 +15,9 @@ folder, until the meeting is saved). The file you picked isn't changed or moved.
 made, the sidebar shows the file under Who's who as **Importing**, and Settings shows how far it
 has got. From there it's [processed](how-it-works.md#2-process) like a call that has just ended:
 transcribed, split into voices, and then it waits in [Who's who](how-it-works.md#3-review-whos-who),
-or is saved by itself when [After a call](settings.md#general) says so. Nothing leaves the Mac: it's
-the same speech models, given a file instead of a call.
+or is saved by itself when [After a call](settings.md#general) says so. No cloud AI. No training
+on your calls. Your recordings never leave your Mac: it's the same speech models, given a file
+instead of a call.
 
 A file is one track, so nobody in it is taken to be you. Every voice gets a card in Who's who, your
 own included, and the card with your name has nothing in it and says so. Name your voice like

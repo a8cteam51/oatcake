@@ -211,9 +211,10 @@ final class RecordingController {
     /// for it on New recording, who else is invited, and the summary template that screen would
     /// have suggested: nobody is shown it to choose, so it's the one its last meeting had.
     private func startOptions(_ event: CalendarEvent) -> Recordings.StartOptions {
-        let others = otherAttendees(event, myName: config.myName)
+        let names = app.gravatarNames()
+        let others = otherAttendees(event, myName: config.myName, names: names)
         return .init(eventId: event.id, series: event.seriesId, prep: PrepNotes.load(event.id),
-                     attendees: others.map(attendeeName), attendeeEmails: attendeeEmails(others),
+                     attendees: others.map { attendeeName($0, names: names) }, attendeeEmails: attendeeEmails(others, names: names),
                      summaryTemplate: summaryTemplateForEvent(event), calendarIDs: calendar.sourceIDs(for: event))
     }
 

@@ -2,11 +2,17 @@
 
 A Mac app that records a call, transcribes it on this Mac, tells the other voices apart,
 lets you check who said what, and writes a summary built around the notes you took
-during the call. The speech models and the language model run on your Mac, so a call's audio,
-transcript and summary never leave it, unless you point Oatcake at a model server of your own on
-your network. One thing about the people you've named can, and only if you turn it on: with
-[photos from Gravatar](docs/settings.md#people) switched on, a scrambled form (SHA-256) of each
-person's email address is sent to gravatar.com to ask for their photo.
+during the call.
+
+No cloud AI. No training on your calls. Your recordings never leave your Mac.
+
+The speech models and the language model run on your Mac, so a call's audio, transcript and
+summary stay on it, unless you point Oatcake at a model server of your own on your network. What
+does go out, and why: the models are downloaded once, Oatcake checks for a new release when it
+opens and once a day, your calendar's feed is fetched from its address, and Gravatar is asked for
+the photo and public profile of each person with an email address, sent only a scrambled form
+(SHA-256) of the address ([on to start with](docs/settings.md#people)).
+[Security](docs/security.md) has the details.
 
 ## What it does
 
@@ -64,7 +70,7 @@ recording's permissions and the model downloads, and what to tell the people on 
 - [Speech and language models](docs/models.md): [speech models](docs/models.md#speech-models),
   [the language model](docs/models.md#language-model) and [accuracy](docs/models.md#accuracy).
 - [Updates](docs/updates.md): how Oatcake checks for and installs a new release.
-- [Security](docs/security.md): what stays on your Mac, and what's checked.
+- [Security](docs/security.md): what stays on your Mac, what goes out, and what's checked.
 - [Moving from the Electron version](docs/moving-from-electron.md) (0.3 and earlier).
 - [What's next](https://github.com/a8cteam51/oatcake/issues?q=is%3Aissue%20state%3Aopen%20label%3Aenhancement): what we'd like to add, as issues.
 - [Development](docs/development.md): [building from source](docs/development.md#build-from-source),

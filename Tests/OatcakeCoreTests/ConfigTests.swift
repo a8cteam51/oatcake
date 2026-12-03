@@ -200,15 +200,22 @@ import Testing
         changed.ignoredCalendarEvents = [IgnoredEvent(id: "e", series: true, title: "Weekly sync", start: nil, end: nil)]
         changed.dismissedIgnoreSuggestions = [DismissedIgnoreSuggestion(series: "series-demo-b", title: "Weekly sync")]
         changed.reminderMinutes = [10, 1]
-        changed.gravatarPhotos = true
+        changed.gravatarPhotos = false
 
         let defaults = Mirror(reflecting: Config.defaults()).children.map { "\($0.value)" }
         for (setting, value) in zip(Mirror(reflecting: changed).children, defaults) {
             #expect("\(setting.value)" != value, "\(setting.label ?? "A setting") isn't changed from its default here: add it to this test")
         }
         #expect(try JSONDecoder().decode(Config.self, from: Data(encodeJSON(changed).utf8)) == changed)
-        // Photos from Gravatar are off until they're turned on, whatever the file was written by.
-        #expect(try !JSONDecoder().decode(Config.self, from: Data("{}".utf8)).gravatarPhotos && !Config.defaults().gravatarPhotos)
+        // Gravatar is on to start with. Settings saved while it was off to start with always say
+        // false, touched or not: it's switched on once for them, and turned off after that, it stays off.
+        let gravatar = { (json: String) in try JSONDecoder().decode(Config.self, from: Data(json.utf8)).gravatarPhotos }
+        #expect(Config.defaults().gravatarPhotos)
+        #expect(try gravatar("{}") && gravatar(#"{"gravatarPhotos":false}"#) && gravatar(#"{"gravatarPhotos":true}"#))
+        #expect(try !gravatar(#"{"gravatarPhotos":false,"gravatarOnByDefault":true}"#) && gravatar(#"{"gravatarPhotos":true,"gravatarOnByDefault":true}"#))
+        let switchedOn = try JSONDecoder().decode(Config.self, from: Data(#"{"gravatarPhotos":false}"#.utf8))
+        #expect(try encodeJSON(switchedOn).contains(#""gravatarOnByDefault" : true"#))
+        #expect(try !JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(switchedOn) { $0.gravatarPhotos = false }).utf8)).gravatarPhotos)
         // Reminder times as Settings offers them: one at least, each from a minute to an hour before, each once.
         let reminders = { (json: String) in try JSONDecoder().decode(Config.self, from: Data(json.utf8)).reminderMinutes }
         #expect(try reminders(#"{"reminderMinutes":[]}"#) == [5] && reminders(#"{"reminderMinutes":"soon"}"#) == [5])

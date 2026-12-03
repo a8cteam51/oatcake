@@ -273,8 +273,8 @@ struct NewRecordingView: View {
                     FlowLayout(spacing: 6) {
                         ForEach(others(event), id: \.email) { a in
                             HStack(spacing: 6) {
-                                Avatar(name: attendeeName(a), size: 20)
-                                Text(attendeeName(a))
+                                Avatar(name: attendeeName(a, names: model.photos.names), size: 20)
+                                Text(attendeeName(a, names: model.photos.names))
                             }
                             .padding(.leading, 2).padding(.trailing, 9).padding(.vertical, 2)
                             .background(Capsule().fill(Color.fill))
@@ -287,7 +287,9 @@ struct NewRecordingView: View {
     }
 
     /// Everyone invited except you.
-    private func others(_ event: CalendarEvent) -> [CalendarEvent.Attendee] { otherAttendees(event, myName: model.config.myName) }
+    private func others(_ event: CalendarEvent) -> [CalendarEvent.Attendee] {
+        otherAttendees(event, myName: model.config.myName, names: model.photos.names)
+    }
 
     // MARK: Open to-dos from last time
 
@@ -531,8 +533,8 @@ struct NewRecordingView: View {
             let name = title.trimmed.isEmpty ? (folderName.isEmpty ? "Untitled meeting" : folderName) : title.trimmed
             try model.recording.startRecording(title: name, folder: target,
                                      options: .init(eventId: event?.id, series: event?.seriesId, prep: notes,
-                                                    attendees: event.map { others($0).map(attendeeName) } ?? [],
-                                                    attendeeEmails: event.map { attendeeEmails(others($0)) } ?? [:],
+                                                    attendees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
+                                                    attendeeEmails: event.map { attendeeEmails(others($0), names: model.photos.names) } ?? [:],
                                                     summaryTemplate: model.config.summaryTemplate(named: summaryTemplate)?.name,
                                                     calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? [],
                                                     severalOnMic: severalOnMic))

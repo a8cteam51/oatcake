@@ -42,9 +42,11 @@ flowchart TD
     class guess,summary llm
 ```
 
-Everything runs on this Mac, and a call's audio, transcript, notes and summary are never sent
-anywhere. (One thing about a person can be, and only if you turn it on: a scrambled form of their
-email address, to Gravatar, to ask for a photo. See [People](settings.md#people).) Silero,
+No cloud AI. No training on your calls. Your recordings never leave your Mac. Everything above
+runs on this Mac, and a call's audio, transcript, notes and summary aren't sent anywhere. What
+does go out is the models' downloads, the update checks, your calendar's feed and, for each person
+with an email address, a scrambled form of it, to Gravatar, for their photo and profile (see
+[People](settings.md#people)); [Security](security.md) lists it all. Silero,
 Parakeet (or the
 Bark or SenseVoice you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
 is 0.6B parameters), run on the Neural Engine
@@ -96,8 +98,12 @@ how many: their meetings, and their open to-dos. Click a meeting to open it, and
 the To-dos page (⌘Z ticks it back). Click someone's name or avatar under a meeting's title, a
 to-do's owner on the To-dos page, or their row on the [People](#people) page to see their page; ⌘[
 goes back to where you were. The page is made from what the Meetings folder already says (each
-meeting's people in `meeting.json`, each to-do's owner): nothing about anyone is looked up
-anywhere. Names match whatever their capitals, and a note in brackets after one is set aside, as it
+meeting's people in `meeting.json`, each to-do's owner). The one thing on it that's looked up is
+what their public Gravatar profile says, under their avatar, when Oatcake has their email address
+and **Show photos and profiles from Gravatar** is on in [Settings › People](settings.md#people):
+the name on it, job title and company, location, bio and verified accounts, as one piece of text
+to select and copy. An account's link has its address as its text, and opens as a summary's links
+do. Names match whatever their capitals, and a note in brackets after one is set aside, as it
 is under a meeting's title ("Jane Doe (Acme)" is Jane Doe). Otherwise "John" and "John Smith" are
 two people until one is put right, with [Rename People](#rename-people) in a meeting. Your own page
 also has the to-dos under your first name alone, as **Mine** has on the To-dos page. A label that
@@ -128,6 +134,8 @@ the rest:
   you pick from its menu: both sets of fingerprints are kept, up to the 10 newest, and it asks
   first. Renaming to a name that's already there does the same.
 - **Forget Voice…** stops Oatcake recognising them, and removes their email address.
+- **Add Email…** gives someone saved without an address one, so Gravatar can be asked for their
+  photo and profile; **Change Email…** puts a wrong one right.
 - **Remove Email** removes just the address (the next call whose invite lists them gives it back).
 
 Renaming, merging and forgetting change what Oatcake recognises from now on. Meetings already
@@ -137,8 +145,8 @@ too, for as long as a meeting has it: to change one meeting's, use
 only **Show Meetings** and **Choose Colour…**.
 
 Someone's email address comes from a calendar invite, when you confirm their voice in
-[Who's who](#3-review-whos-who) under the name the invite has for them, and a later invite with a
-different address replaces it. It's kept with their fingerprints in `voiceprints.json`, and never
+[Who's who](#3-review-whos-who) under the name the invite has for them, or from **Add Email…**,
+and a later invite with a different address replaces it. It's kept with their fingerprints in `voiceprints.json`, and never
 in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
 takes the other's if they have none.
 
@@ -208,11 +216,14 @@ has finished. **Quit Oatcake** (⌘Q) stops Oatcake and its call checks regardle
 folder named like it, or the one its earlier meetings are in, or offers a new one for a recurring
 event); leave the title blank to use the folder's name. The screen shows the event's attendees
 (their names, and the email addresses the invite has for them, stay with the recording until it's
-saved, for [Who's who](#3-review-whos-who)) and its **Join the call** button, the open to-dos
+saved, for [Who's who](#3-review-whos-who)), each with their photo from Gravatar, and its **Join
+the call** button, the open to-dos
 from the latest earlier meeting in that folder
 that has any (ticking one updates its `todo.md`), and takes prep notes, which open the call's
 notes: type them one at a time or paste a list, which becomes a note per line. They're kept for
 that call until it's recorded (for about 30 days), so you can write them ahead and come back.
+Someone the invite only has the address of is called by the name on their Gravatar profile, if
+they have one, here and in Who's who.
 
 When the call's series has earlier meetings with a summary, the screen has a **Brief** section
 too. **Write a brief** asks the model on your Mac what was agreed last time and what's still open,
@@ -493,8 +504,9 @@ person also gets the invite's email address for them, as long as Oatcake has a f
 them (from this call or an earlier one). It's kept with their fingerprints and nowhere else: not
 in the meeting, and never given to the language model. A later call whose invite has a different
 address for them replaces it.
-The [People](#people) page shows it and can remove it, and it's what **Show photos from
-Gravatar** in [Settings › People](settings.md#people) asks about, if you turn that on.
+The [People](#people) page shows it and can change or remove it, and it's what **Show photos and
+profiles from Gravatar** in [Settings › People](settings.md#people) looks them up by (on to start
+with).
 
 ### Saving without Who's who
 
