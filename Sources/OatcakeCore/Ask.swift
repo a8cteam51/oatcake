@@ -417,9 +417,14 @@ func citationLinks(_ answer: String, sources: [String], hasOpenMeeting: Bool = t
         if times.isEmpty { return "[\(label(path))](\(href(path)))" }
         return times.map { "[\(hasOpenMeeting && n == 1 ? $0 : "\(label(path)) · \($0)")](\(href(path))#\($0))" }.joined(separator: ", ")
     }
-    // With only the open meeting in front of it, a bare "[12:34]" can only be a time in that one.
+    // With only the open meeting in front of it, a bare "[12:34]" can only be a time in that one. So
+    // can "[12:34, 15:02]" or "[02:05, notes]": each time is linked, as in a tag's brackets.
     if hasOpenMeeting, sources.count == 1 {
-        out = replacing(out, "\\[(\(stampForm))\\](?!\\()") { g in g[1].map { "[\($0)](\(href(sources[0]))#\($0))" } }
+        out = replacing(out, "\\[((?:\(stampForm))[^\\]\\[]*)\\](?!\\()") { g in
+            guard let inside = g[1] else { return nil }
+            let times = time.matches(in: inside, range: NSRange(inside.startIndex..., in: inside)).compactMap { Range($0.range, in: inside).map { String(inside[$0]) } }
+            return times.map { "[\($0)](\(href(sources[0]))#\($0))" }.joined(separator: ", ")
+        }
     }
     return out
 }

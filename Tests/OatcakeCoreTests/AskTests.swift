@@ -363,6 +363,9 @@ import Testing
         // With more than one meeting in front of the model, a bare time is left alone: it could be in any of them.
         #expect(citationLinks("At [12:34].", sources: ["a/2026-10-29 1630 X", "b/2026-10-30 1630 Y"]) == "At [12:34].")
         #expect(citationLinks("Already [M1](x) a link.", sources: ["a/2026-10-29 1630 X"]) == "Already [M1](x) a link.")
+        // With one meeting, bare times with more in their brackets are each linked, the rest dropped as a tag's are.
+        #expect(citationLinks("By [12:01, 12:25] and [02:05, notes]; not [the notes].", sources: ["a/2026-10-29 1630 X"])
+                == "By [12:01](a/2026-10-29%201630%20X#12:01), [12:25](a/2026-10-29%201630%20X#12:25) and [02:05](a/2026-10-29%201630%20X#02:05); not [the notes].")
         // A link to a meeting writes its date as the Mac's region does, with the year once it isn't this one.
         let two = ["a/2026-10-29 1630 X", "b/2025-10-30 1630 Y"]
         #expect(citationLinks("See [M1] and [M2 01:15].", sources: two, hasOpenMeeting: false, now: november, locale: british)
