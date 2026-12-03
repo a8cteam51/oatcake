@@ -1,15 +1,17 @@
 // Turns a recording into analysis.json: transcribed lines from both tracks, the call audio split
-// into speakers A, B, C…, voice matches, and short clips per speaker for review. The app runs this
-// in a helper process (Oatcake --analyse <dir>), so a crash or the speech models' memory never
-// touches the window or a recording in progress. Names for the voices nobody recognised are then
-// suggested from the conversation by the language model (suggestNames), which the app itself runs.
+// into speakers A, B, C… (and the microphone too, when several people are on it), voice matches,
+// and short clips per speaker for review. The app runs this in a helper process (Oatcake --analyse
+// <dir>), so a crash or the speech models' memory never touches the window or a recording in
+// progress. Names for the voices nobody recognised are then suggested from the conversation by the
+// language model (suggestNames), which the app itself runs.
 
 import Foundation
 
 public let me = "me"
 
 public struct Line: Codable, Equatable, Sendable {
-    /// `me`, or a speaker letter for the call audio.
+    /// `me`, or a speaker letter for a voice told apart (the call audio's, or the microphone's when
+    /// several people are on it).
     public var speaker: String
     /// Seconds from the start of the recording.
     public var start: Double
@@ -41,6 +43,8 @@ public struct SpeakerInfo: Codable, Equatable, Sendable {
     public var embedding: [Float]?
     public var suggestion: Suggestion?
     public var quotes: [Quote]
+    /// A voice on your microphone, told apart because several people were on it; nil for the call's.
+    public var microphone: Bool? = nil
 }
 
 public struct Analysis: Codable, Sendable {
@@ -185,9 +189,18 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
         (try await SpeechModels.loadTranscriber(config.asrModel, jargon: config.jargon), try await SpeechModels.loadDiarizer())
     }
 
+    // With several people on the microphone, its voices are told apart too, as part of its step and
+    // while its samples are in hand: they're still let go before the call audio's are made.
+    let several = call.severalOnMic == true
     report(.init(stage: .transcribingMic, fraction: 0))
-    let micLines = try await transcriber.transcribe(micTrack.samples()) { report(.init(stage: .transcribingMic, fraction: $0)) }
-        .map { Line(speaker: me, start: $0.start + meta.micOffset, end: $0.end + meta.micOffset, text: $0.text) }
+    let (micUtterances, micTurns, micPrints) = try await { () async throws -> ([Utterance], [Turn], [String: [Float]]) in
+        let samples = micTrack.samples()
+        let heard = try await transcriber.transcribe(samples) { report(.init(stage: .transcribingMic, fraction: several ? $0 * 0.8 : $0)) }
+        guard several, !heard.isEmpty else { return (heard, [], [:]) }
+        report(.init(stage: .transcribingMic, fraction: 0.8))
+        let (turns, prints) = try await diarize(samples, diarizer: diarizer)
+        return (heard, turns, prints)
+    }()
 
     report(.init(stage: .transcribingCall, fraction: 0))
     let system = systemTrack.samples()
@@ -200,14 +213,32 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
         .flatMap { splitBySpeaker($0, turns: turns, letters: letters) }
         .map { Line(speaker: $0.speaker, start: $0.start + meta.systemOffset, end: $0.end + meta.systemOffset, text: $0.text) }
 
-    // On speakers, the mic also hears the other side. Drop mic lines that repeat call audio.
-    let keptMic = micLines.filter { !isEcho($0, systemLines) }
+    // The microphone's voices take the letters after the call's. With nobody to tell apart (it's only
+    // you, or nothing on it was speech to the voice model), its lines are yours.
+    let micLetters = speakerLetters(micTurns, from: letters.isEmpty && !systemLines.isEmpty ? 1 : letters.count)
+    let micLines = micUtterances
+        .flatMap { micTurns.isEmpty ? [Line(speaker: me, start: $0.start, end: $0.end, text: $0.text)] : splitBySpeaker($0, turns: micTurns, letters: micLetters) }
+        .map { Line(speaker: $0.speaker, start: $0.start + meta.micOffset, end: $0.end + meta.micOffset, text: $0.text) }
+    let micByLetter = Dictionary(micLetters.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+    var talking: [String: Double] = [:]
+    for (turn, letter) in turns.map({ ($0, letters[$0.speaker]) }) + micTurns.map({ ($0, micLetters[$0.speaker]) }) {
+        if let letter { talking[letter, default: 0] += turn.end - turn.start }
+    }
+    let echoes = echoVoices(micByLetter.compactMapValues { micPrints[$0] },
+                            call: Dictionary(letters.compactMap { key, letter in prints[key].map { (letter, $0) } }, uniquingKeysWith: { a, _ in a }),
+                            seconds: talking)
+
+    // On speakers, the mic also hears the other side. Drop mic lines that repeat call audio, and with
+    // several people on the mic, a voice of its own that is one of the call's.
+    let keptMic = micLines.filter { !echoes.contains($0.speaker) && !isEcho($0, systemLines) }
     let lines = (keptMic + systemLines).sorted { $0.start < $1.start }
 
     report(.init(stage: .matchingVoices))
     let clips = dir.appendingPathComponent("clips", isDirectory: true)
     try FileManager.default.createDirectory(at: clips, withIntermediateDirectories: true)
     let voiceprints = Voiceprints.load(file)
+    // You're among the voices only in a file's sound or on a microphone several people share.
+    let callVoiceprints = call.imported == true ? voiceprints : voiceprints.without(you: config.myName)
     let byLetter = Dictionary(letters.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
     let given = liveNameSuggestions(LiveNames.load(dir), turns: turns, letters: letters)
     // From the lines rather than the turns: when diarisation finds nothing, the call audio is all
@@ -216,7 +247,7 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     let speakers: [SpeakerInfo] = try systemLines.map(\.speaker).filter { seen.insert($0).inserted }.map { id in
         let own = turns.filter { letters[$0.speaker] == id }
         let embedding = byLetter[id].flatMap { prints[$0] }
-        let voice = embedding.flatMap { voiceprints.match($0) }
+        let voice = embedding.flatMap { callVoiceprints.match($0) }
         let quotes = try clipsFor(systemLines.filter { $0.speaker == id }, prefix: id, offset: meta.systemOffset, into: clips) { slice(system, $0, $1) }
         let seconds = own.isEmpty
             ? systemLines.filter { $0.speaker == id }.reduce(0) { $0 + $1.end - $1.start }
@@ -227,12 +258,24 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
                            quotes: quotes)
     }
 
+    // The microphone's voices, when several people were on it, named from fingerprints as the call's are.
+    var seenOnMic = Set<String>()
+    let micSpeakers: [SpeakerInfo] = try keptMic.map(\.speaker).filter { $0 != me && seenOnMic.insert($0).inserted }.map { id in
+        let embedding = micByLetter[id].flatMap { micPrints[$0] }
+        let voice = embedding.flatMap { voiceprints.match($0) }
+        let quotes = try clipsFor(keptMic.filter { $0.speaker == id }, prefix: id, offset: meta.micOffset, into: clips) { ArraySlice(micTrack.samples($0, $1)) }
+        return SpeakerInfo(id: id, seconds: micTurns.filter { micLetters[$0.speaker] == id }.reduce(0) { $0 + $1.end - $1.start }, embedding: embedding,
+                           suggestion: voice.map { Suggestion(name: $0.name, how: .voice, detail: String(format: "voice match %.2f", $0.score), score: Double($0.score)) },
+                           quotes: quotes, microphone: true)
+    }
+
     // A few clips of your own voice, for review.
-    let meInfo = Analysis.Me(seconds: keptMic.reduce(0) { $0 + $1.end - $1.start },
-                             quotes: try clipsFor(keptMic, prefix: "me", offset: meta.micOffset, into: clips) { ArraySlice(micTrack.samples($0, $1)) })
+    let mine = keptMic.filter { $0.speaker == me }
+    let meInfo = Analysis.Me(seconds: mine.reduce(0) { $0 + $1.end - $1.start },
+                             quotes: try clipsFor(mine, prefix: "me", offset: meta.micOffset, into: clips) { ArraySlice(micTrack.samples($0, $1)) })
 
     let analysis = Analysis(title: call.title, startedAt: meta.startedAt, endedAt: meta.endedAt, lines: lines,
-                            speakers: speakers.sorted { $0.seconds > $1.seconds },
+                            speakers: (speakers + micSpeakers).sorted { $0.seconds > $1.seconds },
                             echoLinesRemoved: micLines.count - keptMic.count, me: meInfo,
                             warnings: warnings(meta, jargonMissed: transcriber.jargonMissed),
                             embeddingModel: voiceprintModel)
@@ -294,11 +337,12 @@ func speakerLetter(_ index: Int) -> String {
     return index < 26 ? letter : speakerLetter(index / 26 - 1) + letter
 }
 
-/// Letters by order of first appearance: A speaks first.
-func speakerLetters(_ turns: [Turn]) -> [String: String] {
+/// Letters by order of first appearance: A speaks first. The microphone's voices start `from` where
+/// the call's left off, so no two voices share a letter.
+func speakerLetters(_ turns: [Turn], from first: Int = 0) -> [String: String] {
     var letters: [String: String] = [:]
     for turn in turns.sorted(by: { $0.start < $1.start }) where letters[turn.speaker] == nil {
-        letters[turn.speaker] = speakerLetter(letters.count)
+        letters[turn.speaker] = speakerLetter(first + letters.count)
     }
     return letters
 }
@@ -391,6 +435,29 @@ public func isEcho(_ mic: Line, _ systemLines: [Line]) -> Bool {
         .filter { $0.end >= mic.start - echoWindow && $0.start <= mic.end + echoWindow }
         .flatMap { pairs(words($0.text)) })
     return Double(own.filter(nearby.contains).count) / Double(own.count) >= 0.5
+}
+
+/**
+ * The microphone's voices (by letter) that are one of the call's voices coming out of the speakers,
+ * when several people are on the microphone. The line-by-line check above leaves the short lines
+ * (it compares pairs of words), and a voice made of them sounds like the call voice it echoes.
+ * Measured on an AMI meeting with two people on the call and two in the room: the echo voices
+ * scored 0.78–0.90 against the call voices they echoed, the people in the room 0.29 at most. So
+ * the bar is the one a voice match needs (0.6), well clear of both: the same person from another
+ * microphone scored 0.74–0.84, and different people never more than 0.47.
+ *
+ * Sounding like a call voice isn't enough on its own. Someone in the room can be heard on the call
+ * side too (coming back from the other end, or picked up faintly by another microphone): in the same
+ * test, one of them had 24 s as a call voice, which their 81 s on the microphone scored 0.84 against.
+ * An echo is only ever what was said on the call heard again, so a voice is taken for one only when
+ * it has no more talking (`seconds`, by letter) than the call voices it sounds like put together.
+ * Kept, an echo is a card that can be left out; dropped, a person's words would be lost.
+ */
+func echoVoices(_ mic: [String: [Float]], call: [String: [Float]], seconds: [String: Double]) -> Set<String> {
+    Set(mic.filter { id, voice in
+        let echoed = call.filter { cosine(voice, $0.value) >= matchThreshold }.keys
+        return !echoed.isEmpty && seconds[id, default: 0] <= echoed.reduce(0) { $0 + seconds[$1, default: 0] }
+    }.keys)
 }
 
 // MARK: - Names from the conversation

@@ -477,6 +477,19 @@ final class RecordingController {
     /// Paused, or asked to: nothing that speaks up about quiet, or stops a recording for it, does so now.
     private var pausedOrPausing: Bool { paused || pauseAsk?.paused == true }
 
+    /// Several people are on the microphone, or not: someone has walked in, say. Kept in the recording
+    /// for the analysis after the call; the live transcript stops putting your name on its lines.
+    func setSeveralOnMic(_ on: Bool) {
+        guard let rec = live else { return }
+        do {
+            try Recordings.setSeveralOnMic(rec.dir, on)
+            live?.severalOnMic = on ? true : nil
+            active[rec.id]?.severalOnMic = on ? true : nil
+        } catch {
+            toast("Couldn’t save that change to the microphone: \(error.localizedDescription)", isError: true)
+        }
+    }
+
     /// Pause and Resume are offered once audio is arriving, as Stop is.
     var canPause: Bool { live != nil && started && !endingLive }
 

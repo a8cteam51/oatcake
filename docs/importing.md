@@ -22,7 +22,9 @@ A file is one track, so nobody in it is taken to be you. Every voice gets a card
 own included, and the card with your name has nothing in it and says so. Name your voice like
 the others, or choose **Merge With** and your name on its card to have its lines saved as yours
 (**Undo** on your card puts it back). You're listed among the meeting's participants only once one
-of its voices is yours.
+of its voices is yours. Saving keeps that voice's fingerprint under your name, so in the next file
+(or meeting with [several people on the microphone](how-it-works.md#several-people-on-the-microphone))
+the voice that matches it starts merged into you.
 
 The meeting's title starts as the file's name without its extension, and its date is when the
 file was created (or last changed, when that isn't known). It's saved into the folder the meeting

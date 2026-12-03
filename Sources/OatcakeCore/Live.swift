@@ -260,7 +260,8 @@ public func transcribeLive(_ dir: URL, config: Config = Config.load(), voiceprin
     // transcript goes on without names.
     var fingerprints: OfflineDiarizerManager?
     if config.liveVoices { fingerprints = try? await SpeechModels.loadDiarizer(live: true) }
-    let known = Voiceprints.load(voiceprints)
+    // Only the call side is named, and you're on the microphone (as analyse has it).
+    let known = Voiceprints.load(voiceprints).without(you: config.myName)
     var voices: [LiveVoice] = []
     var calls: [LiveTranscriptLine] = []
     var given: [LiveName] = []

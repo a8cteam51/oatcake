@@ -34,6 +34,9 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     /// Made from an audio or video file rather than recorded: all of its sound is the call audio, so
     /// your own voice is among the voices to name and the microphone track is empty.
     public var imported: Bool?
+    /// Several people are on the microphone (a meeting in a room): its voices are told apart, as the
+    /// call audio's are, rather than all taken to be you.
+    public var severalOnMic: Bool?
 }
 
 public struct InputDevice: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -86,6 +89,8 @@ struct CallInfo: Codable {
     var summaryTemplate: String?
     /// Made from a file (importRecording), not by the recorder.
     var imported: Bool?
+    /// Recording.severalOnMic.
+    var severalOnMic: Bool?
 }
 
 public enum Recordings {
@@ -164,8 +169,10 @@ public enum Recordings {
         public var attendeeEmails: [String: String] = [:]
         public var summaryTemplate: String?
         public var calendarIDs: [UUID]
+        /// Several people are on the microphone (Record a call's checkbox).
+        public var severalOnMic: Bool
         public init(eventId: String? = nil, series: String? = nil, prep: [String] = [], attendees: [String] = [], attendeeEmails: [String: String] = [:],
-                    summaryTemplate: String? = nil, calendarIDs: [UUID] = []) {
+                    summaryTemplate: String? = nil, calendarIDs: [UUID] = [], severalOnMic: Bool = false) {
             self.eventId = eventId
             self.series = series
             self.prep = prep
@@ -173,6 +180,7 @@ public enum Recordings {
             self.attendeeEmails = attendeeEmails
             self.summaryTemplate = summaryTemplate
             self.calendarIDs = calendarIDs
+            self.severalOnMic = severalOnMic
         }
     }
 
@@ -191,11 +199,12 @@ public enum Recordings {
         do {
             let calendarIDs = options.calendarIDs.isEmpty ? nil : options.calendarIDs
             let emails = options.attendeeEmails.isEmpty ? nil : options.attendeeEmails
+            let several = options.severalOnMic ? true : nil
             try writeAtomic(dir.appendingPathComponent("call.json"),
                             try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), eventId: options.eventId,
                                                     series: options.series,
                                                     attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate)))
+                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate, severalOnMic: several)))
             let prep = options.prep.map(\.trimmed).filter { !$0.isEmpty }
             if !prep.isEmpty { try saveNotes(id, prep.map { Note(at: nil, text: $0) }, recordings: recordings) }
             try setMic(dir, uid: micUid)
@@ -205,7 +214,7 @@ public enum Recordings {
             let rec = Recording(id: id, dir: dir, title: title, folder: folder, summaryTemplate: options.summaryTemplate,
                                 series: options.series, eventId: options.eventId,
                                 attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                calendarIDs: calendarIDs, startedAt: startedAt, state: .recording)
+                                calendarIDs: calendarIDs, startedAt: startedAt, state: .recording, severalOnMic: several)
             return (rec, socket)
         } catch {
             try? FileManager.default.removeItem(at: dir)
@@ -348,7 +357,8 @@ public enum Recordings {
                              series: call.series,
                              eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
                              startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
-                             endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported)
+                             endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
+                             severalOnMic: call.severalOnMic)
         }
     }
 
@@ -370,6 +380,25 @@ public enum Recordings {
 
     /// The notes typed for the recording whose folder this is.
     static func notes(in dir: URL) -> [Note] { tryJSON([Note].self, dir.appendingPathComponent("notes.json")) ?? [] }
+
+    /**
+     * Says whether several people are on a recording's microphone: during the call, from its screen,
+     * or in Who's who before it's saved, which then has it analysed again (clearAnalysis). Kept in
+     * call.json, which the analysis reads.
+     */
+    public static func setSeveralOnMic(_ dir: URL, _ on: Bool) throws {
+        let file = dir.appendingPathComponent("call.json")
+        var call = try readJSON(CallInfo.self, file)
+        call.severalOnMic = on ? true : nil
+        try writeAtomic(file, try encodeJSON(call))
+    }
+
+    /// Takes a recording back to how it was before it was analysed, so it's analysed again: its
+    /// analysis, the clips cut for Who's who, and the mark that the app's part of it was due. The
+    /// tracks, notes and names given during the call stay.
+    public static func clearAnalysis(_ dir: URL) {
+        for name in ["analysis.json", "clips", lastStepFile] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+    }
 
     public static func discard(_ id: String, recordings: URL = Paths.recordings) throws {
         try FileManager.default.removeItem(at: try dir(id, recordings: recordings))

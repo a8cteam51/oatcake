@@ -23,6 +23,8 @@ struct NewRecordingView: View {
     @ViewState private var error = ""
     @ViewState private var starting = false
     @ViewState private var devices: [InputDevice]?
+    /// Several people are on the microphone: off for each new call, as most calls have only you on it.
+    @ViewState private var severalOnMic = false
     @ViewState private var previous: (path: String, date: Date?, todo: String)?
     @ViewState private var ticked = Set<Int>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
@@ -216,6 +218,14 @@ struct NewRecordingView: View {
                     if let devices {
                         let hint = micHint(model.config.mic, devices)
                         Text(hint.text).font(.caption).foregroundStyle(hint.color)
+                    }
+                    Toggle("Several people are on this microphone", isOn: $severalOnMic)
+                        .toggleStyle(.checkbox)
+                        .padding(.top, 4)
+                        .help("For a meeting in a room: Oatcake tells apart the voices your microphone hears, instead of labelling them all as you")
+                    if severalOnMic {
+                        Text("Their voices are told apart after the call, as the call’s are.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -483,7 +493,8 @@ struct NewRecordingView: View {
                                                     attendees: event.map { others($0).map(attendeeName) } ?? [],
                                                     attendeeEmails: event.map { attendeeEmails(others($0)) } ?? [:],
                                                     summaryTemplate: model.config.summaryTemplate(named: summaryTemplate)?.name,
-                                                    calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? []))
+                                                    calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? [],
+                                                    severalOnMic: severalOnMic))
         } catch {
             self.error = error.localizedDescription
             starting = false

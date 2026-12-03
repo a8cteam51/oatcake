@@ -124,6 +124,34 @@ import Testing
         #expect(read?.attendees == ["Jane Doe", "Joe Bloggs"] && read?.attendeeEmails == ["Jane Doe": "jane.doe@example.com"])
     }
 
+    /// Several people on the microphone is said on the call (during it, or in Who's who) and read back
+    /// with the recording. Said in Who's who, the call is analysed again: it goes back to waiting to
+    /// be transcribed, with what it was given during the call kept.
+    @Test func severalPeopleOnTheMicrophone() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let meta = try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:00:00Z", endedAt: "2026-11-10T14:30:00Z", micOffset: 0, systemOffset: 0))
+        let id = "2026-11-10T14-00-00-000Z"
+        let dir = try make(id, in: recordings, files: ["meta.json": meta, "analysis.json": "{}", "last-step": "", "notes.json": "[]", "live-names.json": "[]"])
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("clips"), withIntermediateDirectories: true)
+        // Off unless it's said: call.json written before there was such a thing reads as off.
+        #expect(Recordings.get(id, recordings: recordings)?.severalOnMic == nil)
+
+        try Recordings.setSeveralOnMic(dir, true)
+        let on = try #require(Recordings.get(id, recordings: recordings))
+        #expect(on.severalOnMic == true && on.title == "Weekly sync" && on.folder == "Team" && on.attendees == ["Jane"] && on.state == .processed)
+        Recordings.clearAnalysis(dir)
+        #expect(Recordings.get(id, recordings: recordings)?.state == .recorded && Recordings.waiting(except: [], recordings: recordings).map(\.id) == [id])
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        #expect(left == ["call.json", "live-names.json", "meta.json", "notes.json"])
+
+        // Taken back, it's left out of call.json, as for a call that never had it.
+        try Recordings.setSeveralOnMic(dir, false)
+        #expect(Recordings.get(id, recordings: recordings)?.severalOnMic == nil && !readText(dir.appendingPathComponent("call.json")).contains("severalOnMic"))
+        // A recording whose call.json can't be read isn't changed.
+        #expect(throws: (any Error).self) { try Recordings.setSeveralOnMic(recordings.appendingPathComponent("nowhere"), true) }
+    }
+
     /// Notes are kept by the recording's ID, which is only ever its start time: nothing else names a folder.
     @Test func notesAndIds() throws {
         let recordings = try folder()
