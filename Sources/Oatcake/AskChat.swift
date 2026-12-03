@@ -42,6 +42,10 @@ final class AskChat {
     /// column is made again, which moving between Home and a meeting does.
     @ObservationIgnored var wantsKeyboard = false
     private var tasks: [UUID: Task<Void, Never>] = [:]
+    /// Calls asked about that have been saved since, recording → meeting: an answer still being written
+    /// when its call was saved gets the meeting's links when it's done, not the call's, which go nowhere
+    /// once the call has ended.
+    @ObservationIgnored private var savedCalls: [String: String] = [:]
 
     var running: AskTurn? { turns.first(where: \.running) }
 
@@ -80,6 +84,7 @@ final class AskChat {
     /// The call a conversation asked about has been saved as `meeting`: the times in its answers go
     /// to that meeting now, as they would had it been asked about there.
     func callSaved(_ recording: String, as meeting: String) {
+        savedCalls[recording] = meeting
         for i in turns.indices {
             if let answer = turns[i].answer { turns[i].answer = pointCallLinks(answer, from: recording, to: meeting) }
         }
@@ -110,7 +115,8 @@ final class AskChat {
                 }, {
                     Task { @MainActor in self.update(turn.id) { $0.step = Self.loadingStep } }
                 })
-                update(turn.id) { $0.answer = said }
+                let pointed = savedCalls.reduce(said) { answer, saved in pointCallLinks(answer, from: saved.key, to: saved.value) }
+                update(turn.id) { $0.answer = pointed }
             } catch {
                 let message = error.localizedDescription
                 update(turn.id) { if Task.isCancelled || isCancellation(error) { $0.stopped = true } else { $0.error = message } }
