@@ -35,14 +35,20 @@ struct TodoRemindersRecord: Codable {
     var waiting: [String: String] = [:]
 }
 
+/// How long a saved meeting waits for its to-dos to be written. One whose to-dos never come (it was
+/// deleted first, or the model's reply for them couldn't be read and they were never regenerated) is
+/// forgotten after this, so the record doesn't grow for ever.
+let todoRemindersWait: TimeInterval = 30 * 24 * 60 * 60
+
 /// Reads the record, lets `change` change it, and writes it back if it did, holding the data
 /// folder's lock: a call can be saved off the main thread while another's to-dos are being sent.
-private func changeRecord<T>(_ file: URL, _ change: (inout TodoRemindersRecord) -> T) throws -> T {
+private func changeRecord<T>(_ file: URL, now: Date, _ change: (inout TodoRemindersRecord) -> T) throws -> T {
     let folder = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return try holdingFolderLock(folder) {
         var record = tryJSON(TodoRemindersRecord.self, file) ?? TodoRemindersRecord()
         let before = record.waiting
+        record.waiting = record.waiting.filter { _, saved in parseISO(saved).map { now.timeIntervalSince($0) < todoRemindersWait } ?? false }
         let result = change(&record)
         if record.waiting != before { try writeAtomic(file, try encodeJSON(record) + "\n") }
         return result
@@ -53,7 +59,7 @@ private func changeRecord<T>(_ file: URL, _ change: (inout TodoRemindersRecord) 
 /// Reminders once they're written. Saved with it off, they never go.
 func expectTodosForReminders(recording: String, config: Config, file: URL = Paths.todoReminders, now: Date = Date()) throws {
     guard config.sendsTodosToReminders else { return }
-    try changeRecord(file) { $0.waiting[recording] = isoString(now) }
+    try changeRecord(file, now: now) { $0.waiting[recording] = isoString(now) }
 }
 
 /// The reminders for the to-dos in `todo` that are yours and open.
@@ -76,7 +82,7 @@ func reminders(from todo: String, meeting title: String, startedAt: Date?, myNam
  * there was nothing to send. Whatever happens, the meeting is left as it is.
  */
 public func sendTodosToReminders(_ todo: String, meeting rel: String, config: Config, store: ReminderStore,
-                                 file: URL = Paths.todoReminders) -> String? {
+                                 file: URL = Paths.todoReminders, now: Date = Date()) -> String? {
     // Only meeting.json: the transcript needn't be read for this.
     guard let dir = try? resolveInside(config.meetingsRoot, rel),
           let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }),
@@ -87,7 +93,7 @@ public func sendTodosToReminders(_ todo: String, meeting rel: String, config: Co
     }
     let wasWaiting: Bool
     do {
-        wasWaiting = try changeRecord(file) { $0.waiting.removeValue(forKey: recording) != nil }
+        wasWaiting = try changeRecord(file, now: now) { $0.waiting.removeValue(forKey: recording) != nil }
     } catch {
         // Not sent: without the note crossed off, writing the to-dos again could send them twice.
         return failed(error.localizedDescription)

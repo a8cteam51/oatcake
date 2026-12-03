@@ -57,7 +57,10 @@ Settings, with **Open notification settings**.
     **Regenerate to-dos**, not after a relaunch. Meetings saved before it was turned on aren't
     sent, and nor are to-dos added by hand or by another app. Which meetings are still to send is
     kept in `todo-reminders.json` in Oatcake's data folder, not the Meetings folder, which may be
-    synced to another Mac that could send them again.
+    synced to another Mac that could send them again. A meeting whose to-dos still haven't been
+    written 30 days after it was saved is dropped from it, and its to-dos don't go. Turning the
+    switch off, or choosing another list, applies to to-dos written from then on, even for a call
+    whose summary was already being written.
   - **When it can't:** if Oatcake isn't allowed to use Reminders (refused when asked, or taken
     away later in System Settings › Privacy & Security › Reminders), or the chosen list has been
     deleted, Settings says so beside the switch, and a meeting's to-dos that couldn't be added are

@@ -528,7 +528,7 @@ final class Jobs {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
                     // The first to-dos this meeting has had, when the model's reply for them couldn't be read after its save.
-                    if part == .todos { addToReminders(draft.todo, meeting: summaryJobs[job] ?? path, config: config) }
+                    if part == .todos { addToReminders(draft.todo, meeting: summaryJobs[job] ?? path) }
                     regenerating.removeValue(forKey: summaryJobs[job] ?? path)
                     regeneratingWith.removeValue(forKey: summaryJobs[job] ?? path)
                     if request != nil { summaryChanged(summaryJobs[job] ?? path, from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
@@ -538,7 +538,7 @@ final class Jobs {
                     if let problem = draft.todoProblem {
                         todoProblems[summaryJobs[job] ?? path] = problem
                     } else {
-                        addToReminders(draft.todo, meeting: summaryJobs[job] ?? path, config: config)
+                        addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
                     }
                 }
             } catch {
@@ -557,8 +557,9 @@ final class Jobs {
 
     /// The to-dos just written for a meeting go to Reminders, if they're the first it has had and it
     /// was saved with Add my to-dos to Reminders on (sendTodosToReminders). If they can't, that's said,
-    /// and the meeting is as it was.
-    private func addToReminders(_ todo: String, meeting path: String, config: Config) {
+    /// and the meeting is as it was. Settings as they are now, not as they were when the job started:
+    /// the switch may have been turned off, or another list chosen, while the model was writing.
+    private func addToReminders(_ todo: String, meeting path: String) {
         if let problem = sendTodosToReminders(todo, meeting: path, config: config, store: macReminders.adding()) { toast(problem, isError: true) }
     }
 
