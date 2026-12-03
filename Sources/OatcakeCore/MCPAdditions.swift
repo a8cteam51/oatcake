@@ -50,6 +50,9 @@ struct MCPAdditions {
                     ["event": call.id, "title": call.title, "start": call.start, "end": call.end, "prep": PrepNotes.load(call.id, from: prepFile)]
                 }])
             case "add_prep_notes":
+                if let event = args["event"] as? String, recordedEvents().contains(event) {
+                    return .failure(OatcakeError("That call has been recorded already, so prep added now wouldn’t reach its notes."))
+                }
                 guard let call = upcoming().first(where: { $0.id == args["event"] as? String }) else {
                     return .failure(OatcakeError("That isn’t one of the upcoming calls. list_upcoming_calls gives each call’s event."))
                 }
@@ -75,15 +78,23 @@ struct MCPAdditions {
 
     /**
      * The calls prep can be added to: those Upcoming shows (through the end of tomorrow, without the
-     * ones you ignore) that haven't started yet, read from the calendars' caches. One that has
-     * started may be being recorded, and its prep has gone into the call already. This Mac's own
-     * calendars have no cache: the app reads them through EventKit, which this process isn't allowed.
+     * ones you ignore) that haven't started yet and haven't been recorded, read from the calendars'
+     * caches. One that has started may be being recorded, and one recorded early (from a reminder or
+     * Record a call) has had its prep put into its notes already. This Mac's own calendars have no
+     * cache: the app reads them through EventKit, which this process isn't allowed.
      */
     private func upcoming() -> [CalendarEvent] {
         let files = (try? FileManager.default.contentsOfDirectory(at: data, includingPropertiesForKeys: nil)) ?? []
         let feeds = files.filter { CalendarSource.isCacheFile($0.lastPathComponent) }.sorted { $0.path < $1.path }
         let events = MergedCalendar(feeds.map { (UUID(), CalendarCache.load($0).events) }).events
             .filter { !ignoredEvent($0.title, config.ignoredEvents) && !isIgnored($0, config.ignoredCalendarEvents) }
-        return upcomingCalls(events, at: now).filter { $0.startDate > now }
+        let recorded = recordedEvents()
+        return upcomingCalls(events, at: now).filter { $0.startDate > now && !recorded.contains($0.id) }
+    }
+
+    /// The calendar events with a recording in Oatcake's data folder: being recorded, or recorded and
+    /// kept there since. Each recording's call.json says which event it was started from.
+    private func recordedEvents() -> Set<String> {
+        Set(Recordings.list(recordings: data.appendingPathComponent(Paths.recordings.lastPathComponent, isDirectory: true)).compactMap(\.eventId))
     }
 }

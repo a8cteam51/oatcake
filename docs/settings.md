@@ -286,8 +286,8 @@ intended folder there.
 While reading is on, **Let other apps add to my meetings** lets the same apps add to them too. It's
 a switch of its own, off to start with, and turning reading off turns it off as well. An app can
 then tick a to-do off or untick it, add a to-do to a meeting or to your own list, add a line at
-the end of a meeting's notes, and add points to the prep notes of a call that hasn't started yet.
-It can't change a transcript, and it can't delete or replace anything. The app sees five more
+the end of a meeting's notes, and add points to the prep notes of a call that hasn't started or been
+recorded yet. It can't change a transcript, and it can't delete or replace anything. The app sees five more
 tools while it's on, and none of them while it's off: `tick_todo`, `add_todo`, `add_note`,
 `list_upcoming_calls` and `add_prep_notes`. The server checks both switches before every change,
 so turning this off stops apps adding at once; an app that was already running when you turned it

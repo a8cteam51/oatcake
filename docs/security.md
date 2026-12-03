@@ -59,8 +59,8 @@
   reads a meeting, so a sentence in a transcript could steer that model into writing to your notes
   or to-dos, and Settings says so beside the switch. What it can do is kept small: tick, untick or
   add a to-do, add a line at the end of a meeting's notes, and add points to the prep notes of a
-  call that hasn't started yet. It can't change a transcript, delete or replace anything, or write
-  anywhere but a saved meeting in the approved Meetings folder, the folder's own to-do list and the
+  call that hasn't started or been recorded yet. It can't change a transcript, delete or replace
+  anything, or write anywhere but a saved meeting in the approved Meetings folder, the folder's own to-do list and the
   prep notes in Oatcake's data folder. The settings are read before every change, and the tools
   aren't even listed to an app while the switch is off. For upcoming calls it reads the events
   Oatcake last fetched, never the calendar's addresses, and gives an app each call's title and

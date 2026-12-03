@@ -439,7 +439,13 @@ struct MCPTests {
                                    event("later@example.com", "Planning", in: 96), event("day@example.com", "Offsite", in: 4, allDay: true)])
             .save(to: library.data.appendingPathComponent("calendar-\(UUID().uuidString).json"))
         let legacy = event("legacy@example.com", "One-to-one", in: 5)
-        try CalendarCache(events: [legacy, weekly]).save(to: library.data.appendingPathComponent("calendar.json"))
+        // Recorded before its start, from a reminder: its prep went into the call when it started.
+        let early = event("early@example.com", "Standup", in: 0.5)
+        try CalendarCache(events: [legacy, weekly, early]).save(to: library.data.appendingPathComponent("calendar.json"))
+        let recording = library.data.appendingPathComponent("recordings/2026-12-03T09-00-00-000Z", isDirectory: true)
+        try FileManager.default.createDirectory(at: recording, withIntermediateDirectories: true)
+        try #"{"title":"Standup","folder":"","startedAt":"2026-12-03T09:00:00.000Z","eventId":"\#(early.id)"}"#
+            .write(to: recording.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
         try CalendarCache(events: [event("stray@example.com", "Not a cache", in: 2)]).save(to: library.data.appendingPathComponent("calendar-old.json"))
         let prep = library.data.appendingPathComponent("prep.json")
         try PrepNotes.save(weekly.id, ["Pricing"], to: prep)
@@ -452,8 +458,9 @@ struct MCPTests {
             call(4, "add_prep_notes", #"{"event":"\#(ignored.id)","notes":"Ignored"}"#),
             call(5, "add_prep_notes", #"{"event":"nobody@example.com@2026-12-03T10:00:00.000Z","notes":"Unknown"}"#),
             call(6, "add_prep_notes", #"{"event":"\#(legacy.id)","notes":" \n- "}"#),
+            call(7, "add_prep_notes", #"{"event":"\#(early.id)","notes":"Too late as well"}"#),
         ])
-        #expect(lines.count == 6)
+        #expect(lines.count == 7)
         let calls = try #require((try result(lines[0])["structuredContent"] as? [String: Any])?["calls"] as? [[String: Any]])
         #expect(calls.compactMap { $0["event"] as? String } == [weekly.id, legacy.id])
         #expect(calls.first?["prep"] as? [String] == ["Pricing"] && calls.first?["title"] as? String == "Weekly sync")
@@ -462,6 +469,8 @@ struct MCPTests {
         #expect(try !failed(lines[1]))
         #expect(PrepNotes.load(weekly.id, from: prep) == ["Pricing", "Renewal terms", "Who signs?"])
         #expect(try lines[2...].allSatisfy(failed))
+        // The call recorded early isn't listed, and prep for it is refused with why.
+        #expect(try text(lines[6]).contains("recorded already") && PrepNotes.load(early.id, from: prep).isEmpty)
         #expect(PrepNotes.load(started.id, from: prep).isEmpty && PrepNotes.load(legacy.id, from: prep).isEmpty)
         #expect(try readJSON([String: PrepNotes.Entry].self, prep).keys.sorted() == [PrepNotes.key(weekly.id)])
     }

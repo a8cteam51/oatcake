@@ -192,7 +192,7 @@ public final class MCPServer {
                  changes: true),
             tool("add_note", "Add a line at the end of a saved meeting's notes (the user's own notes, not the transcript), marked as added after the call. Only when the user asks.",
                  ["path": "The meeting's library-relative path.", "text": "One line."], changes: true),
-            tool("list_upcoming_calls", "List the calendar's calls that haven't started yet, through the end of tomorrow, with any prep notes they have. Only calendars connected by a private iCal address are read: calls on the Mac's own calendars aren't listed."),
+            tool("list_upcoming_calls", "List the calendar's calls that haven't started or been recorded yet, through the end of tomorrow, with any prep notes they have. Only calendars connected by a private iCal address are read: calls on the Mac's own calendars aren't listed."),
             tool("add_prep_notes", "Add points to an upcoming call's prep notes, after any already there. They become the first lines of the call's notes when it's recorded. Only when the user asks.",
                  ["event": "The call's event, as list_upcoming_calls gives it.", "notes": "One point per line; bullets and numbers are dropped."],
                  changes: true),
