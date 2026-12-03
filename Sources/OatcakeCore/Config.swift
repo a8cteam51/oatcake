@@ -259,6 +259,10 @@ public struct Config: Codable, Equatable, Sendable {
     /// request), but only from the Meetings folder as it was when this was turned on.
     public var mcpEnabled = false
     public var mcpApprovedRoot: MCPServer.RootIdentity?
+    /// Those apps may add to meetings too (tick, untick and add to-dos, add a line to a meeting's
+    /// notes, add prep notes to an upcoming call), but only while they may read them. Off unless you
+    /// turn it on: what's said on a call reaches the app's model, and could steer it into writing.
+    public var mcpWritesEnabled = false
     /// Settings › People › Show photos from Gravatar: for each person Oatcake recognises who has an
     /// email address, gravatar.com is asked for a photo, by the SHA-256 of the address. Off unless
     /// you turn it on: it's the one thing about a person that Oatcake sends anywhere.
@@ -359,6 +363,7 @@ public struct Config: Codable, Equatable, Sendable {
         todosEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .todosEnabled)) ?? base.todosEnabled
         mcpEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)) ?? false
         mcpApprovedRoot = try? c.decodeIfPresent(MCPServer.RootIdentity.self, forKey: .mcpApprovedRoot)
+        mcpWritesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpWritesEnabled)) ?? false
         gravatarPhotos = (try? c.decodeIfPresent(Bool.self, forKey: .gravatarPhotos)) ?? false
     }
 
@@ -394,11 +399,12 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(todosEnabled, forKey: .todosEnabled)
         try c.encode(mcpEnabled, forKey: .mcpEnabled)
         try c.encodeIfPresent(mcpApprovedRoot, forKey: .mcpApprovedRoot)
+        try c.encode(mcpWritesEnabled, forKey: .mcpWritesEnabled)
         try c.encode(gravatarPhotos, forKey: .gravatarPhotos)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mcpEnabled, mcpApprovedRoot, recordingNotice, askQuestions, gravatarPhotos
+        case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 

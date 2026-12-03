@@ -215,8 +215,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 
 [Turn it on in Settings](settings.md#other-apps-local-mcp-server) to let an MCP app on the same Mac browse
 and search your Meetings folder, read summaries, transcripts, notes and to-dos, and list both open
-and completed to-dos. It only reads, and the app runs it itself, over its own input and output:
-nothing listens on the network.
+and completed to-dos. The app runs it itself, over its own input and output: nothing listens on
+the network. It only reads unless you turn on adding as well, a switch of its own: then the app
+can tick and add to-dos, add a line to a meeting's notes and add prep notes to an upcoming call,
+but never change a transcript or delete anything.
 
 ## Getting started and staying up to date
 

@@ -522,7 +522,8 @@ suggested again (and the call saved) when Oatcake next opens.
 
 The meeting is a folder in the folder you picked: `2026-11-05 1400 Weekly sync/` with
 `summary.md`, `todo.md` (action items, as `- [ ] Task — Owner — due Fri, Oct 30 — [12:34]`),
-`transcript.md`, `notes.md` (your own notes, untouched; prep notes have no time) and
+`transcript.md`, `notes.md` (your own notes, untouched; prep notes have no time, and a line an app
+added after the call has `[added]` in its place) and
 `meeting.json` (title, times, participants, for a call that was paused its `length`: the
 seconds recorded, and for a call recorded from a recurring calendar event its `series`: the
 invite's own identifier, which every occurrence shares, so the series' later calls know the
@@ -691,6 +692,24 @@ a due date is the owner, so a task can have a dash of its own (`Compare A - B pr
 Right-click one of your own list's to-dos to **Edit** it in place (Return saves, Escape doesn't)
 or **Delete** it. If you keep your tasks somewhere else, turn off
 [Collect to-dos](settings.md#general) in Settings › General.
+
+### Changes from other apps
+
+An app you've let add to your meetings over MCP
+([Settings › Storage](settings.md#other-apps-local-mcp-server)) changes the same files the window
+does: it ticks, unticks and adds to-dos in a meeting's `todo.md` or the Meetings folder's own, adds
+a line at the end of a meeting's `notes.md`, and adds points to an upcoming call's prep notes. The
+line is marked `[added]` where a time would be (`- [added] Jane Doe booked the room`): a line with
+neither is a prep note. My notes labels it **Added**, and a regenerated summary's model is told it
+was added after the call rather than written before it. Each change is made to the file as it is at
+that moment, as the window's are, and Oatcake and the app's server take turns: each holds a lock on
+the Meetings folder (or, for prep, on Oatcake's data folder) from reading a file to writing it back.
+An open meeting and the To-dos page show the change a moment later, as they show one made in Finder.
+Anything you've typed in the same file that hasn't been saved yet stays as you typed it, and when
+it's saved it goes beside the file (`notes (your version).md`, say) rather than over the app's
+change. Prep an app adds while Record a call is open for that call shows there a moment later.
+Adding or removing a point there changes the prep as it's saved then, so the app's points stay, and
+**Start recording** takes the prep as it is at that moment.
 
 ### Organising meetings
 

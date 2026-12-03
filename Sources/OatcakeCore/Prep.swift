@@ -34,15 +34,53 @@ public enum PrepNotes {
 
     /// Saving none forgets the event's prep.
     public static func save(_ event: String?, _ notes: [String], to file: URL = Paths.prep, now: Date = Date()) throws {
-        var entries = all(file).filter { now.timeIntervalSince(parseISO($0.value.savedAt) ?? .distantPast) < keptFor }
-        let kept = notes.map(\.trimmed).filter { !$0.isEmpty }
-        entries[event ?? ""] = nil
-        entries[key(event)] = kept.isEmpty ? nil : Entry(notes: kept, savedAt: isoString(now))
-        if entries.isEmpty {
-            try? FileManager.default.removeItem(at: file)
-        } else {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try writeAtomic(file, try encodeJSON(entries) + "\n")
+        try change(event, in: file, now: now) { _ in notes }
+    }
+
+    /// Adds points after an event's prep as it's saved now, and returns all of it. As saved now, not as
+    /// a screen last read it: an app may have added to it over MCP meanwhile, or New recording may be
+    /// open on it while an app adds.
+    @discardableResult
+    public static func add(_ event: String?, _ notes: [String], to file: URL = Paths.prep, now: Date = Date()) throws -> [String] {
+        try change(event, in: file, now: now) { $0 + notes }
+    }
+
+    /// Takes a point out of an event's prep as it's saved now, by its text (the first with that text),
+    /// and returns the rest: a point added meanwhile, which moves the others along, stays.
+    @discardableResult
+    public static func remove(_ event: String?, _ point: String, from file: URL = Paths.prep, now: Date = Date()) throws -> [String] {
+        try change(event, in: file, now: now) { notes in
+            var rest = notes
+            if let index = rest.firstIndex(of: point) { rest.remove(at: index) }
+            return rest
+        }
+    }
+
+    /// Only one change to prep.json at a time in this process; the folder's lock (holdingFolderLock)
+    /// keeps the MCP server's out from between reading the file and writing it back.
+    private static let changing = NSLock()
+
+    /// Reads an event's prep as it's saved now, writes back what `edit` makes of it (blank points left
+    /// out), and returns that. Prep that has been kept too long goes as anything is saved.
+    @discardableResult
+    private static func change(_ event: String?, in file: URL, now: Date, _ edit: ([String]) -> [String]) throws -> [String] {
+        try changing.withLock {
+            try holdingFolderLock(file.deletingLastPathComponent()) {
+                let saved = all(file)
+                // Prep saved by an earlier version is under the event's whole id.
+                let before = (saved[key(event)] ?? saved[event ?? ""])?.notes ?? []
+                var entries = saved.filter { now.timeIntervalSince(parseISO($0.value.savedAt) ?? .distantPast) < keptFor }
+                let kept = edit(before).map(\.trimmed).filter { !$0.isEmpty }
+                entries[event ?? ""] = nil
+                entries[key(event)] = kept.isEmpty ? nil : Entry(notes: kept, savedAt: isoString(now))
+                if entries.isEmpty {
+                    try? FileManager.default.removeItem(at: file)
+                } else {
+                    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try writeAtomic(file, try encodeJSON(entries) + "\n")
+                }
+                return kept
+            }
         }
     }
 

@@ -8,7 +8,8 @@ extension SettingsView {
         Section {
             Toggle("Let other apps read my meetings", isOn: bind(\.mcpEnabled))
             if model.mcpOffNotSaved, !model.config.mcpEnabled {
-                Text("Oatcake couldn’t save this, so apps you’ve added it to can still read your meetings.")
+                Text(model.mcpAddingOffNotSaved ? "Oatcake couldn’t save this, so apps you’ve added it to can still read your meetings and add to them."
+                                                : "Oatcake couldn’t save this, so apps you’ve added it to can still read your meetings.")
                     .settingsHint(.amber)
                 Button("Retry saving") { model.retrySavingMCPOff() }
             }
@@ -16,6 +17,16 @@ extension SettingsView {
                 if model.config.mcpApprovedRoot == nil {
                     Text("Oatcake couldn’t check the Meetings folder, so apps can’t read it yet. Check it above, then turn this off and on again.")
                         .settingsHint(.amber)
+                }
+                // A switch of its own, off to start with: reading can't change anything, and this can.
+                Toggle(isOn: bind(\.mcpWritesEnabled)) {
+                    Text("Let other apps add to my meetings")
+                    Text("They can tick off and add to-dos, add a line to a meeting’s notes and add prep notes to an upcoming call, but never change a transcript or delete anything. What’s said on a call reaches the app’s model when it reads a meeting, so a sentence in a transcript could steer it into writing to your notes or to-dos: check what it adds.")
+                }
+                if model.mcpAddingOffNotSaved, !model.config.mcpWritesEnabled {
+                    Text("Oatcake couldn’t save this, so apps you’ve added it to can still add to your meetings.")
+                        .settingsHint(.amber)
+                    Button("Retry saving") { model.retrySavingMCPOff() }
                 }
                 Text("Add Oatcake to an app that supports MCP with this:").settingsHint()
                 // All of it in view: it's short, and it's there to be selected and copied whole.

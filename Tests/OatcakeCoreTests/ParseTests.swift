@@ -38,6 +38,29 @@ import Testing
         #expect(addTodo("", "Two") == "- [ ] Two\n")
     }
 
+    /// A to-do ticked over MCP, known only by its text: the first that isn't so already, so asking
+    /// twice doesn't tick it back. Unchanged when every one is so already, nil when there's none.
+    @Test func markedTodos() {
+        let md = "- [x] Send the deck — Jane\n- [ ] Send the deck\n- [ ] Book room\n"
+        #expect(markTodo(md, text: "Send the deck", done: true) == "- [x] Send the deck — Jane\n- [x] Send the deck\n- [ ] Book room\n")
+        #expect(markTodo(md, text: "Send the deck", done: false) == "- [ ] Send the deck — Jane\n- [ ] Send the deck\n- [ ] Book room\n")
+        #expect(markTodo("- [x] Book room\n", text: "Book room", done: true) == "- [x] Book room\n")
+        #expect(markTodo(md, text: "Send the", done: true) == nil && markTodo("", text: "Book room", done: true) == nil)
+    }
+
+    /// A line added to the notes after the call, by another app: at the end, marked "[added]" where a
+    /// time would be, so it isn't taken for a prep note.
+    @Test func addedNotes() {
+        #expect(addNote("- [03:09] Budget agreed\n\n", " Ask about the rota ") == "- [03:09] Budget agreed\n- [added] Ask about the rota\n")
+        #expect(addNote("", "Ask about the rota") == "- [added] Ask about the rota\n")
+        #expect(parseNotes(addNote("- Prep question\n- [03:09] Budget agreed", "Ask about the rota")) == [
+            NoteLine(stamp: nil, text: "Prep question"), NoteLine(stamp: "03:09", text: "Budget agreed"),
+            NoteLine(stamp: nil, text: "Ask about the rota", added: true),
+        ])
+        // Only the mark itself: another word in brackets is the note's own.
+        #expect(parseNotes("- [Added] Mine\n- [added later] Mine too\n") == [NoteLine(stamp: nil, text: "[Added] Mine"), NoteLine(stamp: nil, text: "[added later] Mine too")])
+    }
+
     /// A to-do edited from the To-dos page: found as a tick finds it, its box kept, and typed back the way it was written.
     @Test func editedTodos() {
         let md = "- [ ] New first\n- [x] Send the deck — Jane — due Fri, Nov 6 — [12:34]\n"

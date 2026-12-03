@@ -47,12 +47,18 @@ public struct InputDevice: Codable, Equatable, Hashable, Identifiable, Sendable 
 }
 
 public struct Note: Codable, Equatable, Sendable {
-    /// Seconds into the recording when the line was started; nil for a prep note written beforehand.
+    /// Seconds into the recording when the line was started; nil for a prep note written beforehand,
+    /// and for a line added after the call.
     public var at: Double?
     public var text: String
-    public init(at: Double?, text: String) {
+    /// Added to the meeting's notes after the call (NoteLine.added). A recording's own notes never are,
+    /// so it isn't kept in its notes.json.
+    public var added = false
+    private enum CodingKeys: String, CodingKey { case at, text }
+    public init(at: Double?, text: String, added: Bool = false) {
         self.at = at
         self.text = text
+        self.added = added
     }
 
     public func encode(to encoder: Encoder) throws {
