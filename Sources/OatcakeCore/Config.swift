@@ -434,6 +434,9 @@ public struct Config: Codable, Equatable, Sendable {
     /// The templates a meeting can be summarised with (New recording, Regenerate): named, and with instructions.
     public var summaryTemplateChoices: [SummaryTemplate] { summaryTemplates.filter { summaryTemplate(named: $0.name) != nil } }
 
+    /// Record a call has its Summary template pop-up (Default, then the templates) once there's one template to choose.
+    public var offersSummaryTemplates: Bool { !summaryTemplateChoices.isEmpty }
+
     /// What the model is told when it writes a summary with a template (by name): that template's
     /// instructions, or, with none or one that has gone since, the summary instructions.
     public func summaryTask(template name: String?) -> String { summaryTemplate(named: name)?.instructions.trimmed ?? summaryTask }

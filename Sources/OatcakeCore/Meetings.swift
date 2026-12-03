@@ -507,7 +507,8 @@ public final class Meetings: @unchecked Sendable {
         if let match = matchingFolder(title, in: tree) { return match }
         if let earlier = latestMeeting(titled: title, series: series, in: tree) { return (earlier.path as NSString).deletingLastPathComponent }
         if !recurring { return "" }
-        let name = safeName(title).isEmpty ? "Calls" : safeName(title)
+        // Named as Record a call's pop-up names it (newFolderName).
+        let name = newFolderName(forCall: title)
         return FileManager.default.exists(try resolveInside(root, name)) ? name : try createFolder(in: "", named: name)
     }
 
