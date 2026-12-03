@@ -836,7 +836,8 @@ long to give whole is cut to the parts nearest the question, or else the latest.
 
 Answers cite the time into the call, as the call's screen shows it. Clicking one marks that line in
 the live transcript and scrolls to it, showing the transcript if it was hidden. A note's time is
-cited the same way, and a prep note is said to be from the notes.
+cited the same way, and a prep note is said to be from the notes. Several times in one pair of
+brackets are each a link, and words with them stay: "[02:05, notes]" still says it's a note.
 
 Where the call's screen is narrower than about 700 points with Ask open, as in a small window, the
 live transcript makes way, as the meeting list does beside a meeting: **Transcript** in the

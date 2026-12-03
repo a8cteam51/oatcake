@@ -427,13 +427,25 @@ func citationLinks(_ answer: String, sources: [String], hasOpenMeeting: Bool = t
         if times.isEmpty { return "[\(label(path))](\(href(path)))" }
         return times.map { "[\(hasOpenMeeting && n == 1 ? $0 : "\(label(path)) · \($0)")](\(href(path))#\($0))" }.joined(separator: ", ")
     }
-    // With only the open meeting in front of it, a bare "[12:34]" can only be a time in that one. So
-    // can "[12:34, 15:02]" or "[02:05, notes]": each time is linked, as in a tag's brackets.
+    // With only the open meeting in front of it, a bare "[12:34]" can only be a time in that one, and
+    // so can each in "[12:34, 15:02]": they're linked, as a tag's are. Words with them ("[02:05,
+    // notes]") say something (that it's a note), so they stay in their brackets, the times linked.
     if hasOpenMeeting, sources.count == 1 {
         out = replacing(out, "\\[((?:\(stampForm))[^\\]\\[]*)\\](?!\\()") { g in
             guard let inside = g[1] else { return nil }
-            let times = time.matches(in: inside, range: NSRange(inside.startIndex..., in: inside)).compactMap { Range($0.range, in: inside).map { String(inside[$0]) } }
-            return times.map { "[\($0)](\(href(sources[0]))#\($0))" }.joined(separator: ", ")
+            let whole = NSRange(inside.startIndex..., in: inside)
+            let link = { (stamp: Substring) in "[\(stamp)](\(href(sources[0]))#\(stamp))" }
+            let found = time.matches(in: inside, range: whole).compactMap { Range($0.range, in: inside) }
+            let words = time.stringByReplacingMatches(in: inside, range: whole, withTemplate: "")
+            if words.trimmingCharacters(in: CharacterSet(charactersIn: ",;").union(.whitespaces)).isEmpty {
+                return found.map { link(inside[$0]) }.joined(separator: ", ")
+            }
+            var linked = "", from = inside.startIndex
+            for range in found {
+                linked += inside[from..<range.lowerBound] + link(inside[range])
+                from = range.upperBound
+            }
+            return "\\[\(linked)\(inside[from...])\\]"
         }
     }
     return out
