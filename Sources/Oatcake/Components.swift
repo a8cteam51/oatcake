@@ -226,6 +226,8 @@ struct Notice<Content: View>: View {
     let tone: Tone
     /// A grey notice's symbol, for what it's about: a page of text suits a missing summary, not every hint.
     var symbol = "doc.text"
+    /// Its text, symbol included, where a page sets the size (Record a call's grows with View › Bigger Text).
+    var font: Font?
     @ViewBuilder var content: Content
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -252,7 +254,7 @@ struct Notice<Content: View>: View {
             VStack(alignment: .leading, spacing: 2) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(tone == .grey ? .callout : .body)
+        .font(font ?? (tone == .grey ? .callout : .body))
         .foregroundStyle(tone == .grey ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -335,6 +337,8 @@ struct TodoCheckbox: View {
     let checked: Bool
     /// The to-do's text, so the button can be told apart from the next one without seeing it.
     var what = ""
+    /// The circle's size: bigger where the to-do's text grows with View › Bigger Text.
+    var size: CGFloat = 15
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Counts ticks, not unticks: the box gives a little bounce only as a to-do is done.
@@ -343,7 +347,7 @@ struct TodoCheckbox: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 15))
+                .font(.system(size: size))
                 .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 // The circle fills and the tick appears in it, then the box bounces. With Reduce
                 // motion the tick only fades in.
@@ -354,7 +358,7 @@ struct TodoCheckbox: View {
                 // At least 24 points to click, with the circle no bigger. A row aligned on its top
                 // lines up the circle's own top, so the room around it doesn't push it below the text.
                 .alignmentGuide(.top) { $0[.top] }
-                .frame(width: 24, height: 24)
+                .frame(width: max(24, size + 9), height: max(24, size + 9))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

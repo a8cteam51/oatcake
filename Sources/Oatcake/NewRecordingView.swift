@@ -7,15 +7,28 @@ private func eventWhen(_ e: CalendarEvent) -> String {
     return ["\(day) · \(timeOfDay(e.startDate))–\(timeOfDay(e.endDate))", e.callLink.flatMap(callApp)].compactMap { $0 }.joined(separator: " · ")
 }
 
+/**
+ * Record a call, before it's recorded. On the left, what gets recorded and where it goes: the title,
+ * the event, its attendees, one box of settings, and the buttons, which follow the form and stay in
+ * view above the strip when it's taller than the room. On the right, what you bring to the call: the
+ * open to-dos and the brief from last time at the top, and the prep notes at the bottom. Across the
+ * bottom, the strip the call screen has (CallStrip), with the prep typed into its field, so nothing in
+ * it moves when recording starts. Where the two sides don't fit (a narrow window, bigger text) they're
+ * one column, with the buttons kept below it.
+ */
 struct NewRecordingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage(TextScale.key) private var textScale = 1.0
     let event: CalendarEvent?
 
     @ViewState private var folder = topLevel
     /// The folder the screen opened with, before a brief's folder or a choice of yours took its place.
     @ViewState private var suggested = topLevel
-    @ViewState private var newName = ""
+    /// Where the calendar event's recording goes before anything is chosen: one with a folder isn't
+    /// offered a new one (newFolderChoice).
+    @ViewState private var eventFolder = CallFolder.topLevel
     @ViewState private var title = ""
     @ViewState private var summaryTemplate: String?
     /// The prep as it was last saved, by this screen or by an app over MCP.
@@ -25,6 +38,7 @@ struct NewRecordingView: View {
     @ViewState private var prepWatcher: FolderWatcher?
     @ViewState private var error = ""
     @ViewState private var starting = false
+    /// The microphones there are, once they've been looked for (by the picker in the strip).
     @ViewState private var devices: [InputDevice]?
     /// Several people are on the microphone: off for each new call, as most calls have only you on it.
     @ViewState private var severalOnMic = false
@@ -36,67 +50,62 @@ struct NewRecordingView: View {
     /// Whether the chosen model can start without a download, once that's known. Found in a task, not
     /// the body: the first look at Ollama's copy reads all of it.
     @ViewState private var modelReady: Bool?
+    /// How tall the column beside the form is: its prep notes are kept at its bottom.
+    @ViewState private var sideHeight: CGFloat = 0
     private enum Field { case title, prep }
     @FocusState private var focus: Field?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                // No "Record a call" above the form: the toolbar says that, directly above.
-                if let event, model.config.suggestsIgnoringSeries(of: event) {
-                    ignoreSuggestion(for: event)
-                }
-                if let event { Label(eventWhen(event), systemImage: "calendar").foregroundStyle(.secondary) }
-                form
-                if model.config.todosEnabled, !openTodos.isEmpty { previousTodos }
-                if !briefSources.isEmpty || brief != nil { briefSection }
-                prepNotes
-                if !error.isEmpty { Notice(tone: .red) { Text(error) } }
-                VStack(alignment: .leading, spacing: 10) {
-                    // Said before it happens, where it's read before Start recording: the first recording
-                    // brings a download of several gigabytes with it, unless Ollama's copy matched.
-                    let _ = model.downloads.modelsVersion
-                    if let chosen = model.downloads.chosenModel, !LocalModels.isDownloaded(chosen), modelReady != true,
-                       model.downloads.modelDownloads[chosen.id] == nil {
-                        let detail = modelReady == nil && OllamaModels.shared.hasCandidate(chosen)
-                            ? "Oatcake will use the model it found in Ollama if it’s an exact match. Otherwise, it downloads \(chosen.downloadSize)."
-                            : "The language model that writes summaries (\(chosen.downloadSize)) starts downloading when you start recording."
-                        Label(detail, systemImage: "arrow.down.circle")
-                            .fixedSize(horizontal: false, vertical: true)
+        GeometryReader { geometry in
+            let sideBySide = recordCallSideBySide(width: geometry.size.width, textScale: scale)
+            let sideWidth = sideBySide ? recordCallSideColumn * scale : 0
+            // The form's column: as wide as there's room for, up to 600 points (more with bigger text),
+            // in the middle of its side. Placed from the side's own width, not the scroll view's, so a
+            // scroll bar appearing doesn't move it.
+            let side = geometry.size.width - sideWidth
+            let column = max(0, min(600 * scale, side - 56))
+            let inset = max(28, (side - column) / 2)
+            // In the order they're read and tabbed through: the form, what's beside it, the strip, then
+            // the buttons (RecordCallLayout puts them where they go).
+            RecordCallLayout(sideBySide: sideBySide, sideWidth: sideWidth) {
+                if sideBySide {
+                    ScrollView {
+                        form.frame(width: column, alignment: .leading)
+                            .padding(.leading, inset)
+                            .padding(.top, 36)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    let returnStarts = !starting && focus != .prep && !model.searching
-                    HStack(spacing: 10) {
-                        Button(action: start) {
-                            Label(starting ? "Starting…" : "Start recording", systemImage: "circle.fill")
-                                .padding(.horizontal, 6)
+                    .accessibilitySortPriority(9)
+                    .layoutValue(key: RecordCallPart.self, value: .main)
+                    sideColumn.accessibilitySortPriority(8).layoutValue(key: RecordCallPart.self, value: .side)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            form
+                            if showsTodos { previousTodos.padding(.top, 32) }
+                            if showsBrief { briefSection.padding(.top, 28) }
+                            prepNotes.padding(.top, 28)
                         }
-                        .help(returnStarts ? "Start recording (Return)" : "Start recording")
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                        .controlSize(.large)
-                        .disabled(starting)
-                        // Return starts the recording, except in the prep notes, where it adds the point typed,
-                        // and while search is open over the window: Return is search's then.
-                        .keyboardShortcut(returnStarts ? .defaultAction : nil)
-                        if let link = event?.callLink, let url = URL(string: link) {
-                            Button { NSWorkspace.shared.open(url) } label: { Label("Join the call", systemImage: "video") }
-                                .controlSize(.large)
-                                .help("Opens \(callApp(link) ?? "the call")")
-                        }
-                        // Escape too (but not while search is open: Escape closes that). Back to where you were before.
-                        Button("Cancel") { model.cancelNewRecording() }.controlSize(.large).buttonStyle(.borderless)
-                            .help(model.searching ? "Cancel" : "Cancel (Esc)")
-                            .keyboardShortcut(model.searching ? nil : .cancelAction)
+                        .frame(width: column, alignment: .leading)
+                        .padding(.leading, inset)
+                        .padding(.vertical, 36)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Text("Let the people on the call know you’re recording.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .accessibilitySortPriority(9)
+                    .layoutValue(key: RecordCallPart.self, value: .main)
                 }
+                LiveMicWarning(source: .upcoming($devices)).accessibilitySortPriority(7).layoutValue(key: RecordCallPart.self, value: .band)
+                // The strip's parts are 3, 2 and 1 (CallStrip), and the buttons come after them.
+                strip(compact: !sideBySide).layoutValue(key: RecordCallPart.self, value: .strip)
+                footer(sideBySide: sideBySide)
+                    .frame(width: column, alignment: .leading)
+                    .padding(.leading, inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Kept below the column it ends: with a hairline over it when that column scrolls under it.
+                    .overlay(alignment: .top) { if !sideBySide { Divider() } }
+                    .accessibilitySortPriority(0.5)
+                    .layoutValue(key: RecordCallPart.self, value: .footer)
             }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 32)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
         .task {
             if !ready {
@@ -108,7 +117,6 @@ struct NewRecordingView: View {
             // kind of watch, for as long as the screen is open: prep an app adds shows without reopening it.
             prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent()) { reloadPrep() }
             reloadPrep()
-            await refreshDevices()
         }
         .task(id: modelKey) {
             modelReady = nil
@@ -132,6 +140,24 @@ struct NewRecordingView: View {
         }
     }
 
+    // MARK: Sizes
+
+    /// View › Bigger Text's size: every text on the screen grows with it, and its controls.
+    private var scale: CGFloat { TextScale.clamped(textScale) }
+
+    /// The system font at `size` points at the default text size.
+    private func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size * scale, weight: weight) }
+
+    /// A control a step bigger from 115% and two from 145%, so the text in it fits as it grows.
+    private func grown(_ size: ControlSize) -> ControlSize {
+        let sizes: [ControlSize] = [.mini, .small, .regular, .large, .extraLarge]
+        let steps = scale >= 1.45 ? 2 : scale >= 1.15 ? 1 : 0
+        return sizes[min(sizes.count - 1, (sizes.firstIndex(of: size) ?? 2) + steps)]
+    }
+
+    /// The edge of the settings box: the separator's colour, or a field's edge with Increase Contrast.
+    private var edge: Color { contrast == .increased ? Color.line : Color(nsColor: .separatorColor) }
+
     /**
      * Where a calendar event's recording goes: the folder named like the event (punctuation ignored),
      * or else where the latest meeting of its series is. Failing both, a recurring event gets a new
@@ -148,22 +174,77 @@ struct NewRecordingView: View {
         }
         let tree = model.library.tree
         summaryTemplate = suggestedSummaryTemplate(for: event.title, series: event.seriesId, in: tree, config: model.config)
-        let suggestion = suggestedFolder(forCall: event.title, recurring: event.seriesId != nil, series: event.seriesId, in: tree)
-        folder = pickerValue(suggestion)
-        if case .new(let name) = suggestion { newName = name }
+        eventFolder = suggestedFolder(forCall: event.title, recurring: event.seriesId != nil, series: event.seriesId, in: tree)
+        folder = pickerValue(eventFolder)
     }
 
-    private func refreshDevices() async {
-        devices = (try? await Recordings.listInputs()) ?? []
-    }
+    /// The new folder the folder pop-up offers, by the name it's made with: the event's, or the title
+    /// as typed for a call with no event. None for an event that has a folder.
+    private var newFolderOffer: String? { newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: title) }
 
     private var folderName: String {
-        folder == newFolder ? newName.trimmed : folder == topLevel ? "" : baseName(folder)
+        folder == newFolder ? newFolderOffer ?? "" : folder == topLevel ? "" : baseName(folder)
+    }
+
+    /// What a call whose title is left blank is called, which the title's placeholder says: the
+    /// folder's name, or "Untitled meeting" at the top level.
+    private var blankTitle: String { folderName.isEmpty ? untitledMeeting : folderName }
+
+    // MARK: The form
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // No "Record a call" above it: the toolbar says that, directly above.
+            TextField(blankTitle, text: $title)
+                .textFieldStyle(.plain)
+                .font(font(26, .heavy))
+                .focused($focus, equals: .title)
+                .accessibilityLabel("Title")
+            if let event {
+                eventLine(event).padding(.top, 6)
+                if !others(event).isEmpty { attendees(event).padding(.top, 12) }
+                if model.config.suggestsIgnoringSeries(of: event) { ignoreSuggestion(for: event).padding(.top, 18) }
+            }
+            settings.padding(.top, 22)
+        }
+    }
+
+    /// "Today · 12:10–12:40 · Zoom · Fictional demo calendar", after the calendars' dots.
+    private func eventLine(_ event: CalendarEvent) -> some View {
+        let calendars = model.calendar.labels(for: event)
+        let names = calendars.isEmpty ? [] : [calendars.map(\.name).joined(separator: ", ")]
+        return HStack(alignment: .center, spacing: 7) {
+            CalendarBadges(calendars: calendars)
+            Text(([eventWhen(event)] + names).joined(separator: " · "))
+                .font(font(13).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Everyone invited except you, as chips that wrap at the form's width.
+    private func attendees(_ event: CalendarEvent) -> some View {
+        FlowLayout(spacing: 6 * scale) {
+            ForEach(others(event), id: \.email) { a in
+                HStack(spacing: 6 * scale) {
+                    Avatar(name: attendeeName(a, names: model.photos.names), size: 20 * scale)
+                    Text(attendeeName(a, names: model.photos.names)).font(font(13))
+                }
+                .padding(.leading, 2 * scale).padding(.trailing, 10 * scale).padding(.vertical, 2 * scale)
+                .background(Capsule().fill(Color.fill))
+                .help(a.email)
+            }
+        }
+    }
+
+    /// Everyone invited except you.
+    private func others(_ event: CalendarEvent) -> [CalendarEvent.Attendee] {
+        otherAttendees(event, myName: model.config.myName, names: model.photos.names)
     }
 
     /// Grey, a hint rather than a warning: a matching title doesn't show that this series replaced the ignored one.
     private func ignoreSuggestion(for event: CalendarEvent) -> some View {
-        Notice(tone: .grey, symbol: "eye.slash") {
+        Notice(tone: .grey, symbol: "eye.slash", font: font(13)) {
             Text("You ignored another recurring event called “\(event.title)”, and this one may have replaced it. It stays in Upcoming unless you ignore it too.")
                 .fixedSize(horizontal: false, vertical: true)
             // Side by side, or one above the other where a narrow window has no room for both.
@@ -172,6 +253,7 @@ struct NewRecordingView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 6) { ignoreSuggestionActions(for: event) }
             }
+            .controlSize(grown(.regular))
             .padding(.top, 6)
         }
     }
@@ -188,110 +270,239 @@ struct NewRecordingView: View {
         .buttonStyle(.link)
     }
 
-    private var form: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 14) {
-            GridRow {
-                Text("Folder").foregroundStyle(.secondary)
-                Picker("Folder", selection: $folder) {
-                    Text("Meetings (top level)").tag(topLevel)
-                    ForEach(model.library.tree?.allFolders ?? []) { Text(folderPath($0.path)).tag($0.path) }
-                    Divider()
-                    Text("New folder…").tag(newFolder)
-                }
-                .labelsHidden()
-                .frame(maxWidth: 360, alignment: .leading)
-            }
-            if folder == newFolder {
-                GridRow {
-                    Text("New folder").foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 4) {
-                        TextField("Folder name", text: $newName).textFieldStyle(.roundedBorder).frame(maxWidth: 360)
-                        Text("Created at the top level of your Meetings folder.").font(.caption).foregroundStyle(.secondary)
+    /// One box of settings, a row each: its name, and the control at the row's end.
+    private var settings: some View {
+        VStack(spacing: 0) {
+            settingsRow("Folder") {
+                popUp("Folder", value: folderChoiceName) {
+                    Picker("Folder", selection: $folder) {
+                        if let offer = newFolderOffer {
+                            Text(newFolderLabel(offer)).tag(newFolder)
+                            Divider()
+                        }
+                        Text("Meetings (top level)").tag(topLevel)
+                        ForEach(model.library.tree?.allFolders ?? []) { Text(folderPath($0.path)).tag($0.path) }
                     }
                 }
-            }
-            GridRow {
-                Text("Title").foregroundStyle(.secondary)
-                TextField(folderName.isEmpty && folder == newFolder ? "Leave blank to use the new folder’s name" : "Leave blank to use “\(folderName.isEmpty ? "Untitled meeting" : folderName)”", text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 360)
-                    .focused($focus, equals: .title)
             }
             let templates = model.config.summaryTemplateChoices
-            if !templates.isEmpty {
-                GridRow {
-                    Text("Summary template").foregroundStyle(.secondary)
-                    Picker("Summary template", selection: Binding(
-                        get: { model.config.summaryTemplate(named: summaryTemplate)?.name },
-                        set: { summaryTemplate = $0 }
-                    )) {
-                        Text("Default").tag(nil as String?)
-                        ForEach(templates, id: \.name) { Text($0.name).tag(Optional($0.name)) }
+            if model.config.offersSummaryTemplates {
+                Divider()
+                settingsRow("Summary template") {
+                    let chosen = model.config.summaryTemplate(named: summaryTemplate)?.name
+                    popUp("Summary template", value: chosen ?? "Default") {
+                        Picker("Summary template", selection: Binding(get: { chosen }, set: { summaryTemplate = $0 })) {
+                            Text("Default").tag(nil as String?)
+                            ForEach(templates, id: \.name) { Text($0.name).tag(Optional($0.name)) }
+                        }
                     }
-                    .labelsHidden()
-                    .frame(maxWidth: 360, alignment: .leading)
                 }
             }
-            GridRow {
-                Text("Microphone").foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    MicPicker(devices: devices ?? []).frame(maxWidth: 360, alignment: .leading)
-                    if let devices {
-                        let hint = micHint(model.config.mic, devices)
-                        Text(hint.text).font(.caption).foregroundStyle(hint.color)
-                    }
-                    Toggle("Several people are on this microphone", isOn: $severalOnMic)
-                        .toggleStyle(.checkbox)
-                        .padding(.top, 4)
-                        .help("For a meeting in a room: Oatcake tells apart the voices your microphone hears, instead of labelling them all as you")
+            Divider()
+            // The name and hint are the switch's to VoiceOver, so they're read once, with it.
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Several people are on this microphone")
                     if severalOnMic {
-                        Text("Their voices are told apart after the call, as the call’s are.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text(severalHint).font(font(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Toggle("Several people are on this microphone", isOn: $severalOnMic)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityHint(severalOnMic ? severalHint : "")
             }
-            if let event {
-                let calendars = model.calendar.labels(for: event)
-                if !calendars.isEmpty {
-                    GridRow(alignment: .top) {
-                        Text(calendars.count == 1 ? "Calendar" : "Calendars").foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 5) {
-                            ForEach(calendars) { calendar in
-                                HStack(spacing: 5) {
-                                    CalendarBadges(calendars: [calendar])
-                                    Text(calendar.name).fixedSize(horizontal: false, vertical: true)
-                                }
+            .help("For a meeting in a room: Oatcake tells apart the voices your microphone hears, instead of labelling them all as you")
+            .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 8)
+            .frame(minHeight: 44 * scale)
+        }
+        .font(font(14))
+        .controlSize(grown(.regular))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.fill))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(edge))
+    }
+
+    private func newFolderLabel(_ name: String) -> String { "New folder, “\(name)”" }
+
+    /// The folder pop-up's title: the choice as its menu names it.
+    private var folderChoiceName: String {
+        folder == newFolder ? newFolderLabel(newFolderOffer ?? untitledMeeting) : folder == topLevel ? "Meetings (top level)" : folderPath(folder)
+    }
+
+    /**
+     * A pop-up menu of `choices` (a Picker, which ticks the one chosen), titled with the choice. Not a
+     * Picker itself: macOS draws a pop-up's title in the control's own font, which View › Bigger Text
+     * doesn't reach.
+     */
+    private func popUp<Choices: View>(_ name: String, value: String, @ViewBuilder choices: () -> Choices) -> some View {
+        Menu {
+            choices().pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 6 * scale) {
+                Text(value).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(font(9, .semibold)).accessibilityHidden(true)
+            }
+            .font(font(14))
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.bordered)
+        .fixedSize()
+        .accessibilityLabel(name)
+        .accessibilityValue(value)
+    }
+
+    private let severalHint = "Their voices are told apart after the call, as the call’s are."
+
+    /// A row of the settings box. The name is the pop-up's own label to VoiceOver, so it's read once.
+    private func settingsRow<Control: View>(_ name: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 16) {
+            Text(name).accessibilityHidden(true)
+            Spacer(minLength: 0)
+            control().labelsHidden()
+        }
+        .padding(.leading, 14).padding(.trailing, 10)
+        .frame(minHeight: 44 * scale)
+    }
+
+    // MARK: Below the form
+
+    /// The model line, then the buttons, and what to tell the people on the call. Beside the other
+    /// column it follows the form; in one column it stays below it.
+    private func footer(sideBySide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Next to Start recording, where it's seen.
+            if !error.isEmpty { Notice(tone: .red, font: font(13)) { Text(error) }.padding(.bottom, 12) }
+            modelLine.padding(.leading, sideBySide ? 14 : 0).padding(.bottom, sideBySide ? 16 : 12)
+            buttons
+            Text("Let the people on the call know you’re recording.")
+                .font(.scaled(.caption1, textScale))
+                .foregroundStyle(.secondary)
+                .padding(.top, 8)
+        }
+        .padding(.top, sideBySide ? 22 : 12)
+        .padding(.bottom, sideBySide ? 24 : 14)
+    }
+
+    /// Said before it happens, where it's read before Start recording: the first recording brings a
+    /// download of several gigabytes with it, unless Ollama's copy matched.
+    @ViewBuilder private var modelLine: some View {
+        let _ = model.downloads.modelsVersion
+        if let chosen = model.downloads.chosenModel, !LocalModels.isDownloaded(chosen), modelReady != true,
+           model.downloads.modelDownloads[chosen.id] == nil {
+            let detail = modelReady == nil && OllamaModels.shared.hasCandidate(chosen)
+                ? "Oatcake will use the model it found in Ollama if it’s an exact match. Otherwise, it downloads \(chosen.downloadSize)."
+                : "The language model that writes summaries (\(chosen.downloadSize)) starts downloading when you start recording."
+            HStack(alignment: .firstTextBaseline, spacing: 9 * scale) {
+                Image(systemName: "arrow.down.circle").accessibilityHidden(true)
+                Text(detail).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(font(13))
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var buttons: some View {
+        let returnStarts = !starting && focus != .prep && !model.searching
+        return HStack(spacing: 8) {
+            Button(action: start) {
+                Label(starting ? "Starting…" : "Start recording", systemImage: "circle.fill")
+                    .font(font(14, .semibold))
+                    .padding(.horizontal, 6)
+            }
+            .help(returnStarts ? "Start recording (Return)" : "Start recording")
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            .controlSize(grown(.large))
+            .disabled(starting)
+            // Return starts the recording, except in the prep field, where it adds the point typed,
+            // and while search is open over the window: Return is search's then.
+            .keyboardShortcut(returnStarts ? .defaultAction : nil)
+            if let link = event?.callLink, let url = URL(string: link) {
+                Button { NSWorkspace.shared.open(url) } label: { Label("Join the call", systemImage: "video").font(font(14, .medium)) }
+                    .controlSize(grown(.large))
+                    .help("Opens \(callApp(link) ?? "the call")")
+            }
+            // Escape too (but not while search is open: Escape closes that). Back to where you were before.
+            Button { model.cancelNewRecording() } label: { Text("Cancel").font(font(14)) }
+                .controlSize(grown(.large)).buttonStyle(.borderless)
+                .help(model.searching ? "Cancel" : "Cancel (Esc)")
+                .keyboardShortcut(model.searching ? nil : .cancelAction)
+        }
+    }
+
+    // MARK: The strip
+
+    /// The call screen's strip: its levels unlit until the call, the prep typed into its field, and
+    /// the microphone that will record.
+    private func strip(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            CallStrip(mic: .upcoming($devices), compactMic: compact) {
+                // "Prep" where the call's time will be.
+                StripField { Chip(text: "Prep", style: .pending) } words: {
+                    // Grows to take a pasted list, which then becomes a note per line.
+                    // The placeholder is drawn here rather than by the field, which would wrap it over
+                    // several lines where it's narrow: on one line, cut short, as the call screen's is.
+                    TextField("", text: $prepDraft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(font(14))
+                        .lineLimit(1...8)
+                        .overlay(alignment: .topLeading) {
+                            if prepDraft.isEmpty {
+                                Text(prepPlaceholder).font(font(14)).foregroundStyle(Color(nsColor: .placeholderTextColor))
+                                    .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                             }
                         }
-                        .frame(maxWidth: 360, alignment: .leading)
-                    }
-                }
-            }
-            if let event, !others(event).isEmpty {
-                GridRow(alignment: .top) {
-                    Text("Attendees").foregroundStyle(.secondary)
-                    FlowLayout(spacing: 6) {
-                        ForEach(others(event), id: \.email) { a in
-                            HStack(spacing: 6) {
-                                Avatar(name: attendeeName(a, names: model.photos.names), size: 20)
-                                Text(attendeeName(a, names: model.photos.names))
-                            }
-                            .padding(.leading, 2).padding(.trailing, 9).padding(.vertical, 2)
-                            .background(Capsule().fill(Color.fill))
-                            .help(a.email)
-                        }
-                    }
+                        .focused($focus, equals: .prep)
+                        .accessibilityLabel("New prep note")
+                        .accessibilityHint(prepPlaceholder)
+                        .onSubmit { addPrep(prepDraft) }
+                        .onChange(of: prepDraft) { if prepDraft.contains(where: \.isNewline) { addPrep(prepDraft) } }
                 }
             }
         }
     }
 
-    /// Everyone invited except you.
-    private func others(_ event: CalendarEvent) -> [CalendarEvent.Attendee] {
-        otherAttendees(event, myName: model.config.myName, names: model.photos.names)
+    private let prepPlaceholder = "An agenda point or question, then Return. Or paste a list."
+
+    // MARK: Beside the form
+
+    /// What you bring to the call: the open to-dos and the brief at the top, the prep notes at the
+    /// bottom, just above the field they're typed into. Taller than the room, it scrolls as one, and
+    /// opens at the bottom.
+    private var sideColumn: some View {
+        ScrollView {
+            // At least as tall as the column, less its margins, so the prep notes are at its bottom.
+            TopAndBottom(minHeight: max(0, sideHeight - 42)) {
+                if showsTodos { previousTodos.padding(.bottom, 24) }
+                if showsBrief { briefSection.padding(.bottom, 28) }
+                prepNotes
+            }
+            .padding(.top, 26).padding(.horizontal, 28).padding(.bottom, 16)
+        }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sideHeight = $0 }
+        // Over the scroll view's edge rather than beside it: the two scroll views meet under the
+        // toolbar, where a gap between them would show as a line through it.
+        .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1).allowsHitTesting(false) }
+    }
+
+    /// A heading in the column beside the form, and the hint under it.
+    private func heading(_ text: String) -> some View {
+        Text(text).font(font(13, .semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(font(12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Open to-dos from last time
+
+    private var showsTodos: Bool { model.config.todosEnabled && !openTodos.isEmpty }
 
     /// The top level isn't a series, so there's nothing to carry over from "last time".
     private var candidates: [TreeNode] {
@@ -321,19 +532,21 @@ struct NewRecordingView: View {
     }
 
     private var previousTodos: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(text: "Open to-dos from \(previous?.date.map { compactDate($0) } ?? "last time")")
-                Spacer()
-                Text("Ticking one ticks it in that meeting").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(openTodos, id: \.line) { t in
-                TodoRow(todo: t, alignment: .center, tick: { tick(t) }) {
-                    EmptyView()
-                } trailing: {
-                    Text(ownerLabel(t.owner, model.config.myName)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Open to-dos from \(previous?.date.map { compactDate($0) } ?? "last time")")
+            hint("Ticking one ticks it in that meeting").padding(.top, 2)
+            VStack(alignment: .leading, spacing: 9 * scale) {
+                ForEach(openTodos, id: \.line) { t in
+                    TodoRow(todo: t, checkboxSize: 15 * scale, tick: { tick(t) }) {
+                        EmptyView()
+                    } trailing: {
+                        // Lowered to sit on the task's first line, being smaller.
+                        Text(ownerLabel(t.owner, model.config.myName)).font(font(12.5)).foregroundStyle(.secondary).padding(.top, 1.5 * scale)
+                    }
                 }
             }
+            .font(font(14))
+            .padding(.top, 11)
         }
     }
 
@@ -351,6 +564,8 @@ struct NewRecordingView: View {
     }
 
     // MARK: Brief
+
+    private var showsBrief: Bool { !briefSources.isEmpty || brief != nil }
 
     /// This call's brief, when it was written for the folder that's chosen.
     private var brief: CallBrief? { model.briefs[event?.id].flatMap { $0.folder == folder ? $0 : nil } }
@@ -403,84 +618,82 @@ struct NewRecordingView: View {
         return briefSources.count == 1 ? "From the last meeting’s summary\(todos)" : "From the last \(briefSources.count) meetings’ summaries\(todos)"
     }
 
+    /// The brief's heading, what it's written from, then where Write a brief is: the button, the brief
+    /// being written, the brief, or why it couldn't be.
     private var briefSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                // Not Home's "Brief · from …": what it's written from is said at the end of this row.
-                SectionLabel(text: "Brief")
-                Spacer()
-                if !briefSources.isEmpty { Text(briefFrom).font(.caption).foregroundStyle(.secondary) }
-            }
-            if let brief, brief.writing {
-                Notice(tone: .blue) {
-                    Text("Writing the brief…").fontWeight(.semibold)
-                    if let status = model.downloads.modelDownloadStatus {
-                        Text("\(status). The brief is written as soon as it’s here.")
-                    } else if brief.text != nil {
-                        Text("The brief that’s here stays until the new one is ready.")
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Brief")
+            if !briefSources.isEmpty { hint(briefFrom).padding(.top, 2) }
+            VStack(alignment: .leading, spacing: 8) {
+                if let brief, brief.writing {
+                    Notice(tone: .blue, font: font(13)) {
+                        Text("Writing the brief…").fontWeight(.semibold)
+                        if let status = model.downloads.modelDownloadStatus {
+                            Text("\(status). The brief is written as soon as it’s here.")
+                        } else if brief.text != nil {
+                            Text("The brief that’s here stays until the new one is ready.")
+                        }
+                    }
+                } else if let error = brief?.error {
+                    Notice(tone: .red, font: font(13)) {
+                        ModelError(raw: error, prefix: "Couldn’t write the brief. ")
+                        if brief?.text != nil { Text("The brief that was here was kept.") }
+                        HStack(spacing: 10) {
+                            Button("Try again") { writeBrief() }.disabled(briefSources.isEmpty)
+                            // What stopped it is usually put right in Settings: the model, or its download.
+                            SettingsPaneLink(pane: .models, title: "Open Settings").buttonStyle(.link)
+                        }
+                        .controlSize(grown(.regular))
+                        .padding(.top, 6)
                     }
                 }
-            } else if let error = brief?.error {
-                Notice(tone: .red) {
-                    ModelError(raw: error, prefix: "Couldn’t write the brief. ")
-                    if brief?.text != nil { Text("The brief that was here was kept.") }
-                    HStack(spacing: 10) {
-                        Button("Try again") { writeBrief() }.disabled(briefSources.isEmpty)
-                        // What stopped it is usually put right in Settings: the model, or its download.
-                        SettingsPaneLink(pane: .models, title: "Open Settings").buttonStyle(.link)
+                if let text = brief?.text {
+                    // One text, so a drag selects all of it (BriefText).
+                    BriefText(text: text)
+                    if brief?.writing == false, brief?.error == nil {
+                        HStack(spacing: 10) {
+                            Button("Write it again") { writeBrief() }.disabled(briefSources.isEmpty).controlSize(grown(.regular))
+                            Text("Kept until the call, or until you quit Oatcake. It isn’t carried into the call’s notes.")
+                                .font(.scaled(.caption1, textScale)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .padding(.top, 6)
+                } else if brief == nil {
+                    Button("Write a brief") { writeBrief() }.font(font(13)).controlSize(grown(.regular))
                 }
             }
-            if let text = brief?.text {
-                // Laid out as Home has it: what was agreed last time beside what's still open.
-                BriefText(text: text)
-                if brief?.writing == false, brief?.error == nil {
-                    HStack(spacing: 10) {
-                        Button("Write it again") { writeBrief() }.disabled(briefSources.isEmpty)
-                        Text("Kept until the call, or until you quit Oatcake. It isn’t carried into the call’s notes.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            } else if brief == nil {
-                Button("Write a brief") { writeBrief() }
-            }
+            .padding(.top, 10)
         }
     }
 
     // MARK: Prep notes
 
+    /// The notes so far, newest last, above the field in the strip that takes them. The hint says
+    /// what happens to them until there's one.
     private var prepNotes: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(text: "Prep notes")
-                Spacer()
-                Text("Kept until the call, then carried into its notes").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(Array(prep.enumerated()), id: \.offset) { _, p in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Chip(text: "Prep", style: .prep)
-                    Text(p).textSelection(.enabled)
-                    Spacer(minLength: 8)
-                    Button { changePrep { try PrepNotes.remove(event?.id, p) } } label: {
-                        // 24 points to click around a small ✕, which stays on the line's baseline.
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-                            .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] }
-                            .frame(width: 24, height: 24).contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Prep notes")
+            if prep.isEmpty {
+                hint("Kept until the call, then carried into its notes").padding(.top, 2)
+            } else {
+                VStack(alignment: .leading, spacing: 9 * scale) {
+                    ForEach(Array(prep.enumerated()), id: \.offset) { _, p in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            // The call screen's chip for a prep note, which it keeps there.
+                            Chip(text: "Prep", style: .prep).frame(width: 46 * scale, alignment: .leading)
+                            Text(p).font(font(15)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button { changePrep { try PrepNotes.remove(event?.id, p) } } label: {
+                                // 24 points to click around a small ✕, which stays on the line's baseline.
+                                Image(systemName: "xmark").font(.system(size: 9 * scale, weight: .semibold))
+                                    .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] }
+                                    .frame(width: 24 * scale, height: 24 * scale).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary)
+                            .help("Remove this prep note").accessibilityLabel("Remove “\(p)”")
+                        }
                     }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .help("Remove this prep note").accessibilityLabel("Remove “\(p)”")
                 }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Chip(text: "Prep", style: .outline)
-                // Grows to take a pasted list, which then becomes a note per line.
-                TextField("An agenda point or question, then Return. Or paste a list.", text: $prepDraft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...8)
-                    .focused($focus, equals: .prep)
-                    .onSubmit { addPrep(prepDraft) }
-                    .onChange(of: prepDraft) { if prepDraft.contains(where: \.isNewline) { addPrep(prepDraft) } }
+                .padding(.top, 11)
             }
         }
     }
@@ -515,22 +728,21 @@ struct NewRecordingView: View {
 
     private func start() {
         guard !starting else { return } // a held or repeated Return
-        if folder == newFolder && newName.trimmed.isEmpty { return error = "Give the new folder a name first." }
         error = ""
         starting = true
         do {
             var target = folder == topLevel ? "" : folder
             if folder == newFolder {
-                // A top-level folder with this name already exists: use it.
-                if let existing = model.library.tree?.subfolders.first(where: { loose($0.name) == loose(newName) }) {
+                // The name the pop-up showed. A top-level folder with this name already exists: use it.
+                if let existing = model.library.tree?.subfolders.first(where: { loose($0.name) == loose(folderName) }) {
                     target = existing.path
                 } else {
-                    target = try model.library.meetings.createFolder(in: "", named: newName)
+                    target = try model.library.meetings.createFolder(in: "", named: folderName)
                 }
             }
             // As saved at this moment, with anything an app has added since the screen last looked.
             let notes = PrepNotes.load(event?.id) + prepLines(prepDraft)
-            let name = title.trimmed.isEmpty ? (folderName.isEmpty ? "Untitled meeting" : folderName) : title.trimmed
+            let name = title.trimmed.isEmpty ? blankTitle : title.trimmed
             try model.recording.startRecording(title: name, folder: target,
                                      options: .init(eventId: event?.id, series: event?.seriesId, prep: notes,
                                                     attendees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
@@ -545,11 +757,86 @@ struct NewRecordingView: View {
     }
 }
 
+/// Views one under another from the top, the last one at the bottom: as far down as `minHeight` takes
+/// it, or under the others when they're taller.
+private struct TopAndBottom: Layout {
+    let minHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: max(minHeight, sizes.map(\.height).reduce(0, +)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (i, view) in subviews.enumerated() {
+            let height = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            if i == subviews.count - 1 { y = max(y, bounds.maxY - height) }
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
+    }
+}
+
+/// Record a call's parts, as RecordCallLayout places them.
+private enum RecordCallPart: LayoutValueKey {
+    /// The form (side by side), or everything above the buttons (one column): it scrolls.
+    case main
+    /// The column beside the form.
+    case side
+    /// What's wrong with the microphone, across the screen above the strip.
+    case band
+    case strip
+    /// The model line and the buttons.
+    case footer
+
+    static let defaultValue = RecordCallPart.main
+}
+
+/**
+ * Lays out Record a call, its parts given in the order they're read and tabbed through (the buttons
+ * last). The strip is across the bottom, and the microphone's band above it. Side by side, the form
+ * is as tall as it is, its buttons directly under it, until that's taller than the room: then the
+ * buttons stay above the strip and the form scrolls above them. The column beside it is the full
+ * height. In one column, the buttons are always above the strip.
+ */
+private struct RecordCallLayout: Layout {
+    let sideBySide: Bool
+    let sideWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        func part(_ part: RecordCallPart) -> LayoutSubview? { subviews.first { $0[RecordCallPart.self] == part } }
+        func height(_ view: LayoutSubview?, width: CGFloat) -> CGFloat { view?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? 0 }
+        func place(_ view: LayoutSubview?, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+            view?.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: width, height: height))
+        }
+        var bottom = bounds.maxY
+        for below in [part(.strip), part(.band)] {
+            let h = height(below, width: bounds.width)
+            bottom -= h
+            place(below, x: bounds.minX, y: bottom, width: bounds.width, height: h)
+        }
+        let room = max(0, bottom - bounds.minY)
+        let formWidth = bounds.width - (sideBySide ? sideWidth : 0)
+        let footer = part(.footer), main = part(.main)
+        let footerHeight = height(footer, width: formWidth)
+        // The scroll view's own height is its content's: as tall as the form, up to what's left.
+        let mainHeight = max(0, sideBySide ? min(height(main, width: formWidth), room - footerHeight) : room - footerHeight)
+        place(main, x: bounds.minX, y: bounds.minY, width: formWidth, height: mainHeight)
+        place(footer, x: bounds.minX, y: bounds.minY + mainHeight, width: formWidth, height: footerHeight)
+        place(part(.side), x: bounds.minX + formWidth, y: bounds.minY, width: sideWidth, height: room)
+    }
+}
+
 // MARK: - Microphones
 
 private let sameAsMac = ""
 
-/// "Same as Mac" (the hint beside it names the microphone that is), each microphone, and the saved
+/// "Same as Mac" (what's said of it names the microphone that is), each microphone, and the saved
 /// one if it's gone, marked "(not connected)" when asked.
 func micChoices(_ mic: MicChoice?, _ devices: [InputDevice], markMissing: Bool = true) -> [(value: String, label: String, missing: Bool)] {
     var out: [(String, String, Bool)] = [(sameAsMac, "Same as Mac", false)]
@@ -558,7 +845,7 @@ func micChoices(_ mic: MicChoice?, _ devices: [InputDevice], markMissing: Bool =
     return out
 }
 
-/// What will record, for the hint under the picker.
+/// What will record, for the hint under Settings' picker and the help on Record a call's.
 func micHint(_ mic: MicChoice?, _ devices: [InputDevice]) -> (text: String, color: Color) {
     guard let current = devices.first(where: \.isDefault) ?? devices.first else {
         return ("No microphone found. Connect one to record your side of the call.", .red)
@@ -587,7 +874,7 @@ func chooseMic(_ value: String, _ devices: [InputDevice], current: MicChoice?) -
     return devices.first { $0.uid == value }.map { MicChoice(uid: $0.uid, name: $0.name) } ?? current
 }
 
-/// The microphone picker used on New recording and in Settings.
+/// The microphone picker in Settings. (Record a call has the call screen's, in its strip: LiveMicPicker.)
 struct MicPicker: View {
     @Environment(AppModel.self) private var model
     let devices: [InputDevice]
