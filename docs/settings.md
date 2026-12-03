@@ -36,11 +36,35 @@ Settings, with **Open notification settings**.
   you'd rather I didn't."
 - **Collect to-dos** (on to start with). Turned off, no to-dos are asked for when a summary is
   written, and the To-dos page, the sidebar's counts, each meeting's checklist, Regenerate to-dos
-  and the to-do settings are hidden; Copy, Share, search, Ask, a brief on Record a call and
+  and the to-do settings (**Add my to-dos to Reminders** among them, which keeps its setting but
+  sends nothing) are hidden; Copy, Share, search, Ask, a brief on Record a call and
   [other apps](#other-apps-local-mcp-server) leave to-dos out. Each meeting's
   `todo.md` is left as it is, so turning it back on brings them back. The summary still doesn't
   list action items (Summary instructions say so), so with this off they aren't kept anywhere
   unless you change those instructions.
+- **Add my to-dos to Reminders** (off to start with): the to-dos that are yours (owned by your
+  name, or your first name, as **Mine** on the To-dos page) from each call saved while it's on go
+  to a list in the Reminders app, through macOS's own store (EventKit). Each reminder is the task,
+  with its due date when the to-do has one (a day, with no time) and, in its notes, the meeting's
+  name and day and when in the call it was agreed; a due date that isn't a day ("ASAP") goes in
+  the notes. Turning it on asks macOS for access to Reminders the first time, and picks Reminders'
+  default list; **List** chooses another. It's one way: ticking a reminder off in Reminders
+  doesn't tick the to-do in Oatcake, or the other way round, and editing a to-do in Oatcake
+  doesn't change its reminder.
+  - **When:** the first time a meeting's to-dos are written, which is as its summary is written
+    after the save (or, if the model's reply for the to-dos couldn't be read then, when they're
+    regenerated). Writing them again never sends them again: not **Write summary**, not
+    **Regenerate to-dos**, not after a relaunch. Meetings saved before it was turned on aren't
+    sent, and nor are to-dos added by hand or by another app. Which meetings are still to send is
+    kept in `todo-reminders.json` in Oatcake's data folder, not the Meetings folder, which may be
+    synced to another Mac that could send them again.
+  - **When it can't:** if Oatcake isn't allowed to use Reminders (refused when asked, or taken
+    away later in System Settings › Privacy & Security › Reminders), or the chosen list has been
+    deleted, Settings says so beside the switch, and a meeting's to-dos that couldn't be added are
+    named in a note in the window. They aren't tried again; the meeting itself is saved as usual.
+  - **Where they go:** Reminders usually keeps its lists in your iCloud account, so to-dos added
+    there leave this Mac that way and show on your other devices. Settings says so under the
+    switch. A list **On My Mac** stays on this Mac.
 
 ## Calendars
 
