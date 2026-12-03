@@ -155,7 +155,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A window laid out as Mail's: the sidebar, a folder's meetings and the meeting, or the sidebar
   and one screen for Home, To-dos, People, recording and Who's who, with Ask in a column down the
   right when it's open. It narrows to about half a laptop's screen, the meeting list folding away
-  for Ask and the sidebar making way for the meeting. [The window](how-it-works.md#the-window)
+  for Ask, the sidebar making way for the meeting, and a call's live transcript for Ask during the
+  call. [The window](how-it-works.md#the-window)
 - A page for each person: the meetings they were in and the to-dos they own, a click away from
   their name in a meeting, on a to-do or on the People page, made from the Meetings folder, with
   their public Gravatar profile above them when Oatcake has their address.

@@ -285,8 +285,11 @@ stamped with the time you started typing it (shown at the start of the field), a
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
 where it is. Until the first point, a line just above the field says how it works. The field is
 in a strip across the bottom, with the levels of your microphone and the call audio before it and
-the microphone menu after it. The recorder is a small helper app (`Sources/OatcakeRecorder`)
-inside Oatcake; macOS asks for microphone and system-audio permission in Oatcake's name, once. Until the recorder has sent any audio the toolbar says **Not recording
+the microphone menu after it. Where the call's screen is narrower than about 700 points (with
+[Ask](#ask-during-a-call) open beside it in a small window, say), the field has a row of its own
+under the levels and the menu, which shows only the microphone's symbol (its name is in its tip),
+and the points start nearer the edge, in line with the field. The recorder is a small helper app
+(`Sources/OatcakeRecorder`) inside Oatcake; macOS asks for microphone and system-audio permission in Oatcake's name, once. Until the recorder has sent any audio the toolbar says **Not recording
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
@@ -455,7 +458,8 @@ notice** there too, which puts a sentence saying the call is being recorded on t
 paste into the call's chat ("I'm recording this call so I can take notes. Tell me if you'd rather I
 didn't.", or [your own wording](settings.md#general)). As a recording starts, however it was
 started, the screen asks for it: **Let everyone know you're recording.**, with **Copy recording
-notice** in the accent colour and **Dismiss**. That stays until you copy the notice (there or from
+notice** in the accent colour and **Dismiss**, which go under the sentence when there isn't room
+beside it rather than being cut short. That stays until you copy the notice (there or from
 the Recording menu) or dismiss it, and then only the button is left. It doesn't come back for that
 call, even if Oatcake reopens mid-call, and isn't shown while nothing is being recorded (the
 recorder couldn't start). Oatcake has no part in the call, so it can't say it for you: telling
@@ -833,6 +837,11 @@ long to give whole is cut to the parts nearest the question, or else the latest.
 Answers cite the time into the call, as the call's screen shows it. Clicking one marks that line in
 the live transcript and scrolls to it, showing the transcript if it was hidden. A note's time is
 cited the same way, and a prep note is said to be from the notes.
+
+Where the call's screen is narrower than about 700 points with Ask open, as in a small window, the
+live transcript makes way, as the meeting list does beside a meeting: **Transcript** in the
+toolbar is greyed out and says why, and the transcript comes back when Ask closes or the window
+is wider. Until then, a time clicked in an answer has no transcript to show it in.
 
 The model isn't loaded when a call starts, only at the first question, so a call nobody asks about
 takes no more memory. That first answer waits while it loads, and says so (**Loading the language

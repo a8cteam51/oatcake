@@ -19,6 +19,17 @@ struct LiveView: View {
     /// The line with the keyboard: the field, or one of the points above it.
     @FocusState private var focus: NoteFocus?
 
+    /// Too narrow for the strip's levels, field and microphone side by side, with room in the field for
+    /// its "Type a point, then Return" (Ask's column open in a small window, say): the field gets a row
+    /// of its own (LiveBar), and the points, which start where it does, come out to the edge with it.
+    private var narrow: Bool { paneWidth < 690 }
+
+    /// Whether the live transcript has room beside the notes. While Ask's column is open and the call
+    /// screen is narrow, it makes way, as the meeting list does beside a meeting, and comes back when
+    /// Ask closes or the window is wider. (Measured against the strip's width, not the notes' inset:
+    /// the inset comes in when the strip stacks, and the transcript would then keep itself room.)
+    private var transcriptFits: Bool { !model.askShown || !narrow }
+
     /// Not the recorder's whole status, which changes twice a second: the clock reads that (LiveClock).
     private var state: RecorderStatus.State { model.recording.state }
     private var started: Bool { model.recording.started }
@@ -28,12 +39,12 @@ struct LiveView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    actions.padding(.leading, notesInset).padding(.trailing, 24).padding(.top, 16)
+                    actions.padding(.trailing, 24).padding(.top, 16)
                     LiveNotes(rec: rec, focus: $focus, inset: notesInset)
                     LiveMicWarning(inset: notesInset)
                     LiveDownloadLine(inset: notesInset)
                 }
-                if showTranscript && model.config.liveTranscript {
+                if showTranscript && model.config.liveTranscript && transcriptFits {
                     Divider()
                     LiveTranscriptPane(rec: rec, knownVoices: knownVoices).frame(width: sidePanelWidth(in: paneWidth))
                 }
@@ -41,7 +52,7 @@ struct LiveView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
             LiveNotices(rec: rec, textInset: notesInset)
             Divider()
-            LiveBar(rec: rec, focus: $focus, notesInset: $notesInset)
+            LiveBar(rec: rec, focus: $focus, notesInset: $notesInset, narrow: narrow)
         }
         .coordinateSpace(.named(liveSpace))
         .toolbar { toolbar }
@@ -56,22 +67,45 @@ struct LiveView: View {
 
     /// At the top of the notes: the call's link, and the sentence that tells people it's being recorded.
     /// Until that's copied or dismissed, it's asked for, so it's hard to miss (RecordingNoticePrompt).
+    /// The buttons are never cut short, Copy recording notice above all: in a narrow column (Ask's
+    /// beside it, say) they go under the sentence, and where even that doesn't fit at the notes'
+    /// inset, the lot starts at the column's edge, the buttons one under another if need be.
     private var actions: some View {
-        HStack(spacing: 8) {
-            // Recording often starts before joining: the event's call link stays to hand.
-            if let link = model.recording.liveCallLink {
-                Button { NSWorkspace.shared.open(link) } label: { Label("Join the call", systemImage: "video") }
-                    .help("Opens \(callApp(link.absoluteString) ?? "the call")")
-            }
-            if model.recording.asksForNotice {
-                Text("Let everyone know you’re recording.").fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
-                copyNotice.buttonStyle(.borderedProminent)
-                Button("Dismiss") { model.recording.answerNotice() }
-                    .buttonStyle(.link)
-                    .help("Stop asking for this call: Copy recording notice stays here and in the Recording menu")
-            } else {
-                copyNotice
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { joinCall; askForNotice; noticeButtons }.padding(.leading, notesInset)
+            VStack(alignment: .leading, spacing: 8) { askForNotice; HStack(spacing: 8) { joinCall; noticeButtons } }.padding(.leading, notesInset)
+            VStack(alignment: .leading, spacing: 8) { askForNotice; HStack(spacing: 8) { joinCall; noticeButtons } }.padding(.leading, 24)
+            VStack(alignment: .leading, spacing: 8) { askForNotice; joinCall; noticeButtons }.padding(.leading, 24)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Not fixed to its full height: in the forms above that stand it on its own, that made the call
+    /// screen want more height than the window has at its smallest.
+    @ViewBuilder private var askForNotice: some View {
+        if model.recording.asksForNotice {
+            Text("Let everyone know you’re recording.").fontWeight(.semibold)
+        }
+    }
+
+    /// Recording often starts before joining: the event's call link stays to hand.
+    @ViewBuilder private var joinCall: some View {
+        if let link = model.recording.liveCallLink {
+            Button { NSWorkspace.shared.open(link) } label: { Label("Join the call", systemImage: "video") }
+                .help("Opens \(callApp(link.absoluteString) ?? "the call")")
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var noticeButtons: some View {
+        if model.recording.asksForNotice {
+            copyNotice.buttonStyle(.borderedProminent).fixedSize()
+            Button("Dismiss") { model.recording.answerNotice() }
+                .buttonStyle(.link)
+                .help("Stop asking for this call: Copy recording notice stays here and in the Recording menu")
+                .fixedSize()
+        } else {
+            copyNotice.fixedSize()
         }
     }
 
@@ -112,11 +146,12 @@ struct LiveView: View {
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         if model.config.liveTranscript {
             ToolbarItem(placement: .automatic) {
-                Toggle(isOn: Binding(get: { showTranscript }, set: { showTranscript = $0; UserDefaults.standard.set($0, forKey: "liveTranscriptShown") })) {
+                Toggle(isOn: Binding(get: { showTranscript && transcriptFits }, set: { showTranscript = $0; UserDefaults.standard.set($0, forKey: "liveTranscriptShown") })) {
                     Text("Transcript")
                 }
                 .toggleStyle(.button)
-                .help("Show or hide the live transcript")
+                .disabled(!transcriptFits)
+                .help(transcriptFits ? "Show or hide the live transcript" : "No room for the live transcript beside Ask: it comes back when Ask is closed or the window is wider")
             }
         }
         // Once audio is arriving, as Stop is. It says what it would do next, and that it's on its way
@@ -653,9 +688,12 @@ private struct LiveBar: View {
     let rec: Recording
     var focus: FocusState<NoteFocus?>.Binding
     @Binding var notesInset: CGFloat
+    /// Too narrow for the three side by side: the field on a row of its own, and the microphone's
+    /// symbol, as on Record a call (its name can be any length).
+    var narrow = false
 
     var body: some View {
-        CallStrip(mic: .recording) {
+        CallStrip(mic: .recording, compactMic: narrow, stacked: narrow) {
             LiveEntry(rec: rec, focus: focus, notesInset: $notesInset)
         }
     }
@@ -671,12 +709,17 @@ struct CallStrip<Field: View>: View {
     let mic: MicSource
     /// Only the microphone's symbol and the menu's arrow, where Record a call is one narrow column.
     var compactMic = false
+    /// The levels and the microphone on a row, the field under them across the whole width.
+    var stacked = false
     @ViewBuilder var field: Field
 
     var body: some View {
+        // One layout or the other, not two stacks, so the field isn't made again as the window's
+        // width crosses over: a point being typed keeps the keyboard.
+        let layout = stacked ? AnyLayout(StackedStrip()) : AnyLayout(HStackLayout(spacing: 16))
         // Before the call, read in the order they go: the levels, the field, then the microphone. (The
         // call screen's are left in the order VoiceOver finds them.)
-        HStack(spacing: 16) {
+        layout {
             LiveMeters(lit: mic.isRecording).accessibilitySortPriority(mic.isRecording ? 0 : 3)
             field.accessibilitySortPriority(mic.isRecording ? 0 : 2)
             LiveMicPicker(source: mic, compact: compactMic).accessibilitySortPriority(mic.isRecording ? 0 : 1)
@@ -687,6 +730,33 @@ struct CallStrip<Field: View>: View {
         .frame(minHeight: 57)
         // Solid: only the field floats.
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// A stacked strip: the first (the levels) and the last (the microphone) at either end of a row, and
+/// what's between them (the field) under it, the whole width.
+private struct StackedStrip: Layout {
+    let gap: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ends = [subviews.first, subviews.count > 1 ? subviews.last : nil].compactMap { $0?.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? ends.map(\.width).reduce(16, +)
+        let below = subviews.dropFirst().dropLast().map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height + gap }
+        return CGSize(width: width, height: (ends.map(\.height).max() ?? 0) + below.reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count > 1, let levels = subviews.first, let mic = subviews.last else { return }
+        let row = max(levels.sizeThatFits(.unspecified).height, mic.sizeThatFits(.unspecified).height)
+        levels.place(at: CGPoint(x: bounds.minX, y: bounds.minY + row / 2), anchor: .leading, proposal: .unspecified)
+        mic.place(at: CGPoint(x: bounds.maxX, y: bounds.minY + row / 2), anchor: .trailing, proposal: .unspecified)
+        var y = bounds.minY + row
+        for field in subviews.dropFirst().dropLast() {
+            let size = ProposedViewSize(width: bounds.width, height: nil)
+            y += gap
+            field.place(at: CGPoint(x: bounds.minX, y: y), proposal: size)
+            y += field.sizeThatFits(size).height
+        }
     }
 }
 
