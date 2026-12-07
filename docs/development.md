@@ -89,4 +89,6 @@ microphone and system-audio permissions too.
   transcript's, `--menu-bar` the menu bar item's and `--mcp` the MCP server other apps start
 - `Tests/OatcakeCoreTests/` — tests, a file for each area, including the calendar against
   ical.js's output
+- `Sources/OatcakeBench/`, `Benchmark/` — the language-model benchmark: Oatcake's own summary,
+  names and Ask on a made-up call with an answer key ([Benchmark/README.md](../Benchmark/README.md))
 - `Scripts/` — bundling, versioning, signing `latest.json`
