@@ -44,6 +44,9 @@ public struct LocalModel: Sendable, Identifiable, Equatable {
     /// can hold in mind at once. Measured with llama.cpp on Apple silicon.
     let baseMemory: Double
     let memoryPerThousandTokens: Double
+    /// The least memory, in GB, a Mac needs for it to fit, whatever the figures above say: for a model
+    /// that hasn't been tried on a Mac with less. Nil for the rest.
+    var minimumMemory: Double? = nil
     /// The tokens it reads as it was trained to. Beyond them the window is stretched (YaRN), which
     /// Qwen says to do only when a text needs it.
     let nativeContext: Int
@@ -136,14 +139,16 @@ public enum LocalModels {
         // It comes in three parts (the second holds a table llama.cpp reads from disk as it needs it,
         // rather than keeping it in memory), and with a multi-token prediction layer of its own. Its
         // memory is the Mac's wired memory above idle with that layer, at 16,384, 49,152 and 98,304
-        // tokens (the layer's share is about 2 GB). Its summaries' reasoning ran to 15,500 tokens in
-        // Oatcake's tests, so it has twice the others' room.
+        // tokens (the layer's share is about 2 GB). By that it would fit a Mac with 32 GB, but it hasn't
+        // been tried on one, where the table read from disk may be read again and again, so it needs
+        // 36 GB. Its summaries' reasoning ran to 15,500 tokens in Oatcake's tests, so it has twice the
+        // others' room.
         LocalModel(id: "qwen4-35b-a3b", title: "Qwen4 35B-A3B",
-                   detail: "By Alibaba. The newest, and one of the most accurate in Oatcake’s tests, but for high-end Macs: it thinks each summary through first, which takes many minutes on others. 34.9 GB to download; needs a Mac with 32 GB of memory or more.",
+                   detail: "By Alibaba. The newest, and one of the most accurate in Oatcake’s tests, but for high-end Macs: it thinks each summary through first, which takes many minutes on others. 34.9 GB to download; needs a Mac with 36 GB of memory or more.",
                    file: "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
                    url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
                    sha256: "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c", bytes: 10_948_032,
-                   baseMemory: 22.7, memoryPerThousandTokens: 0.022, nativeContext: 1_048_576,
+                   baseMemory: 22.7, memoryPerThousandTokens: 0.022, minimumMemory: 36, nativeContext: 1_048_576,
                    thinking: qwen4.thinking, direct: qwen4.direct, replyTokens: 32_768, legacy: false, reasoning: qwen4Reasons,
                    parts: [
                        ModelFile(name: "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
@@ -204,9 +209,10 @@ public enum LocalModels {
         all.first { !$0.legacy && fits($0, memory: memory) } ?? all.filter { !$0.legacy }.min { $0.baseMemory < $1.baseMemory }!
     }
 
-    /// Whether the model fits this Mac with room for an hour-long call.
+    /// Whether the model fits this Mac with room for an hour-long call, and the Mac has the least
+    /// memory the model asks for, if it asks (minimumMemory).
     public static func fits(_ model: LocalModel, memory: Double = physicalMemory) -> Bool {
-        model.memory(context: 16_384) <= allowed(memory)
+        model.memory(context: 16_384) <= allowed(memory) && memory >= (model.minimumMemory ?? 0)
     }
 
     /// The most tokens the model can be given at once on this Mac. The rest of the Mac keeps some

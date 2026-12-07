@@ -59,9 +59,12 @@ import Testing
         #expect(qwen4.reasoning == with(none) { $0.summary = true; $0.todos = true; $0.sharing = true })
         #expect(LocalModels.all.allSatisfy { $0 == qwen4 || $0.reasoning == ($0.legacy ? LlmConfig.Reasoning() : none) })
         // Qwen4 35B-A3B needs more than Qwen3.6, which comes before it, so it's only ever chosen. Its
-        // download is all its files.
+        // download is all its files. Its memory would fit a Mac with 32 GB, but it hasn't been tried on
+        // one, so it fits from 36 GB. No other model asks for more than its memory.
         #expect(qwen4.downloadSize == "34.9 GB")
-        #expect(!LocalModels.fits(qwen4, memory: 24) && LocalModels.fits(qwen4, memory: 32) && qwen4.memory(context: 16_384) > large.memory(context: 16_384))
+        #expect(!LocalModels.fits(qwen4, memory: 24) && !LocalModels.fits(qwen4, memory: 32) && LocalModels.fits(qwen4, memory: 36))
+        #expect(qwen4.memory(context: 16_384) <= 32 - 6 && qwen4.memory(context: 16_384) > large.memory(context: 16_384))
+        #expect(LocalModels.all.allSatisfy { $0 == qwen4 || $0.minimumMemory == nil })
         let qwen3 = try #require(LocalModels.find("qwen3-8b"))
         #expect(!LocalModels.fits(qwen3, memory: 8) && LocalModels.fits(qwen3, memory: 16))
         #expect(LocalModels.maxContext(qwen3, memory: 16) == 32_768 && LocalModels.maxContext(qwen3, memory: 36) == 131_072)

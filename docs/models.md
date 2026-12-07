@@ -61,7 +61,7 @@ words, how it did in the tests below.
 | Model | By | For | Download | Licence |
 | --- | --- | --- | --- | --- |
 | Qwen3.6 35B-A3B (Q4_K_M) | Alibaba | Macs with 32 GB of memory or more; the default there | 20.5 GB | Apache-2.0 |
-| Qwen4 35B-A3B (Q4_K_M) | Alibaba | High-end Macs with 32 GB of memory or more, to choose instead | 34.9 GB | Apache-2.0 |
+| Qwen4 35B-A3B (Q4_K_M) | Alibaba | High-end Macs with 36 GB of memory or more, to choose instead | 34.9 GB | Apache-2.0 |
 | Qwen3.5 4B (Q4_K_M) | Alibaba | Macs with less; the default there | 3.0 GB | Apache-2.0 |
 | Gemma 4 26B-A4B (QAT Q4_0) | Google | Macs with 24 GB of memory or more, to choose instead | 14.4 GB | Apache-2.0 |
 | Gemma 4 12B (QAT Q4_0) | Google | Macs with 16 GB of memory or more, to choose instead | 7.0 GB | Apache-2.0 |
@@ -136,7 +136,9 @@ words, how it did in the tests below.
   it would without the layer, picks the same one. An M3 Pro has far less GPU compute, which the
   drafting spends, so the gain there may be smaller; it wasn't measured. llama.cpp reads Qwen4's
   largest table, 11.5 GB, from the disk as it needs it rather than keeping it in memory
-  (`--lazy-mode`, on by default for it); how that does on a Mac with 32 GB wasn't measured either.
+  (`--lazy-mode`, on by default for it). It hasn't been tried on a Mac with 32 GB, where that table
+  may be read from the disk again and again, so Qwen4 needs a Mac with 36 GB or more, though the
+  memory it takes would fit one with 32.
 - **How it's asked.** As each model's makers advise: its own sampling settings, never greedy
   decoding and room for a long reply. Whether it reasons before it replies is set for each task
   (Settings › Summaries), and choosing a model in Settings › Models sets the switches to what
