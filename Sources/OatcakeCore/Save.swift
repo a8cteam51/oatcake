@@ -409,7 +409,7 @@ func recordingPauses(_ dir: URL) -> [Double] {
 
 /// "- [12:34] point", "- point" for a prep note written before the call, or "- [added] point" for one
 /// added after it.
-private func notesMarkdown(_ notes: [Note]) -> String {
+func notesMarkdown(_ notes: [Note]) -> String {
     notes.map { n in n.at.map { "- [\(clock($0))] \(n.text)" } ?? (n.added ? "- [\(addedNoteMark)] \(n.text)" : "- \(n.text)") }
         .joined(separator: "\n") + "\n"
 }

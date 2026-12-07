@@ -459,7 +459,9 @@ public actor ModelServer {
     private static func pidFile(in data: URL) -> URL { data.appendingPathComponent("model-server.pid") }
 
     /// The model, loaded with room for at least `context` tokens. It's kept as it is until `release()`.
-    func lease(_ model: LocalModel, context: Int) async throws -> LocalChat {
+    /// `loading` is told when it has to be started (or started again, with a bigger window) first,
+    /// which takes a while, so whatever is waiting can say so.
+    func lease(_ model: LocalModel, context: Int, loading: @Sendable () -> Void = {}) async throws -> LocalChat {
         while true {
             try Task.checkCancellation()
             if !changing {
@@ -474,6 +476,7 @@ public actor ModelServer {
         }
         changing = true
         defer { changing = false }
+        loading()
         let chat = try await start(model, context: context)
         leases += 1
         lastUsed = Date()

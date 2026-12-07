@@ -156,11 +156,12 @@ private struct FindItems: View {
         Button("Find Previous") { model.request(.findPrevious) }.keyboardShortcut("g", modifiers: [.command, .shift])
             .disabled(!(open?.canFindNext ?? false))
         Button("Search Meetings") { model.searchMeetings() }.keyboardShortcut("f", modifiers: [.command, .option])
-        // Ask's column opens on Home and beside a meeting, once there's a meeting to ask about. The
-        // item closes it too, and says so.
+        // Ask's column opens on Home and beside a meeting, once there's a meeting to ask about, and on
+        // the screen of a call being recorded. The item closes it too, and says so.
         let asking = model.selection == .home || open != nil
-        let nothingToAsk = !asking || (model.library.tree?.allMeetings.isEmpty ?? true)
-        Button(model.askShown ? "Hide Ask" : "Ask About Your Meetings") { model.showWindow(); model.toggleAsk() }.keyboardShortcut("l")
+        let nothingToAsk = !model.askingAboutCall && (!asking || (model.library.tree?.allMeetings.isEmpty ?? true))
+        Button(model.askShown ? "Hide Ask" : model.askingAboutCall ? "Ask About This Call" : "Ask About Your Meetings") { model.showWindow(); model.toggleAsk() }
+            .keyboardShortcut("l")
             .disabled(nothingToAsk)
         // The same questions as the menu on Ask's field (Settings › Summaries).
         let saved = model.config.askQuestionChoices
