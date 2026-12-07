@@ -51,9 +51,17 @@ import Testing
         #expect(!gemma.legacy && !smallGemma.legacy)
         #expect(!LocalModels.fits(gemma, memory: 18) && LocalModels.fits(gemma, memory: 24))
         #expect(!LocalModels.fits(smallGemma, memory: 8) && LocalModels.fits(smallGemma, memory: 16))
-        // Each starts with the reasoning that suited it: Qwen3 as before, the newer ones with none,
-        // as they reason for minutes before a summary that's no better for it.
-        #expect(LocalModels.all.allSatisfy { $0.reasoning == ($0.legacy ? LlmConfig.Reasoning() : LlmConfig.Reasoning(summary: false, todos: false, names: false, ask: false, sharing: false)) })
+        // Each starts with the reasoning that suited it: Qwen3 as before; Qwen4 for summaries, to-dos and
+        // drafts for sharing, which start as summaries do; the other newer ones with none, as they reason
+        // for minutes before a summary that's no better for it.
+        let none = LlmConfig.Reasoning(summary: false, todos: false, names: false, ask: false, sharing: false)
+        let qwen4 = try #require(LocalModels.find("qwen4-35b-a3b"))
+        #expect(qwen4.reasoning == with(none) { $0.summary = true; $0.todos = true; $0.sharing = true })
+        #expect(LocalModels.all.allSatisfy { $0 == qwen4 || $0.reasoning == ($0.legacy ? LlmConfig.Reasoning() : none) })
+        // Qwen4 35B-A3B needs more than Qwen3.6, which comes before it, so it's only ever chosen. Its
+        // download is all its files.
+        #expect(qwen4.downloadSize == "34.9 GB")
+        #expect(!LocalModels.fits(qwen4, memory: 24) && LocalModels.fits(qwen4, memory: 32) && qwen4.memory(context: 16_384) > large.memory(context: 16_384))
         let qwen3 = try #require(LocalModels.find("qwen3-8b"))
         #expect(!LocalModels.fits(qwen3, memory: 8) && LocalModels.fits(qwen3, memory: 16))
         #expect(LocalModels.maxContext(qwen3, memory: 16) == 32_768 && LocalModels.maxContext(qwen3, memory: 36) == 131_072)
@@ -72,11 +80,22 @@ import Testing
         // The files are the ones that were measured: a fixed revision, with its size and checksum, from
         // Qwen, from llama.cpp's own conversions of Qwen's models, or from Google; each with a name of its own.
         for model in LocalModels.all {
-            #expect(["Qwen", "ggml-org", "google"].contains { model.url.hasPrefix("https://huggingface.co/\($0)/") })
-            #expect(model.url.range(of: #"/resolve/[0-9a-f]{40}/"#, options: .regularExpression) != nil && model.url.hasSuffix("/" + model.file))
-            #expect(model.sha256.count == 64 && model.bytes > 2_000_000_000)
+            for file in model.files {
+                #expect(["Qwen", "ggml-org", "google"].contains { file.url.hasPrefix("https://huggingface.co/\($0)/") })
+                #expect(file.url.range(of: #"/resolve/[0-9a-f]{40}/"#, options: .regularExpression) != nil && file.url.hasSuffix("/" + file.name))
+                #expect(file.sha256.count == 64)
+            }
+            // A model's parts and its prediction layer come from the one revision.
+            #expect(Set(model.files.map { $0.url.dropLast($0.name.count) }).count == 1)
+            #expect(model.files.reduce(0) { $0 + $1.bytes } > 2_000_000_000)
+            // llama.cpp finds a model's parts beside its first by their names.
+            if !model.parts.isEmpty {
+                let of = String(format: "-of-%05d.gguf", model.parts.count + 1)
+                for (i, file) in model.files.prefix(model.parts.count + 1).enumerated() { #expect(file.name.hasSuffix(String(format: "-%05d", i + 1) + of)) }
+            }
         }
-        #expect(Set(LocalModels.all.map(\.file)).count == LocalModels.all.count && Set(LocalModels.all.map(\.id)).count == LocalModels.all.count)
+        let names = LocalModels.all.flatMap(\.files).map(\.name)
+        #expect(Set(names).count == names.count && Set(LocalModels.all.map(\.id)).count == LocalModels.all.count)
         // A model that reasons at length gets room for it; a server of your own gets what Qwen3 does.
         for model in LocalModels.all { #expect(replyRoom(LlmConfig(model: model.id)) == model.replyTokens && model.replyTokens >= replyTokens) }
         #expect(replyRoom(LlmConfig(model: LlmConfig.ownServer)) == replyTokens)
@@ -121,6 +140,15 @@ import Testing
             #expect(sent["presence_penalty"] as? Double == 0 && sent["min_p"] as? Int == 0)
         }
         #expect(server.requests.suffix(2).map { ($0.json["chat_template_kwargs"] as? [String: Any])?["enable_thinking"] as? Bool } == [true, false])
+        // Qwen4 has no presence penalty with reasoning on (its model card).
+        let qwen4 = try #require(LocalModels.find("qwen4-35b-a3b"))
+        let four = LocalChat(baseUrl: server.address + "/v1", model: qwen4.id, key: "made-up", sampling: (qwen4.thinking, qwen4.direct))
+        _ = try await four.complete([ChatMessage("user", "Say OK.")], think: true)
+        _ = try await four.complete([ChatMessage("user", "Say OK.")], think: false)
+        let (on, off) = (server.requests[server.requests.count - 2].json, server.requests[server.requests.count - 1].json)
+        #expect(on["temperature"] as? Double == 1.0 && on["top_p"] as? Double == 0.95 && on["top_k"] as? Int == 20 && on["presence_penalty"] as? Double == 0)
+        #expect(off["temperature"] as? Double == 0.7 && off["top_p"] as? Double == 0.8 && off["top_k"] as? Int == 20 && off["presence_penalty"] as? Double == 1.5)
+        #expect([on, off].map { ($0["chat_template_kwargs"] as? [String: Any])?["enable_thinking"] as? Bool } == [true, false])
 
         // A server of your own gets no key, no switch it may not know, and none of Qwen's sampling:
         // it keeps its own. The room for the reply and the shape it must fit still go.
@@ -277,6 +305,71 @@ import Testing
         }
         await #expect(throws: CancellationError.self) { try await stopped.value }
         #expect(server.requests.count == asked)
+    }
+
+    /// A model in several files is fetched file by file, each checked against its own SHA-256, with
+    /// one figure for how far the whole model has got. It counts as downloaded only once every file
+    /// is here, a file that changed is the only one thrown away and fetched again, and Ollama's store,
+    /// which keeps a model as one file, is never used for it.
+    @Test func modelInSeveralFiles() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-parts-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let contents = ["first": Data("first part".utf8), "second": Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ $0 / 3) }),
+                        "draft": Data("prediction layer".utf8)]
+        let server = try await StandIn { request in
+            guard let content = contents[String(request.path.dropFirst().dropLast(".gguf".count))] else { return StandIn.Response(status: 404) }
+            guard let range = request.headers["range"], let from = Int(range.replacingOccurrences(of: "bytes=", with: "").dropLast()) else {
+                return StandIn.Response(body: content)
+            }
+            return StandIn.Response(status: 206, headers: ["Content-Range": "bytes \(from)-\(content.count - 1)/\(content.count)"], body: content[from...])
+        }
+        func file(_ name: String) -> ModelFile {
+            ModelFile(name: name + ".gguf", url: server.address + "/" + name + ".gguf", sha256: sha256(contents[name]!), bytes: Int64(contents[name]!.count))
+        }
+        let first = file("first")
+        let model = testModel(url: first.url, sha256: first.sha256, bytes: first.bytes, file: first.name, parts: [file("second")], mtp: file("draft"))
+        let place = { (name: String) in dir.appendingPathComponent(name + ".gguf") }
+        #expect(!model.isOneFile)
+
+        // Half the second file is here already: only the rest of it is asked for.
+        try contents["second"]![..<100_000].write(to: place("second").appendingPathExtension("part"))
+        #expect(LocalModels.hasPartialDownload(model, in: dir) && !LocalModels.isDownloaded(model, in: dir))
+        let seen = Locked<[Double]>([])
+        try await ModelDownload.fetch(model, to: place("first"), available: .max, ollama: OllamaModels(directory: dir, notes: dir)) { seen.value.append($0) }
+        for name in ["first", "second", "draft"] {
+            #expect(try Data(contentsOf: place(name)) == contents[name]!, "\(name)")
+            #expect(FileManager.default.fileExists(atPath: place(name).appendingPathExtension("checked").path), "\(name)")
+        }
+        #expect(server.requests.map(\.path) == ["/first.gguf", "/second.gguf", "/draft.gguf"] && server.requests[1].headers["range"] == "bytes=100000-")
+        #expect(LocalModels.isDownloaded(model, in: dir) && !LocalModels.hasPartialDownload(model, in: dir))
+        // How far it's got is the whole model's: it only goes up, and ends at 1.
+        #expect(seen.value.last == 1 && zip(seen.value, seen.value.dropFirst()).allSatisfy { $0 <= $1 })
+        try LocalModels.verify(model, in: dir)
+
+        // The prediction layer changed: it alone is thrown away when the model is next started, and
+        // only it is fetched again.
+        try Data(repeating: 0, count: contents["draft"]!.count).write(to: place("draft"))
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: place("draft").path)
+        #expect(throws: OatcakeError.self) { try LocalModels.verify(model, in: dir) }
+        #expect(!FileManager.default.fileExists(atPath: place("draft").path) && !LocalModels.isDownloaded(model, in: dir))
+        #expect(FileManager.default.fileExists(atPath: place("first").path) && FileManager.default.fileExists(atPath: place("second").path))
+        try await ModelDownload.fetch(model, to: place("first"), available: .max, ollama: OllamaModels(directory: dir, notes: dir)) { _ in }
+        #expect(server.requests.count == 4 && server.requests[3].path == "/draft.gguf" && LocalModels.isDownloaded(model, in: dir))
+
+        // Removing it removes every file and what was noted about them.
+        LocalModels.remove(model, in: dir)
+        for name in ["first", "second", "draft"] {
+            #expect(!FileManager.default.fileExists(atPath: place(name).path) && !FileManager.default.fileExists(atPath: place(name).appendingPathExtension("checked").path))
+        }
+
+        // Ollama's copy of its first file isn't the model.
+        let ollama = dir.appendingPathComponent("ollama")
+        try FileManager.default.createDirectory(at: ollama.appendingPathComponent("blobs"), withIntermediateDirectories: true)
+        try contents["first"]!.write(to: ollama.appendingPathComponent("blobs/sha256-\(first.sha256)"))
+        let store = OllamaModels(directory: ollama, notes: dir)
+        #expect(!store.hasCandidate(model))
+        #expect(await store.verifiedFile(model) == nil)
     }
 
     @Test func onlyAnExactOllamaBlobSkipsTheDownload() async throws {
@@ -618,6 +711,14 @@ import Testing
             #expect(arguments[cache + 1] == "0" && arguments.contains(file.path))
         }
         #expect(!native.contains("--rope-scaling") && stretched.contains("--rope-scaling"))
+        // Qwen4 is started with its first file and its multi-token prediction layer from beside it.
+        // A model without one has none.
+        let qwen4 = try #require(LocalModels.find("qwen4-35b-a3b"))
+        let first = URL(fileURLWithPath: "/models/" + qwen4.file)
+        let drafted = ModelServer.arguments(qwen4, file: first, port: 8080, context: 32_768)
+        let spec = try #require(drafted.firstIndex(of: "--spec-type")), draft = try #require(drafted.firstIndex(of: "--spec-draft-model"))
+        #expect(drafted[spec + 1] == "draft-mtp" && drafted[draft + 1] == "/models/mtp-Qwen4-35B-A3B-Q8_0.gguf" && drafted.contains(first.path))
+        #expect(!native.contains("--spec-type") && !native.contains("--spec-draft-model"))
     }
 
     /// The model's server counts as started only once llama.cpp has said it's listening on the
@@ -693,9 +794,12 @@ private final class Reads: @unchecked Sendable {
 }
 
 /// A made-up model file for the download and checksum tests, otherwise like Qwen3 4B.
-private func testModel(url: String, sha256: String, bytes: Int64) -> LocalModel {
+private func testModel(url: String, sha256: String, bytes: Int64, file: String = "test.gguf",
+                       parts: [ModelFile] = [], mtp: ModelFile? = nil) -> LocalModel {
     let like = LocalModels.find("qwen3-4b")!
-    return LocalModel(id: "test", title: "Test model", detail: "", file: "test.gguf", url: url, sha256: sha256, bytes: bytes,
+    return LocalModel(id: "test", title: "Test model", detail: "", file: file, url: url, sha256: sha256, bytes: bytes,
                       baseMemory: 1, memoryPerThousandTokens: 0.1, nativeContext: like.nativeContext, thinking: like.thinking,
-                      direct: like.direct, replyTokens: like.replyTokens, legacy: false, reasoning: like.reasoning)
+                      direct: like.direct, replyTokens: like.replyTokens, legacy: false, reasoning: like.reasoning, parts: parts, mtp: mtp)
 }
+
+private func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }

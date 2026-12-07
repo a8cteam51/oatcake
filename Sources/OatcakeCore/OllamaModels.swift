@@ -36,12 +36,13 @@ public actor OllamaModels {
 
     /// A cheap check for UI copy while the checksum hasn't been read yet.
     public nonisolated func hasCandidate(_ model: LocalModel) -> Bool {
-        Stamp(blob(model))?.size == model.bytes
+        model.isOneFile && Stamp(blob(model))?.size == model.bytes
     }
 
     /// Verifies on this actor, not the main actor. Never writes to Ollama's store, even on failure.
     public func verifiedFile(_ model: LocalModel) -> URL? {
-        guard !Task.isCancelled else { return nil }
+        // A model in several files can't be run from Ollama's store, where each is named by its checksum.
+        guard !Task.isCancelled, model.isOneFile else { return nil }
         let file = blob(model)
         guard let stamp = Stamp(file), stamp.size == model.bytes else {
             checked.removeValue(forKey: file)
