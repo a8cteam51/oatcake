@@ -62,8 +62,8 @@ CALL = [
 ("J", "Great. And the journalists?"),
 ("S", "They haven't got a date yet, they've only had the embargo request, so nothing to change there. I'll send the date with the press kit."),
 # --- Pricing
-("J", "Pricing next. Our finance colleague should be joining about now."),
-("F", "Hello, sorry, I've just come out of another call. I'm here for the pricing part."),
+("J", "Pricing next. Finance, you've been listening, so this is yours."),
+("F", "Yes, I've been listening in, it was really useful. I'm here for the pricing part."),
 ("J", "Perfect timing. So, as a reminder, the proposal on the table is that the Pro plan goes from twenty pounds a month to twenty four, for new customers, at launch."),
 ("F", "Right. We looked at the numbers again last week. At twenty, with the new server costs, the margin on Pro is thin, and the syncing work Joe's team did makes the storage cost per user higher, not lower. Twenty four gets us back to where we wanted to be. We also compared with the three main competitors and twenty four is still a fair price."),
 ("S", "My worry is existing customers. If we put up the price on people who've been with us through the beta, that's a bad story."),
