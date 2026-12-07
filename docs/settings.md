@@ -322,7 +322,7 @@ sending it on. Oatcake itself doesn't send the meeting anywhere; what you run ca
   it (`#!/bin/zsh`, `#!/usr/bin/env python3`), that's executable (`chmod +x` makes it so). It runs
   in the meeting's folder and is given the folder's full path as its one argument (`$1`), so
   `cat summary.md` and `"$1/summary.md"` both read the summary. It gets the environment Oatcake was
-  started with, as Oatcake's helpers do, whose `PATH` is macOS's short one for apps
+  started with, as Oatcake's helpers do, whose `PATH` is usually macOS's short one for apps
   (`/usr/bin:/bin:/usr/sbin:/sbin`): name other programs by their full path, or set `PATH` in the
   script. Nothing is sent to its input. Settings says when the chosen file isn't there any more,
   is a folder or isn't executable.
@@ -347,7 +347,8 @@ The folder holds `summary.md`, `todo.md`, `transcript.md`, `notes.md` and `meeti
   Which meetings are still to run is kept in `after-save.json` in Oatcake's data folder, not the
   Meetings folder, which may be synced to another Mac that could run it again. What's set when the
   meeting is ready is what runs: turned to **Nothing** meanwhile, nothing runs for that meeting,
-  even once it's set again. Meetings take turns, in the order they're ready.
+  even once it's set again. Meetings take turns, in the order they're ready; one still waiting its
+  turn when Oatcake quits doesn't run.
 - **How long, and what it printed:** it's stopped if it's still going after 5 minutes (asked to
   stop, then made to 5 seconds later). What it prints, its errors too, goes in
   `~/Library/Application Support/Oatcake/after-save.log`, between a line saying what ran, when and
