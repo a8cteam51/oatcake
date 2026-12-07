@@ -72,7 +72,8 @@ public func leavesOutSavedVoice(_ rec: Recording, _ decisions: [String: Decision
  */
 @discardableResult
 public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
-                        unchecked: Bool = false, into existing: String? = nil, voiceprints: URL = Paths.voiceprints) throws -> String {
+                        unchecked: Bool = false, into existing: String? = nil, voiceprints: URL = Paths.voiceprints,
+                        todoReminders: URL = Paths.todoReminders) throws -> String {
     let analysis = try loadAnalysis(rec)
     let notes = Recordings.notes(in: rec.dir)
     var title = title.map(\.trimmed).flatMap { $0.isEmpty ? nil : $0 } ?? analysis.title
@@ -229,6 +230,10 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         try addVoiceEmails(emails, file: voiceprints)
     }
 
+    // A new meeting, saved with Add my to-dos to Reminders on: its to-dos go there once they're
+    // written. Naming its voices later isn't a new meeting. Not being able to note it only means they
+    // don't go, which mustn't stop the meeting being saved.
+    if existing == nil { try? expectTodosForReminders(recording: rec.id, config: config, file: todoReminders) }
     let info = unchecked ? SavedInfo(meeting: outRel, unchecked: true, names: savedNames) : SavedInfo(meeting: outRel)
     try writeAtomic(rec.dir.appendingPathComponent("saved.json"), try encodeJSON(info) + "\n")
     // An unchecked meeting keeps its clips, to play when its voices are named.
@@ -370,7 +375,7 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     case .meetings: files.meta.template
     case .picked(let name): name
     }
-    // With to-dos turned off (Settings › General), only the summary is asked for, so todo.md is left alone.
+    // With to-dos turned off (Settings › To-dos), only the summary is asked for, so todo.md is left alone.
     let part = part ?? (config.todosEnabled ? nil : .summary)
     return try await summarise(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
                                notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name))
@@ -409,7 +414,7 @@ func recordingPauses(_ dir: URL) -> [Double] {
 
 /// "- [12:34] point", "- point" for a prep note written before the call, or "- [added] point" for one
 /// added after it.
-private func notesMarkdown(_ notes: [Note]) -> String {
+func notesMarkdown(_ notes: [Note]) -> String {
     notes.map { n in n.at.map { "- [\(clock($0))] \(n.text)" } ?? (n.added ? "- [\(addedNoteMark)] \(n.text)" : "- \(n.text)") }
         .joined(separator: "\n") + "\n"
 }
@@ -451,7 +456,7 @@ private func summaryInstructions(topics: String, points: String) -> String {
     """
 }
 
-/// What the model is told counts as a to-do. It can be changed in Settings › Summaries too. Measured
+/// What the model is told counts as a to-do. It can be changed too, in Settings › To-dos. Measured
 /// against other wordings on made-up calls and real ones: this one left out the most that wasn't
 /// agreed without losing what a task was about (a stricter one that also ruled out decisions did).
 public let defaultTodoInstructions = """

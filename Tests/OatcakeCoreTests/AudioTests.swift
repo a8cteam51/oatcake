@@ -46,7 +46,10 @@ import Testing
         #expect(player.isPlaying && abs(player.elapsed - 4) < 0.15)
 
         player.seek(to: player.duration - 0.25)
-        let deadline = ContinuousClock.now + .seconds(4)
+        // A quarter of a second is left to play, but CI's small runner, running the other suites at
+        // the same time, has twice gone more than 4 s without reporting the end. The loop leaves
+        // as soon as playback ends, so a long wait costs nothing when it's quick.
+        let deadline = ContinuousClock.now + .seconds(30)
         while player.isPlaying && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(25))
         }

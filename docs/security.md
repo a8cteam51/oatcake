@@ -95,15 +95,31 @@
   them is Gravatar's lookups for the people on their invites (below). Oatcake is signed
   as using calendars (`Resources/Oatcake.entitlements`), which the hardened runtime needs before
   macOS will ask.
+- **Add my to-dos to Reminders** (Settings › To-dos, off to start with) writes into another
+  app's data: unlike the rest of what Oatcake keeps, these don't stay in the Meetings folder or
+  Oatcake's data folder. They're the to-dos that are yours from each call saved while it's on,
+  added to the Reminders list you choose through macOS's own store (EventKit). Oatcake asks for
+  access only when the switch is turned on (or **Allow access…** beside it, when the permission
+  has been reset), and reads nothing there but the lists' names, for you to choose one: not your
+  reminders, and it never changes or deletes one. Each reminder carries the to-do's text, its due date, and the meeting's title and
+  day. Reminders usually syncs through your iCloud account, so those leave this Mac that way, to
+  Apple and your other devices; Settings says so under the switch. Nothing else from the call
+  goes: not the transcript, the summary, your notes or anyone else's to-dos. macOS has no
+  hardened-runtime entitlement for Reminders of its own (Oatcake's for calendars is already in
+  `Resources/Oatcake.entitlements`); what it needs before it will ask is the usage description in
+  `Resources/Oatcake-Info.plist`.
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
-  transcript, notes, summary and to-dos stay on it (a model server of your own on your network,
-  if you've set one, is sent the transcript and your notes). What does go out, and why:
+  transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
+  to-dos to Reminders** (above). A model server of your own on your network, if you've set one,
+  is sent the transcript and your notes. What does go out, and why:
   - **Models:** the speech models and the language model are downloaded once each, from Hugging
     Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
     Oatcake fetches the newest release's `latest.json` from GitHub (see [Updates](updates.md)).
   - **Calendar feeds:** a calendar added by its private address is fetched from that address, at
     most once an hour. A calendar added from this Mac isn't fetched over the network at all.
+  - **Reminders:** with **Add my to-dos to Reminders** on, your own to-dos, as above. Oatcake
+    doesn't send them anywhere itself: Reminders syncs them, usually through iCloud.
   - **Gravatar:** **Show photos and profiles from Gravatar** (Settings › People) is on to start
     with. A copy updated from a version that had it off to start with has it switched on once,
     since those versions saved the switch as off whether or not anyone had touched it; turned off

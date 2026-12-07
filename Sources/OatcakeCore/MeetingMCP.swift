@@ -8,7 +8,7 @@ final class MeetingMCP: Sendable {
     let identity: MCPServer.RootIdentity
     private static let files = ["summary", "transcript", "notes", "todo"]
     /// What `list_todos` says with Collect to-dos off, rather than an empty list that reads as "none to do".
-    static let todosOff = "To-dos are turned off in Oatcake’s Settings › General (“Collect to-dos”)."
+    static let todosOff = "To-dos are turned off in Oatcake’s Settings › To-dos (“Collect to-dos”)."
 
     init(root: URL, approved: MCPServer.RootIdentity?) throws {
         let configuredPath = root.standardizedFileURL.path

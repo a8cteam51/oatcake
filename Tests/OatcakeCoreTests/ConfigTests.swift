@@ -223,6 +223,8 @@ import Testing
         changed.recordingNotice = "This call is recorded for my notes."
         changed.ignoredEvents = ["Lunch"]
         changed.todosEnabled = false
+        changed.todosToReminders = true
+        changed.remindersList = "list-1"
         changed.mcpEnabled = true
         changed.mcpApprovedRoot = try MCPServer.RootIdentity.approve(dir)
         changed.mcpWritesEnabled = true

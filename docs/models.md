@@ -68,7 +68,8 @@ words, how it did in the tests below.
 | Qwen3 8B (Q4_K_M) | Alibaba | Older model, kept for those who chose it; the earlier default on Macs with 16 GB or more | 5.0 GB | Apache-2.0 |
 | Qwen3 4B (Q4_K_M) | Alibaba | Older model, kept for those who chose it; the earlier default on Macs with 8 GB | 2.5 GB | Apache-2.0 |
 
-- **Why these.** Measured in November 2026 on a made-up 35-minute call with an answer key, three
+- **Why these.** Measured in November 2026 on a made-up 35-minute call with an answer key (the
+  benchmark in [Benchmark/](../Benchmark/README.md), which anyone can run again), three
   runs each, every summary graded blind for factual mistakes. Serious mistakes over three
   summaries: Qwen3.6 35B-A3B 1, Qwen3.5 4B 7, Qwen3 4B 10, Qwen3 8B 17. The aim was a summary
   within two minutes on a 2023 MacBook Pro (M3 Pro), estimated from llama.cpp's own speed table
@@ -146,8 +147,8 @@ words, how it did in the tests below.
   memory it takes would fit one with 32.
 - **How it's asked.** As each model's makers advise: its own sampling settings, never greedy
   decoding and room for a long reply. Whether it reasons before it replies is set for each task
-  (Settings › Summaries), and choosing a model in Settings › Models sets the switches to what
-  suits it, saying which changed. Qwen4 starts with it on for summaries, to-dos, and drafts for
+  (Settings › Summaries and To-dos), and choosing a model in Settings › Models sets the switches
+  to what suits it, saying which changed. Qwen4 starts with it on for summaries, to-dos, and drafts for
   sharing as summaries do. Without it, its summaries got dates wrong, and two of three to-do lists
   wrote a Monday as 30 December and two of three left out a task; with it, none did. The to-dos
   and the call's chapters, which go with them, then take about a minute and a half more a call on
@@ -169,7 +170,8 @@ words, how it did in the tests below.
   of ten minutes or more gets a third request after the same transcript, which the server is
   still holding: its chapters, as JSON with each title before its time, asked with the to-dos'
   reasoning switch. The
-  summary's instructions are yours to change, and so is what counts as a to-do (Settings › Summaries).
+  summary's instructions are yours to change (Settings › Summaries), and so is what counts as a
+  to-do (Settings › To-dos).
 - **How much it reads at once.** As little as the job needs, up to what this Mac's memory allows
   (the 35B-A3B takes about 21 GB plus 0.02 GB for every thousand tokens, Qwen4 about 23 GB plus
   0.02 with its prediction layer, the 3.5 4B about 3 GB plus

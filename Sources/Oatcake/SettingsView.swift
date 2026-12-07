@@ -22,6 +22,7 @@ struct SettingsView: View {
             Form { PeopleSection() }.formStyle(.grouped).tabItem { Label("People", systemImage: "person.2") }.tag(SettingsPane.people)
             Form { transcription; llmSection }.formStyle(.grouped).tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsPane.models)
             Form { jargonSection; outputSections }.formStyle(.grouped).tabItem { Label("Summaries", systemImage: "text.alignleft") }.tag(SettingsPane.summaries)
+            Form { todos }.formStyle(.grouped).tabItem { Label("To-dos", systemImage: "checklist") }.tag(SettingsPane.todos)
             Form { storage; mcp }.formStyle(.grouped).tabItem { Label("Storage", systemImage: "folder") }.tag(SettingsPane.storage)
             Form { UpdatesSection() }.formStyle(.grouped).tabItem { Label("Updates", systemImage: "arrow.down.circle") }.tag(SettingsPane.updates)
         }

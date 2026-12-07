@@ -98,6 +98,8 @@ final class AppModel {
     let jobs: Jobs
     let downloads: ModelDownloads
     let calendar: CalendarController
+    /// The Reminders app's lists, for your to-dos (Settings › To-dos).
+    let reminders = MacReminders()
     /// A command from a menu for the open meeting (Find, a tab, Copy…), which acts on it.
     var meetingRequest: MeetingRequest?
     /// What the open meeting last said it can do, for the menus outside it. See `meetingInView`.
@@ -185,14 +187,19 @@ final class AppModel {
         if case .meeting(let path, _) = selection { path } else { nil }
     }
 
-    /// Ask's column can show here: on Home once a meeting is saved, or beside a meeting.
+    /// Ask's column can show here: on Home once a meeting is saved, beside a meeting, or on the
+    /// screen of a call being recorded (not one that couldn't be: there's nothing to ask about).
     var canAsk: Bool {
         switch selection {
         case .home, nil: !(library.tree?.allMeetings.isEmpty ?? true)
         case .meeting(let path, _): library.tree?.find(path)?.kind == .meeting
+        case .live: askingAboutCall
         default: false
         }
     }
+
+    /// On the call's screen, Ask's questions are about the call so far.
+    var askingAboutCall: Bool { selection == .live && recording.live != nil && recording.recorderFailure == nil }
 
     /// Ask's column is showing in the window.
     var askShown: Bool { ask.open && canAsk }
@@ -200,6 +207,12 @@ final class AppModel {
     /// The Ask button, and Edit › Ask About Your Meetings (⌘L): Ask's column opens, or closes.
     func toggleAsk() {
         if askShown { ask.open = false } else { ask.show(meetingOpen: openMeetingPath != nil) }
+    }
+
+    /// A question asked on the call's screen: about the call as far as it has got now.
+    func askAboutCall(_ question: String) {
+        guard let call = recording.callSoFar() else { return }
+        ask.sendDuringCall(question, call: call, config: config, downloads: downloads)
     }
 
     /// The folder the middle column lists.
@@ -253,7 +266,7 @@ final class AppModel {
         library = Library(root: config.meetingsRoot)
         downloads = ModelDownloads()
         calendar = CalendarController()
-        jobs = Jobs(downloads: downloads)
+        jobs = Jobs(downloads: downloads, reminders: reminders)
         recording = RecordingController(calendar: calendar, downloads: downloads)
         wire()
     }
@@ -281,6 +294,8 @@ final class AppModel {
         downloads.app = app
         calendar.app = app
         library.whenMoved = { [unowned self] from, to in self.moved(from: from, to: to) }
+        // What Ask answered during the call now links to the meeting it was saved as.
+        jobs.callSaved = { [unowned self] recording, meeting in self.ask.callSaved(recording, as: meeting) }
         // A meeting saved without checking who's who keeps voice clips in Oatcake's own folder: they go with it.
         // Edits still waiting for them have nowhere to go.
         library.whenTrashed = { [unowned self] paths in
@@ -591,6 +606,7 @@ final class AppModel {
     func askSaved(_ question: SavedQuestion) {
         guard ask.running == nil else { return }
         showWindow()
+        if askingAboutCall { return askAboutCall(question.question.trimmed) }
         let meeting: String? = if case .meeting(let path, _) = selection { path } else { nil }
         ask.send(question.question.trimmed, meeting: meeting, config: config, downloads: downloads, meetings: library.meetings)
     }

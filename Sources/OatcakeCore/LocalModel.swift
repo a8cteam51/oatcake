@@ -534,7 +534,7 @@ public actor ModelServer {
     /// Where the note of its process ID and its log go, and where the models' files are: Oatcake's
     /// own folders (and Ollama's), except in tests.
     private let pidFile: URL
-    let log: URL
+    public let log: URL
     private let data: URL
     private let models: URL
     private let ollama: OllamaModels
@@ -550,7 +550,9 @@ public actor ModelServer {
     private static func pidFile(in data: URL) -> URL { data.appendingPathComponent("model-server.pid") }
 
     /// The model, loaded with room for at least `context` tokens. It's kept as it is until `release()`.
-    func lease(_ model: LocalModel, context: Int) async throws -> LocalChat {
+    /// `loading` is told when it has to be started (or started again, with a bigger window) first,
+    /// which takes a while, so whatever is waiting can say so.
+    func lease(_ model: LocalModel, context: Int, loading: @Sendable () -> Void = {}) async throws -> LocalChat {
         while true {
             try Task.checkCancellation()
             if !changing {
@@ -565,6 +567,7 @@ public actor ModelServer {
         }
         changing = true
         defer { changing = false }
+        loading()
         let chat = try await start(model, context: context)
         leases += 1
         lastUsed = Date()

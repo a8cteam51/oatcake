@@ -63,6 +63,9 @@ Environment variables that help when trying things out:
 - `OATCAKE_UPDATE_FEED` points the updater at another `latest.json` (see
   [Releasing](releasing.md)).
 
+`OATCAKE_DATA_DIR` doesn't move the Reminders app: a test copy with **Add my to-dos to
+Reminders** on adds to your own lists, which Reminders may sync to your other devices.
+
 A development copy has the same bundle ID as an installed Oatcake, so macOS can hand a click on
 one of its notification buttons to the installed copy, which then acts on your own data. Leave a
 test copy's notifications alone.
@@ -89,4 +92,6 @@ microphone and system-audio permissions too.
   transcript's, `--menu-bar` the menu bar item's and `--mcp` the MCP server other apps start
 - `Tests/OatcakeCoreTests/` — tests, a file for each area, including the calendar against
   ical.js's output
+- `Sources/OatcakeBench/`, `Benchmark/` — the language-model benchmark: Oatcake's own summary,
+  names and Ask on a made-up call with an answer key ([Benchmark/README.md](../Benchmark/README.md))
 - `Scripts/` — bundling, versioning, signing `latest.json`

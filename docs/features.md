@@ -115,7 +115,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Your own notes shown as yours: copied word for word to the end of the summary under **Your
   notes**, apart from what the model wrote, and left out of what's copied, shared or drafted for
   other people. [Save](how-it-works.md#4-save)
-- Your own summary instructions, to-do instructions and jargon. [Summaries](settings.md#summaries)
+- Your own summary instructions, to-do instructions and jargon. [Summaries](settings.md#summaries),
+  [To-dos](settings.md#to-dos)
 - Jargon spelled as you listed it in the transcript too, not only in what the language model
   writes: a second, small speech model listens again where a word looks like one of your terms.
   [Jargon in the transcript](models.md#jargon-in-the-transcript)
@@ -139,7 +140,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A To-dos page gathering every meeting's, by due date, folder or owner, with your own list
   besides, whose to-dos can be edited or deleted there. ⌘Z undoes a tick.
   [To-dos](how-it-works.md#to-dos)
-- To-dos can be turned off altogether. [General](settings.md#general)
+- Your own to-dos added to a list in the Reminders app as each call is saved, with their due
+  dates and the meeting's name. Off to start with, and one way: a tick in Reminders stays there.
+  [To-dos](settings.md#to-dos)
+- To-dos can be turned off altogether. [To-dos](settings.md#to-dos)
 - Qwen3.6 35B-A3B or Qwen3.5 4B, by this Mac's memory (or Google's Gemma 4 26B-A4B or 12B
   instead; Qwen3 8B and 4B are still there for those who chose them), downloaded and run by
   Oatcake, or a model server of your own on your Mac or network, sent as much at once as its
@@ -155,7 +159,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A window laid out as Mail's: the sidebar, a folder's meetings and the meeting, or the sidebar
   and one screen for Home, To-dos, People, recording and Who's who, with Ask in a column down the
   right when it's open. It narrows to about half a laptop's screen, the meeting list folding away
-  for Ask and the sidebar making way for the meeting. [The window](how-it-works.md#the-window)
+  for Ask, the sidebar making way for the meeting, and a call's live transcript for Ask during the
+  call. [The window](how-it-works.md#the-window)
 - A page for each person: the meetings they were in and the to-dos they own, a click away from
   their name in a meeting, on a to-do or on the People page, made from the Meetings folder, with
   their public Gravatar profile above them when Oatcake has their address.
@@ -197,6 +202,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   meeting still in view. Answers link to the meetings and times they draw on, and the transcript
   line a time goes to is marked. [Ask](how-it-works.md#5-ask)
 - Follow-ups in the same conversation as you move between Home and meetings. [Ask](how-it-works.md#5-ask)
+- Ask during a call, from its screen: answers come from the live transcript so far and your notes,
+  and a time in an answer marks that line in the live transcript. The model is only loaded at the
+  first question, so a call nobody asks about takes no more memory.
+  [Ask during a call](how-it-works.md#ask-during-a-call)
 - Choose what Ask looks through: this meeting alone (where a conversation beside a meeting
   starts), all meetings, one folder and the folders inside it, or one person's meetings.
   [Ask](how-it-works.md#5-ask)

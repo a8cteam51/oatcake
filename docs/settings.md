@@ -34,13 +34,6 @@ Settings, with **Open notification settings**.
   (asked for there as the recording starts) and in the Recording menu, puts on the clipboard for the
   call's chat. Empty means Oatcake's own: "I'm recording this call so I can take notes. Tell me if
   you'd rather I didn't."
-- **Collect to-dos** (on to start with). Turned off, no to-dos are asked for when a summary is
-  written, and the To-dos page, the sidebar's counts, each meeting's checklist, Regenerate to-dos
-  and the to-do settings are hidden; Copy, Share, search, Ask, a brief on Record a call and
-  [other apps](#other-apps-local-mcp-server) leave to-dos out. Each meeting's
-  `todo.md` is left as it is, so turning it back on brings them back. The summary still doesn't
-  list action items (Summary instructions say so), so with this off they aren't kept anywhere
-  unless you change those instructions.
 
 ## Calendars
 
@@ -178,8 +171,8 @@ or removed. **Show People** opens it.
   (see [Reusing an Ollama model](models.md#language-model)). A model on a
   server of your own that reasons first can still be reasoning when the test's room for that word
   runs out: it answered, so that's a pass too. Choosing one of Oatcake's models sets the
-  reasoning switches in Settings › Summaries to what suits it, and a note under the chosen model
-  says which changed; choosing a server of your own leaves them as they are. See
+  reasoning switches in Settings › Summaries and To-dos to what suits it, and a note under the
+  chosen model says which changed; choosing a server of your own leaves them as they are. See
   [Language model](models.md#language-model).
 
 (Earlier versions had speech to text in a pane of its own, Transcription.)
@@ -187,10 +180,11 @@ or removed. **Show People** opens it.
 ## Summaries
 
 One section for each thing the model writes, each with its instructions and its reasoning switch
-side by side. Instructions show as Oatcake's own or yours; **Edit…** opens them below (saved as
-you type), and **Restore default…** there brings Oatcake's own back. **Reasoning** is whether the
-model thinks a task through before it replies: slower, and not always better. Choosing one of
-Oatcake's models in Settings › Models sets the switches to what suited it in Oatcake's tests:
+side by side (the to-dos' are in [To-dos](#to-dos), and work the same way). Instructions show as
+Oatcake's own or yours; **Edit…** opens them below (saved as you type), and **Restore default…**
+there brings Oatcake's own back. **Reasoning** is whether the model thinks a task through before
+it replies: slower, and not always better. Choosing one of Oatcake's models in Settings › Models
+sets the switches to what suited it in Oatcake's tests:
 all off for Qwen3.5 and Qwen3.6, which Oatcake chooses from to start with, and for Gemma 4 (they
 took minutes longer and wrote no better summaries with it on), on for Qwen4 for summaries, to-dos and
 drafts for sharing, and on for Qwen3 except for to-dos (see
@@ -241,12 +235,6 @@ without the switch.
   when you press Return, leave the field, switch pane or close Settings. A template with no
   instructions means the summary instructions. The summary starts at the model's
   first `## ` heading: anything written before it is left out.
-- **To-dos** (while to-dos are collected): what the model is told counts as a to-do. Oatcake's
-  own keep it to what somebody said they'd do after the call, and leave out what was only
-  discussed, what was asked and not taken on, what was done during the call, and small talk. Make
-  it stricter or looser, or keep it to your own action items. The shape of each to-do (task,
-  owner, due date, time) isn't part of it. Reasoning starts off with every model but Qwen4: with Qwen3,
-  to-dos lost detail with it.
 - **Draft for sharing:** what the model is told when it writes a meeting's
   [draft for sharing](how-it-works.md#draft-for-sharing) from its summary and to-dos. Oatcake's
   own ask for an update for people who weren't there: decisions and next steps first, short
@@ -262,6 +250,52 @@ without the switch.
 - **Reasoning for name suggestions and Ask:** with Qwen3 both start on: names were made up less
   often, and answers kept to the question. With Qwen3.5 4B and reasoning off, voices are left for
   you to name rather than given a suggested name. A brief on Record a call goes by Ask's switch.
+
+## To-dos
+
+- **Collect to-dos** (on to start with). Turned off, no to-dos are asked for when a summary is
+  written, and the To-dos page, the sidebar's counts, each meeting's checklist, Regenerate to-dos
+  and the to-do settings (**Add my to-dos to Reminders** among them, which keeps its setting but
+  sends nothing) are hidden; Copy, Share, search, Ask, a brief on Record a call and
+  [other apps](#other-apps-local-mcp-server) leave to-dos out. Each meeting's
+  `todo.md` is left as it is, so turning it back on brings them back. The summary still doesn't
+  list action items (Summary instructions say so), so with this off they aren't kept anywhere
+  unless you change those instructions.
+- **Add my to-dos to Reminders** (off to start with): the to-dos that are yours (owned by your
+  name, or your first name, as **Mine** on the To-dos page) from each call saved while it's on go
+  to a list in the Reminders app, through macOS's own store (EventKit). Each reminder is the task,
+  with its due date when the to-do has one (a day, with no time) and, in its notes, the meeting's
+  name and day and when in the call it was agreed; a due date that isn't a day ("ASAP") goes in
+  the notes. Turning it on asks macOS for access to Reminders the first time, and picks Reminders'
+  default list; **List** chooses another. It's one way: ticking a reminder off in Reminders
+  doesn't tick the to-do in Oatcake, or the other way round, and editing a to-do in Oatcake
+  doesn't change its reminder.
+  - **When:** the first time a meeting's to-dos are written, which is as its summary is written
+    after the save (or, if the model's reply for the to-dos couldn't be read then, when they're
+    regenerated). Writing them again never sends them again: not **Write summary**, not
+    **Regenerate to-dos**, not after a relaunch. Meetings saved before it was turned on aren't
+    sent, and nor are to-dos added by hand or by another app. Which meetings are still to send is
+    kept in `todo-reminders.json` in Oatcake's data folder, not the Meetings folder, which may be
+    synced to another Mac that could send them again. A meeting whose to-dos still haven't been
+    written 30 days after it was saved is dropped from it, and its to-dos don't go. Turning the
+    switch off, or choosing another list, applies to to-dos written from then on, even for a call
+    whose summary was already being written.
+  - **When it can't:** if Oatcake isn't allowed to use Reminders (refused when asked, or taken
+    away later in System Settings › Privacy & Security › Reminders), or the chosen list has been
+    deleted, Settings says so beside the switch, and a meeting's to-dos that couldn't be added are
+    named in a note in the window. They aren't tried again; the meeting itself is saved as usual.
+  - **Where they go:** Reminders usually keeps its lists in your iCloud account, so to-dos added
+    there leave this Mac that way and show on your other devices. Settings says so under the
+    switch. A list **On My Mac** stays on this Mac.
+- **To-do instructions** (while to-dos are collected): what the model is told counts as a to-do.
+  Oatcake's own keep it to what somebody said they'd do after the call, and leave out what was only
+  discussed, what was asked and not taken on, what was done during the call, and small talk. Make
+  it stricter or looser, or keep it to your own action items. The shape of each to-do (task,
+  owner, due date, time) isn't part of it. **Edit…**, **Restore default…** and **Reasoning** work
+  as they do in [Summaries](#summaries). Reasoning starts off with every model but Qwen4: with Qwen3, to-dos
+  lost detail with it.
+
+(Earlier versions had Collect to-dos in General, and the to-do instructions in Summaries.)
 
 ## Storage
 
@@ -286,7 +320,7 @@ saved meetings' summaries, transcripts, notes and to-dos, and list open and comp
 off to start with, and it only reads: drafts for sharing, recordings and settings aren't offered.
 A summary is given without its **Your notes** section, since the notes are given as themselves.
 The app sees four tools: `browse_meetings`, `search_meetings`, `read_meeting` and `list_todos`.
-With [Collect to-dos](#general) off, to-dos are left out of what it reads and finds, and
+With [Collect to-dos](#to-dos) off, to-dos are left out of what it reads and finds, and
 `list_todos` says they're turned off.
 
 While it's on, Settings shows what to add to the app's MCP settings: a server named `oatcake`
@@ -322,7 +356,7 @@ Each change goes through the same saving as the window's: the file is read as it
 moment and written back in one step, so a change never lands on top of one made meanwhile (see
 [Changes from other apps](how-it-works.md#changes-from-other-apps)). A to-do is found by its text,
 as `list_todos` gives it. One added to your own list is yours unless it names someone, as on the
-To-dos page, and with [Collect to-dos](#general) off none can be added or ticked. A line added to
+To-dos page, and with [Collect to-dos](#to-dos) off none can be added or ticked. A line added to
 a meeting's notes has no time in the call. Upcoming calls are the ones Upcoming lists that haven't
 started yet (through the end of tomorrow, without those you ignore), read from what Oatcake last
 fetched from calendars connected by their private iCal address; calls on this Mac's own calendars

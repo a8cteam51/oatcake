@@ -46,7 +46,9 @@ No cloud AI. No training on your calls. Your recordings never leave your Mac. Ev
 runs on this Mac, and a call's audio, transcript, notes and summary aren't sent anywhere. What
 does go out is the models' downloads, the update checks, your calendar's feed and, for each person
 with an email address, a scrambled form of it, to Gravatar, for their photo and profile (see
-[People](settings.md#people)); [Security](security.md) lists it all. Silero,
+[People](settings.md#people)). If you turn on [Add my to-dos to Reminders](settings.md#to-dos),
+your own to-dos go to Reminders, which usually syncs them through your iCloud account.
+[Security](security.md) lists it all. Silero,
 Parakeet (or the
 Bark or SenseVoice you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
 is 0.6B parameters), run on the Neural Engine
@@ -285,8 +287,11 @@ stamped with the time you started typing it (shown at the start of the field), a
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
 where it is. Until the first point, a line just above the field says how it works. The field is
 in a strip across the bottom, with the levels of your microphone and the call audio before it and
-the microphone menu after it. The recorder is a small helper app (`Sources/OatcakeRecorder`)
-inside Oatcake; macOS asks for microphone and system-audio permission in Oatcake's name, once. Until the recorder has sent any audio the toolbar says **Not recording
+the microphone menu after it. Where the call's screen is narrower than about 700 points (with
+[Ask](#ask-during-a-call) open beside it in a small window, say), the field has a row of its own
+under the levels and the menu, which shows only the microphone's symbol (its name is in its tip),
+and the points start nearer the edge, in line with the field. The recorder is a small helper app
+(`Sources/OatcakeRecorder`) inside Oatcake; macOS asks for microphone and system-audio permission in Oatcake's name, once. Until the recorder has sent any audio the toolbar says **Not recording
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
@@ -360,6 +365,8 @@ Oatcake knows by voice, or someone you've named on another line. A line nobody c
 an obviously made-up name, a different one every time ("Mystery Guest", "Captain Placeholder"…).
 The transcript follows each new line while you're at its end. Scroll up to read back and it stays
 where you are, with **Jump to latest** to take you back down.
+[Ask](#ask-during-a-call), at the right of the call's toolbar, answers questions about the call so
+far.
 
 Each line has its speaker's avatar beside it, as a meeting's transcript does: their photo from
 Gravatar if [Settings › People](settings.md#people) has those turned on, or else their initial. A
@@ -453,7 +460,8 @@ notice** there too, which puts a sentence saying the call is being recorded on t
 paste into the call's chat ("I'm recording this call so I can take notes. Tell me if you'd rather I
 didn't.", or [your own wording](settings.md#general)). As a recording starts, however it was
 started, the screen asks for it: **Let everyone know you're recording.**, with **Copy recording
-notice** in the accent colour and **Dismiss**. That stays until you copy the notice (there or from
+notice** in the accent colour and **Dismiss**, which go under the sentence when there isn't room
+beside it rather than being cut short. That stays until you copy the notice (there or from
 the Recording menu) or dismiss it, and then only the button is left. It doesn't come back for that
 call, even if Oatcake reopens mid-call, and isn't shown while nothing is being recorded (the
 recorder couldn't start). Oatcake has no part in the call, so it can't say it for you: telling
@@ -650,9 +658,9 @@ future meetings.
 
 ### Regenerate and summary templates
 
-To write a summary or its to-dos again (after changing the instructions in Settings › Summaries,
-say), choose **Regenerate Summary** or **Regenerate To-dos** from the **⋯** menu on the Summary
-tab and confirm. With [summary templates](settings.md#summaries) set up, Regenerate Summary
+To write a summary or its to-dos again (after changing the instructions in Settings › Summaries
+or To-dos, say), choose **Regenerate Summary** or **Regenerate To-dos** from the **⋯** menu on
+the Summary tab and confirm. With [summary templates](settings.md#summaries) set up, Regenerate Summary
 lists them: the meeting's summary is written with the one you pick, and the meeting keeps it for
 any summary written of it later. Only that part is asked for and replaced, edits and ticks
 included; the rest of the meeting stays as it is. The old one stays until the new one is ready,
@@ -713,8 +721,9 @@ meeting's `todo.md`; add one on the To-dos page and it goes in the Meetings fold
 page says under the field: `Send the deck - Jane - due Fri, Nov 6`. Only the last piece that isn't
 a due date is the owner, so a task can have a dash of its own (`Compare A - B pricing - Jane`).
 Right-click one of your own list's to-dos to **Edit** it in place (Return saves, Escape doesn't)
-or **Delete** it. If you keep your tasks somewhere else, turn off
-[Collect to-dos](settings.md#general) in Settings › General.
+or **Delete** it. If you keep your tasks in the Reminders app,
+[Add my to-dos to Reminders](settings.md#to-dos) in Settings › To-dos adds yours from each call
+there; if you keep them somewhere else, turn off [Collect to-dos](settings.md#to-dos).
 
 ### Changes from other apps
 
@@ -815,3 +824,38 @@ at any time, from **Edit › Ask a Saved Question** (which opens Ask's column to
 from a new chat, where yours are listed by name above Oatcake's own suggestions. Picking one asks
 it straight away, about the meeting that's open or from Home. **Edit Saved Questions…** in the
 bookmark's menu opens Settings on them.
+
+### Ask during a call
+
+On the call's screen, **Ask** at the right of the toolbar (or ⌘L, **Edit › Ask About This Call**)
+opens the same column, headed **This call**. A question there is answered from what the live
+transcript has heard so far and your notes for the call, prep notes included, and nothing else:
+not the other meetings, and the model still never opens a file or runs anything. The call is read
+as it is when you ask; a line said while the answer is being written is in the next one. Your lines
+are put down to you (or to "someone in the room" when
+[several people are on the microphone](#several-people-on-the-microphone)), and the call's to the
+names they have, or to "someone on the call", never the made-up names the pane shows. A call too
+long to give whole is cut to the parts nearest the question, or else the latest.
+
+Answers cite the time into the call, as the call's screen shows it. Clicking one marks that line in
+the live transcript and scrolls to it, showing the transcript if it was hidden. A note's time is
+cited the same way, and a prep note is said to be from the notes. Several times in one pair of
+brackets are each a link, and words with them stay: "[02:05, notes]" still says it's a note.
+
+Where the call's screen is narrower than about 700 points with Ask open, as in a small window, the
+live transcript makes way, as the meeting list does beside a meeting: **Transcript** in the
+toolbar is greyed out and says why, and the transcript comes back when Ask closes or the window
+is wider. Until then, a time clicked in an answer has no transcript to show it in.
+
+The model isn't loaded when a call starts, only at the first question, so a call nobody asks about
+takes no more memory. That first answer waits while it loads, and says so (**Loading the language
+model**, with a line saying later ones are quicker). It's loaded with room for about an hour of
+talk, so it isn't loaded again as the call goes on, and the summary of a call that long uses it as
+it is. If the model isn't there yet, the question waits for its download (a call starts it when the
+model is missing) and shows how far it has got. With nothing heard yet and no notes, Ask says so without
+loading the model. With the live transcript turned off, Ask reads only your notes, and says so.
+
+Ending the call doesn't stop an answer: it's finished from what was asked, while the call is
+transcribed. The conversation stays in Ask's column, like any other, until you start a new chat or
+quit; once the call is saved, its times open the meeting's transcript instead. A conversation
+started during a call carries on as **All meetings**.
