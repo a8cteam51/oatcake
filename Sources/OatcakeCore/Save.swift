@@ -425,10 +425,14 @@ private let notesSystem = "You write meeting notes from a call's transcript. Use
 
 /// What the model is told when it writes a summary, after it has been given the transcript. It can
 /// be changed in Settings › Summaries, which is why it says everything about the summary's shape.
+/// The cap on topics and the one-sentence bullets were measured with the benchmark (Benchmark/):
+/// asked to cover every topic, Qwen4 35B-A3B wrote 24–26 headings and 2,000–2,700 words for a
+/// 35-minute call; with these it wrote 8 headings and about 1,000 words, and no model made more
+/// mistakes for it.
 public let defaultSummaryInstructions = """
     Write the summary of this meeting in Markdown.
-    - Cover every topic that was discussed, each under its own '## ' heading, in the order it came up.
-    - Under each heading, two to five short bullet points: what was said, decided or left open, and by whom. Decisions, numbers and dates matter most.
+    - Group the discussion into its main topics, at most about eight, each under its own '## ' heading, in the order they came up. Leave out small talk.
+    - Under each heading, two to five bullet points of one short sentence each: what was said, decided or left open, and by whom. Decisions, numbers and dates matter most.
     - Do not list action items; they are collected separately.
     - Start your reply with the first '## ' heading and write nothing before or after the summary.
     """

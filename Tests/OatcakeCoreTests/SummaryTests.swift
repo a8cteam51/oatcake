@@ -32,7 +32,7 @@ import Testing
         #expect(draft.todo == "- [ ] Send the deck — Jane Doe — due Friday — [00:04]\n- [ ] Book a room\n" && draft.todoProblem == nil)
         let sent = server.requests.map(\.messages)
         #expect(sent.count == 2 && sent[0].system == sent[1].system)
-        #expect(sent[0].user.hasSuffix("Write three bullet points, in French.\n" + summaryTimesFormat) && !sent[0].user.contains("Cover every topic"))
+        #expect(sent[0].user.hasSuffix("Write three bullet points, in French.\n" + summaryTimesFormat) && !sent[0].user.contains("Group the discussion"))
         #expect(sent[1].user.contains(#"{"todos": ["#) && server.requests[0].json["response_format"] == nil)
         #expect(sent[1].user.contains("\n\nList only what John Doe agreed to do.\nFor each: task") && !sent[1].user.contains("small talk"))
         let shared = try #require(sent[0].user.range(of: "I will send the deck on Friday.\n\n")).upperBound
