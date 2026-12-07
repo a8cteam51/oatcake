@@ -154,7 +154,7 @@ or removed. **Show People** opens it.
 - **Language model:** what writes summaries, to-dos and drafts for sharing, suggests names and answers questions.
   Qwen3.6 35B-A3B or Qwen3.5 4B, which Oatcake downloads and runs on this Mac (the one that suits
   its memory is chosen to start with, and marked "recommended for this Mac"; one this Mac has too
-  little memory for says so), Google's Gemma 4 26B-A4B or 12B, to choose instead, Qwen3 8B or 4B
+  little memory for says so), Qwen4 35B-A3B for high-end Macs or Google's Gemma 4 26B-A4B or 12B, to choose instead, Qwen3 8B or 4B
   (marked "older model": kept for those who chose them), or a model server of your own: Ollama, LM Studio or another with the same
   chat API (`http://localhost:11434/v1` for Ollama). Its address has to be this Mac, a machine on
   your network or a private IP address, and no key is sent to it. **Context**, for a server of your
@@ -186,7 +186,8 @@ there brings Oatcake's own back. **Reasoning** is whether the model thinks a tas
 it replies: slower, and not always better. Choosing one of Oatcake's models in Settings › Models
 sets the switches to what suited it in Oatcake's tests:
 all off for Qwen3.5 and Qwen3.6, which Oatcake chooses from to start with, and for Gemma 4 (they
-took minutes longer and wrote no better summaries with it on), and on for Qwen3 except for to-dos (see
+took minutes longer and wrote no better summaries with it on), on for Qwen4 for summaries, to-dos and
+drafts for sharing, and on for Qwen3 except for to-dos (see
 the notes on each task below, and [Language model](models.md#language-model)). Choosing a server
 of your own keeps the switches as they were. With a server of yours they're shown but can't be
 changed, as it decides for itself, until you choose the **Reasoning switch** it takes in Settings
@@ -213,7 +214,11 @@ without the switch.
 
   [Jargon in the transcript](models.md#jargon-in-the-transcript) has how it was measured.
 - **Summary:** what the model is told to write once it has read the transcript. Change the
-  headings, the level of detail or the language to suit you. To-dos are collected separately and
+  headings, the level of detail or the language to suit you. Oatcake's own are the same for every
+  model but Qwen4, which is asked for the main topics, at most about eight, with one short sentence
+  a bullet: asked to cover every topic, it wrote 24–26 headings for a 35-minute call (see
+  [Language model](models.md#language-model)). Until you change them, the ones shown are those
+  for the model chosen in Settings › Models. To-dos are collected separately and
   aren't affected. Whatever these say, each point is asked for with
   [the time it rests on](how-it-works.md#4-save), and your notes are added at the end under
   **Your notes**: the same goes for a template. With Qwen3, reasoning starts on: decisions went to the right person more
@@ -287,7 +292,7 @@ without the switch.
   discussed, what was asked and not taken on, what was done during the call, and small talk. Make
   it stricter or looser, or keep it to your own action items. The shape of each to-do (task,
   owner, due date, time) isn't part of it. **Edit…**, **Restore default…** and **Reasoning** work
-  as they do in [Summaries](#summaries). Reasoning starts off with every model: with Qwen3, to-dos
+  as they do in [Summaries](#summaries). Reasoning starts off with every model but Qwen4: with Qwen3, to-dos
   lost detail with it.
 
 (Earlier versions had Collect to-dos in General, and the to-do instructions in Summaries.)

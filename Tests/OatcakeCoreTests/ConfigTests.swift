@@ -122,6 +122,31 @@ import Testing
         #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"myName":"John"}"#.utf8)).todoInstructions == "")
     }
 
+    /// Qwen4 has summary instructions of its own, sent when it's chosen and you haven't written yours:
+    /// Oatcake's with the two lines on topics and bullet points changed, as they were measured. Every
+    /// other model, and a server of your own, has everyone's.
+    @Test func summaryInstructionsByModel() throws {
+        let qwen4 = try #require(LocalModels.find("qwen4-35b-a3b"))
+        #expect(qwen4.summaryInstructions == qwen4SummaryInstructions)
+        #expect(LocalModels.all.allSatisfy { $0 == qwen4 || $0.summaryInstructions == nil })
+        let everyone = defaultSummaryInstructions.components(separatedBy: "\n"), its = qwen4SummaryInstructions.components(separatedBy: "\n")
+        #expect(everyone.count == its.count && zip(everyone, its).enumerated().filter { $0.element.0 != $0.element.1 }.map(\.offset) == [1, 2])
+        #expect(its[1] == "- Group the discussion into its main topics, at most about eight, each under its own '## ' heading, in the order they came up. Leave out small talk.")
+        #expect(its[2] == "- Under each heading, two to five bullet points of one short sentence each: what was said, decided or left open, and by whom. Decisions, numbers and dates matter most.")
+        var config = Config.defaults()
+        config.llm = LlmConfig(model: qwen4.id)
+        #expect(config.summaryTask == qwen4SummaryInstructions && config.summaryTask(template: nil) == qwen4SummaryInstructions)
+        // Yours, and a template's, whichever model is chosen.
+        config.summaryInstructions = "Three bullet points."
+        config.summaryTemplates = [SummaryTemplate(name: "Team", instructions: "Decisions.")]
+        #expect(config.summaryTask == "Three bullet points." && config.summaryTask(template: "Team") == "Decisions.")
+        config.summaryInstructions = ""
+        for id in LocalModels.all.map(\.id).filter({ $0 != qwen4.id }) + [LlmConfig.ownServer] {
+            config.llm = LlmConfig(model: id)
+            #expect(config.summaryTask == defaultSummaryInstructions && config.defaultSummaryTask == defaultSummaryInstructions, "\(id)")
+        }
+    }
+
     @Test func backgroundPreference() throws {
         #expect(Config.defaults().runInBackground)
         let existing = try JSONDecoder().decode(Config.self, from: Data("{}".utf8))

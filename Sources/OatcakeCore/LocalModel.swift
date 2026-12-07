@@ -22,6 +22,15 @@ public struct Sampling: Sendable, Equatable {
     let presencePenalty: Double
 }
 
+/// One of the files a model needs besides its first: the rest of a model that comes in parts, or its
+/// multi-token prediction layer. Fetched from a fixed revision and checked against its SHA-256, like the first.
+struct ModelFile: Sendable, Equatable {
+    let name: String
+    let url: String
+    let sha256: String
+    let bytes: Int64
+}
+
 public struct LocalModel: Sendable, Identifiable, Equatable {
     public let id: String
     public let title: String
@@ -35,6 +44,9 @@ public struct LocalModel: Sendable, Identifiable, Equatable {
     /// can hold in mind at once. Measured with llama.cpp on Apple silicon.
     let baseMemory: Double
     let memoryPerThousandTokens: Double
+    /// The least memory, in GB, a Mac needs for it to fit, whatever the figures above say: for a model
+    /// that hasn't been tried on a Mac with less. Nil for the rest.
+    var minimumMemory: Double? = nil
     /// The tokens it reads as it was trained to. Beyond them the window is stretched (YaRN), which
     /// Qwen says to do only when a text needs it.
     let nativeContext: Int
@@ -49,8 +61,23 @@ public struct LocalModel: Sendable, Identifiable, Equatable {
     /// Which tasks it reasons through, as it's set up when it's chosen: what suited it in Oatcake's
     /// tests, which looked for a summary within two minutes on a 2023 MacBook Pro (M3 Pro).
     public let reasoning: LlmConfig.Reasoning
+    /// Oatcake's own summary instructions for it, when they aren't the ones every other model has
+    /// (defaultSummaryInstructions): what it's told when you haven't written yours. Nil for the rest.
+    var summaryInstructions: String? = nil
+    /// The rest of its files, when it comes in parts. llama.cpp is started with the first and finds
+    /// these beside it by their names.
+    var parts: [ModelFile] = []
+    /// Its multi-token prediction layer, when it has one. It drafts the next few tokens and the model
+    /// checks them in one step, which writes faster: Qwen4 wrote a quarter faster with it in Oatcake's
+    /// tests. A drafted token is kept only when the model, sampling as it would without it, picks the same.
+    var mtp: ModelFile? = nil
 
-    public var downloadSize: String { String(format: "%.1f GB", Double(bytes) / 1e9) }
+    /// Every file it needs, the one llama.cpp is started with first.
+    var files: [ModelFile] { [ModelFile(name: file, url: url, sha256: sha256, bytes: bytes)] + parts + (mtp.map { [$0] } ?? []) }
+    /// Ollama keeps a model as one file, so only a model that is one file can be Ollama's.
+    var isOneFile: Bool { parts.isEmpty && mtp == nil }
+
+    public var downloadSize: String { String(format: "%.1f GB", Double(files.reduce(0) { $0 + $1.bytes }) / 1e9) }
 
     /// GB of memory with room for `context` tokens.
     func memory(context: Int) -> Double { baseMemory + memoryPerThousandTokens * Double(context) / 1000 }
@@ -73,6 +100,10 @@ private let qwen3 = (thinking: Sampling(temperature: 0.6, topP: 0.95, topK: 20, 
 private let qwen35 = (thinking: Sampling(temperature: 1.0, topP: 0.95, topK: 20, presencePenalty: 1.5),
                       direct: Sampling(temperature: 0.7, topP: 0.8, topK: 20, presencePenalty: 1.5))
 
+/// Qwen4's (its model card): hotter with reasoning on, and no presence penalty then.
+private let qwen4 = (thinking: Sampling(temperature: 1.0, topP: 0.95, topK: 20, presencePenalty: 0),
+                     direct: Sampling(temperature: 0.7, topP: 0.8, topK: 20, presencePenalty: 1.5))
+
 /// Gemma 4's (its model card): the same with reasoning on or off.
 private let gemma4 = Sampling(temperature: 1.0, topP: 0.95, topK: 64, presencePenalty: 0)
 
@@ -81,6 +112,13 @@ private let gemma4 = Sampling(temperature: 1.0, topP: 0.95, topK: 64, presencePe
 /// does Gemma 4, which took two to three times as long with it on.
 private let reasonsNothing = LlmConfig.Reasoning(summary: false, todos: false, names: false, ask: false, sharing: false)
 
+/// Qwen4 reasons before a summary and its to-dos (and a call's chapters, which go with the to-dos),
+/// and drafts for sharing start as summaries do. Without it, it got dates wrong in Oatcake's tests
+/// ("Monday the thirtieth" written as 30 December) and its to-do lists left out a task; with it, its
+/// summaries had the fewest mistakes of any model, and its to-do lists had the dates and the task.
+/// It named voices and answered Ask's questions right without it.
+private let qwen4Reasons = LlmConfig.Reasoning(summary: true, todos: true, names: false, ask: false, sharing: true)
+
 public enum LocalModels {
     /// What a model server of your own is planned for when you haven't said how much it holds:
     /// Qwen3's own window, which most models people run themselves can take.
@@ -88,8 +126,9 @@ public enum LocalModels {
     static let contexts = [8_192, 12_288, 16_384, 24_576, 32_768, 49_152, 65_536, 98_304, 131_072]
 
     /// Qwen's newer models first, best first: the first that fits a Mac is the one it starts with,
-    /// and Qwen3.5 4B fits every Mac Oatcake runs on. Then Google's Gemma 4, to choose instead, and
-    /// Qwen3, kept for those who chose it. Qwen publishes the newer families' weights but not GGUF
+    /// and Qwen3.5 4B fits every Mac Oatcake runs on. Qwen4 comes after Qwen3.6, so it's only ever
+    /// chosen: it needs more of a Mac than Qwen3.6 does, and it's slow with the reasoning it starts
+    /// with. Then Google's Gemma 4, to choose instead, and Qwen3, kept for those who chose it. Qwen publishes the newer families' weights but not GGUF
     /// files, so theirs are llama.cpp's own conversions (ggml-org), which were checked by converting
     /// Qwen's weights again with llama.cpp's published steps. Gemma's are Google's own.
     public static let all: [LocalModel] = [
@@ -100,6 +139,32 @@ public enum LocalModels {
                    sha256: "f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8", bytes: 20_542_732_576,
                    baseMemory: 20.9, memoryPerThousandTokens: 0.020, nativeContext: 262_144,
                    thinking: qwen35.thinking, direct: qwen35.direct, replyTokens: 16_384, legacy: false, reasoning: reasonsNothing),
+        // It comes in three parts (the second holds a table llama.cpp reads from disk as it needs it,
+        // rather than keeping it in memory), and with a multi-token prediction layer of its own. Its
+        // memory is the Mac's wired memory above idle with that layer, at 16,384, 49,152 and 98,304
+        // tokens (the layer's share is about 2 GB). By that it would fit a Mac with 32 GB, but it hasn't
+        // been tried on one, where the table read from disk may be read again and again, so it needs
+        // 36 GB. Its summaries' reasoning ran to 15,500 tokens in Oatcake's tests, so it has twice the
+        // others' room.
+        LocalModel(id: "qwen4-35b-a3b", title: "Qwen4 35B-A3B",
+                   detail: "By Alibaba. The newest, and one of the most accurate in Oatcake’s tests, but for high-end Macs: it thinks each summary through first, which takes many minutes on others. 34.9 GB to download; needs a Mac with 36 GB of memory or more.",
+                   file: "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+                   url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+                   sha256: "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c", bytes: 10_948_032,
+                   baseMemory: 22.7, memoryPerThousandTokens: 0.022, minimumMemory: 36, nativeContext: 1_048_576,
+                   thinking: qwen4.thinking, direct: qwen4.direct, replyTokens: 32_768, legacy: false, reasoning: qwen4Reasons,
+                   summaryInstructions: qwen4SummaryInstructions,
+                   parts: [
+                       ModelFile(name: "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
+                                 url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e/Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
+                                 sha256: "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634", bytes: 27_989_660_224),
+                       ModelFile(name: "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
+                                 url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e/Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
+                                 sha256: "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7", bytes: 4_897_230_240),
+                   ],
+                   mtp: ModelFile(name: "mtp-Qwen4-35B-A3B-Q8_0.gguf",
+                                  url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+                                  sha256: "665a2bdff3350c3fece326cb27c93d181ef1a24eeaf7490cc07b9127714ab0e4", bytes: 2_006_806_176)),
         LocalModel(id: "qwen3.5-4b", title: "Qwen3.5 4B",
                    detail: "By Alibaba. Small and quick, for Macs with less than 32 GB of memory, but it made more mistakes than the larger new models in Oatcake’s tests. As it starts, it leaves voices for you to name rather than suggesting names. 3.0 GB to download.",
                    file: "Qwen3.5-4B-Q4_K_M.gguf",
@@ -148,9 +213,10 @@ public enum LocalModels {
         all.first { !$0.legacy && fits($0, memory: memory) } ?? all.filter { !$0.legacy }.min { $0.baseMemory < $1.baseMemory }!
     }
 
-    /// Whether the model fits this Mac with room for an hour-long call.
+    /// Whether the model fits this Mac with room for an hour-long call, and the Mac has the least
+    /// memory the model asks for, if it asks (minimumMemory).
     public static func fits(_ model: LocalModel, memory: Double = physicalMemory) -> Bool {
-        model.memory(context: 16_384) <= allowed(memory)
+        model.memory(context: 16_384) <= allowed(memory) && memory >= (model.minimumMemory ?? 0)
     }
 
     /// The most tokens the model can be given at once on this Mac. The rest of the Mac keeps some
@@ -179,8 +245,10 @@ public enum LocalModels {
     public static func file(_ model: LocalModel, in directory: URL = directory) -> URL { directory.appendingPathComponent(model.file) }
 
     public static func isDownloaded(_ model: LocalModel, in directory: URL = directory) -> Bool {
-        ((try? FileManager.default.attributesOfItem(atPath: file(model, in: directory).path))?[.size] as? Int64) == model.bytes
+        model.files.allSatisfy { size(of: directory.appendingPathComponent($0.name)) == $0.bytes }
     }
+
+    static func size(of file: URL) -> Int64? { (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int64 }
 
     /// Whether the model can be started without downloading it: Oatcake's own copy is here, or Ollama
     /// has the identical file. Asked before starting a download or waiting for one, so neither
@@ -191,48 +259,55 @@ public enum LocalModels {
         return await ollama.verifiedFile(model) != nil
     }
 
-    /// Whether a download of the model was left part-way: its file so far is still on the disk.
+    /// Whether a download of the model was left part-way: one of its files so far is still on the disk.
     public static func hasPartialDownload(_ model: LocalModel, in directory: URL = directory) -> Bool {
-        FileManager.default.exists(partialFile(model, in: directory))
+        model.files.contains { FileManager.default.exists(partialFile($0, in: directory)) }
     }
 
     public static func removePartialDownload(_ model: LocalModel, in directory: URL = directory) {
-        try? FileManager.default.removeItem(at: partialFile(model, in: directory))
+        for each in model.files { try? FileManager.default.removeItem(at: partialFile(each, in: directory)) }
     }
 
-    private static func partialFile(_ model: LocalModel, in directory: URL) -> URL {
-        file(model, in: directory).appendingPathExtension("part")
+    private static func partialFile(_ file: ModelFile, in directory: URL) -> URL {
+        directory.appendingPathComponent(file.name).appendingPathExtension("part")
     }
 
-    /// Removes a model's file (and a download of it that was left part-way).
+    /// Removes a model's files (and a download of them that was left part-way).
     public static func remove(_ model: LocalModel, in directory: URL = directory) {
-        try? FileManager.default.removeItem(at: file(model, in: directory))
+        for each in model.files { remove(directory.appendingPathComponent(each.name)) }
         removePartialDownload(model, in: directory)
-        try? FileManager.default.removeItem(at: checkedNote(model, in: directory))
+    }
+
+    private static func remove(_ file: URL) {
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: checkedNote(file))
     }
 
     /**
-     * Checks the model's file against its SHA-256 before it's started, when its size or modification
-     * date has changed since the last check that it passed (reading 5 GB every time would hold up
-     * every summary). A file that doesn't match is thrown away, to be downloaded again.
+     * Checks each of the model's files against its SHA-256 before it's started, when its size or
+     * modification date has changed since the last check that it passed (reading 5 GB every time
+     * would hold up every summary). A file that doesn't match is thrown away, to be downloaded again;
+     * the others stay.
      */
     static func verify(_ model: LocalModel, in directory: URL = directory) throws {
-        let file = file(model, in: directory)
-        guard let stamp = stamp(of: file) else { throw OatcakeError(modelNotDownloadedMessage) }
-        if (try? String(contentsOf: checkedNote(model, in: directory), encoding: .utf8)) == stamp { return }
-        guard try ModelDownload.sha256(of: file) == model.sha256 else {
-            remove(model, in: directory)
-            throw OatcakeError("The language model’s file had changed since it was downloaded, so it was thrown away. It’s downloaded again the next time it’s needed.")
+        for each in model.files {
+            let file = directory.appendingPathComponent(each.name)
+            guard let stamp = stamp(of: file) else { throw OatcakeError(modelNotDownloadedMessage) }
+            if (try? String(contentsOf: checkedNote(file), encoding: .utf8)) == stamp { continue }
+            guard try ModelDownload.sha256(of: file) == each.sha256 else {
+                remove(file)
+                throw OatcakeError("The language model’s file had changed since it was downloaded, so it was thrown away. It’s downloaded again the next time it’s needed.")
+            }
+            noteChecked(file)
         }
-        noteChecked(model, in: directory)
     }
 
-    /// Notes the size and modification date of a model's file that has just passed its check.
-    static func noteChecked(_ model: LocalModel, in directory: URL = directory) {
-        if let stamp = stamp(of: file(model, in: directory)) { try? stamp.write(to: checkedNote(model, in: directory), atomically: true, encoding: .utf8) }
+    /// Notes the size and modification date of one of a model's files that has just passed its check.
+    static func noteChecked(_ file: URL) {
+        if let stamp = stamp(of: file) { try? stamp.write(to: checkedNote(file), atomically: true, encoding: .utf8) }
     }
 
-    private static func checkedNote(_ model: LocalModel, in directory: URL) -> URL { file(model, in: directory).appendingPathExtension("checked") }
+    private static func checkedNote(_ file: URL) -> URL { file.appendingPathExtension("checked") }
 
     private static func stamp(of file: URL) -> String? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
@@ -243,14 +318,18 @@ public enum LocalModels {
 
 public let modelNotDownloadedMessage = "The language model isn’t downloaded yet. Settings › Models shows how far it has got, and can start it again."
 
-/// Downloads a model's file, carrying on from where an earlier attempt stopped, and checks it's the
+/// Downloads a model's files, carrying on from where an earlier attempt stopped, and checks each is the
 /// file that was expected before putting it in place.
 // Sendable by arrangement: its state is set up before the download is resumed and after that is only
 // touched from the session's own delegate queue, which runs one callback at a time. The continuation
 // is the exception, set from the task that waits: it's behind a lock, and whoever takes it resumes it.
 public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let model: LocalModel
+    private let source: ModelFile
+    private let title: String
     private let part: URL
+    /// The bytes of the model's other files already here, and of all of them: progress is the whole model's.
+    private let before: Int64
+    private let total: Int64
     private let progress: @Sendable (Double) -> Void
     private var handle: FileHandle?
     private var received: Int64 = 0
@@ -265,15 +344,18 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         }
     }
 
-    private init(_ model: LocalModel, part: URL, progress: @escaping @Sendable (Double) -> Void) {
-        self.model = model
+    private init(_ source: ModelFile, of model: LocalModel, part: URL, before: Int64, total: Int64, progress: @escaping @Sendable (Double) -> Void) {
+        self.source = source
+        self.title = model.title
         self.part = part
+        self.before = before
+        self.total = total
         self.progress = progress
     }
 
-    /// Downloads the model's file to where Oatcake keeps it (`file` is somewhere else only in tests).
-    /// While it's on its way it's "<name>.part" beside that; it's only given its name once it's whole
-    /// and its SHA-256 is the one expected.
+    /// Downloads the model's files to where Oatcake keeps them (`file`, where the first goes, is
+    /// somewhere else only in tests; the rest go beside it). While each is on its way it's
+    /// "<name>.part"; it's only given its name once it's whole and its SHA-256 is the one expected.
     /// `available` is the room on the disk, in bytes, when a test wants to say.
     public static func fetch(_ model: LocalModel, to file: URL? = nil, available: Int64? = nil, progress: @escaping @Sendable (Double) -> Void) async throws {
         try await fetch(model, to: file, available: available, ollama: .shared, progress: progress)
@@ -281,53 +363,62 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
 
     static func fetch(_ model: LocalModel, to file: URL?, available: Int64?, ollama: OllamaModels,
                       progress: @escaping @Sendable (Double) -> Void) async throws {
-        let file = file ?? LocalModels.file(model)
-        if ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int64) == model.bytes { return }
+        let first = file ?? LocalModels.file(model)
+        let directory = first.deletingLastPathComponent()
+        let places = model.files.map { (source: $0, file: $0.name == model.file ? first : directory.appendingPathComponent($0.name)) }
+        let missing = places.filter { LocalModels.size(of: $0.file) != $0.source.bytes }
+        if missing.isEmpty { return }
         try Task.checkCancellation()
         let sharedFile = await ollama.verifiedFile(model)
         try Task.checkCancellation()
         if sharedFile != nil { return }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let part = file.appendingPathExtension("part")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // Said before it starts, rather than found out when the disk fills: what's still to come, and a gigabyte to spare.
-        let have = ((try? FileManager.default.attributesOfItem(atPath: part.path))?[.size] as? Int64) ?? 0
-        let free = available ?? (try? file.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
-        if have < model.bytes, let free, free < model.bytes - have + 1_000_000_000 {
+        let toCome = missing.reduce(Int64(0)) { sum, each in
+            sum + each.source.bytes - min(each.source.bytes, LocalModels.size(of: each.file.appendingPathExtension("part")) ?? 0)
+        }
+        let free = available ?? (try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        if toCome > 0, let free, free < toCome + 1_000_000_000 {
             let gb = { (bytes: Int64) in String(format: "%.1f GB", Double(bytes) / 1e9) }
-            throw OatcakeError("There isn’t room on this Mac to download \(model.title): it needs \(gb(model.bytes - have + 1_000_000_000)) free, and there’s \(gb(max(0, free))). Free some space, then try again.")
+            throw OatcakeError("There isn’t room on this Mac to download \(model.title): it needs \(gb(toCome + 1_000_000_000)) free, and there’s \(gb(max(0, free))). Free some space, then try again.")
         }
-        let download = ModelDownload(model, part: part, progress: progress)
-        do {
-            try await download.run()
-            guard try sha256(of: part) == model.sha256 else {
-                try? FileManager.default.removeItem(at: part)
-                throw OatcakeError("The download of \(model.title) didn’t match its checksum, so it was thrown away. Try again.")
+        let total = model.files.reduce(Int64(0)) { $0 + $1.bytes }
+        var here = total - missing.reduce(Int64(0)) { $0 + $1.source.bytes }
+        for (source, file) in missing {
+            let download = ModelDownload(source, of: model, part: file.appendingPathExtension("part"), before: here, total: total, progress: progress)
+            do {
+                try await download.run()
+                guard try sha256(of: download.part) == source.sha256 else {
+                    try? FileManager.default.removeItem(at: download.part)
+                    throw OatcakeError("The download of \(model.title) didn’t match its checksum, so it was thrown away. Try again.")
+                }
+            } catch {
+                if isCancellation(error) { throw error }
+                // Ollama may have got the same file meanwhile, and it does instead. Only a transfer that
+                // failed falls back on it: one that finished is kept, because Ollama's copy can be removed
+                // in Ollama at any time, and gigabytes thrown away would have to come down again.
+                let newlyShared = await ollama.verifiedFile(model)
+                try Task.checkCancellation()
+                guard newlyShared != nil else { throw error }
+                // A partial we can't remove shouldn't stop us using a verified model.
+                try? FileManager.default.removeItem(at: download.part)
+                return
             }
-        } catch {
-            if isCancellation(error) { throw error }
-            // Ollama may have got the same file meanwhile, and it does instead. Only a transfer that
-            // failed falls back on it: one that finished is kept, because Ollama's copy can be removed
-            // in Ollama at any time, and gigabytes thrown away would have to come down again.
-            let newlyShared = await ollama.verifiedFile(model)
-            try Task.checkCancellation()
-            guard newlyShared != nil else { throw error }
-            // A partial we can't remove shouldn't stop us using a verified model.
-            try? FileManager.default.removeItem(at: part)
-            return
+            try? FileManager.default.removeItem(at: file)
+            try FileManager.default.moveItem(at: download.part, to: file)
+            LocalModels.noteChecked(file)
+            here += source.bytes
         }
-        try? FileManager.default.removeItem(at: file)
-        try FileManager.default.moveItem(at: download.part, to: file)
-        LocalModels.noteChecked(model, in: file.deletingLastPathComponent())
         progress(1)
     }
 
     private func run() async throws {
-        guard let url = URL(string: model.url) else { throw OatcakeError("The model’s address isn’t valid.") }
-        let have = ((try? FileManager.default.attributesOfItem(atPath: part.path))?[.size] as? Int64) ?? 0
-        if have == model.bytes { return }
-        if have > model.bytes { try? FileManager.default.removeItem(at: part) }
+        guard let url = URL(string: source.url) else { throw OatcakeError("The model’s address isn’t valid.") }
+        let have = LocalModels.size(of: part) ?? 0
+        if have == source.bytes { return }
+        if have > source.bytes { try? FileManager.default.removeItem(at: part) }
         var request = URLRequest(url: url)
-        if have > 0, have < model.bytes { request.setValue("bytes=\(have)-", forHTTPHeaderField: "Range") }
+        if have > 0, have < source.bytes { request.setValue("bytes=\(have)-", forHTTPHeaderField: "Range") }
         let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.dataTask(with: request)
@@ -361,7 +452,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
                 handle = try FileHandle(forWritingTo: part)
                 received = 0
             } else {
-                throw OatcakeError("The download of \(model.title) failed (HTTP \(status)).")
+                throw OatcakeError("The download of \(title) failed (HTTP \(status)).")
             }
             completionHandler(.allow)
         } catch {
@@ -375,7 +466,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
             try handle?.write(contentsOf: data)
             received += Int64(data.count)
             // Told a thousand times at most, not once for every packet.
-            let fraction = min(0.999, Double(received) / Double(model.bytes))
+            let fraction = min(0.999, Double(before + received) / Double(total))
             if fraction - reported >= 0.001 {
                 reported = fraction
                 progress(fraction)
@@ -394,9 +485,9 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
             continuation?.resume(throwing: failure)
         } else if let error {
             let stopped = (error as? URLError)?.code == .cancelled
-            continuation?.resume(throwing: stopped ? CancellationError() as Error : OatcakeError("The download of \(model.title) stopped: \(error.localizedDescription) It carries on from where it got to when you try again."))
-        } else if received != model.bytes {
-            continuation?.resume(throwing: OatcakeError("The download of \(model.title) stopped early. It carries on from where it got to when you try again."))
+            continuation?.resume(throwing: stopped ? CancellationError() as Error : OatcakeError("The download of \(title) stopped: \(error.localizedDescription) It carries on from where it got to when you try again."))
+        } else if received != source.bytes {
+            continuation?.resume(throwing: OatcakeError("The download of \(title) stopped early. It carries on from where it got to when you try again."))
         } else {
             continuation?.resume()
         }
@@ -567,6 +658,10 @@ public actor ModelServer {
                          "--cache-ram", "0"]
         if model.stretch(context) > 1 {
             arguments += ["--rope-scaling", "yarn", "--rope-scale", String(model.stretch(context)), "--yarn-orig-ctx", String(model.nativeContext)]
+        }
+        // Its multi-token prediction layer, kept beside its first file, drafts tokens for it to check.
+        if let mtp = model.mtp {
+            arguments += ["--spec-type", "draft-mtp", "--spec-draft-model", file.deletingLastPathComponent().appendingPathComponent(mtp.name).path]
         }
         return arguments
     }

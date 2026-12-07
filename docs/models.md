@@ -61,6 +61,7 @@ words, how it did in the tests below.
 | Model | By | For | Download | Licence |
 | --- | --- | --- | --- | --- |
 | Qwen3.6 35B-A3B (Q4_K_M) | Alibaba | Macs with 32 GB of memory or more; the default there | 20.5 GB | Apache-2.0 |
+| Qwen4 35B-A3B (Q4_K_M) | Alibaba | High-end Macs with 36 GB of memory or more, to choose instead | 34.9 GB | Apache-2.0 |
 | Qwen3.5 4B (Q4_K_M) | Alibaba | Macs with less; the default there | 3.0 GB | Apache-2.0 |
 | Gemma 4 26B-A4B (QAT Q4_0) | Google | Macs with 24 GB of memory or more, to choose instead | 14.4 GB | Apache-2.0 |
 | Gemma 4 12B (QAT Q4_0) | Google | Macs with 16 GB of memory or more, to choose instead | 7.0 GB | Apache-2.0 |
@@ -84,17 +85,33 @@ words, how it did in the tests below.
   summaries were the shortest (415–600 words, to 670–750 for the 35B-A3B), and its to-do lists
   left out a commitment that every other model found. The 12B took about 180 seconds. With
   reasoning on, both took two to three times as long.
+- **Qwen4.** Measured in December 2026 with the benchmark in [`Benchmark/`](../Benchmark/README.md),
+  on llama.cpp b13045, beside Gemma 4 26B-A4B and Qwen3.6 35B-A3B, each with reasoning off and on
+  (#271). With reasoning on, Qwen4 35B-A3B made the fewest serious mistakes, 1 over three
+  summaries (Gemma 4 26B-A4B 2, Qwen3.6 35B-A3B 8 with it on, 3 with it off), and the graders found
+  no important decision missing. With reasoning off it made 5, all dates ("Monday the thirtieth"
+  written as 30 December). It named every voice right and answered every Ask question right,
+  reasoning on or off. It's slow: with reasoning on, a summary took about 5 minutes on an M5 Max,
+  an estimated 14 on an M3 Pro. So it comes after Qwen3.6, which a Mac starts with, to choose on
+  a high-end Mac. Asked to cover every topic, as the others are, it wrote 24–26 headings and
+  2,000–2,700 words for the 35-minute call, small talk included. So it has summary instructions of
+  its own, the same but for two lines: the main topics, at most about eight, with one short
+  sentence a bullet. With them it wrote 8 headings and 939–1,134 words, with no serious mistakes
+  over three summaries, against 1 before. They shortened the other models' summaries too, so the
+  others keep theirs.
 
 - **Where it comes from.** Hugging Face, at a fixed revision (`LocalModels` in
   `Sources/OatcakeCore/LocalModel.swift`): Qwen's own GGUF files for Qwen3, Google's own for
   Gemma 4 (trained for Q4_0), and llama.cpp's own
-  conversions (ggml-org) for Qwen3.5 and Qwen3.6, which Qwen publishes only as weights. Each
-  ggml-org file was checked by converting Qwen's weights again with llama.cpp's published steps:
-  most tensors came out identical and the rest differed only in rounding, no further from Qwen's
-  weights than ours. The file is checked against its
+  conversions (ggml-org) for Qwen3.5, Qwen3.6 and Qwen4, which Qwen publishes only as weights. Each
+  ggml-org file for Qwen3.5 and Qwen3.6 was checked by converting Qwen's weights again with
+  llama.cpp's published steps: most tensors came out identical and the rest differed only in
+  rounding, no further from Qwen's weights than ours. Qwen4's hasn't been checked that way yet.
+  Qwen4 comes in three files, and with its prediction layer (below) as a fourth; each is fetched
+  and checked on its own, and it counts as downloaded once all four are. A file is checked against its
   SHA-256 when it has downloaded, and again before the model is started whenever its size or
   modification date has changed since it last passed; one that doesn't match is thrown away and
-  downloaded again the next time it's needed. A download that's interrupted carries on from where
+  downloaded again the next time it's needed (for Qwen4, only that file). A download that's interrupted carries on from where
   it stopped. Settings › Models shows download progress and lets you download or remove Oatcake's copy.
 - **Reusing an Ollama model.** If Oatcake doesn't have its own copy, it checks Ollama's model folder
   (`~/.ollama/models`, or `OLLAMA_MODELS` if set for Oatcake). It uses the file in place only if its
@@ -106,7 +123,7 @@ words, how it did in the tests below.
   removes Ollama's files. A download of Oatcake's own that had already started still finishes and is
   kept, since Ollama's copy can be removed at any time. If you remove the model in Ollama while
   Oatcake is starting it, the start may fail; try again after restoring it or letting Oatcake
-  download its own copy.
+  download its own copy. Ollama keeps a model as one file, so Qwen4 is always Oatcake's own copy.
 - **What runs it.** llama.cpp's server, inside Oatcake.app (MIT; the build is named in
   `Scripts/bundle.sh`, which checks it against its SHA-256; before each start Oatcake checks that
   its signature over the app still covers the server and its libraries: see
@@ -117,10 +134,26 @@ words, how it did in the tests below.
   up to 8 GB, which isn't in the room a model is given (on two hour-long calls in a row it took 2.7
   GB more with Qwen3.5 4B, 4.7 with Gemma 4 12B and 7.2 with Qwen3 8B). The prompt it's holding is
   still reused, so the to-dos after a summary don't read the transcript again.
+- **Multi-token prediction.** Qwen4 comes with a small extra layer, ggml-org's
+  `mtp-Qwen4-35B-A3B-Q8_0.gguf` (2.0 GB, from the same revision), that drafts the next few tokens
+  for the model to check in one step. Oatcake starts llama.cpp with it (`--spec-type draft-mtp`).
+  On an M5 Max, Qwen4 wrote 1.24–1.28 times as fast with it, keeping about half the drafted
+  tokens, for about 2 GB more memory. A drafted token is kept only when the model, sampling as
+  it would without the layer, picks the same one. An M3 Pro has far less GPU compute, which the
+  drafting spends, so the gain there may be smaller; it wasn't measured. llama.cpp reads Qwen4's
+  largest table, 11.5 GB, from the disk as it needs it rather than keeping it in memory
+  (`--lazy-mode`, on by default for it). It hasn't been tried on a Mac with 32 GB, where that table
+  may be read from the disk again and again, so Qwen4 needs a Mac with 36 GB or more, though the
+  memory it takes would fit one with 32.
 - **How it's asked.** As each model's makers advise: its own sampling settings, never greedy
   decoding and room for a long reply. Whether it reasons before it replies is set for each task
   (Settings › Summaries and To-dos), and choosing a model in Settings › Models sets the switches
-  to what suits it, saying which changed. Qwen3.5, Qwen3.6 and Gemma 4 start with all of them off: Qwen's
+  to what suits it, saying which changed. Qwen4 starts with it on for summaries, to-dos, and drafts for
+  sharing as summaries do. Without it, its summaries got dates wrong, and two of three to-do lists
+  wrote a Monday as 30 December and two of three left out a task; with it, none did. The to-dos
+  and the call's chapters, which go with them, then take about a minute and a half more a call on
+  an M5 Max (#271). It named voices and answered Ask's questions right without it.
+  Qwen3.5, Qwen3.6 and Gemma 4 start with all of them off: Qwen's
   reason for 6,000–10,000 tokens before a summary, minutes on a slower Mac, and their summaries
   were no better for it; Gemma 4 took two to three times as long. With it off, Qwen3.5 4B leaves voices for you to name rather than suggest names;
   with it on it suggests them, but takes several minutes. Qwen3 starts with it on for summaries,
@@ -140,10 +173,12 @@ words, how it did in the tests below.
   summary's instructions are yours to change (Settings › Summaries), and so is what counts as a
   to-do (Settings › To-dos).
 - **How much it reads at once.** As little as the job needs, up to what this Mac's memory allows
-  (the 35B-A3B takes about 21 GB plus 0.02 GB for every thousand tokens, the 3.5 4B about 3 GB plus
+  (the 35B-A3B takes about 21 GB plus 0.02 GB for every thousand tokens, Qwen4 about 23 GB plus
+  0.02 with its prediction layer, the 3.5 4B about 3 GB plus
   0.03, Gemma 4 26B-A4B about 15.5 GB plus 0.03, Gemma 4 12B about 8.5 GB plus 0.02, the Qwen3 8B
   about 5 GB plus 0.14; an hour's call is around 12,000). Qwen3.5, Qwen3.6 and Gemma 4 read
-  262,144 tokens natively, more than Oatcake ever sends. Qwen3 reads 32,768; a longer call
+  262,144 tokens natively and Qwen4 1,048,576, more than Oatcake ever sends. Qwen4 has room for
+  32,768 tokens of reasoning and reply, twice the others': a summary's reached 15,500 in the tests. Qwen3 reads 32,768; a longer call
   stretches that with YaRN, by no more than it needs. A server of your own is sent as much at once as you've told Oatcake it holds
   (Settings › Models › Context), or 32,768 tokens. A call too long for this Mac (or for that
   server) is summarised in parts, which are then joined.

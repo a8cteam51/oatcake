@@ -233,7 +233,8 @@ public struct Config: Codable, Equatable, Sendable {
     /// With a calendar connected, show the time until the next call in the menu bar.
     public var menuBarNextCall: Bool
     /// What the model is told when it writes a summary, when you've changed it. "" = Oatcake's own
-    /// (defaultSummaryInstructions), so an improvement to those reaches everyone who hasn't.
+    /// for the model that's chosen (defaultSummaryTask), so an improvement to those reaches everyone
+    /// who hasn't.
     public var summaryInstructions: String
     /// What the model is told counts as a to-do, when you've changed it. "" = Oatcake's own (defaultTodoInstructions).
     public var todoInstructions: String
@@ -431,8 +432,13 @@ public struct Config: Codable, Equatable, Sendable {
         return terms.isEmpty ? "" : "Spell these names and terms exactly as written here whenever they come up (the transcript may have misheard them): \(terms.joined(separator: ", "))."
     }
 
-    /// What the model is told when it writes a summary: yours, or Oatcake's own.
-    public var summaryTask: String { summaryInstructions.trimmed.isEmpty ? defaultSummaryInstructions : summaryInstructions.trimmed }
+    /// What the model is told when it writes a summary: yours, or Oatcake's own for the model that's chosen.
+    public var summaryTask: String { summaryInstructions.trimmed.isEmpty ? defaultSummaryTask : summaryInstructions.trimmed }
+
+    /// Oatcake's own summary instructions for the model that's chosen: its own, for one that has them
+    /// (Qwen4), or else everyone's (defaultSummaryInstructions), as for a server of your own. Settings ›
+    /// Summaries shows these until you change them, so what it shows is what's sent.
+    public var defaultSummaryTask: String { LocalModels.find(llm.model)?.summaryInstructions ?? defaultSummaryInstructions }
 
     /// The template of that name, if there still is one (and it has instructions). Meetings keep
     /// their template by name, so a template given a deleted one's name again takes its meetings back.
