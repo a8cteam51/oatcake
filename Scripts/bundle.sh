@@ -68,11 +68,11 @@ done
 # llama.cpp's server and the libraries it loads: one fixed build from llama.cpp's own releases,
 # checked against its SHA-256 before anything is taken from it. To move to a newer build, change the
 # tag and the checksum together (shasum -a 256 on the archive), and measure before shipping.
-LLAMA_TAG=b12110
-LLAMA_SHA256=4f5b8de12e0b9516658ca6a5764c6ffb3d7c659c3dd538556b1413c7b4050662
+LLAMA_TAG=b13045
+LLAMA_SHA256=1e62f04509ecbf31611e45945a532d5dfc3dca421578a2f1af53edac33fc1a92
 LLAMA_URL="https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/llama-$LLAMA_TAG-bin-macos-arm64.tar.gz"
-LLAMA_FILES=(llama-server libllama-server-impl.dylib libllama-common.0.dylib libmtmd.0.dylib libllama.0.dylib libggml.0.dylib
-             libggml-cpu.0.dylib libggml-blas.0.dylib libggml-metal.0.dylib libggml-rpc.0.dylib libggml-base.0.dylib)
+LLAMA_FILES=(llama-server libllama-server-impl.dylib libllama-common.1.dylib libmtmd.1.dylib libllama.1.dylib libggml.1.dylib
+             libggml-cpu.1.dylib libggml-blas.1.dylib libggml-metal.1.dylib libggml-rpc.1.dylib libggml-base.1.dylib)
 CACHE="$ROOT/.build/llama"
 ARCHIVE="$CACHE/llama-$LLAMA_TAG-bin-macos-arm64.tar.gz"
 checksum() { shasum -a 256 "$1" | cut -d' ' -f1; }
