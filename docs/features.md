@@ -38,8 +38,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - **Pause** and **Resume** during a call, on its screen, in the Recording menu and in the menu
   bar: nothing is recorded or transcribed in between, the pause takes no time in the transcript,
   and a paused recording isn't stopped for being quiet. [Record](how-it-works.md#1-record)
-- An offer to record when a calling app starts using the microphone, and an automatic stop when
-  the call ends, with **Keep recording** and **Stop now**. [Calls are noticed](how-it-works.md#calls-are-noticed)
+- An offer to record when a calling app starts using the microphone, or a 10-second countdown to
+  recording with **Don't record** (off to start with, and never during a calendar event you've
+  ignored), and an automatic stop when the call ends, with **Keep recording** and **Stop now**.
+  [Calls are noticed](how-it-works.md#calls-are-noticed)
 - An option to keep call notices working after you close the window. Reopen or quit Oatcake from
   its menu bar icon. [The menu bar](how-it-works.md#the-menu-bar)
 - The running time, **Pause Recording** and **Stop Recording…** in the menu bar, including over

@@ -276,8 +276,8 @@ For a calendar event, Oatcake suggests the template from the latest saved meetin
 isn't a matching template. You can change the choice for this
 recording. Oatcake keeps it with the saved meeting and uses it for the first summary, whether
 that's written automatically or later. Selecting a template doesn't turn on automatic summaries.
-A recording started from a reminder's button or a call notice doesn't pass through **Record a
-call**, so it takes the template Oatcake would have suggested there;
+A recording started from a reminder's button or a call notice, or when a call's countdown runs
+out, doesn't pass through **Record a call**, so it takes the template Oatcake would have suggested there;
 [Regenerate Summary](#regenerate-and-summary-templates) can write the summary again with another.
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
@@ -423,9 +423,32 @@ or misheard, the quietest people's most. Telling the voices apart holds up (see
 ### Calls are noticed
 
 When a calling app or a browser has been using your microphone for a few seconds and nothing is
-being recorded, a notification offers **Start recording** (under the calendar event happening
-now, or starting in the next ten minutes, if there is one: of two that overlap, the one that
-started last, so a call inside a day-long block is the call). The calling apps are Zoom, Microsoft
+being recorded, Oatcake does what **When a call starts** in Settings › General says. To start
+with, a notification offers **Start recording** (under the calendar event happening now, or
+starting in the next ten minutes, if there is one: of two that overlap, the one that started
+last, so a call inside a day-long block is the call). With **Record unless I say no**, the
+notification says **Oatcake will start recording in 10 seconds**, with **Don't record**. Press
+it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, at Oatcake's next
+look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
+would record it, without Oatcake coming in front of it. The calling app letting go of the
+microphone first, or a recording started another way (Record a call, a reminder), calls the
+countdown off, and so does changing the setting; clicking the notification opens Record a call,
+as the offer does. When recording starts, a second notification, **Oatcake is recording**, takes
+the countdown's place, with **Stop**. That stops the recording without asking first, and what was
+recorded is transcribed as after any Stop (before any audio has arrived it's **Cancel**, as on
+the call's screen: there's nothing to keep). Clicking it shows the call's screen. Nobody clicked
+to start this recording, so tell the people on the call: the screen asks you to, as it does for
+every recording (below). The countdown is only shown, and the call only recorded, when Oatcake's
+notifications are allowed and shown as banners or alerts: otherwise nobody could say no, and the
+call is offered instead, which also needs notifications. A call during a calendar event you've
+ignored, or left out as not a call ([Calendars](settings.md#calendars)), is never counted down
+to: it's offered instead, and so is one during an event that has been recorded already, which may
+be the call you've just stopped, joined again. Each call is offered or counted down to once:
+stopping a recording part-way through a call, or pressing **Don't record**, doesn't bring the
+offer or the countdown back, and nor does the calling app letting go of the microphone for less
+than 15 seconds (a change of microphone, say). After a countdown called off by the app letting
+go, the call is counted down to again if the app takes the microphone back (a call's page that
+takes it again as you join, say). **Do nothing** leaves starting a recording to you. The calling apps are Zoom, Microsoft
 Teams, Slack, FaceTime, Discord, WhatsApp, Webex, Skype, Signal, Telegram and Tuple; the browsers
 are Chrome, Chromium, Safari, Firefox, Arc, Dia, Edge, Brave, Vivaldi and Opera. When a recording has had a calling app on the microphone, and that app has let go and the
 call audio has been quiet for 15 seconds, a notification says the call seems to have ended; 30
@@ -435,8 +458,8 @@ without asking) or the call comes back. Music still playing, or a call
 you're only muted on, keeps it going. A paused recording is never stopped this way, and a warning
 that was showing is withdrawn when you pause; the 15 seconds start again when you resume. Oatcake
 tells which apps have a microphone open from Core
-Audio (`Sources/OatcakeCore/CallDetector.swift`); it doesn't listen until you record. Both are
-switches in Settings › General.
+Audio (`Sources/OatcakeCore/CallDetector.swift`); it doesn't listen until a recording starts.
+**When a call starts** and **Stop recording when the call ends** are in Settings › General.
 
 ### The menu bar
 

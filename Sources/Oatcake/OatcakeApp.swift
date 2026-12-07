@@ -347,6 +347,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        // "Oatcake will start recording": its button says no to that; clicking it opens New recording, as the offer does.
+        if category == Reminders.countdownCategory {
+            if action == Reminders.dontRecordAction {
+                model.recording.callOffCountdown()
+            } else if action == UNNotificationDefaultActionIdentifier {
+                model.newRecording(model.recording.noticedCallEvent)
+            }
+            return
+        }
+        // "Oatcake is recording", for a call recorded when its countdown ran out: its button stops that
+        // recording; clicking it shows the call's notes.
+        if category == Reminders.recordingCategory {
+            if action == Reminders.stopAction, let recording = Reminders.recording(started: id) {
+                model.recording.stopFromNotification(recording)
+            } else if action == UNNotificationDefaultActionIdentifier {
+                model.showWindow()
+                if model.recording.live != nil { model.selection = .live }
+            }
+            return
+        }
         // "The call seems to have ended": its button keeps the recording going; clicking it shows the call's notes.
         if category == Reminders.stopCategory {
             if action == Reminders.keepAction {

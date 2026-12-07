@@ -28,8 +28,14 @@ Settings, with **Open notification settings**.
 - **After a call:** wait for you to check who's who (the default), or save each call once it's
   transcribed, with a summary or with the transcript only (see
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).
-- **Offer to record when a call starts** and **Stop recording when the call ends** (both on to
-  start with): see [Calls are noticed](how-it-works.md#calls-are-noticed).
+- **When a call starts:** **Do nothing**, **Offer to record** (to start with: a notification with
+  **Start recording**), or **Record unless I say no** (a notification says recording starts in 10
+  seconds, with **Don't record**; during a calendar event you've ignored or left out, it only
+  offers, and without notifications nothing is recorded, as nobody could say no). Settings saved
+  while this was the **Offer to record when a call starts** switch keep what it said: on is the
+  offer, off is nothing. See [Calls are noticed](how-it-works.md#calls-are-noticed).
+- **Stop recording when the call ends** (on to start with): see
+  [Calls are noticed](how-it-works.md#calls-are-noticed).
 - **Recording notice:** the sentence that **Copy recording notice**, at the top of a call's screen
   (asked for there as the recording starts) and in the Recording menu, puts on the clipboard for the
   call's chat. Empty means Oatcake's own: "I'm recording this call so I can take notes. Tell me if

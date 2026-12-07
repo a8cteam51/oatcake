@@ -156,10 +156,24 @@ import Testing
         #expect(!saved.runInBackground)
     }
 
+    /// When a call starts was a switch for the offer: settings saved then mean what they meant, and
+    /// nobody's calls are recorded without asking unless they've chosen it.
+    @Test func callStartFromTheOfferSwitch() throws {
+        let callStart = { (json: String) in try JSONDecoder().decode(Config.self, from: Data(json.utf8)).callStart }
+        #expect(Config.defaults().callStart == .offer)
+        #expect(try callStart("{}") == .offer && callStart(#"{"callNotice":true}"#) == .offer && callStart(#"{"callNotice":false}"#) == .off)
+        #expect(try callStart(#"{"callStart":"record","callNotice":false}"#) == .record && callStart(#"{"callStart":"off","callNotice":true}"#) == .off)
+        // A choice this version doesn't know falls back to the switch, then to the offer.
+        #expect(try callStart(#"{"callStart":"somethingNew","callNotice":false}"#) == .off && callStart(#"{"callStart":"somethingNew"}"#) == .offer)
+        for choice in CallStart.allCases {
+            #expect(try callStart(encodeJSON(with(Config.defaults()) { $0.callStart = choice })) == choice)
+        }
+    }
+
     @Test func olderConfig() throws {
         let old = #"{"myName":"John","outputDir":"/tmp/m","asrModel":"parakeet-unified-en","keepAudio":false,"mic":null,"callReminders":false,"updateCheck":true}"#
         let config = try JSONDecoder().decode(Config.self, from: Data(old.utf8))
-        #expect(config.callNotice && config.autoStop && config.liveTranscript && config.liveVoices && config.menuBarNextCall && config.jargon.isEmpty)
+        #expect(config.callStart == .offer && config.autoStop && config.liveTranscript && config.liveVoices && config.menuBarNextCall && config.jargon.isEmpty)
         #expect(try !JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.liveVoices = false }).utf8)).liveVoices)
         #expect(!config.callReminders && config.myName == "John")
         let again = try JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.autoStop = false; $0.jargon = ["Jetpack"] }).utf8))
@@ -208,7 +222,7 @@ import Testing
         changed.callReminders = false
         changed.updateCheck = false
         changed.runInBackground = false
-        changed.callNotice = false
+        changed.callStart = .record
         changed.autoStop = false
         changed.liveTranscript = false
         changed.liveVoices = false

@@ -52,7 +52,7 @@ final class RecordingController {
     /// The summary template an event's recording starts with, as Record a call would suggest it.
     var summaryTemplateForEvent: @MainActor (CalendarEvent) -> String? = { _ in nil }
     /// A recording has started, for this calendar event or for none, however it was started (Record a
-    /// call, a reminder's button, the "On a call?" notice).
+    /// call, a reminder's button, the "On a call?" notice, or a countdown when a call started).
     var began: @MainActor (_ eventId: String?) -> Void = { _ in }
     /// The call is over and its recording is on its way to being processed.
     var ended: @MainActor (Recording) -> Void = { _ in }
@@ -123,11 +123,11 @@ final class RecordingController {
     /// The helper running now, and whether it names voices: one told to stop may still say a line or two.
     private var liveRun: UUID?
     private var liveRunNamesVoices = false
-    /// When a calling app started using the microphone, whether recording has been offered for that
-    /// call, whether the recording in progress has had a calling app on the microphone, and since
-    /// when it has had neither that nor any call audio.
-    private var callSince: Date?
-    private var callOffered = false
+    /// The call a calling app is on, whether it has been answered (offered, or counted down to), and
+    /// the countdown to recording it.
+    private var noticedCall = NoticedCall()
+    /// Whether the recording in progress has had a calling app on the microphone, and since when it
+    /// has had neither that nor any call audio.
     private var callSeen = false
     private var callOverSince: Date?
     /// Whether a calling app has the microphone right now, as of the last look.
@@ -177,6 +177,8 @@ final class RecordingController {
                 startLiveTranscript(live)
             }
         }
+        // A countdown to recording a call was for the choice there was.
+        if saved.callStart != .record { callOffCountdown() }
         updateMenuBar()
     }
 
@@ -350,6 +352,7 @@ final class RecordingController {
         if let liveQuestion { app.withdraw(liveQuestion) }
         liveQuestion = nil
         stopLiveTranscript()
+        if let live { Reminders.withdrawRecordingStarted(live.id) }
         live = nil
         statusTimer?.invalidate()
         statusTimer = nil
@@ -637,21 +640,26 @@ final class RecordingController {
     // MARK: - Calls
 
     /// Every couple of seconds: is a calling app using the microphone? A call that starts while
-    /// nothing is being recorded gets an offer to record it. A recording that has had a calling
+    /// nothing is being recorded gets an offer to record it, or is recorded unless you say no, as
+    /// Settings › General says (NoticedCall, Config.answer). A recording that has had a calling
     /// app on the microphone, once that app has let go and the call audio has been quiet for a
     /// quarter of a minute, says the call seems to have ended and stops half a minute after that,
     /// unless you choose Keep recording or the call comes back. Music still playing, or a call
     /// you're only muted on, keeps it going.
     private func checkCall() async {
-        guard config.callNotice || live != nil, !checkingCall else { return }
+        guard config.callStart != .off || live != nil, !checkingCall else { return }
         // Off the main thread: it asks Core Audio about every process on the Mac.
         checkingCall = true
         let apps = await Task.detached { CallDetector.appsOnCall() }.value
         checkingCall = false
         callOnMic = !apps.isEmpty
         let now = Date()
+        // Stop recording part-way through a call, or say Don't record, and it isn't offered, or
+        // counted down to, again.
+        let step = noticedCall.look(onMic: !apps.isEmpty, recording: live != nil, at: now)
+        // Called off: the calling app let go, or a recording was started some other way.
+        if step == .cancel { Reminders.withdrawCountdown() }
         guard !apps.isEmpty else {
-            callSince = nil
             // Not while paused: a paused recording stays paused, however quiet it is. The quarter of a
             // minute starts again at Resume, as callOverSince is cleared here.
             guard live != nil, callSeen, config.autoStop, !keepsRecording, recorderFailure == nil,
@@ -671,19 +679,42 @@ final class RecordingController {
         }
         callOverSince = nil
         withdrawStopWarning()
-        if callSince == nil {
-            callSince = now
-            callOffered = false
-        }
         if live != nil {
             // A call made while the recording was paused isn't one the recording has had.
             if !pausedOrPausing { callSeen = true }
-            // Stop recording part-way through a call and there's no offer to record it again.
-            callOffered = true
-        } else if config.callNotice, !callOffered, now.timeIntervalSince(callSince!) >= 4 {
-            callOffered = true
-            Reminders.offerRecording(app: apps[0], event: noticedCallEvent)
+        } else if step == .start {
+            Reminders.withdrawCountdown()
+            recordNoticedCall(app: apps[0])
+        } else if step == .answer {
+            switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs) {
+            case .record: await countDown(app: apps[0])
+            case .offer: Reminders.offerRecording(app: apps[0], event: noticedCallEvent)
+            case .off: break
+            }
         }
+    }
+
+    /**
+     * Settings › General › When a call starts › Record unless I say no: a notification says the call
+     * will be recorded in a few seconds, with Don't record, and the looks every couple of seconds
+     * record it once that time is up (NoticedCall). Only if the notification would be seen: without
+     * it nobody could say no, so the call is offered instead, which shows nothing either unless
+     * notifications are allowed (the offer asks for them the first time, as it always has).
+     */
+    private func countDown(app: String) async {
+        guard await Reminders.canBeSeen() else { return Reminders.offerRecording(app: app, event: noticedCallEvent) }
+        // A recording may have been started while that was being found out.
+        guard live == nil else { return }
+        noticedCall.countDown(at: Date())
+        Reminders.countdown(app: app, event: noticedCallEvent?.title)
+    }
+
+    /// Don't record, from the countdown's notification, or When a call starts changed while it was
+    /// up: nothing is recorded or written, and the call isn't offered or counted down to again.
+    func callOffCountdown() {
+        guard noticedCall.countingDown else { return }
+        noticedCall.callOff()
+        Reminders.withdrawCountdown()
     }
 
     /// The call came back, or the warning has done its job: nothing is about to stop.
@@ -715,24 +746,65 @@ final class RecordingController {
     /// The calendar event a call Oatcake noticed by itself belongs to: the one happening now, unless it
     /// has been recorded already. Its call may have finished early and this be another one in its slot.
     /// A recording started from the event itself (New recording, Upcoming) isn't asked this.
-    var noticedCallEvent: CalendarEvent? {
-        let recorded = recordedEvents.union(Recordings.list().compactMap(\.eventId))
-        return calendar.currentEvent(unless: recorded)
-    }
+    var noticedCallEvent: CalendarEvent? { calendar.currentEvent(unless: recordedEventIDs) }
+
+    /// The calendar events recorded since launch, and those of the recordings still waiting to be saved.
+    private var recordedEventIDs: Set<String> { recordedEvents.union(Recordings.list().compactMap(\.eventId)) }
 
     /// From the "On a call?" notification: record it, under the calendar event happening now if there is one.
     func recordCall() {
         showWindow()
         guard active.isEmpty else { return selection = .live }
         do {
-            if let event = noticedCallEvent {
-                let folder = try folderForEvent(event)
-                try startRecording(title: event.title, folder: folder, options: startOptions(event))
-            } else {
-                try startRecording(title: "Untitled meeting", folder: "", options: .init())
-            }
+            try startNoticedCall()
         } catch {
             toast(error.localizedDescription, isError: true)
+        }
+    }
+
+    /// The call Oatcake noticed, recorded under the calendar event happening now, in its folder, if
+    /// there is one; otherwise as an untitled meeting at the top of the Meetings folder.
+    private func startNoticedCall() throws {
+        if let event = noticedCallEvent {
+            let folder = try folderForEvent(event)
+            try startRecording(title: event.title, folder: folder, options: startOptions(event))
+        } else {
+            try startRecording(title: "Untitled meeting", folder: "", options: .init())
+        }
+    }
+
+    /**
+     * The countdown has run out: the call is recorded as the "On a call?" notification's Start
+     * recording would record it, but Oatcake stays behind the call. A notification says it's
+     * recording, with Stop, in place of the countdown's; the call's screen asks you to let everyone
+     * know, as it does however a recording starts.
+     */
+    private func recordNoticedCall(app: String) {
+        do {
+            try startNoticedCall()
+        } catch {
+            toast(error.localizedDescription, isError: true)
+            Reminders.say("Oatcake couldn’t start recording", error.localizedDescription, id: "start-failed")
+            return
+        }
+        guard let live else { return }
+        // The call started this recording: it stops by itself when the call ends, even if the calling
+        // app has let go before the next look.
+        callSeen = true
+        Reminders.recordingStarted(app: app, event: live.eventId != nil ? live.title : nil, recording: live.id)
+    }
+
+    /// Stop, on the notification that said a counted-down call was being recorded: what the call's
+    /// screen offers, without the question its Stop asks (pressing it is the answer, and asking would
+    /// bring Oatcake in front of the call). What was recorded is transcribed as after any Stop. Until
+    /// audio has arrived it's Cancel there, and here: nothing has been recorded to keep. A notification
+    /// left from an earlier recording stops nothing.
+    func stopFromNotification(_ id: String) {
+        guard let live, live.id == id else { return }
+        if recorderFailure != nil || state == .starting {
+            cancelRecording(hasNotes: (liveNotes[live.id] ?? []).contains { !$0.text.trimmed.isEmpty })
+        } else {
+            Task { await stopLive() }
         }
     }
 

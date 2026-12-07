@@ -59,7 +59,7 @@ Environment variables that help when trying things out:
   (a local `.ics` served over HTTP will do). Oatcake keeps the calendar’s local badge ID separately
   from private settings so saved meetings can still recognise it after a restart.
 - `OATCAKE_CALL_APPS` names a file listing the apps to treat as on a call, one per line, so the
-  call notice and the automatic stop can be tried without making a call.
+  call notice, the countdown to recording and the automatic stop can be tried without making a call.
 - `OATCAKE_UPDATE_FEED` points the updater at another `latest.json` (see
   [Releasing](releasing.md)).
 
