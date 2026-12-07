@@ -443,7 +443,7 @@ public actor ModelServer {
     /// Where the note of its process ID and its log go, and where the models' files are: Oatcake's
     /// own folders (and Ollama's), except in tests.
     private let pidFile: URL
-    let log: URL
+    public let log: URL
     private let data: URL
     private let models: URL
     private let ollama: OllamaModels

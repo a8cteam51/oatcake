@@ -36,6 +36,12 @@ let package = Package(
             dependencies: ["RecorderContract"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+        // The language-model benchmark, run by Benchmark/run.sh (Benchmark/README.md). Not part of the app.
+        .executableTarget(
+            name: "OatcakeBench",
+            dependencies: ["OatcakeCore"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
         .testTarget(
             name: "OatcakeCoreTests",
             dependencies: ["OatcakeCore"],

@@ -67,7 +67,8 @@ words, how it did in the tests below.
 | Qwen3 8B (Q4_K_M) | Alibaba | Older model, kept for those who chose it; the earlier default on Macs with 16 GB or more | 5.0 GB | Apache-2.0 |
 | Qwen3 4B (Q4_K_M) | Alibaba | Older model, kept for those who chose it; the earlier default on Macs with 8 GB | 2.5 GB | Apache-2.0 |
 
-- **Why these.** Measured in November 2026 on a made-up 35-minute call with an answer key, three
+- **Why these.** Measured in November 2026 on a made-up 35-minute call with an answer key (the
+  benchmark in [Benchmark/](../Benchmark/README.md), which anyone can run again), three
   runs each, every summary graded blind for factual mistakes. Serious mistakes over three
   summaries: Qwen3.6 35B-A3B 1, Qwen3.5 4B 7, Qwen3 4B 10, Qwen3 8B 17. The aim was a summary
   within two minutes on a 2023 MacBook Pro (M3 Pro), estimated from llama.cpp's own speed table
