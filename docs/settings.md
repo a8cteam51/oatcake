@@ -332,8 +332,9 @@ sending it on. Oatcake itself doesn't send the meeting anywhere; what you run ca
   `summary.md`, reaches its files. A Shortcut chosen that has since been renamed or deleted is
   said, and isn't swapped for another.
 
-The folder holds `summary.md`, `todo.md`, `transcript.md`, `notes.md` and `meeting.json`, and
-`chapters.md` and `audio.m4a` when it has them (see [Save](how-it-works.md#4-save)).
+The folder holds `transcript.md` and `meeting.json`, and `summary.md`, `todo.md`, `notes.md`,
+`chapters.md` and `audio.m4a` when it has them (see [Save](how-it-works.md#4-save)): a call saved
+without a summary has none, and one with no notes or nothing agreed has no `notes.md` or `todo.md`.
 
 - **When:** once for each meeting, when it's ready: as its summary and to-dos are first written
   after the save, so they're there to read, or straight after the save for a call saved with
