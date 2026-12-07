@@ -22,7 +22,8 @@ extension SettingsView {
 
     /**
      * One section for each thing the model writes: its instructions (Oatcake's own until you change
-     * them) beside its reasoning switch, so everything about one output is in one place.
+     * them) beside its reasoning switch, so everything about one output is in one place. The to-dos'
+     * are in Settings › To-dos instead, with their other settings.
      */
     @ViewBuilder var outputSections: some View {
         Section {
@@ -35,17 +36,6 @@ extension SettingsView {
             Text("What the model writes once it has read the transcript. Change the headings, the level of detail or the language. Each point still comes with its time in the call, and your notes are added at the end.").settingsHint()
         }
         TemplatesSections()
-        if model.config.todosEnabled {
-            Section {
-                InstructionsRow(title: "To-do instructions", setting: \.todoInstructions, standard: defaultTodoInstructions,
-                                applies: "Used for to-dos collected from now on.")
-                reasoningToggle(\.todos)
-            } header: {
-                Text("To-dos")
-            } footer: {
-                Text("What counts as a to-do. Each still comes with its owner, due date and time in the call.").settingsHint()
-            }
-        }
         Section {
             InstructionsRow(title: "Draft for sharing instructions", setting: \.sharingInstructions, standard: defaultSharingInstructions,
                             applies: "Used for drafts written from now on.")
@@ -70,7 +60,7 @@ extension SettingsView {
      * switch it takes (Settings › Models). Until then it decides for itself, so the switch is shown
      * but can't be changed.
      */
-    private func reasoningToggle(_ task: WritableKeyPath<LlmConfig.Reasoning, Bool>, title: String = "Reasoning") -> some View {
+    func reasoningToggle(_ task: WritableKeyPath<LlmConfig.Reasoning, Bool>, title: String = "Reasoning") -> some View {
         let undecided = LocalModels.find(model.config.llm.model) == nil && model.config.llm.own.reasoningControl == nil
         let reasoning: WritableKeyPath<LlmConfig, LlmConfig.Reasoning> = \.reasoning
         let saved = bindLlm(reasoning.appending(path: task))
@@ -89,7 +79,7 @@ extension SettingsView {
  * One of the model's sets of instructions, as a row saying whose they are. Edit… opens them below it,
  * saved as they're typed; Restore default… brings Oatcake's own back.
  */
-private struct InstructionsRow: View {
+struct InstructionsRow: View {
     @Environment(AppModel.self) private var model
     let title: String
     let setting: WritableKeyPath<Config, String>

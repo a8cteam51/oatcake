@@ -118,8 +118,8 @@ words, how it did in the tests below.
   still reused, so the to-dos after a summary don't read the transcript again.
 - **How it's asked.** As each model's makers advise: its own sampling settings, never greedy
   decoding and room for a long reply. Whether it reasons before it replies is set for each task
-  (Settings › Summaries), and choosing a model in Settings › Models sets the switches to what
-  suits it, saying which changed. Qwen3.5, Qwen3.6 and Gemma 4 start with all of them off: Qwen's
+  (Settings › Summaries and To-dos), and choosing a model in Settings › Models sets the switches
+  to what suits it, saying which changed. Qwen3.5, Qwen3.6 and Gemma 4 start with all of them off: Qwen's
   reason for 6,000–10,000 tokens before a summary, minutes on a slower Mac, and their summaries
   were no better for it; Gemma 4 took two to three times as long. With it off, Qwen3.5 4B leaves voices for you to name rather than suggest names;
   with it on it suggests them, but takes several minutes. Qwen3 starts with it on for summaries,
@@ -136,7 +136,8 @@ words, how it did in the tests below.
   of ten minutes or more gets a third request after the same transcript, which the server is
   still holding: its chapters, as JSON with each title before its time, asked with the to-dos'
   reasoning switch. The
-  summary's instructions are yours to change, and so is what counts as a to-do (Settings › Summaries).
+  summary's instructions are yours to change (Settings › Summaries), and so is what counts as a
+  to-do (Settings › To-dos).
 - **How much it reads at once.** As little as the job needs, up to what this Mac's memory allows
   (the 35B-A3B takes about 21 GB plus 0.02 GB for every thousand tokens, the 3.5 4B about 3 GB plus
   0.03, Gemma 4 26B-A4B about 15.5 GB plus 0.03, Gemma 4 12B about 8.5 GB plus 0.02, the Qwen3 8B

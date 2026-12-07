@@ -1,4 +1,4 @@
-// Your to-dos from a call, added to a list in the Reminders app (Settings › General › Add my
+// Your to-dos from a call, added to a list in the Reminders app (Settings › To-dos › Add my
 // to-dos to Reminders). One way: a reminder ticked in Reminders stays open in todo.md. The app adds
 // them through EventKit (Sources/Oatcake/MacReminders.swift); which ones go, and when, is decided
 // here against ReminderStore, so it can be tested without asking for access to Reminders.

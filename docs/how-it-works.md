@@ -46,7 +46,7 @@ No cloud AI. No training on your calls. Your recordings never leave your Mac. Ev
 runs on this Mac, and a call's audio, transcript, notes and summary aren't sent anywhere. What
 does go out is the models' downloads, the update checks, your calendar's feed and, for each person
 with an email address, a scrambled form of it, to Gravatar, for their photo and profile (see
-[People](settings.md#people)). If you turn on [Add my to-dos to Reminders](settings.md#general),
+[People](settings.md#people)). If you turn on [Add my to-dos to Reminders](settings.md#to-dos),
 your own to-dos go to Reminders, which usually syncs them through your iCloud account.
 [Security](security.md) lists it all. Silero,
 Parakeet (or the
@@ -652,9 +652,9 @@ future meetings.
 
 ### Regenerate and summary templates
 
-To write a summary or its to-dos again (after changing the instructions in Settings › Summaries,
-say), choose **Regenerate Summary** or **Regenerate To-dos** from the **⋯** menu on the Summary
-tab and confirm. With [summary templates](settings.md#summaries) set up, Regenerate Summary
+To write a summary or its to-dos again (after changing the instructions in Settings › Summaries
+or To-dos, say), choose **Regenerate Summary** or **Regenerate To-dos** from the **⋯** menu on
+the Summary tab and confirm. With [summary templates](settings.md#summaries) set up, Regenerate Summary
 lists them: the meeting's summary is written with the one you pick, and the meeting keeps it for
 any summary written of it later. Only that part is asked for and replaced, edits and ticks
 included; the rest of the meeting stays as it is. The old one stays until the new one is ready,
@@ -716,8 +716,8 @@ page says under the field: `Send the deck - Jane - due Fri, Nov 6`. Only the las
 a due date is the owner, so a task can have a dash of its own (`Compare A - B pricing - Jane`).
 Right-click one of your own list's to-dos to **Edit** it in place (Return saves, Escape doesn't)
 or **Delete** it. If you keep your tasks in the Reminders app,
-[Add my to-dos to Reminders](settings.md#general) in Settings › General adds yours from each call
-there; if you keep them somewhere else, turn off [Collect to-dos](settings.md#general).
+[Add my to-dos to Reminders](settings.md#to-dos) in Settings › To-dos adds yours from each call
+there; if you keep them somewhere else, turn off [Collect to-dos](settings.md#to-dos).
 
 ### Changes from other apps
 

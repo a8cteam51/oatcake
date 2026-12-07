@@ -95,7 +95,7 @@
   them is Gravatar's lookups for the people on their invites (below). Oatcake is signed
   as using calendars (`Resources/Oatcake.entitlements`), which the hardened runtime needs before
   macOS will ask.
-- **Add my to-dos to Reminders** (Settings › General, off to start with) writes into another
+- **Add my to-dos to Reminders** (Settings › To-dos, off to start with) writes into another
   app's data: unlike the rest of what Oatcake keeps, these don't stay in the Meetings folder or
   Oatcake's data folder. They're the to-dos that are yours from each call saved while it's on,
   added to the Reminders list you choose through macOS's own store (EventKit). Oatcake asks for

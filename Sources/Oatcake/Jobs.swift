@@ -97,7 +97,7 @@ final class Jobs {
     /// One at a time: two clear-ups at once could both be writing the same meeting's audio.
     private let tidying = DispatchQueue(label: "oatcake.tidy-saved", qos: .utility)
 
-    /// Where your to-dos go when Settings › General has Add my to-dos to Reminders on.
+    /// Where your to-dos go when Settings › To-dos has Add my to-dos to Reminders on.
     private let macReminders: MacReminders
 
     init(downloads: ModelDownloads, reminders: MacReminders) {

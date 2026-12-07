@@ -83,7 +83,7 @@ public struct LlmConfig: Codable, Equatable, Sendable {
         /// What's different in `other`, as Settings says it: "off for summaries and Ask", or "on for
         /// to-dos, and off for name suggestions". Nil when nothing is.
         public func change(to other: Reasoning) -> String? {
-            // In the order Settings › Summaries shows them.
+            // In the order Settings › Summaries shows them, with to-dos (Settings › To-dos) after summaries.
             let tasks: [(String, KeyPath<Reasoning, Bool>)] = [("summaries", \.summary), ("to-dos", \.todos), ("drafts for sharing", \.sharing),
                                                                ("name suggestions", \.names), ("Ask", \.ask)]
             let changed = tasks.filter { self[keyPath: $0.1] != other[keyPath: $0.1] }
@@ -255,7 +255,7 @@ public struct Config: Codable, Equatable, Sendable {
     /// To-dos: collected from each call with its summary, and shown on the To-dos page and in each
     /// meeting. Off, none are collected or shown; todo.md files already saved are left as they are.
     public var todosEnabled: Bool
-    /// Settings › General › Add my to-dos to Reminders: the to-dos that are yours from each call saved
+    /// Settings › To-dos › Add my to-dos to Reminders: the to-dos that are yours from each call saved
     /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.
     public var todosToReminders = false
     /// The Reminders list they go to: its identifier on this Mac (EKCalendar.calendarIdentifier).

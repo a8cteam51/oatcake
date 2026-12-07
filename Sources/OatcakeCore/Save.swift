@@ -375,7 +375,7 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     case .meetings: files.meta.template
     case .picked(let name): name
     }
-    // With to-dos turned off (Settings › General), only the summary is asked for, so todo.md is left alone.
+    // With to-dos turned off (Settings › To-dos), only the summary is asked for, so todo.md is left alone.
     let part = part ?? (config.todosEnabled ? nil : .summary)
     return try await summarise(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
                                notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name))
@@ -438,7 +438,7 @@ public let defaultSummaryInstructions = """
     - Start your reply with the first '## ' heading and write nothing before or after the summary.
     """
 
-/// What the model is told counts as a to-do. It can be changed in Settings › Summaries too. Measured
+/// What the model is told counts as a to-do. It can be changed too, in Settings › To-dos. Measured
 /// against other wordings on made-up calls and real ones: this one left out the most that wasn't
 /// agreed without losing what a task was about (a stricter one that also ruled out decisions did).
 public let defaultTodoInstructions = """

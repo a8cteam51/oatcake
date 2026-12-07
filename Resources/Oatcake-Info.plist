@@ -36,7 +36,7 @@
 	<!-- Asked only when a calendar is added from this Mac (Settings › Calendars › Add from this Mac…). -->
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Oatcake reads the calendars you choose so your calls show in Upcoming and you’re reminded before they start. It doesn’t change them, and what it reads stays on this Mac, except a scrambled form of attendees’ email addresses, sent to Gravatar for their photos and public profiles while that’s on in Settings › People.</string>
-	<!-- Asked only when Settings › General › Add my to-dos to Reminders is turned on. Without it, macOS
+	<!-- Asked only when Settings › To-dos › Add my to-dos to Reminders is turned on. Without it, macOS
 	     refuses access to Reminders without asking. -->
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Oatcake adds the to-dos that are yours from each call to the Reminders list you choose. It reads only your lists’ names, for you to choose one, and never reads or changes your reminders. Reminders usually syncs through iCloud, so the to-dos it adds go to your other devices that way.</string>

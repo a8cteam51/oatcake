@@ -83,9 +83,9 @@ private struct SavedMeeting {
         defer { other.remove() }
         try other.saved()
         let failing = FakeReminders()
-        failing.failure = OatcakeError("the list you chose isn’t in Reminders any more. Choose another in Settings › General")
+        failing.failure = OatcakeError("the list you chose isn’t in Reminders any more. Choose another in Settings › To-dos")
         #expect(other.send("- [ ] Send the deck — Jane Doe\n", to: failing)
-                == "Your to-dos from “Weekly sync” couldn’t be added to Reminders: the list you chose isn’t in Reminders any more. Choose another in Settings › General.")
+                == "Your to-dos from “Weekly sync” couldn’t be added to Reminders: the list you chose isn’t in Reminders any more. Choose another in Settings › To-dos.")
         failing.failure = nil
         #expect(other.send("- [ ] Send the deck — Jane Doe\n", to: failing) == nil && failing.added.isEmpty)
         // And the meeting is as it was.

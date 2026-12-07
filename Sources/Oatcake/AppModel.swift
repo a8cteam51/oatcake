@@ -98,7 +98,7 @@ final class AppModel {
     let jobs: Jobs
     let downloads: ModelDownloads
     let calendar: CalendarController
-    /// The Reminders app's lists, for your to-dos (Settings › General).
+    /// The Reminders app's lists, for your to-dos (Settings › To-dos).
     let reminders = MacReminders()
     /// A command from a menu for the open meeting (Find, a tab, Copy…), which acts on it.
     var meetingRequest: MeetingRequest?

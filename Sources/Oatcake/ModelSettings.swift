@@ -94,8 +94,8 @@ extension SettingsView {
                 } label: {
                     Text("Reasoning switch")
                     Text(llm.own.reasoningControl == nil
-                         ? "The server decides whether its model reasons first. Choose the switch it takes to use the Reasoning switches in Settings › Summaries."
-                         : "Each task’s Reasoning switch in Settings › Summaries is sent this way. A model that can’t turn reasoning off uses its lowest setting.")
+                         ? "The server decides whether its model reasons first. Choose the switch it takes to use the Reasoning switches in Settings › Summaries and To-dos."
+                         : "Each task’s Reasoning switch in Settings › Summaries and To-dos is sent this way. A model that can’t turn reasoning off uses its lowest setting.")
                         .settingsHint()
                 }
                 TestRow(missing: testBlocker(llm)).id(llm.model)
@@ -118,7 +118,9 @@ extension SettingsView {
         })
         reasoningNote = chosen.flatMap { chosen in
             before.reasoning.change(to: chosen.reasoning).map {
-                "Reasoning is now \($0), which suits \(chosen.title) best. You can change it in Settings › Summaries."
+                // The to-dos' switch is in a pane of its own, named only when it's one that changed.
+                let panes = before.reasoning.todos == chosen.reasoning.todos ? "Settings › Summaries" : "Settings › Summaries and To-dos"
+                return "Reasoning is now \($0), which suits \(chosen.title) best. You can change it in \(panes)."
             }
         }
         if let reasoningNote { announce(reasoningNote) }

@@ -1,4 +1,4 @@
-// The Reminders app's lists on this Mac, through EventKit, for Settings › General › Add my to-dos to
+// The Reminders app's lists on this Mac, through EventKit, for Settings › To-dos › Add my to-dos to
 // Reminders, which is the only place access is asked for. Which to-dos go, and when, is decided in
 // OatcakeCore (TodoReminders.swift); this only adds them. Nothing here opens EventKit's store until
 // Oatcake has been given access, so having the setting on never puts macOS's question on screen.
@@ -85,7 +85,7 @@ final class MacReminders {
         switch Self.currentAccess {
         case .allowed: break
         case .restricted: return Refused(reason: "this Mac doesn’t let apps use Reminders")
-        case .notAsked: return Refused(reason: "Oatcake hasn’t been allowed to add to Reminders. Choose Allow access… in Settings › General")
+        case .notAsked: return Refused(reason: "Oatcake hasn’t been allowed to add to Reminders. Choose Allow access… in Settings › To-dos")
         case .refused:
             return Refused(reason: "Oatcake isn’t allowed to add to Reminders. Give it full access in System Settings › Privacy & Security › Reminders")
         }
@@ -106,10 +106,10 @@ private struct EventKitReminders: ReminderStore {
 
     func add(_ reminders: [NewReminder], toList list: String) throws {
         guard let calendar = store.calendar(withIdentifier: list), calendar.allowedEntityTypes.contains(.reminder) else {
-            throw OatcakeError("the list you chose isn’t in Reminders any more. Choose another in Settings › General")
+            throw OatcakeError("the list you chose isn’t in Reminders any more. Choose another in Settings › To-dos")
         }
         guard calendar.allowsContentModifications else {
-            throw OatcakeError("the list “\(calendar.title)” can’t be added to. Choose another in Settings › General")
+            throw OatcakeError("the list “\(calendar.title)” can’t be added to. Choose another in Settings › To-dos")
         }
         // All or none: each is saved without committing, and the lot committed at the end, so a
         // failure part-way doesn't leave some of a meeting's to-dos in Reminders and not others.

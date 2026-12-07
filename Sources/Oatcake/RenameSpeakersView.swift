@@ -6,7 +6,7 @@ import SwiftUI
 
 struct RenameSpeakersSheet: View {
     let speakers: [MeetingSpeaker]
-    /// Whether to-dos are collected (Settings › General): while they're off, the sheet doesn't mention them.
+    /// Whether to-dos are collected (Settings › To-dos): while they're off, the sheet doesn't mention them.
     var todos = true
     let rename: ([String: String]) -> Void
     @Environment(\.dismiss) private var dismiss
