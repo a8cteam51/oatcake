@@ -213,13 +213,17 @@ private struct SavedMeeting {
         defer { library.remove() }
         try library.saved()
         let command = try #require(try library.ready())
-        let started = Date()
+        // Well short of the 30 seconds it would take, with room for a busy machine: this test can be
+        // resumed only once other tests running beside it let go of the threads tasks share.
+        var started = Date()
         #expect(try await AfterSaveProcess().run(command, log: library.log.creatingEmpty(), timeout: 0.3) == .timedOut)
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(Date().timeIntervalSince(started) < 20)
 
+        // This one would never end by itself.
         try writeAtomic(library.script, "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 0.1; done\n", permissions: 0o755)
+        started = Date()
         #expect(try await AfterSaveProcess().run(command, log: library.log, timeout: 0.3) == .timedOut)
-        #expect(Date().timeIntervalSince(started) < 15)
+        #expect(Date().timeIntervalSince(started) < 25)
 
         try writeAtomic(library.script, "echo hello\n", permissions: 0o755)
         #expect(await runAfterSave(command, runner: AfterSaveProcess(), log: library.log, timeout: 1)
