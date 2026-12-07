@@ -668,6 +668,9 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     // the model gave stays only if a line of the transcript starts at it, and "Your notes" is a
     // heading for your own words, not the model's.
     summary = checkedTimes(theyThem(withoutNotesSectionOfModels(summary), names: participants), in: transcript)
+    // A later part's summary doesn't say again what the summary before it does: with little to go on,
+    // a model copies that, with this part's times.
+    if let earlier, only != .todos { summary = withoutRepeats(summary, of: earlier.summary) }
     let neutral = todos.isEmpty ? [] : theyThem(todos.joined(separator: "\n"), names: participants).components(separatedBy: "\n")
     // A later part's to-dos are new ones: a task the meeting has already, word for word, isn't listed again.
     let had = Set((earlier?.todos ?? []).map { $0.text.lowercased() })

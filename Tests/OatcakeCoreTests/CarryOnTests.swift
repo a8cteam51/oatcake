@@ -308,6 +308,128 @@ import Testing
         await #expect(throws: OatcakeError("This part of the meeting isn’t in it any more.")) { try await draftCarriedOn(config, meeting: rel, part: "call-c") }
     }
 
+    /// A second part's section, as a summary of it was written in a test copy (with made-up names).
+    private let partTwo = """
+        ### Android Launch Scope Reversal
+        *   Joe Bloggs detailed specific technical issues with Android, including Samsung share sheet crashes (98.8% crash-free rate), stale home screen widgets due to legacy library usage, and lower beta user signal (300 vs 1500 iOS users) [21:07].
+        *   John Doe initially agreed to Joe Bloggs’s proposal to drop Android from the December 8th launch entirely [22:54].
+        *   Jane Roe suggested relabeling it as a beta, but Joe Bloggs noted this would not prevent negative reviews [22:44].
+        *   After considering Jane Roe’s suggestion to ship the Android beta one week later with widgets omitted, John Doe reversed the decision; Android will launch as a beta on Tuesday, December 15th [33:07].
+
+        ### Engineering Status: Sync Bug and Infrastructure
+        *   Joe Bloggs committed to fixing the bug by Friday, December 4th, treating it as a blocker for the launch if unresolved [28:38].
+        *   Joe Bloggs will double database server capacity on Monday, December 7th, based on expected traffic increases [28:51].
+
+        ### Next Steps and Retrospective
+        *   Jane Roe will update the press release to reflect the Android beta following on December 15th without widgets [34:04].
+        *   John Doe scheduled a launch retrospective for Friday, December 11th [34:11].
+        """
+
+    /// What the model wrote for a third part of three minutes and four lines of next to nothing, there:
+    /// the second part's points again, each given one of the third part's times.
+    private let copied = """
+        ## Android Launch Scope Reversal
+        *   John Doe initially agreed to Joe Bloggs’s proposal to drop Android from the December 8th launch entirely [37:02].
+        *   After Jane Roe suggested relabeling it as a beta, Joe Bloggs noted this would not prevent negative reviews [36:46].
+        *   John Doe reversed the decision after considering Jane Roe’s suggestion to ship the Android beta one week later with widgets omitted; Android will launch as a beta on Tuesday, December 15th [37:02].
+
+        ## Engineering Status: Sync Bug and Infrastructure
+        *   Joe Bloggs committed to fixing the bug by Friday, December 4th, treating it as a blocker for the launch if unresolved [36:46].
+        *   Joe Bloggs will double database server capacity on Monday, December 7th, based on expected traffic increases [37:02].
+
+        ## Next Steps and Retrospective
+        *   Jane Roe will update the press release to reflect the Android beta following on December 15th without widgets [37:59].
+        *   John Doe scheduled a launch retrospective for Friday, December 11th [37:02].
+        """
+
+    /// A part that adds nothing to the summary before it gets no section: a summary copied from that
+    /// summary is left out, point by point, and so is a reply that says there's nothing new. No
+    /// failure is said, and the part's to-dos still go in.
+    @Test func partThatAddsNothingHasNoSection() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-30 1000 Launch review"
+        try meetings.write(rel, .transcript, "**[01:16] Joe Bloggs:** The iOS build is feature complete.\n\n*Carried on at 10:25.*\n\n"
+                           + "**[21:07] Joe Bloggs:** Android has problems.\n\n*Carried on at 22:00 on Monday, 7 December 2026.*\n\n"
+                           + "**[36:46] John Doe:** Mm-hmm.\n\n**[37:02] John Doe:** Right. Mm.\n\n**[37:59] John Doe:** Shall we stop there?\n",
+                           meta: #"{"title":"Launch review","startedAt":"2026-11-30T10:00:00.000Z","recording":"call-a","#
+                           + #""carriedOn":[{"recording":"call-b","startedAt":"2026-11-30T10:25:00.000Z","at":1200},"#
+                           + #"{"recording":"call-c","startedAt":"2026-12-07T22:00:00.000Z","at":2200}]}"#)
+        let summary = "## Engineering Status\n- The iOS build is feature complete [01:16].\n\n## Carried on at 10:25\n\n\(partTwo)\n"
+        try meetings.write(rel, .summary, summary)
+        try meetings.write(rel, .todo, "- [ ] Fix the sync bug — Joe Bloggs — [28:38]\n")
+        let server = try await StandIn.model { [copied] request in
+            request.json["response_format"] == nil ? copied : #"{"todos":[{"task":"Book the retrospective room","owner":"John Doe","due":null,"at":"[37:59]"}]}"#
+        }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let library = Meetings(root: meetings.root)
+
+        let draft = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c"))
+        #expect(server.requests[0].messages.user.contains(carriedOnSummaryTask) && carriedOnSummaryTask.hasSuffix("reply with only the words: Nothing new."))
+        #expect(draft.summary.trimmed.isEmpty && draft.todo == "- [ ] Book the retrospective room — John Doe — [37:59]\n")
+        try writeCarriedOn(draft, config: config, meeting: rel, part: "call-c")
+        var files = try library.read(rel)
+        #expect(files.summary == summary && !hasOwnSection(files.summary, meta: files.meta, part: "call-c"))
+        #expect(files.todo == "- [ ] Fix the sync bug — Joe Bloggs — [28:38]\n- [ ] Book the retrospective room — John Doe — [37:59]\n")
+
+        // Asked to say so, the model says there's nothing new: that's nothing, not an empty reply gone wrong.
+        let nothing = try await StandIn.model { _ in "Nothing new." }
+        config.llm = nothing.config.llm
+        #expect(try await draftCarriedOn(config, meeting: rel, part: "call-c", only: .summary)?.summary.trimmed.isEmpty == true)
+        // Written again with nothing to add (a voice left out of it), a section it had goes.
+        let uk = Locale(identifier: "en_GB")
+        let heading = carriedOnHeading(try #require(carriedOnWords(files.meta, part: 2, locale: uk)))
+        try library.write(rel, .summary, summary + "\n\(heading)\n\n### Wrap-up\n- Stopped there [37:59].\n")
+        try writeCarriedOn(SummaryDraft(summary: "\n", todo: ""), config: config, meeting: rel, part: "call-c", only: .summary, locale: uk)
+        files = try library.read(rel)
+        #expect(files.summary == summary && files.todo.components(separatedBy: "\n").count == 3)
+        #expect(withoutRepeats("## Wrap-up\n- Nothing new to add [37:59].\n", of: partTwo) == ""
+            && withoutRepeats("Nothing new was discussed.", of: partTwo) == "")
+    }
+
+    /// Of a part's summary, only what the summary before it doesn't say stays: a point with a word that
+    /// summary's points haven't (a new decision, a date or a name that changed) is kept, under its
+    /// heading; one whose every word is in a point before it goes, with the points under it.
+    @Test func onlyWhatsNewStays() {
+        let earlier = withoutTimes(partTwo)
+        let mixed = """
+            ## Engineering Status
+            *   Joe Bloggs committed to fixing the bug by Friday, December 4th, treating it as a blocker for the launch if unresolved [36:46].
+            *   Joe Bloggs now expects the fix by Monday, December 7th, so it is still a blocker [37:02].
+
+            ## Next Steps
+            *   John Doe scheduled a launch retrospective for Friday, December 11th [37:59].
+                *   For Friday, December 11th [37:59].
+            """
+        #expect(withoutRepeats(mixed, of: earlier) == """
+            ## Engineering Status
+            *   Joe Bloggs now expects the fix by Monday, December 7th, so it is still a blocker [37:02].
+            """)
+        // The same points put a little differently are still the same points.
+        #expect(withoutRepeats("- Joe Bloggs is doubling the database server's capacity on Monday, December 7th, based on the expected traffic increase [37:02].\n", of: earlier) == "")
+        #expect(withoutRepeats(copied, of: earlier) == "")
+    }
+
+    /// A part's summary that repeats nothing from the summary before it is kept as the model wrote it,
+    /// a decision turned round and a date moved included.
+    @Test func whatsNewIsKeptAsItIs() {
+        let new = """
+            ## Android Launch
+            - John Doe moved the Android beta launch to Tuesday, December 22nd [36:46].
+
+            ## Engineering Status
+            ### Sync Bug
+            - Joe Bloggs committed to fixing the bug by Monday, December 7th, treating it as a blocker for the launch if unresolved [37:02].
+            - Jane Roe will hold the press release until the fix is in [37:59].
+
+            Richard Roe is to book a room for the retrospective [37:59].
+            """
+        #expect(withoutRepeats(new, of: withoutTimes(partTwo)) == new)
+        // With no summary before it to repeat, there's nothing to leave out.
+        #expect(withoutRepeats(copied, of: "") == copied)
+    }
+
     /// With Keep call audio on, a part carried on goes on the end of the meeting's audio, where the
     /// transcript's times say it is. A meeting whose first part's audio wasn't kept gets silence until then.
     @Test func audioCarriesOn() throws {

@@ -167,7 +167,8 @@ func deeperHeadings(_ markdown: String) -> String {
  * A summary's body with part `index`'s section in place: the summary before the meeting was first
  * carried on for part 0, or under `heading` for a later part. A section already under that heading is
  * replaced (of several, the `nth`, for parts carried on in the same minute); a new one goes before
- * those of the parts after it (`later`, their headings), or at the end.
+ * those of the parts after it (`later`, their headings), or at the end. An empty `summary` for a
+ * later part is no section.
  */
 func withSection(_ body: String, part index: Int, heading: String?, summary: String, nth: Int = 0, later: [String] = []) -> String {
     var sections = summarySections(body)
@@ -178,7 +179,10 @@ func withSection(_ body: String, part index: Int, heading: String?, summary: Str
     let section = heading + "\n\n" + deeperHeadings(summary.trimmed)
     let firstLine = { (s: String) in s.components(separatedBy: "\n").first?.trimmed ?? "" }
     let same = sections.indices.dropFirst().filter { firstLine(sections[$0]) == heading }
-    if same.indices.contains(nth) {
+    if summary.trimmed.isEmpty {
+        // Nothing for this part (it added nothing to the summary before it): no section, and one it had goes.
+        if same.indices.contains(nth) { sections.remove(at: same[nth]) }
+    } else if same.indices.contains(nth) {
         sections[same[nth]] = section
     } else {
         let at = sections.indices.dropFirst().first { later.contains(firstLine(sections[$0])) } ?? sections.endIndex
@@ -215,8 +219,90 @@ public func carriedOnAt(_ recording: String, in rel: String, meetingsRoot: URL) 
 /// Said after the summary's instructions (yours, a template's or Oatcake's own) for a later part of a
 /// meeting. The summary before it is given for context, and its section is to cover this part only.
 let carriedOnSummaryTask = """
-    The meeting was carried on after a break, and the summary above is of the meeting before it. Summarise only the part after it carried on, from its transcript. Where it comes back to something in that summary, say what moved on, was decided or changed, rather than repeating what the summary already says.
+    The meeting was carried on after a break, and the summary above is of the meeting before it. Summarise only the part after it carried on, from its transcript. Where it comes back to something in that summary, say what moved on, was decided or changed, rather than repeating what the summary already says. If this part adds nothing to that summary, reply with only the words: Nothing new.
     """
+
+// MARK: - What the summary before it says already
+
+/// Words nearly every sentence has, which say nothing about what a point is about: left out when
+/// points are compared. "Again", "also" and "still" are how a point said before is often said again.
+private let commonWords: Set<String> = [
+    "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "for", "by", "with", "from", "as", "into",
+    "is", "was", "were", "be", "been", "are", "am", "it", "its", "this", "that", "these", "those", "than", "then",
+    "they", "them", "their", "there", "which", "who", "whom", "whose", "will", "would", "should", "could", "can",
+    "may", "might", "has", "have", "had", "do", "does", "did", "so", "if", "about", "after", "before", "during",
+    "while", "both", "all", "any", "each", "again", "also", "still", "further",
+]
+
+private let listMarker = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]|\d+[.)])\s+"#)
+private let headingLine = try! NSRegularExpression(pattern: #"^(#{1,6})[ \t]"#)
+
+/// The words a point of a summary is compared by: lowercased, without its time, Markdown or
+/// punctuation, without the common words, and cut to their stems by taking off -ing, -ed, -es or -s
+/// and then a last e ("doubling", "doubled" and "double" are all "doubl"), so a point put a little
+/// differently is still the same words. The stems are only compared, never shown.
+func pointWords(_ line: String) -> Set<String> {
+    let text = listMarker.stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "")
+        .lowercased()
+        .replacingOccurrences(of: #"\[\#(stampForm)\]"#, with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #"['’]"#, with: "", options: .regularExpression)
+        .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
+    return Set(text.split(separator: " ").map(String.init).filter { !commonWords.contains($0) }.map { word in
+        var stem = word
+        if let ending = ["ing", "ed", "es", "s"].first(where: { stem.hasSuffix($0) && stem.count - $0.count >= 2 }) { stem.removeLast(ending.count) }
+        while stem.count > 2, stem.hasSuffix("e") { stem.removeLast() }
+        return stem
+    })
+}
+
+/// A heading's level (2 for "## Pricing"), or nil for a line that isn't one.
+private func headingLevel(_ line: String) -> Int? { firstMatch(headingLine, line)?[1]?.count }
+
+/**
+ * A later part's summary without what the summary before it says already. Given a part with little
+ * in it (a few words, say), a model copies the summary it was given for context, with this part's
+ * times, which pass the check that a time is a line's. So a point is left out when every word of it
+ * but the common ones is in one point of `earlier`: it says nothing that point didn't. A point that
+ * changes a date, a name or a decision has a word that point hasn't, and stays. The lines under a
+ * point left out (its own points, the rest of it) go with it, and so does a heading left with nothing
+ * under it. "" when nothing is left, or when all that's left says there's nothing new.
+ */
+func withoutRepeats(_ summary: String, of earlier: String) -> String {
+    let said = earlier.components(separatedBy: "\n").filter { headingLevel($0) == nil }.map(pointWords).filter { !$0.isEmpty }
+    var rows: [String] = []
+    var leavingOut = false
+    for row in summary.components(separatedBy: "\n") {
+        if row.trimmed.isEmpty {
+            rows.append(row)
+        } else if row.first?.isWhitespace == true, headingLevel(row) == nil {
+            // Under the point before it: it goes where that point goes.
+            if !leavingOut { rows.append(row) }
+        } else {
+            let words = pointWords(row)
+            leavingOut = headingLevel(row) == nil && !words.isEmpty && said.contains { words.isSubset(of: $0) }
+            if !leavingOut { rows.append(row) }
+        }
+    }
+    // A heading stays only with something under it before the next heading at its level or above.
+    let kept = rows.indices.filter { i in
+        guard let level = headingLevel(rows[i]) else { return true }
+        for row in rows[(i + 1)...] {
+            if let next = headingLevel(row) {
+                if next <= level { return false }
+            } else if !row.trimmed.isEmpty {
+                return true
+            }
+        }
+        return false
+    }.map { rows[$0] }
+    // What's left, as words: none, or a few saying there's nothing new (as the model is asked to say), is nothing.
+    let rest = kept.filter { headingLevel($0) == nil }.joined(separator: " ").lowercased()
+        .replacingOccurrences(of: #"\[\#(stampForm)\]|[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression).trimmed
+    let nothingNew = rest.range(of: #"^nothing (?:new|more|further|to add)\b"#, options: .regularExpression) != nil
+        && rest.split(separator: " ").count <= 8
+    if rest.isEmpty || nothingNew { return "" }
+    return kept.joined(separator: "\n").replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression).trimmed
+}
 
 /// What the model is given, besides the transcript, for a later part: the meeting before it, which
 /// its summary and to-dos aren't to repeat, and where on the meeting's clock it starts.
@@ -275,7 +361,10 @@ public func writeCarriedOn(_ draft: SummaryDraft, config: Config, meeting rel: S
     let recordings = files.meta.recordings
     guard let index = recordings.firstIndex(of: recording) else { throw OatcakeError("This part of the meeting isn’t in it any more.") }
     let span = files.meta.span(ofPart: index)
-    if only != .todos, !draft.summary.trimmed.isEmpty {
+    // A later part with no summary added nothing to the summary before it (withoutRepeats): it gets no
+    // section, and your notes from it are still copied in. An empty one for the first part is a reply
+    // that went wrong, not a summary to put in place of the one there.
+    if only != .todos, index > 0 || !draft.summary.trimmed.isEmpty {
         let headings = recordings.indices.map { carriedOnWords(files.meta, part: $0, locale: locale).map(carriedOnHeading) }
         let heading = headings[index]
         let nth = headings[..<index].filter { $0 == heading }.count

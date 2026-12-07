@@ -296,8 +296,12 @@ final class Jobs {
                 let leftOut = leavesOutSavedVoice(rec, decisions)
                 let saved = try saveMeeting(config, rec, decisions: decisions, folder: "", into: path)
                 let files = try? Meetings(root: config.meetingsRoot).read(saved)
-                // A meeting carried on whose summary is in parts: only this part's is written again.
-                let own = files.map { $0.meta.carriedOn?.isEmpty == false && hasOwnSection($0.summary, meta: $0.meta, part: rec.id) } ?? false
+                // A meeting carried on whose summary is in parts: only this part's is written again. A
+                // part that added nothing has no section, but the other parts' say it's in parts.
+                let own = files.map { f in
+                    f.meta.carriedOn?.isEmpty == false && (hasOwnSection(f.summary, meta: f.meta, part: rec.id)
+                        || f.meta.recordings.dropFirst().contains { hasOwnSection(f.summary, meta: f.meta, part: $0) })
+                } ?? false
                 return (saved, leftOut, files.map { !$0.summary.trimmed.isEmpty } ?? false, own)
             }
         }.get()
