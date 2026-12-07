@@ -61,6 +61,9 @@ public struct LocalModel: Sendable, Identifiable, Equatable {
     /// Which tasks it reasons through, as it's set up when it's chosen: what suited it in Oatcake's
     /// tests, which looked for a summary within two minutes on a 2023 MacBook Pro (M3 Pro).
     public let reasoning: LlmConfig.Reasoning
+    /// Oatcake's own summary instructions for it, when they aren't the ones every other model has
+    /// (defaultSummaryInstructions): what it's told when you haven't written yours. Nil for the rest.
+    var summaryInstructions: String? = nil
     /// The rest of its files, when it comes in parts. llama.cpp is started with the first and finds
     /// these beside it by their names.
     var parts: [ModelFile] = []
@@ -150,6 +153,7 @@ public enum LocalModels {
                    sha256: "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c", bytes: 10_948_032,
                    baseMemory: 22.7, memoryPerThousandTokens: 0.022, minimumMemory: 36, nativeContext: 1_048_576,
                    thinking: qwen4.thinking, direct: qwen4.direct, replyTokens: 32_768, legacy: false, reasoning: qwen4Reasons,
+                   summaryInstructions: qwen4SummaryInstructions,
                    parts: [
                        ModelFile(name: "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
                                  url: "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/resolve/d41263c4956a3c8eaec6b6f3b7139b0f82fb7f2e/Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",

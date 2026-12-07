@@ -425,13 +425,31 @@ private let notesSystem = "You write meeting notes from a call's transcript. Use
 
 /// What the model is told when it writes a summary, after it has been given the transcript. It can
 /// be changed in Settings › Summaries, which is why it says everything about the summary's shape.
-public let defaultSummaryInstructions = """
+/// Every model is told this but Qwen4, which has its own (below).
+public let defaultSummaryInstructions = summaryInstructions(
+    topics: "Cover every topic that was discussed, each under its own '## ' heading, in the order it came up.",
+    points: "Under each heading, two to five short bullet points: what was said, decided or left open, and by whom. Decisions, numbers and dates matter most.")
+
+/// Qwen4's own (LocalModel.summaryInstructions). Asked to cover every topic, it did: 24–26 headings
+/// and 2,000–2,700 words for the benchmark's 35-minute call (Benchmark/), small talk included. Asked
+/// for the main topics, at most about eight, with one short sentence a bullet, it wrote 8 headings and
+/// 939–1,134 words, with no serious mistakes over three summaries (1 before), graded blind. The others
+/// keep theirs: these shortened their summaries too.
+let qwen4SummaryInstructions = summaryInstructions(
+    topics: "Group the discussion into its main topics, at most about eight, each under its own '## ' heading, in the order they came up. Leave out small talk.",
+    points: "Under each heading, two to five bullet points of one short sentence each: what was said, decided or left open, and by whom. Decisions, numbers and dates matter most.")
+
+/// Oatcake's summary instructions, given the two lines that differ between models: how the call is
+/// split into topics, and what goes under each. The rest is the same for every model.
+private func summaryInstructions(topics: String, points: String) -> String {
+    """
     Write the summary of this meeting in Markdown.
-    - Cover every topic that was discussed, each under its own '## ' heading, in the order it came up.
-    - Under each heading, two to five short bullet points: what was said, decided or left open, and by whom. Decisions, numbers and dates matter most.
+    - \(topics)
+    - \(points)
     - Do not list action items; they are collected separately.
     - Start your reply with the first '## ' heading and write nothing before or after the summary.
     """
+}
 
 /// What the model is told counts as a to-do. It can be changed in Settings › Summaries too. Measured
 /// against other wordings on made-up calls and real ones: this one left out the most that wasn't

@@ -92,7 +92,12 @@ words, how it did in the tests below.
   written as 30 December). It named every voice right and answered every Ask question right,
   reasoning on or off. It's slow: with reasoning on, a summary took about 5 minutes on an M5 Max,
   an estimated 14 on an M3 Pro. So it comes after Qwen3.6, which a Mac starts with, to choose on
-  a high-end Mac.
+  a high-end Mac. Asked to cover every topic, as the others are, it wrote 24–26 headings and
+  2,000–2,700 words for the 35-minute call, small talk included. So it has summary instructions of
+  its own, the same but for two lines: the main topics, at most about eight, with one short
+  sentence a bullet. With them it wrote 8 headings and 939–1,134 words, with no serious mistakes
+  over three summaries, against 1 before. They shortened the other models' summaries too, so the
+  others keep theirs.
 
 - **Where it comes from.** Hugging Face, at a fixed revision (`LocalModels` in
   `Sources/OatcakeCore/LocalModel.swift`): Qwen's own GGUF files for Qwen3, Google's own for

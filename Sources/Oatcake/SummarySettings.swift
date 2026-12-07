@@ -26,7 +26,7 @@ extension SettingsView {
      */
     @ViewBuilder var outputSections: some View {
         Section {
-            InstructionsRow(title: "Summary instructions", setting: \.summaryInstructions, standard: defaultSummaryInstructions,
+            InstructionsRow(title: "Summary instructions", setting: \.summaryInstructions, standard: model.config.defaultSummaryTask,
                             applies: "Used for summaries written from now on.")
             reasoningToggle(\.summary)
         } header: {
@@ -93,7 +93,7 @@ private struct InstructionsRow: View {
     @Environment(AppModel.self) private var model
     let title: String
     let setting: WritableKeyPath<Config, String>
-    /// Oatcake's own wording.
+    /// Oatcake's own wording (for summaries, the chosen model's).
     let standard: String
     let applies: String
     @ViewState private var text = ""

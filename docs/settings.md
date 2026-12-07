@@ -219,7 +219,11 @@ without the switch.
 
   [Jargon in the transcript](models.md#jargon-in-the-transcript) has how it was measured.
 - **Summary:** what the model is told to write once it has read the transcript. Change the
-  headings, the level of detail or the language to suit you. To-dos are collected separately and
+  headings, the level of detail or the language to suit you. Oatcake's own are the same for every
+  model but Qwen4, which is asked for the main topics, at most about eight, with one short sentence
+  a bullet: asked to cover every topic, it wrote 24–26 headings for a 35-minute call (see
+  [Language model](models.md#language-model)). Until you change them, the ones shown are those
+  for the model chosen in Settings › Models. To-dos are collected separately and
   aren't affected. Whatever these say, each point is asked for with
   [the time it rests on](how-it-works.md#4-save), and your notes are added at the end under
   **Your notes**: the same goes for a template. With Qwen3, reasoning starts on: decisions went to the right person more
