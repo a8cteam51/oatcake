@@ -432,8 +432,8 @@ it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, a
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
 would record it, without Oatcake coming in front of it. The calling app letting go of the
 microphone first, or a recording started another way (Record a call, a reminder), calls the
-countdown off, and so does changing the setting; clicking the notification opens Record a call,
-as the offer does. When recording starts, a second notification, **Oatcake is recording**, takes
+countdown off, and so does changing the setting. Clicking the notification calls it off too, and
+opens Record a call, as the offer does. When recording starts, a second notification, **Oatcake is recording**, takes
 the countdown's place, with **Stop**. That stops the recording without asking first, and what was
 recorded is transcribed as after any Stop (before any audio has arrived it's **Cancel**, as on
 the call's screen: there's nothing to keep). Clicking it shows the call's screen. Nobody clicked

@@ -347,11 +347,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             return
         }
-        // "Oatcake will start recording": its button says no to that; clicking it opens New recording, as the offer does.
+        // "Oatcake will start recording": its button says no to that; clicking it opens New recording, as
+        // the offer does, and calls the countdown off: the recording is then started from there, or not.
         if category == Reminders.countdownCategory {
             if action == Reminders.dontRecordAction {
                 model.recording.callOffCountdown()
             } else if action == UNNotificationDefaultActionIdentifier {
+                model.recording.callOffCountdown()
                 model.newRecording(model.recording.noticedCallEvent)
             }
             return

@@ -797,8 +797,9 @@ final class RecordingController {
     /// Stop, on the notification that said a counted-down call was being recorded: what the call's
     /// screen offers, without the question its Stop asks (pressing it is the answer, and asking would
     /// bring Oatcake in front of the call). What was recorded is transcribed as after any Stop. Until
-    /// audio has arrived it's Cancel there, and here: nothing has been recorded to keep. A notification
-    /// left from an earlier recording stops nothing.
+    /// audio has arrived it's Cancel there, and here: nothing has been recorded to keep. That one still
+    /// asks first if notes have been typed for it, as they'd be deleted. A notification left from an
+    /// earlier recording stops nothing.
     func stopFromNotification(_ id: String) {
         guard let live, live.id == id else { return }
         if recorderFailure != nil || state == .starting {
