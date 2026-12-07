@@ -42,7 +42,7 @@ struct MeetingListView: View {
                     picked = paths
                     if paths.count == 1, let p = paths.first { model.selectMeeting(p) }
                 })) {
-                    ForEach(rows) { m in
+                    ForEach(rows, id: \.listRow) { m in
                         MeetingListRow(meeting: m, everything: everything, folder: folder?.path ?? "")
                             .draggable(MeetingItem(m.path, in: model.library.meetings.root))
                             .tag(m.path)
@@ -95,6 +95,17 @@ struct MeetingListView: View {
     private func selected(in listed: Set<String>) -> Set<String> {
         let several = picked.intersection(listed)
         return several.count > 1 ? several : Set([selectedPath].compactMap { $0 })
+    }
+}
+
+private extension TreeNode {
+    /// What a meeting's row is known by in the list: its path, and what decides how tall the row is
+    /// (its title line, calendar badges and a preview of one or two lines). The list doesn't always
+    /// measure a row again when what's in it changes: a meeting saved while the list was showing kept
+    /// the height it had before its summary was written, with the preview cut off (#272). Listed under
+    /// a new name once any of these change, it's measured again.
+    var listRow: String {
+        [path, title ?? "", (calendarIDs ?? []).map(\.uuidString).joined(separator: ","), preview].joined(separator: "\u{1}")
     }
 }
 
