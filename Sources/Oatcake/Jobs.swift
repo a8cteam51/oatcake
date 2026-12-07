@@ -620,8 +620,11 @@ final class Jobs {
             summaryJobs.removeValue(forKey: job)
             if summaryAgain.remove(job) != nil {
                 writeSummary(meeting, only: .summary)
-            } else if let next = carriedOnWaiting.firstIndex(where: { $0.path == meeting }) {
-                // A part carried on while this was written: its own summary now.
+            } else if carryingOn[meeting] == nil, let next = carriedOnWaiting.firstIndex(where: { $0.path == meeting }) {
+                // A part carried on while this was written: its own summary now. Not while a part's
+                // summary has failed (it's still carryingOn): starting the next would put its notice and
+                // Try again in place of that one's, and its section would never be written. The parts
+                // waiting go on in turn once Try again writes it.
                 writeSummary(meeting, carriedOn: carriedOnWaiting.remove(at: next).job)
             }
         }

@@ -697,8 +697,6 @@ struct MeetingView: View {
         return names
     }
 
-    /// Saved straight after the call, without anyone checking who's who (Settings › General › After a call).
-    /// `unnamed`: some of its voices weren't recognised, so they're "Voice 1", "Voice 2"… for now.
     /// The summary of a part carried on (Carry On Recording) being written below the meeting's, or why
     /// it couldn't be. With `only: .summary`, that part's section is being written again in its place.
     @ViewBuilder private func carriedOnNotice(_ carried: Jobs.CarriedOnJob) -> some View {
@@ -729,6 +727,8 @@ struct MeetingView: View {
         }
     }
 
+    /// Saved straight after the call, without anyone checking who's who (Settings › General › After a call).
+    /// `unnamed`: some of its voices weren't recognised, so they're "Voice 1", "Voice 2"… for now.
     private func uncheckedNotice(_ id: String, unnamed: Bool) -> some View {
         // Amber, not blue: blue notices carry a spinner, for work in progress.
         Notice(tone: .amber) {
