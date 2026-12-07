@@ -205,13 +205,15 @@ public func hasOwnSection(_ summary: String, meta: MeetingMeta, part recording: 
 
 // MARK: - Finding the meeting
 
-/// Where `recording` starts in the meeting at `rel`, in seconds into it, when it was saved there as a
-/// later part of it; nil when it's a meeting of its own. One carried on from a meeting that couldn't
-/// be found (it was moved to the Trash while it was recorded) is saved as any call is.
-public func carriedOnAt(_ recording: String, in rel: String, meetingsRoot: URL) -> Double? {
+/// Where `recording` went in the meeting at `rel`, when it was saved there as a later part of it: how
+/// many seconds into the meeting it starts, and the meeting's title as it is now (it may have been
+/// renamed while the part was recorded). nil when it's a meeting of its own. One carried on from a
+/// meeting that couldn't be found (it was moved to the Trash while it was recorded) is saved as any call is.
+public func carriedOnInto(_ recording: String, in rel: String, meetingsRoot: URL) -> (at: Double, title: String)? {
     guard let dir = try? resolveInside(meetingsRoot, rel),
-          let meta = fileInside(meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) else { return nil }
-    return meta.carriedOn?.first { $0.recording == recording }?.at
+          let meta = fileInside(meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }),
+          let at = meta.carriedOn?.first(where: { $0.recording == recording })?.at else { return nil }
+    return (at, titleOfMeeting(rel, meta))
 }
 
 // MARK: - Summarising a later part
@@ -265,7 +267,7 @@ private func headingLevel(_ line: String) -> Int? { firstMatch(headingLine, line
  * but the common ones is in one point of `earlier`: it says nothing that point didn't. A point that
  * changes a date, a name or a decision has a word that point hasn't, and stays. The lines under a
  * point left out (its own points, the rest of it) go with it, and so does a heading left with nothing
- * under it. "" when nothing is left, or when all that's left says there's nothing new.
+ * under it. "" when nothing is left, or when all that's left is the words "Nothing new".
  */
 func withoutRepeats(_ summary: String, of earlier: String) -> String {
     let said = earlier.components(separatedBy: "\n").filter { headingLevel($0) == nil }.map(pointWords).filter { !$0.isEmpty }
@@ -295,11 +297,13 @@ func withoutRepeats(_ summary: String, of earlier: String) -> String {
         }
         return false
     }.map { rows[$0] }
-    // What's left, as words: none, or a few saying there's nothing new (as the model is asked to say), is nothing.
+    // What's left, as words: none, or only the words saying there's nothing new (as the model is asked
+    // to say, or "nothing further to add"), is nothing. A point that starts that way and goes on ("Nothing
+    // new on Android; the beta moves to January 5th") is something.
     let rest = kept.filter { headingLevel($0) == nil }.joined(separator: " ").lowercased()
-        .replacingOccurrences(of: #"\[\#(stampForm)\]|[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression).trimmed
-    let nothingNew = rest.range(of: #"^nothing (?:new|more|further|to add)\b"#, options: .regularExpression) != nil
-        && rest.split(separator: " ").count <= 8
+        .replacingOccurrences(of: #"\[\#(stampForm)\]"#, with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression).trimmed
+    let nothingNew = rest.range(of: #"^nothing (?:(?:new|more|further)(?: to add)?|to add)$"#, options: .regularExpression) != nil
     if rest.isEmpty || nothingNew { return "" }
     return kept.joined(separator: "\n").replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression).trimmed
 }
@@ -352,7 +356,9 @@ public func draftCarriedOn(_ config: Config, meeting rel: String, part recording
  * under its own heading below the summary of the parts before it, above your notes, and the notes
  * taken during it go at the end of "Your notes" (which starts if there isn't one). Its to-dos go below
  * the meeting's and its chapters among the meeting's. What's there stays, typing in the meantime
- * included. With `only: .summary`, the part's section is written again in place, and nothing else.
+ * included. With `only: .summary`, the part's section is written again in place, and nothing else. A
+ * later part that adds nothing to the summary before it (`nothingNew`) gets no section, and loses one
+ * it had; an empty summary for it otherwise is a reply that went wrong, and nothing is written.
  */
 public func writeCarriedOn(_ draft: SummaryDraft, config: Config, meeting rel: String, part recording: String,
                            only: SummaryPart? = nil, locale: Locale = .autoupdatingCurrent) throws {
@@ -361,10 +367,13 @@ public func writeCarriedOn(_ draft: SummaryDraft, config: Config, meeting rel: S
     let recordings = files.meta.recordings
     guard let index = recordings.firstIndex(of: recording) else { throw OatcakeError("This part of the meeting isn’t in it any more.") }
     let span = files.meta.span(ofPart: index)
-    // A later part with no summary added nothing to the summary before it (withoutRepeats): it gets no
-    // section, and your notes from it are still copied in. An empty one for the first part is a reply
-    // that went wrong, not a summary to put in place of the one there.
-    if only != .todos, index > 0 || !draft.summary.trimmed.isEmpty {
+    // An empty summary for a later part is right when it added nothing to the summary before it
+    // (withoutRepeats): no section, and your notes from it are still copied in. Otherwise the model's
+    // reply went wrong: that's said (with Try again), and the section the part has stays. An empty one
+    // for the first part is never put in place of the one there.
+    let empty = draft.summary.trimmed.isEmpty
+    if only != .todos, index > 0, empty, !draft.nothingNew { throw OatcakeError("The model returned an empty summary.") }
+    if only != .todos, index > 0 || !empty {
         let headings = recordings.indices.map { carriedOnWords(files.meta, part: $0, locale: locale).map(carriedOnHeading) }
         let heading = headings[index]
         let nth = headings[..<index].filter { $0 == heading }.count

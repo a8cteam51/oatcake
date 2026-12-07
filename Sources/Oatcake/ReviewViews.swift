@@ -637,7 +637,7 @@ struct ReviewView: View {
         Task {
             defer { saving = false }
             do {
-                let (path, added) = rechecking ? (try await model.jobs.updateMeeting(rec, decisions: decisions), false)
+                let (path, addedTo) = rechecking ? (try await model.jobs.updateMeeting(rec, decisions: decisions), nil)
                     : try await model.jobs.saveRecording(rec, decisions: decisions, folder: folder, title: title)
                 saved = true
                 // Colours are claimed in the order this screen showed them, so nobody changes colour on saving.
@@ -645,7 +645,7 @@ struct ReviewView: View {
                 player.stop()
                 model.refresh()
                 // More of a meeting whose meeting had gone (to the Trash) is a meeting of its own, in the folder that was in.
-                model.toast(rechecking ? "Meeting updated" : added ? "Added to the end of “\(rec.title)”" : "Saved to \(folderPath(folder))")
+                model.toast(rechecking ? "Meeting updated" : addedTo.map { "Added to the end of “\($0)”" } ?? "Saved to \(folderPath(folder))")
                 // Gone on to something else while it was written: that stays.
                 guard model.selection == .job(rec.id) else { return }
                 // On to the meeting now, as saving by itself does: it shows as soon as the folder has been read

@@ -258,18 +258,18 @@ final class Jobs {
             // the transcript and voiceprints. More of a meeting (Carry On Recording) goes into it.
             saving += 1
             defer { saving -= 1 }
-            let (path, start) = try await offTaskThreads {
+            let (path, into) = try await offTaskThreads {
                 Result {
                     let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
-                    return (path, carriedOnAt(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                    return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
                 }
             }.get()
-            let added = start != nil
             reviewDrafts.removeValue(forKey: id)
-            callSaved(id, path, start ?? 0)
-            if withSummary { writeSummary(path, carriedOn: added ? CarriedOnJob(part: id) : nil) }
+            callSaved(id, path, into?.at ?? 0)
+            if withSummary { writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: id) : nil) }
             tidySavedRecordings()
-            toast(added ? "Added to the end of “\(rec.title)”" : "“\(rec.title)” saved to \(folderPath(folder))")
+            // Under the meeting's title now: it may have been renamed while this part was recorded.
+            toast(into.map { "Added to the end of “\($0.title)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
             refresh()
             // Watching it being processed: on to the meeting.
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: withSummary ? .summary : .transcript))) }
@@ -407,26 +407,26 @@ final class Jobs {
     }
 
     /// Saves a reviewed recording as a meeting and starts writing its summary. Returns the meeting's
-    /// path, and whether it was added to the end of a meeting there already (Carry On Recording).
-    func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, added: Bool) {
+    /// path, and when it was added to the end of a meeting there already (Carry On Recording), that
+    /// meeting's title as it is now.
+    func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
         saving += 1
         defer { saving -= 1 }
         // Off the main thread, as when a call is saved by itself (autoSave).
-        let (path, start) = try await offTaskThreads {
+        let (path, into) = try await offTaskThreads {
             Result {
                 let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
-                return (path, carriedOnAt(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
             }
         }.get()
-        let added = start != nil
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)
-        callSaved(rec.id, path, start ?? 0)
-        writeSummary(path, carriedOn: added ? CarriedOnJob(part: rec.id) : nil)
+        callSaved(rec.id, path, into?.at ?? 0)
+        writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: rec.id) : nil)
         tidySavedRecordings()
         app.peopleChanged()
-        return (path, added)
+        return (path, into?.title)
     }
 
     /// A saved recording's working folder has done its job: it goes, in the background, with any
@@ -632,6 +632,15 @@ final class Jobs {
                 writeSummary(meeting, carriedOn: carriedOnWaiting.remove(at: next).job)
             }
         }
+    }
+
+    /// Dismiss on a part's summary that couldn't be written (Carry On Recording): it's put aside, and
+    /// a part of the meeting waiting for it goes on, as it would have once that one was written.
+    func dismissCarriedOn(_ path: String) {
+        summaryErrors.removeValue(forKey: path)
+        carryingOn.removeValue(forKey: path)
+        guard !summarising.contains(path), let next = carriedOnWaiting.firstIndex(where: { $0.path == path }) else { return }
+        writeSummary(path, carriedOn: carriedOnWaiting.remove(at: next).job)
     }
 
     /// The to-dos just written for a meeting go to Reminders, if they're the first it has had and it

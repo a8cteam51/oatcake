@@ -133,7 +133,9 @@ import Testing
         // Who's who numbers its unnamed voices as saving will: on from the meeting's "Voice 2".
         #expect(voiceNumbersFrom(second, meetingsRoot: place.meetings) == 2 && voiceNumbersFrom(first, meetingsRoot: place.meetings) == 0)
         let path = try place.save(config, second, ["C": .name("Jane Smith"), "D": .name("")], unchecked: true)
-        #expect(path == renamed && carriedOnAt(second.id, in: path, meetingsRoot: place.meetings) == 2100 && carriedOnAt(first.id, in: path, meetingsRoot: place.meetings) == nil)
+        #expect(path == renamed && carriedOnInto(second.id, in: path, meetingsRoot: place.meetings)?.at == 2100 && carriedOnInto(first.id, in: path, meetingsRoot: place.meetings) == nil)
+        // Said under the title it has now.
+        #expect(carriedOnInto(second.id, in: path, meetingsRoot: place.meetings)?.title == "Weekly sync, continued")
 
         let words = carriedOnWords(try date("2026-11-10T15:10:00.000Z"), meetingStartedAt: try date("2026-11-10T14:00:00.000Z"))
         let partOne = "**[00:02] John Doe:** Morning all.\n\n**[10:00] Jane Smith:** The deck is late.\n\n**[33:20] Voice 2:** Back after lunch."
@@ -216,7 +218,7 @@ import Testing
                                          carriesOn: CarryOn(meeting: rel, recording: first.id))
         let path = try place.save(config, second)
         let files = try Meetings(root: place.meetings).read(path)
-        #expect(path != rel && path.hasPrefix("Team/") && carriedOnAt(second.id, in: path, meetingsRoot: place.meetings) == nil)
+        #expect(path != rel && path.hasPrefix("Team/") && carriedOnInto(second.id, in: path, meetingsRoot: place.meetings) == nil)
         #expect(files.transcript == "**[00:01] John Doe:** Where were we?\n" && files.meta.recording == second.id && files.meta.carriedOn == nil)
     }
 
@@ -261,7 +263,7 @@ import Testing
         #expect(sent[0].hasSuffix(defaultSummaryInstructions + "\n" + carriedOnSummaryTask + "\n" + summaryTimesFormat))
         #expect(sent[1].contains("Action items already collected from earlier in the meeting. Don't list these again:\n- Send the deck — Jane Smith\n\n" + defaultTodoInstructions))
         // The to-do the meeting has already isn't listed again.
-        #expect(draft.summary == "## Pricing\n- John Doe will send the numbers [35:05].\n" && draft.todo == "- [ ] Send the numbers — John Doe — [35:05]\n")
+        #expect(draft.summary == "## Pricing\n- John Doe will send the numbers [35:05].\n" && !draft.nothingNew && draft.todo == "- [ ] Send the numbers — John Doe — [35:05]\n")
         #expect(draft.chapters.map(\.stamp) == ["35:05", "50:00"])
 
         try writeCarriedOn(draft, config: config, meeting: rel, part: partTwo)
@@ -344,7 +346,8 @@ import Testing
 
     /// A part that adds nothing to the summary before it gets no section: a summary copied from that
     /// summary is left out, point by point, and so is a reply that says there's nothing new. No
-    /// failure is said, and the part's to-dos still go in.
+    /// failure is said, and the part's to-dos still go in. A reply that went wrong is said, and a
+    /// section the part had stays.
     @Test func partThatAddsNothingHasNoSection() async throws {
         let meetings = TestMeetings()
         defer { meetings.remove() }
@@ -367,25 +370,39 @@ import Testing
 
         let draft = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c"))
         #expect(server.requests[0].messages.user.contains(carriedOnSummaryTask) && carriedOnSummaryTask.hasSuffix("reply with only the words: Nothing new."))
-        #expect(draft.summary.trimmed.isEmpty && draft.todo == "- [ ] Book the retrospective room — John Doe — [37:59]\n")
+        #expect(draft.summary.trimmed.isEmpty && draft.nothingNew && draft.todo == "- [ ] Book the retrospective room — John Doe — [37:59]\n")
         try writeCarriedOn(draft, config: config, meeting: rel, part: "call-c")
         var files = try library.read(rel)
         #expect(files.summary == summary && !hasOwnSection(files.summary, meta: files.meta, part: "call-c"))
         #expect(files.todo == "- [ ] Fix the sync bug — Joe Bloggs — [28:38]\n- [ ] Book the retrospective room — John Doe — [37:59]\n")
 
-        // Asked to say so, the model says there's nothing new: that's nothing, not an empty reply gone wrong.
-        let nothing = try await StandIn.model { _ in "Nothing new." }
-        config.llm = nothing.config.llm
-        #expect(try await draftCarriedOn(config, meeting: rel, part: "call-c", only: .summary)?.summary.trimmed.isEmpty == true)
-        // Written again with nothing to add (a voice left out of it), a section it had goes.
+        // The part has a section, and is written again (a voice left out of it).
         let uk = Locale(identifier: "en_GB")
         let heading = carriedOnHeading(try #require(carriedOnWords(files.meta, part: 2, locale: uk)))
-        try library.write(rel, .summary, summary + "\n\(heading)\n\n### Wrap-up\n- Stopped there [37:59].\n")
-        try writeCarriedOn(SummaryDraft(summary: "\n", todo: ""), config: config, meeting: rel, part: "call-c", only: .summary, locale: uk)
+        let withSection = summary + "\n\(heading)\n\n### Wrap-up\n- Stopped there [37:59].\n"
+        try library.write(rel, .summary, withSection)
+        // A reply that went wrong (here, all of it under a "Your notes" heading of the model's, which is
+        // dropped) leaves nothing, but isn't "nothing new": that's said, and the section stays.
+        let wrong = try await StandIn.model { _ in "## Your notes\n- [36:46] Mm-hmm.\n" }
+        config.llm = wrong.config.llm
+        let failed = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c", only: .summary))
+        #expect(failed.summary.trimmed.isEmpty && !failed.nothingNew)
+        #expect(throws: OatcakeError("The model returned an empty summary.")) {
+            try writeCarriedOn(failed, config: config, meeting: rel, part: "call-c", only: .summary, locale: uk)
+        }
+        #expect(try library.read(rel).summary == withSection)
+        // Asked to say so, the model says there's nothing new: the section it had goes.
+        let nothing = try await StandIn.model { _ in "Nothing new." }
+        config.llm = nothing.config.llm
+        let none = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c", only: .summary))
+        #expect(none.summary.trimmed.isEmpty && none.nothingNew)
+        try writeCarriedOn(none, config: config, meeting: rel, part: "call-c", only: .summary, locale: uk)
         files = try library.read(rel)
         #expect(files.summary == summary && files.todo.components(separatedBy: "\n").count == 3)
-        #expect(withoutRepeats("## Wrap-up\n- Nothing new to add [37:59].\n", of: partTwo) == ""
-            && withoutRepeats("Nothing new was discussed.", of: partTwo) == "")
+        // Only the words themselves are nothing: a point that starts with them and goes on is something.
+        #expect(withoutRepeats("## Wrap-up\n- Nothing new to add [37:59].\n", of: partTwo) == "" && withoutRepeats("Nothing further.", of: partTwo) == "")
+        let short = "- Nothing new on Android; the beta moves to January 5th [37:02]."
+        #expect(withoutRepeats(short, of: partTwo) == short && withoutRepeats("Nothing new was decided about pricing.", of: partTwo) != "")
     }
 
     /// Of a part's summary, only what the summary before it doesn't say stays: a point with a word that

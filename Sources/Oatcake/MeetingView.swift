@@ -715,11 +715,9 @@ struct MeetingView: View {
                 HStack(spacing: 10) {
                     Button("Try again") { model.jobs.writeSummary(path, carriedOn: carried) }
                     SettingsPaneLink(pane: .models, title: "Open Settings").buttonStyle(.link)
-                    // Put aside: nothing was written, so there's nothing else to clear up.
-                    Button("Dismiss") {
-                        model.jobs.summaryErrors.removeValue(forKey: path)
-                        model.jobs.carryingOn.removeValue(forKey: path)
-                    }
+                    // Put aside: nothing was written, so there's nothing else to clear up. A part waiting
+                    // for this one goes on.
+                    Button("Dismiss") { model.jobs.dismissCarriedOn(path) }
                     .buttonStyle(.link)
                 }
                 .padding(.top, 6)

@@ -814,9 +814,11 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   notes from this part). A point of it that says nothing a point of the summary before it didn't
   (every word of it but the common ones is in that point) is left out, with a heading left with
   nothing under it: given a part with next to nothing in it, a model copies the summary it was
-  given. A part that adds nothing gets no section, as one nobody spoke in doesn't; its to-dos still
-  go in. If it can't be written, the meeting says so with **Try again**, which writes only this
-  part's section. A meeting with no summary yet (one saved with **Save the
+  given. A part that adds nothing gets no section, as one nobody spoke in doesn't, and the model is
+  asked to say "Nothing new" for one; its to-dos still go in. If it can't be written (a reply with
+  nothing in it included), the meeting says so with **Try again**, which writes only this part's
+  section, and a section it had stays as it was. **Dismiss** puts it aside, and a part carried on
+  after it that was waiting has its summary written. A meeting with no summary yet (one saved with **Save the
   transcript only**, say) gets one of the whole meeting instead, once this part is saved from
   Who's who; saved by itself with **Save the transcript only**, it gets none, as any call does.
 - **To-dos**: the model is given the meeting's to-dos so as not to list them again, and this

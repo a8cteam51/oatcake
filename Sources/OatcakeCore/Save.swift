@@ -391,6 +391,10 @@ public struct SummaryDraft: Sendable, Equatable {
     /// Whether your notes go under their own heading at the end of the summary when it's written
     /// (withYourNotes). Not after Change Summary…: its summary ends with the section it had already.
     public var addsYourNotes = true
+    /// A later part of a meeting carried on that adds nothing to the summary before it: the model wrote
+    /// something, and all of it was there already, or it said there was nothing new (withoutRepeats).
+    /// Its summary is empty and that's right, unlike an empty reply, which is one that went wrong.
+    public var nothingNew = false
     public init(summary: String, todo: String, todoProblem: String? = nil) {
         self.summary = summary
         self.todo = todo
@@ -670,7 +674,12 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     summary = checkedTimes(theyThem(withoutNotesSectionOfModels(summary), names: participants), in: transcript)
     // A later part's summary doesn't say again what the summary before it does: with little to go on,
     // a model copies that, with this part's times.
-    if let earlier, only != .todos { summary = withoutRepeats(summary, of: earlier.summary) }
+    var nothingNew = false
+    if let earlier, only != .todos {
+        let written = summary
+        summary = withoutRepeats(written, of: earlier.summary)
+        nothingNew = !written.trimmed.isEmpty && summary.trimmed.isEmpty
+    }
     let neutral = todos.isEmpty ? [] : theyThem(todos.joined(separator: "\n"), names: participants).components(separatedBy: "\n")
     // A later part's to-dos are new ones: a task the meeting has already, word for word, isn't listed again.
     let had = Set((earlier?.todos ?? []).map { $0.text.lowercased() })
@@ -682,6 +691,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var draft = SummaryDraft(summary: summary.trimmed + "\n", todo: unique.isEmpty ? "" : unique.joined(separator: "\n") + "\n",
                              todoProblem: todosUnread ? todosUnreadMessage : nil)
     draft.chapters = chapters(topics, in: transcript)
+    draft.nothingNew = nothingNew
     return draft
 }
 
