@@ -13,7 +13,11 @@ import json, os, random, re, shutil, sys
 
 
 def hide(results, grade, names):
-    runs = sorted({int(m[1]) for n in names for f in os.listdir(os.path.join(results, n)) for m in [re.match(r"summary-(\d+)\.md$", f)] if m})
+    have = {n: {int(m[1]) for f in os.listdir(os.path.join(results, n)) for m in [re.match(r"summary-(\d+)\.md$", f)] if m} for n in names}
+    runs = sorted(set.union(*have.values()))
+    short = [f"{n} (has {sorted(r)})" for n, r in have.items() if r != set(runs)]
+    if short:
+        sys.exit(f"every result needs runs {runs}, but some don't: " + ", ".join(short))
     labels = random.sample(range(1, len(names) * len(runs) + 1), len(names) * len(runs))
     shutil.rmtree(grade, ignore_errors=True)
     key, i = {}, 0

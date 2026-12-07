@@ -27,6 +27,7 @@ while let flag = rest.first, flag.hasPrefix("--"), rest.count >= 2 {
 }
 guard rest.isEmpty, let model = LocalModels.find(id), let callDir = options["call"], let outDir = options["out"] else { usage() }
 let runs = Int(options["runs"] ?? "3") ?? 3
+guard runs >= 1 else { usage() }
 let tasks = Set((options["tasks"] ?? "summary,names,ask").split(separator: ",").map(String.init))
 let reasoning = options["reasoning"]
 guard reasoning == nil || reasoning == "on" || reasoning == "off" else { usage() }

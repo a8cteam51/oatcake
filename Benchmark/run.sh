@@ -46,6 +46,7 @@ touch "$out/.watching"
         echo "$(date +%s) $pid rss_kb=$(ps -o rss= -p "$pid" | tr -d ' ') $(footprint "$pid" 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "Footprint:") { print "footprint=" $(i + 1) $(i + 2); exit } }')"
     done; sleep 2
   done ) >> "$out/memory.log" &
+trap 'rm -f "$out/.watching"' EXIT  # stops the watcher if the run fails, too
 start=$(date +%s)
 OATCAKE_DATA_DIR="$DIR/data" OATCAKE_LLAMA_DIR="$LLAMA" OLLAMA_MODELS="$DIR/no-ollama" \
     "$BIN" "$id" --call "$DIR/call" --out "$DIR/results" --runs "$runs" --tasks "$tasks" ${reasoning[@]+"${reasoning[@]}"} 2>&1 | tee "$out/harness.log"
