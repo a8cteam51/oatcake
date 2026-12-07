@@ -68,13 +68,6 @@ extension SettingsView {
         } footer: {
             Text("Oatcake notices a call by which apps have the microphone open. It doesn’t listen until you record.").settingsHint()
         }
-
-        Section("To-dos") {
-            Toggle(isOn: bind(\.todosEnabled)) {
-                Text("Collect to-dos")
-                Text("Each summary comes with the to-dos agreed in the call. Turned off, none are collected and the To-dos page is hidden; saved ones stay in each meeting’s todo.md.")
-            }
-        }
     }
 
     private func afterCallHint(_ choice: AfterCall) -> String {

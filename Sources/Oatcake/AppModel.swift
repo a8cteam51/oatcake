@@ -98,6 +98,8 @@ final class AppModel {
     let jobs: Jobs
     let downloads: ModelDownloads
     let calendar: CalendarController
+    /// The Reminders app's lists, for your to-dos (Settings › To-dos).
+    let reminders = MacReminders()
     /// A command from a menu for the open meeting (Find, a tab, Copy…), which acts on it.
     var meetingRequest: MeetingRequest?
     /// What the open meeting last said it can do, for the menus outside it. See `meetingInView`.
@@ -264,7 +266,7 @@ final class AppModel {
         library = Library(root: config.meetingsRoot)
         downloads = ModelDownloads()
         calendar = CalendarController()
-        jobs = Jobs(downloads: downloads)
+        jobs = Jobs(downloads: downloads, reminders: reminders)
         recording = RecordingController(calendar: calendar, downloads: downloads)
         wire()
     }

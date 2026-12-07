@@ -15,7 +15,7 @@ extension MeetingView {
         let open = todos.filter { !$0.done }.count
         let summary = forReading(files[.summary] ?? "")
         return VStack(alignment: .leading, spacing: 0) {
-            // Turned off in Settings › General: no checklist, and nothing to say about one.
+            // Turned off in Settings › To-dos: no checklist, and nothing to say about one.
             if model.config.todosEnabled { todoList(todos, todoText: todoText, open: open) }
             if summary.trimmed.isEmpty && !(files[.transcript] ?? "").trimmed.isEmpty {
                 summaryLater

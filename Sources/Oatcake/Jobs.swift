@@ -99,8 +99,12 @@ final class Jobs {
     /// One at a time: two clear-ups at once could both be writing the same meeting's audio.
     private let tidying = DispatchQueue(label: "oatcake.tidy-saved", qos: .utility)
 
-    init(downloads: ModelDownloads) {
+    /// Where your to-dos go when Settings › To-dos has Add my to-dos to Reminders on.
+    private let macReminders: MacReminders
+
+    init(downloads: ModelDownloads, reminders: MacReminders) {
         self.downloads = downloads
+        macReminders = reminders
     }
 
     /// Whether any call is being analysed now.
@@ -527,13 +531,19 @@ final class Jobs {
                 if let part, let previous {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
+                    // The first to-dos this meeting has had, when the model's reply for them couldn't be read after its save.
+                    if part == .todos { addToReminders(draft.todo, meeting: summaryJobs[job] ?? path) }
                     regenerating.removeValue(forKey: summaryJobs[job] ?? path)
                     regeneratingWith.removeValue(forKey: summaryJobs[job] ?? path)
                     if request != nil { summaryChanged(summaryJobs[job] ?? path, from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
                 } else {
                     try OatcakeCore.writeSummary(draft, config: config, meeting: summaryJobs[job] ?? path)
                     // The summary is there, but its to-dos couldn't be read from what the model sent.
-                    if let problem = draft.todoProblem { todoProblems[summaryJobs[job] ?? path] = problem }
+                    if let problem = draft.todoProblem {
+                        todoProblems[summaryJobs[job] ?? path] = problem
+                    } else {
+                        addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
+                    }
                 }
             } catch {
                 summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
@@ -547,6 +557,14 @@ final class Jobs {
             summaryJobs.removeValue(forKey: job)
             if summaryAgain.remove(job) != nil { writeSummary(meeting, only: .summary) }
         }
+    }
+
+    /// The to-dos just written for a meeting go to Reminders, if they're the first it has had and it
+    /// was saved with Add my to-dos to Reminders on (sendTodosToReminders). If they can't, that's said,
+    /// and the meeting is as it was. Settings as they are now, not as they were when the job started:
+    /// the switch may have been turned off, or another list chosen, while the model was writing.
+    private func addToReminders(_ todo: String, meeting path: String) {
+        if let problem = sendTodosToReminders(todo, meeting: path, config: config, store: macReminders.adding()) { toast(problem, isError: true) }
     }
 
     /// Draft for Sharing: the meeting's summary and to-dos written again for other people, with the

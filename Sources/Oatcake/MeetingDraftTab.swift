@@ -52,7 +52,7 @@ extension MeetingView {
 struct DraftForSharingSheet: View {
     /// The meeting has a draft for sharing already, which the new one takes the place of.
     let replacing: Bool
-    /// Whether to-dos are collected (Settings › General): while they're off, the sheet doesn't mention them.
+    /// Whether to-dos are collected (Settings › To-dos): while they're off, the sheet doesn't mention them.
     let todos: Bool
     let write: (String) -> Void
     @Environment(\.dismiss) private var dismiss

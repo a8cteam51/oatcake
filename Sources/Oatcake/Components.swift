@@ -656,7 +656,7 @@ enum TextScale {
 
 /// Settings' panes, as Settings is opened on them and remembers the last one shown.
 enum SettingsPane: String {
-    case general, calendar, people, models, summaries, storage, updates
+    case general, calendar, people, models, summaries, todos, storage, updates
     static let key = "settingsPane"
 }
 

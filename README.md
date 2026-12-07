@@ -11,7 +11,9 @@ summary stay on it, unless you point Oatcake at a model server of your own on yo
 does go out, and why: the models are downloaded once, Oatcake checks for a new release when it
 opens and once a day, your calendar's feed is fetched from its address, and Gravatar is asked for
 the photo and public profile of each person with an email address, sent only a scrambled form
-(SHA-256) of the address ([on to start with](docs/settings.md#people)).
+(SHA-256) of the address ([on to start with](docs/settings.md#people)). If you choose to have
+your to-dos added to the Reminders app ([off to start with](docs/settings.md#to-dos)), Reminders
+usually syncs them through your iCloud account.
 [Security](docs/security.md) has the details.
 
 ## What it does
@@ -65,7 +67,8 @@ recording's permissions and the model downloads, and what to tell the people on 
 - [Settings](docs/settings.md), pane by pane: [General](docs/settings.md#general),
   [Calendars](docs/settings.md#calendars), [People](docs/settings.md#people),
   [Models](docs/settings.md#models), [Summaries](docs/settings.md#summaries),
-  [Storage](docs/settings.md#storage) and [Updates](docs/settings.md#updates).
+  [To-dos](docs/settings.md#to-dos), [Storage](docs/settings.md#storage) and
+  [Updates](docs/settings.md#updates).
 - [Importing](docs/importing.md) an audio or video file, and from Granola and Quill.
 - [Speech and language models](docs/models.md): [speech models](docs/models.md#speech-models),
   [the language model](docs/models.md#language-model) and [accuracy](docs/models.md#accuracy).

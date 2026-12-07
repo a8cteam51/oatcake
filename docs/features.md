@@ -115,7 +115,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Your own notes shown as yours: copied word for word to the end of the summary under **Your
   notes**, apart from what the model wrote, and left out of what's copied, shared or drafted for
   other people. [Save](how-it-works.md#4-save)
-- Your own summary instructions, to-do instructions and jargon. [Summaries](settings.md#summaries)
+- Your own summary instructions, to-do instructions and jargon. [Summaries](settings.md#summaries),
+  [To-dos](settings.md#to-dos)
 - Jargon spelled as you listed it in the transcript too, not only in what the language model
   writes: a second, small speech model listens again where a word looks like one of your terms.
   [Jargon in the transcript](models.md#jargon-in-the-transcript)
@@ -139,7 +140,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A To-dos page gathering every meeting's, by due date, folder or owner, with your own list
   besides, whose to-dos can be edited or deleted there. ⌘Z undoes a tick.
   [To-dos](how-it-works.md#to-dos)
-- To-dos can be turned off altogether. [General](settings.md#general)
+- Your own to-dos added to a list in the Reminders app as each call is saved, with their due
+  dates and the meeting's name. Off to start with, and one way: a tick in Reminders stays there.
+  [To-dos](settings.md#to-dos)
+- To-dos can be turned off altogether. [To-dos](settings.md#to-dos)
 - Qwen3.6 35B-A3B or Qwen3.5 4B, by this Mac's memory (or Google's Gemma 4 26B-A4B or 12B
   instead; Qwen3 8B and 4B are still there for those who chose them), downloaded and run by
   Oatcake, or a model server of your own on your Mac or network, sent as much at once as its

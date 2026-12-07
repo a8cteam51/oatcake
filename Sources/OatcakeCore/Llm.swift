@@ -59,7 +59,8 @@ public struct ChatMessage: Sendable, Equatable {
  * advice: their sampling settings for each mode and never greedy decoding; a server of your own
  * keeps its own sampling. Every request leaves room for a long reply, and nothing of the model's
  * reasoning is kept in the conversation. Whether Oatcake's own model reasons before it replies is
- * the caller's to say: Settings › Summaries has a switch for each task (LlmConfig.Reasoning).
+ * the caller's to say: Settings › Summaries and To-dos have a switch for each task
+ * (LlmConfig.Reasoning).
  */
 public struct LocalChat: Sendable {
     public var baseUrl: String

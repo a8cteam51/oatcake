@@ -8,7 +8,9 @@
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
 	<!-- Calendars added from this Mac are read through EventKit, which under the hardened runtime
-	     macOS refuses (without asking) unless Oatcake says here that it uses them. -->
+	     macOS refuses (without asking) unless Oatcake says here that it uses them. Your to-dos are
+	     added to Reminders through the same store: macOS has no entitlement for Reminders of its own,
+	     only this one and the usage description in Oatcake-Info.plist. -->
 	<key>com.apple.security.personal-information.calendars</key>
 	<true/>
 </dict>
