@@ -11,9 +11,10 @@ public enum Decision: Sendable, Equatable {
 /// A voiceprint needs this much of one person's speech to be worth keeping.
 private let minVoiceprintSeconds = 30.0
 
-/// "Voice 1", "Voice 2"… in the order review lists them (most talking first).
-public func voiceLabel(_ analysis: Analysis, _ id: String) -> String {
-    "Voice \((analysis.speakers.firstIndex { $0.id == id } ?? -1) + 1)"
+/// "Voice 1", "Voice 2"… in the order review lists them (most talking first). `after`: numbered on
+/// from that, for a part of a meeting carried on, whose earlier parts have unnamed voices of their own.
+public func voiceLabel(_ analysis: Analysis, _ id: String, after first: Int = 0) -> String {
+    "Voice \((analysis.speakers.firstIndex { $0.id == id } ?? -1) + 1 + first)"
 }
 
 public func loadAnalysis(_ rec: Recording) throws -> Analysis {
@@ -69,6 +70,13 @@ public func leavesOutSavedVoice(_ rec: Recording, _ decisions: [String: Decision
  * `existing`: naming them later. The meeting already saved from this recording, wherever it is now, is
  * written again in place: its transcript and meeting.json, with the new names carried into its
  * summary and to-dos. Its title and your notes stay as they are.
+ *
+ * A recording that carries on a saved meeting (Carry On Recording) goes into that meeting, wherever it
+ * is now and under its title as it is now, rather than into `folder`: its lines after the meeting's,
+ * after a line saying when it carried on, their times on from where the meeting's recording ended; its
+ * notes after the meeting's, on the same clock; and its people among the meeting's. meeting.json lists
+ * it in `carriedOn`, and says where the meeting ends now. Named again later, only its own lines are
+ * written again. One whose meeting can't be found (moved to the Trash) is saved as any call is.
  */
 @discardableResult
 public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
@@ -79,6 +87,61 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     var title = title.map(\.trimmed).flatMap { $0.isEmpty ? nil : $0 } ?? analysis.title
     // With no name set in Settings, your lines still need one to be read back as yours.
     let myName = config.myName.trimmed.isEmpty ? "Me" : config.myName.trimmed
+
+    var outRel: String
+    var out: URL
+    // Keep the recording's choice even if a summary is written later. When reviewing voices in
+    // an already saved meeting, its own choice takes precedence (including a return to Default).
+    var template = rec.summaryTemplate
+    // The meeting as it is, when this recording goes into one that's there already (naming its voices
+    // later, or a part carried on), and which of its parts this recording is: 0 for the first.
+    var kept: MeetingMeta?
+    var part = 0
+    if let existing {
+        outRel = existing
+        out = try resolveInside(config.meetingsRoot, existing)
+        guard let index = savedRecordings(out, in: config.meetingsRoot)?.firstIndex(of: rec.id) else {
+            throw OatcakeError("The meeting saved from this call couldn’t be found.")
+        }
+        part = index
+        kept = fileInside(config.meetingsRoot, out, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) }
+        if let keptTitle = kept?.title?.trimmed, !keptTitle.isEmpty { title = keptTitle }
+        template = kept?.template
+    } else if let carried = rec.carriesOn,
+              let found = Recordings.meetingPath(of: carried.recording, near: carried.meeting, meetingsRoot: config.meetingsRoot),
+              case let dir = try resolveInside(config.meetingsRoot, found),
+              let recordings = savedRecordings(dir, in: config.meetingsRoot),
+              let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) {
+        outRel = found
+        out = dir
+        kept = meta
+        // Saved again after a failure part-way: into its own place, not added a second time.
+        part = recordings.firstIndex(of: rec.id) ?? recordings.count
+        if let keptTitle = meta.title?.trimmed, !keptTitle.isEmpty { title = keptTitle }
+        template = meta.template
+    } else {
+        let startedAt = parseISO(analysis.startedAt) ?? rec.startedAt
+        let name = meetingFolderName(title: title, startedAt: startedAt)
+        // Another call with the same title in the same minute keeps its folder, and this one is numbered.
+        // Saving this recording again (after a failure) goes back into its own folder.
+        outRel = folder.isEmpty ? name : folder + "/" + name
+        out = try resolveInside(config.meetingsRoot, outRel)
+        var number = 2
+        while let other = savedRecording(out, in: config.meetingsRoot), other != rec.id {
+            outRel = (folder.isEmpty ? name : folder + "/" + name) + " (\(number))"
+            out = try resolveInside(config.meetingsRoot, outRel)
+            number += 1
+        }
+    }
+    // A later part: the transcript it goes into, in its parts, and where on the meeting's clock it
+    // starts (where the meeting's recording ended, or for one saved before, where it was put then).
+    let keptTranscript = kept == nil ? "" : fileInside(config.meetingsRoot, out, MeetingFile.transcript.rawValue).map(readText) ?? ""
+    var pieces = kept == nil ? [(line: String?, text: String)]([(nil, "")]) : transcriptParts(keptTranscript)
+    let keptPart = part > 0 ? kept?.carriedOn?.dropFirst(part - 1).first : nil
+    let at = part == 0 ? 0 : keptPart?.at ?? carriedOnStart(kept ?? MeetingMeta(), transcript: keptTranscript)
+    // Its unnamed voices are numbered on from the parts before it, "Voice 1" there being someone else,
+    // as Who's who numbers them (voiceNumbersFrom).
+    let firstVoice = highestVoiceNumber(in: pieces.prefix(part).map(\.text).joined(separator: "\n\n"))
 
     /// The decision a voice ends up with once merges are followed (nil for your microphone).
     func settled(_ id: String, _ seen: Set<String> = []) -> (id: String, decision: Decision?)? {
@@ -95,7 +158,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         case .name(let name) where !name.trimmed.isEmpty: return name.trimmed
         default:
             // Unnamed, or (shouldn't happen) no decision at all: keep the lines under a neutral label.
-            return analysis.speakers.contains { $0.id == s.id } ? voiceLabel(analysis, s.id) : "Call audio"
+            return analysis.speakers.contains { $0.id == s.id } ? voiceLabel(analysis, s.id, after: firstVoice) : "Call audio"
         }
     }
     /// Only a name typed or accepted in review is worth remembering: not "Voice 2" or "Several people".
@@ -115,68 +178,87 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         nameOf(line.speaker).map { Line(speaker: $0, start: line.start, end: line.end, text: line.text) }
     }
     let paragraphs = mergeRuns(named, pauses: recordingPauses(rec.dir))
+    let text = paragraphs.map { "**[\(clock($0.start + at))] \($0.speaker):** \($0.text)" }.joined(separator: "\n\n")
+    let startedAt = keptPart?.startedAt ?? analysis.startedAt
+    if pieces.indices.contains(part) {
+        pieces[part].text = text
+    } else {
+        let words = carriedOnWords(parseISO(startedAt) ?? rec.startedAt, meetingStartedAt: parseISO(kept?.startedAt))
+        pieces.append((carriedOnLine(words), text))
+    }
+    let transcript = joinedParts(pieces)
+    // A meeting in parts, or about to be.
+    let inParts = pieces.count > 1 || kept?.carriedOn?.isEmpty == false
     var participants: [String] = []
     // You recorded a call, so you were on it. A file that was imported may be of anyone: you're in it
-    // when one of its voices was named, or merged, as you.
-    for name in (rec.imported == true ? [] : [myName]) + paragraphs.map(\.speaker) where name != "Several people" && !participants.contains(name) {
+    // when one of its voices was named, or merged, as you. A meeting in parts has everyone in any of them.
+    let speakers = inParts ? meetingSpeakers(transcript).map(\.name) : paragraphs.map(\.speaker)
+    for name in (rec.imported == true ? [] : [myName]) + speakers where name != "Several people" && !participants.contains(name) {
         participants.append(name)
     }
-    let transcript = paragraphs.map { "**[\(clock($0.start))] \($0.speaker):** \($0.text)" }.joined(separator: "\n\n") + "\n"
 
     // The name each voice's lines are saved under, for naming them later.
     var savedNames: [String: String] = [:]
     for s in analysis.speakers { savedNames[s.id] = nameOf(s.id) }
 
-    var outRel: String
-    var out: URL
-    // Keep the recording's choice even if a summary is written later. When reviewing voices in
-    // an already saved meeting, its own choice takes precedence (including a return to Default).
-    var template = rec.summaryTemplate
-    if let existing {
-        outRel = existing
-        out = try resolveInside(config.meetingsRoot, existing)
-        guard savedRecording(out, in: config.meetingsRoot) == rec.id else { throw OatcakeError("The meeting saved from this call couldn’t be found.") }
-        let kept = fileInside(config.meetingsRoot, out, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) }
-        if let keptTitle = kept?.title?.trimmed, !keptTitle.isEmpty { title = keptTitle }
-        template = kept?.template
-    } else {
-        let startedAt = parseISO(analysis.startedAt) ?? rec.startedAt
-        let name = meetingFolderName(title: title, startedAt: startedAt)
-        // Another call with the same title in the same minute keeps its folder, and this one is numbered.
-        // Saving this recording again (after a failure) goes back into its own folder.
-        outRel = folder.isEmpty ? name : folder + "/" + name
-        out = try resolveInside(config.meetingsRoot, outRel)
-        var number = 2
-        while let other = savedRecording(out, in: config.meetingsRoot), other != rec.id {
-            outRel = (folder.isEmpty ? name : folder + "/" + name) + " (\(number))"
-            out = try resolveInside(config.meetingsRoot, outRel)
-            number += 1
-        }
-    }
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    try writeAtomic(out.appendingPathComponent("transcript.md"), transcript)
-    // Naming voices later leaves notes.md as it is: it may have been edited since.
-    if existing == nil, !notes.isEmpty { try writeAtomic(out.appendingPathComponent("notes.md"), notesMarkdown(notes)) }
-    struct Meta: Encodable {
-        var title: String
-        var startedAt: String
-        var endedAt: String
-        var participants: [String]
-        var recording: String
-        var template: String?
-        var calendarIDs: [UUID]?
-        var series: String?
-        var length: Double?
+    if inParts {
+        if part > 0, keptPart == nil {
+            // A part carried on goes on the meeting's list before its lines go in, so a save that's tried
+            // again after a failure part-way puts them in its own place rather than adding them twice.
+            try changeMeetingJSON(out) { meta in
+                let length = recordedLength(rec.dir) ?? parseISO(analysis.endedAt).flatMap { end in parseISO(analysis.startedAt).map { end.timeIntervalSince($0) } }
+                let entry = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(CarriedOnPart(recording: rec.id, startedAt: startedAt, at: at)))
+                meta["carriedOn"] = (meta["carriedOn"] as? [Any] ?? []) + [entry]
+                meta["endedAt"] = analysis.endedAt
+                meta["length"] = ((at + (length ?? paragraphs.last?.end ?? 0)) * 1000).rounded() / 1000
+                meta["participants"] = participants
+            }
+        } else {
+            // Naming a part's voices later: only its people change. Where the meeting ends, and its
+            // parts, stay as meeting.json has them.
+            try changeMeetingJSON(out) { $0["participants"] = participants }
+        }
+        try writeAtomic(out.appendingPathComponent("transcript.md"), transcript)
+        // A part's notes after the meeting's, timed on the meeting's clock: those that aren't there
+        // already, for a save tried again. Naming its voices later leaves notes.md as it is.
+        if existing == nil, part > 0, !notes.isEmpty {
+            let shifted = notesMarkdown(notes.map { Note(at: $0.at.map { $0 + at }, text: $0.text) }).components(separatedBy: "\n").filter { !$0.isEmpty }
+            try Meetings(root: config.meetingsRoot).update(outRel, .notes) { now in
+                let there = Set(now.components(separatedBy: "\n").map(\.trimmed))
+                let missing = shifted.filter { !there.contains($0.trimmed) }
+                guard !missing.isEmpty else { return now }
+                let base = now.replacingOccurrences(of: #"\s*$"#, with: "", options: .regularExpression)
+                return (base.isEmpty ? "" : base + "\n") + missing.joined(separator: "\n") + "\n"
+            }
+        }
+    } else {
+        try writeAtomic(out.appendingPathComponent("transcript.md"), transcript)
+        // Naming voices later leaves notes.md as it is: it may have been edited since.
+        if existing == nil, !notes.isEmpty { try writeAtomic(out.appendingPathComponent("notes.md"), notesMarkdown(notes)) }
+        struct Meta: Encodable {
+            var title: String
+            var startedAt: String
+            var endedAt: String
+            var participants: [String]
+            var recording: String
+            var template: String?
+            var calendarIDs: [UUID]?
+            var series: String?
+            var length: Double?
+            var imported: Bool?
+        }
+        // A call that was paused ran longer by the clock than was recorded: how long it is, under its
+        // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
+        // length it was saved with stays.
+        let length = recordingPauses(rec.dir).isEmpty ? nil
+            : recordedLength(rec.dir) ?? tryJSON(MeetingMeta.self, out.appendingPathComponent("meeting.json"))?.length
+        // A file that was imported says so, as it can't be carried on: there's no call to record more of.
+        try writeAtomic(out.appendingPathComponent("meeting.json"),
+                        try encodeJSON(Meta(title: title, startedAt: analysis.startedAt, endedAt: analysis.endedAt,
+                                            participants: participants, recording: rec.id, template: template, calendarIDs: rec.calendarIDs,
+                                            series: rec.series, length: length, imported: rec.imported == true ? true : nil)) + "\n")
     }
-    // A call that was paused ran longer by the clock than was recorded: how long it is, under its
-    // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
-    // length it was saved with stays.
-    let length = recordingPauses(rec.dir).isEmpty ? nil
-        : recordedLength(rec.dir) ?? tryJSON(MeetingMeta.self, out.appendingPathComponent("meeting.json"))?.length
-    try writeAtomic(out.appendingPathComponent("meeting.json"),
-                    try encodeJSON(Meta(title: title, startedAt: analysis.startedAt, endedAt: analysis.endedAt,
-                                        participants: participants, recording: rec.id, template: template, calendarIDs: rec.calendarIDs,
-                                        series: rec.series, length: length)) + "\n")
 
     // Naming voices later: the summary and to-dos say the new names where they said the old ones.
     if existing != nil, let before = Recordings.savedInfo(rec.dir)?.names {
@@ -186,10 +268,13 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         for (id, old) in before {
             if let new = savedNames[id] { after[old, default: []].insert(new) }
         }
-        let renames = after.compactMapValues { $0.count == 1 ? $0.first : nil }.filter { $0.key != $0.value }
+        // In a meeting carried on, a name the other parts have is someone in them too, so it isn't
+        // changed in what's written about the whole meeting: only this part's lines say who it was.
+        let elsewhere = Set(meetingSpeakers(pieces.indices.filter { $0 != part }.map { pieces[$0].text }.joined(separator: "\n\n")).map(\.name))
+        let renames = after.compactMapValues { $0.count == 1 ? $0.first : nil }.filter { $0.key != $0.value && !elsewhere.contains($0.key) }
         // A voice left out now takes its to-dos with it, unless a voice that stays was saved under the
         // same name. (The summary is written again without it: see leavesOutSavedVoice.)
-        let gone = Set(before.filter { savedNames[$0.key] == nil }.values).subtracting(after.keys)
+        let gone = Set(before.filter { savedNames[$0.key] == nil }.values).subtracting(after.keys).subtracting(elsewhere)
         if !renames.isEmpty || !gone.isEmpty {
             let meetings = Meetings(root: config.meetingsRoot)
             let files = try meetings.read(outRel)
@@ -273,6 +358,24 @@ func withoutTodos(of owners: Set<String>, in markdown: String) -> String {
 private func savedRecording(_ meeting: URL, in root: URL) -> String? {
     guard let data = fileInside(root, meeting, "meeting.json").flatMap({ try? Data(contentsOf: $0) }) else { return nil }
     return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["recording"] as? String ?? ""
+}
+
+/// Every recording a meeting folder was saved from, its first part's and those it was carried on
+/// with, in order: nil when there's no meeting there, none for one that names none.
+private func savedRecordings(_ meeting: URL, in root: URL) -> [String]? {
+    guard let file = fileInside(root, meeting, "meeting.json"), FileManager.default.exists(file) else { return nil }
+    return tryJSON(MeetingMeta.self, file)?.recordings ?? []
+}
+
+/// Changes some of what meeting.json says, keeping every other key it has (as retitling does).
+func changeMeetingJSON(_ meeting: URL, _ change: (inout [String: Any]) throws -> Void) throws {
+    let file = meeting.appendingPathComponent("meeting.json")
+    guard let data = try? Data(contentsOf: file), var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        throw OatcakeError("This meeting's details (meeting.json) can't be read")
+    }
+    try change(&meta)
+    let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    try writeAtomic(file, written + Data("\n".utf8))
 }
 
 /// A summary and its to-dos, as the model wrote them.
@@ -365,10 +468,16 @@ public func writeRegenerated(_ part: SummaryPart, _ draft: SummaryDraft, config:
 }
 
 /// Asks the model for a meeting's summary and to-dos, or for just one of them. Nothing is written.
+/// `parts`: of a meeting that was carried on, only its first this many parts are summarised. A part
+/// carried on after the summary was asked for has a summary of its own (writeCarriedOn), so the one
+/// being written isn't of it, however long the model took to download.
 public func draftSummary(_ config: Config, meeting rel: String, only part: SummaryPart? = nil,
-                         template: SummaryTemplateChoice = .meetings) async throws -> SummaryDraft {
+                         template: SummaryTemplateChoice = .meetings, parts: Int? = nil) async throws -> SummaryDraft {
     let meetings = Meetings(root: config.meetingsRoot)
-    let files = try meetings.read(rel)
+    var files = try meetings.read(rel)
+    if let parts, case let all = transcriptParts(files.transcript), parts < all.count {
+        files.transcript = joinedParts(Array(all.prefix(max(1, parts))))
+    }
     guard !files.transcript.trimmed.isEmpty else { throw OatcakeError("This meeting has no transcript to summarise.") }
     let notes = parseNotes(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text, added: $0.added) }
     let name: String? = switch template {
@@ -485,10 +594,11 @@ let todosSchema = #"{"type":"object","properties":{"todos":{"type":"array","item
  * the other, each a plain task with the transcript in front of it: a small model follows that far
  * better than one long set of instructions, and the second question costs little because the model
  * has just read the same transcript. A call too long for the model to take in at once on this Mac
- * is done in parts, and the parts' notes are joined.
+ * is done in parts, and the parts' notes are joined. `earlier`: the transcript is a later part of a
+ * meeting that was carried on (draftCarriedOn), and this is the meeting before it.
  */
-private func summarise(_ config: Config, title: String, participants: [String], notes: [Note], transcript: String, only: SummaryPart?,
-                       summaryTask: String) async throws -> SummaryDraft {
+func summarise(_ config: Config, title: String, participants: [String], notes: [Note], transcript: String, only: SummaryPart?,
+               summaryTask: String, earlier: EarlierParts? = nil) async throws -> SummaryDraft {
     // The notes stay the note-taker's own: Oatcake copies them in under "Your notes" when the summary
     // is written (withYourNotes). Here they only tell the model what mattered.
     // A line added after the call is said to be, so it isn't taken for prep; the key mentions it only when there is one.
@@ -499,10 +609,13 @@ private func summarise(_ config: Config, title: String, participants: [String], 
         "write a section for them. Treat them as a signal of what mattered most to the note-taker: cover",
         "those topics fully, with the details from the transcript around each timestamp.",
     ] + notes.map { "[\($0.at.map(clock) ?? ($0.added ? "added after the call" : "before the call"))] \($0.text)" }).joined(separator: "\n")
-    let head = ["Meeting: \(title)", "Participants: \(participants.joined(separator: ", "))", config.jargonLine, notesBlock]
+    // A later part of a meeting: the summary of the meeting before it, for what it carries on from.
+    let before = earlier.map { $0.summary.isEmpty ? "" : "\nSummary of the meeting before it carried on, for context only:\n\($0.summary)" } ?? ""
+    let head = ["Meeting: \(title)", "Participants: \(participants.joined(separator: ", "))", config.jargonLine, notesBlock, before]
         .filter { !$0.isEmpty }.joined(separator: "\n")
     let system = ChatMessage("system", notesSystem)
-    let todosTask = config.todosTask
+    // And the to-dos the meeting has, so they aren't listed again.
+    let todosTask = earlierTodosBlock(earlier?.todos ?? []) + config.todosTask
     let reasoning = config.llm.reasoning
     let room = replyRoom(config.llm)
     // Each point's time is asked for whatever the instructions are, and only of a transcript that has times.
@@ -517,10 +630,12 @@ private func summarise(_ config: Config, title: String, participants: [String], 
     // The call's chapters are asked for alongside its summary, as a third task after the same
     // transcript (Chapters.swift). A call done in parts shares the meeting's chapters between them.
     var topics: [ChapterTopic] = []
-    let topicsTask = only != .todos && hasRoomForChapters(parseTranscript(transcript)) ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
+    let topicsTask = only != .todos && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
+        ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
+    let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
     for (i, part) in parts.enumerated() {
         let which = parts.count > 1 ? ", part \(i + 1) of \(parts.count)" : ""
-        let prompt = "\(head)\n\nTranscript ([mm:ss] is the time into the call)\(which):\n\(part)\n\n"
+        let prompt = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)\(which):\n\(part)\n\n"
         let (summary, items) = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + overhead) { model, _ in
             // Regenerate asks only for the part being written again.
             var summary = "", items: [String]? = []
@@ -554,8 +669,13 @@ private func summarise(_ config: Config, title: String, participants: [String], 
     // heading for your own words, not the model's.
     summary = checkedTimes(theyThem(withoutNotesSectionOfModels(summary), names: participants), in: transcript)
     let neutral = todos.isEmpty ? [] : theyThem(todos.joined(separator: "\n"), names: participants).components(separatedBy: "\n")
+    // A later part's to-dos are new ones: a task the meeting has already, word for word, isn't listed again.
+    let had = Set((earlier?.todos ?? []).map { $0.text.lowercased() })
     var seen = Set<String>()
-    let unique = neutral.filter { seen.insert($0.lowercased()).inserted }
+    let unique = neutral.filter { line in
+        if let task = parseTodos(line).first?.text.lowercased(), had.contains(task) { return false }
+        return seen.insert(line.lowercased()).inserted
+    }
     var draft = SummaryDraft(summary: summary.trimmed + "\n", todo: unique.isEmpty ? "" : unique.joined(separator: "\n") + "\n",
                              todoProblem: todosUnread ? todosUnreadMessage : nil)
     draft.chapters = chapters(topics, in: transcript)

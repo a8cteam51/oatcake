@@ -421,7 +421,8 @@ struct MeetingView: View {
     func jumpTo(_ stamp: String) {
         let t = seconds(stamp)
         var index = 0
-        for (i, l) in transcriptLines.enumerated() where l.at <= t { index = i }
+        // By the rows shown, which in a call carried on have the line between its parts among them.
+        for (i, row) in rows.enumerated() where (row.at ?? .infinity) <= t { index = i }
         flush()
         markdown = false
         Remembered.markdown = false
@@ -494,13 +495,21 @@ struct MeetingView: View {
     /// Granola's own guesses at names. Its CSV export has transcripts without times or names: those
     /// are plain paragraphs, with no speaker.
     nonisolated private static func parsed(_ text: String, myName: String) -> ParsedTranscript {
-        let lines = parseTranscript(text).map { l in
+        func named(_ l: TranscriptLine) -> TranscriptLine {
             var l = l
             if l.speaker == "Microphone" { l.speaker = myName } else if l.speaker == "System audio" { l.speaker = "Call audio" }
             return l
         }
+        func row(_ l: TranscriptLine) -> Row { Row(speaker: l.speaker, stamp: l.stamp, at: l.at, text: l.text) }
+        let lines = parseTranscript(text).map(named)
+        // A call carried on: the line between its parts, which says when, stays where it is.
+        let parts = transcriptParts(text)
         let rows = lines.isEmpty ? text.components(separatedBy: "\n").map(\.trimmed).filter { !$0.isEmpty }.map { Row(text: $0) }
-            : lines.map { Row(speaker: $0.speaker, stamp: $0.stamp, at: $0.at, text: $0.text) }
+            : parts.count == 1 ? lines.map(row)
+            : parts.flatMap { part in
+                (part.line.map { [Row(text: $0.trimmingCharacters(in: CharacterSet(charactersIn: "*")), carriedOn: true)] } ?? [])
+                    + parseTranscript(part.text).map { row(named($0)) }
+            }
         return (lines, meetingSpeakers(text), rows)
     }
 
@@ -547,7 +556,8 @@ struct MeetingView: View {
                     if granola {
                         Notice(tone: .grey) { Text(granolaNotice(files)) }.padding(.top, 14)
                     }
-                    if let id = meta.recording, model.jobs.unchecked.contains(where: { $0.id == id }) {
+                    // A call carried on is checked a part at a time, the first part first.
+                    if let id = meta.recordings.first(where: { id in model.jobs.unchecked.contains { $0.id == id } }) {
                         uncheckedNotice(id, unnamed: (meta.participants ?? []).contains { $0.range(of: #"^Voice \d+$"#, options: .regularExpression) != nil })
                             .padding(.top, 14)
                     }
@@ -573,6 +583,8 @@ struct MeetingView: View {
                                 .padding(.top, 6)
                             }.padding(.bottom, 16)
                         }
+                    } else if tab == .summary, let carried = model.jobs.carryingOn[path] {
+                        carriedOnNotice(carried)
                     }
                     if tab == .draft { draftNotice }
                     if markdown {
@@ -687,6 +699,36 @@ struct MeetingView: View {
 
     /// Saved straight after the call, without anyone checking who's who (Settings › General › After a call).
     /// `unnamed`: some of its voices weren't recognised, so they're "Voice 1", "Voice 2"… for now.
+    /// The summary of a part carried on (Carry On Recording) being written below the meeting's, or why
+    /// it couldn't be. With `only: .summary`, that part's section is being written again in its place.
+    @ViewBuilder private func carriedOnNotice(_ carried: Jobs.CarriedOnJob) -> some View {
+        let again = carried.only == .summary
+        if model.jobs.summarising.contains(path) {
+            Notice(tone: .blue) {
+                Text(again ? "Writing this part of the summary again…" : "Writing the summary of the call after it carried on…").fontWeight(.semibold)
+                Text(again ? "The summary stays as it is until the new part is ready."
+                     : model.downloads.modelDownloadStatus.map { "\($0). It goes below the summary that’s here as soon as the model is." }
+                        ?? "It goes below the summary that’s here, under its own heading.")
+            }.padding(.bottom, 16)
+        } else if let error = model.jobs.summaryErrors[path] {
+            Notice(tone: .red) {
+                ModelError(raw: error, prefix: again ? "Couldn’t write this part of the summary again. " : "Couldn’t write the summary of the call after it carried on. ")
+                Text(again ? "The summary was kept as it is." : "Its transcript and your notes are saved, and the summary that’s here is as it was.")
+                HStack(spacing: 10) {
+                    Button("Try again") { model.jobs.writeSummary(path, carriedOn: carried) }
+                    SettingsPaneLink(pane: .models, title: "Open Settings").buttonStyle(.link)
+                    // Put aside: nothing was written, so there's nothing else to clear up.
+                    Button("Dismiss") {
+                        model.jobs.summaryErrors.removeValue(forKey: path)
+                        model.jobs.carryingOn.removeValue(forKey: path)
+                    }
+                    .buttonStyle(.link)
+                }
+                .padding(.top, 6)
+            }.padding(.bottom, 16)
+        }
+    }
+
     private func uncheckedNotice(_ id: String, unnamed: Bool) -> some View {
         // Amber, not blue: blue notices carry a spinner, for work in progress.
         Notice(tone: .amber) {

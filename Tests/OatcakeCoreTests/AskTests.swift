@@ -482,6 +482,11 @@ import Testing
         #expect(saved == "Friday [12:30](Suppliers/2026-12-03%201400%20Supplier%20call#12:30), the call [Supplier call](Suppliers/2026-12-03%201400%20Supplier%20call), elsewhere [01:00](Team/x#01:00).")
         // Another call's links are left alone.
         #expect(pointCallLinks(answer, from: "2026-12-04T09-00-00-000Z", to: "x") == answer)
+        // More of a meeting (Carry On Recording): its times are on from where it carried on, the time
+        // shown with them; a link with words of its own keeps its words.
+        let later = "Friday [12:30](\(call)#12:30), as [said then](\(call)#02:00), the call [Supplier call](\(call))."
+        #expect(pointCallLinks(later, from: "2026-12-03T14-00-00-000Z", to: "Team/x", after: 2100)
+            == "Friday [47:30](Team/x#47:30), as [said then](Team/x#37:00), the call [Supplier call](Team/x).")
     }
 
     /// The model is loaded at the first question that needs it, and whatever is waiting is told so.

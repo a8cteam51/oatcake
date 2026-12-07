@@ -37,6 +37,8 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     /// Several people are on the microphone (a meeting in a room): its voices are told apart, as the
     /// call audio's are, rather than all taken to be you.
     public var severalOnMic: Bool?
+    /// More of a meeting that's saved already (Carry On Recording): it's saved into that meeting.
+    public var carriesOn: CarryOn?
 }
 
 public struct InputDevice: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -97,6 +99,8 @@ struct CallInfo: Codable {
     var imported: Bool?
     /// Recording.severalOnMic.
     var severalOnMic: Bool?
+    /// Recording.carriesOn.
+    var carriesOn: CarryOn?
 }
 
 public enum Recordings {
@@ -177,8 +181,10 @@ public enum Recordings {
         public var calendarIDs: [UUID]
         /// Several people are on the microphone (Record a call's checkbox).
         public var severalOnMic: Bool
+        /// The saved meeting this records more of (Carry On Recording).
+        public var carriesOn: CarryOn?
         public init(eventId: String? = nil, series: String? = nil, prep: [String] = [], attendees: [String] = [], attendeeEmails: [String: String] = [:],
-                    summaryTemplate: String? = nil, calendarIDs: [UUID] = [], severalOnMic: Bool = false) {
+                    summaryTemplate: String? = nil, calendarIDs: [UUID] = [], severalOnMic: Bool = false, carriesOn: CarryOn? = nil) {
             self.eventId = eventId
             self.series = series
             self.prep = prep
@@ -187,6 +193,7 @@ public enum Recordings {
             self.summaryTemplate = summaryTemplate
             self.calendarIDs = calendarIDs
             self.severalOnMic = severalOnMic
+            self.carriesOn = carriesOn
         }
     }
 
@@ -210,7 +217,8 @@ public enum Recordings {
                             try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), eventId: options.eventId,
                                                     series: options.series,
                                                     attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate, severalOnMic: several)))
+                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate, severalOnMic: several,
+                                                    carriesOn: options.carriesOn)))
             let prep = options.prep.map(\.trimmed).filter { !$0.isEmpty }
             if !prep.isEmpty { try saveNotes(id, prep.map { Note(at: nil, text: $0) }, recordings: recordings) }
             try setMic(dir, uid: micUid)
@@ -220,7 +228,8 @@ public enum Recordings {
             let rec = Recording(id: id, dir: dir, title: title, folder: folder, summaryTemplate: options.summaryTemplate,
                                 series: options.series, eventId: options.eventId,
                                 attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                calendarIDs: calendarIDs, startedAt: startedAt, state: .recording, severalOnMic: several)
+                                calendarIDs: calendarIDs, startedAt: startedAt, state: .recording, severalOnMic: several,
+                                carriesOn: options.carriesOn)
             return (rec, socket)
         } catch {
             try? FileManager.default.removeItem(at: dir)
@@ -364,7 +373,7 @@ public enum Recordings {
                              eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
                              startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
                              endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
-                             severalOnMic: call.severalOnMic)
+                             severalOnMic: call.severalOnMic, carriesOn: call.carriesOn)
         }
     }
 
@@ -434,7 +443,13 @@ public enum Recordings {
 
     /// Where a saved recording's meeting is now, relative to the Meetings folder (it may have been moved or renamed).
     public static func meetingPath(_ rec: Recording, meetingsRoot: URL) -> String? {
-        guard let dir = savedMeeting(rec.id, savedInfo(rec.dir)?.meeting, under: meetingsRoot) else { return nil }
+        meetingPath(of: rec.id, near: savedInfo(rec.dir)?.meeting, meetingsRoot: meetingsRoot)
+    }
+
+    /// Where the meeting saved from the recording `id` (as any of its parts) is now, relative to the
+    /// Meetings folder: at `rel`, where it was last seen, or wherever it has been moved or renamed to since.
+    public static func meetingPath(of id: String, near rel: String?, meetingsRoot: URL) -> String? {
+        guard let dir = savedMeeting(id, rel, under: meetingsRoot) else { return nil }
         let root = meetingsRoot.standardizedFileURL.path, path = dir.standardizedFileURL.path
         return path.hasPrefix(root + "/") ? String(path.dropFirst(root.count + 1)) : nil
     }
@@ -454,7 +469,8 @@ public enum Recordings {
                                  trash: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [String] {
         let fm = FileManager.default
         var problems: [String] = []
-        for id in (try? fm.contentsOfDirectory(atPath: recordings.path)) ?? [] {
+        // Oldest first (a recording's id is when it started): a meeting's parts in order.
+        for id in ((try? fm.contentsOfDirectory(atPath: recordings.path)) ?? []).sorted() {
             let dir = recordings.appendingPathComponent(id, isDirectory: true)
             guard let saved = savedInfo(dir) else { continue }
             let hasTracks = audioTracks.contains { size(dir.appendingPathComponent($0)) > 0 }
@@ -472,7 +488,23 @@ public enum Recordings {
             }
             if hasTracks {
                 let audio = meeting.appendingPathComponent("audio.m4a")
-                if !fm.exists(audio) {
+                let meta = fileInside(meetingsRoot, meeting, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) }
+                let index = meta?.recordings.firstIndex(of: id) ?? 0
+                if index > 0, let parts = meta?.recordings, let part = meta?.carriedOn?[index - 1] {
+                    // A part carried on: its audio goes on the end of the meeting's, not until the audio
+                    // of the parts before it is there (one that couldn't be kept is tried again first).
+                    let ahead = parts.prefix(index).contains { other in
+                        audioTracks.contains { size(recordings.appendingPathComponent(other).appendingPathComponent($0)) > 0 }
+                    }
+                    if ahead { continue }
+                    do {
+                        try appendAudio(recording: dir, to: audio, at: part.at)
+                    } catch {
+                        let title = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json"))?.title ?? id
+                        problems.append("The call audio of “\(title)” after it carried on couldn’t be added to its meeting’s: \(error.localizedDescription)")
+                        continue
+                    }
+                } else if !fm.exists(audio) {
                     do {
                         try exportAudio(recording: dir, to: audio)
                     } catch {
@@ -493,11 +525,13 @@ public enum Recordings {
     }
 
     /// The meeting folder a saved recording went to: where saved.json says, or wherever it has been
-    /// moved or renamed to since (its meeting.json names the recording).
+    /// moved or renamed to since (its meeting.json names the recording, as its first part or a later one).
     private static func savedMeeting(_ id: String, _ rel: String?, under root: URL) -> URL? {
         func isIt(_ dir: URL) -> Bool {
-            guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }) else { return false }
-            return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["recording"] as? String == id
+            guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
+                  let meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+            let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
+            return meta["recording"] as? String == id || later.contains(id)
         }
         if let rel, let dir = try? resolveInside(root, rel), isIt(dir) { return dir }
         let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])

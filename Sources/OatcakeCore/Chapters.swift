@@ -40,9 +40,10 @@ func chaptersMarkdown(_ chapters: [Chapter]) -> String {
 }
 
 /// Whether a transcript is one to ask for chapters of: it has times (an import may have none), and
-/// its last line starts ten minutes in or later.
-func hasRoomForChapters(_ lines: [TranscriptLine]) -> Bool {
-    (lines.map(\.at).max() ?? 0) >= shortestCallWithChapters
+/// its last line starts ten minutes in or later. `from`: where it starts, for a later part of a
+/// meeting that was carried on, whose times count on from the part before.
+func hasRoomForChapters(_ lines: [TranscriptLine], from start: Double = 0) -> Bool {
+    (lines.map(\.at).max() ?? 0) - start >= shortestCallWithChapters
 }
 
 /// What the model is asked for a call's chapters, after it has been given the transcript. The app

@@ -295,7 +295,7 @@ final class AppModel {
         calendar.app = app
         library.whenMoved = { [unowned self] from, to in self.moved(from: from, to: to) }
         // What Ask answered during the call now links to the meeting it was saved as.
-        jobs.callSaved = { [unowned self] recording, meeting in self.ask.callSaved(recording, as: meeting) }
+        jobs.callSaved = { [unowned self] recording, meeting, start in self.ask.callSaved(recording, as: meeting, after: start) }
         // A meeting saved without checking who's who keeps voice clips in Oatcake's own folder: they go with it.
         // Edits still waiting for them have nowhere to go.
         library.whenTrashed = { [unowned self] paths in
@@ -648,6 +648,27 @@ final class AppModel {
             if case .meeting(let open, _) = selection, gone.contains(open) {
                 selection = rowAfterRemoving(gone, from: listed).map { .meeting($0) } ?? .folder
             }
+        }
+    }
+
+    /// Carry On Recording, from a meeting's menu: records more of a call that's saved already, and it's
+    /// saved into that meeting when it's done (saveMeeting). The call's screen opens as for any call,
+    /// under the meeting's title and in its folder, and Back goes back to where you were.
+    func carryOn(_ node: TreeNode) {
+        guard let id = node.recording, recording.live == nil else { return }
+        let before = here
+        let me = config.myName.trimmed.isEmpty ? "Me" : config.myName.trimmed
+        // The people in it so far are offered as names in Who's who, as an invite's are: not you, and
+        // not a voice nobody named.
+        let people = node.participants.filter { $0 != me && $0 != "Several people" && $0.range(of: #"^Voice \d+$"#, options: .regularExpression) == nil }
+        do {
+            try recording.startRecording(title: meetingTitle(node), folder: parentOf(node.path),
+                                         options: .init(series: node.series, attendees: people, summaryTemplate: node.summaryTemplate,
+                                                        calendarIDs: node.calendarIDs ?? [], carriesOn: CarryOn(meeting: node.path, recording: id)))
+            if let before, before.selection != .live { history.leave(before) }
+            showWindow()
+        } catch {
+            toast(error.localizedDescription, isError: true)
         }
     }
 

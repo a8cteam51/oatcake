@@ -42,10 +42,11 @@ final class AskChat {
     /// column is made again, which moving between Home and a meeting does.
     @ObservationIgnored var wantsKeyboard = false
     private var tasks: [UUID: Task<Void, Never>] = [:]
-    /// Calls asked about that have been saved since, recording → meeting: an answer still being written
-    /// when its call was saved gets the meeting's links when it's done, not the call's, which go nowhere
-    /// once the call has ended.
-    @ObservationIgnored private var savedCalls: [String: String] = [:]
+    /// Calls asked about that have been saved since, recording → meeting, and how far into it the call
+    /// starts (more of a meeting, Carry On Recording): an answer still being written when its call was
+    /// saved gets the meeting's links when it's done, not the call's, which go nowhere once the call
+    /// has ended.
+    @ObservationIgnored private var savedCalls: [String: (meeting: String, start: Double)] = [:]
 
     var running: AskTurn? { turns.first(where: \.running) }
 
@@ -82,13 +83,16 @@ final class AskChat {
     }
 
     /// The call a conversation asked about has been saved as `meeting`: the times in its answers go
-    /// to that meeting now, as they would had it been asked about there.
-    func callSaved(_ recording: String, as meeting: String) {
-        savedCalls[recording] = meeting
+    /// to that meeting now, as they would had it been asked about there. `start`: it was more of the
+    /// meeting (Carry On Recording), and its times there are on from that.
+    func callSaved(_ recording: String, as meeting: String, after start: Double = 0) {
+        savedCalls[recording] = (meeting, start)
         for i in turns.indices {
-            if let answer = turns[i].answer { turns[i].answer = pointCallLinks(answer, from: recording, to: meeting) }
+            if let answer = turns[i].answer { turns[i].answer = pointCallLinks(answer, from: recording, to: meeting, after: start) }
         }
-        if let cited = activeCitation, callRecording(inPath: cited.path) == recording { activeCitation = AskCitation(path: meeting, stamp: cited.stamp) }
+        if let cited = activeCitation, callRecording(inPath: cited.path) == recording {
+            activeCitation = AskCitation(path: meeting, stamp: start > 0 ? clock(seconds(cited.stamp) + start) : cited.stamp)
+        }
     }
 
     /// Adds a question and has `answer` answer it, with the conversation so far, a way to say what it's
@@ -115,7 +119,7 @@ final class AskChat {
                 }, {
                     Task { @MainActor in self.update(turn.id) { $0.step = Self.loadingStep } }
                 })
-                let pointed = savedCalls.reduce(said) { answer, saved in pointCallLinks(answer, from: saved.key, to: saved.value) }
+                let pointed = savedCalls.reduce(said) { answer, saved in pointCallLinks(answer, from: saved.key, to: saved.value.meeting, after: saved.value.start) }
                 update(turn.id) { $0.answer = pointed }
             } catch {
                 let message = error.localizedDescription

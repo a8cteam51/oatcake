@@ -79,14 +79,15 @@ func reminders(from todo: String, meeting title: String, startedAt: Date?, myNam
  * A meeting's to-dos have just been written for it (`todo`, the ones the model wrote, not those
  * already there): if it's waiting, it stops waiting, and with the setting on, the ones that are yours
  * are added to your list. Returns what to say when they couldn't be; nil when they were, or when
- * there was nothing to send. Whatever happens, the meeting is left as it is.
+ * there was nothing to send. Whatever happens, the meeting is left as it is. `part`: the to-dos are
+ * those of a part of the meeting carried on, which waits under its own recording: only they go.
  */
-public func sendTodosToReminders(_ todo: String, meeting rel: String, config: Config, store: ReminderStore,
+public func sendTodosToReminders(_ todo: String, meeting rel: String, part: String? = nil, config: Config, store: ReminderStore,
                                  file: URL = Paths.todoReminders, now: Date = Date()) -> String? {
     // Only meeting.json: the transcript needn't be read for this.
     guard let dir = try? resolveInside(config.meetingsRoot, rel),
           let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }),
-          let recording = meta.recording else { return nil }
+          let recording = part ?? meta.recording else { return nil }
     let title = titleOfMeeting(rel, meta)
     let failed = { (why: String) in
         "Your to-dos from “\(title)” couldn’t be added to Reminders: \(why.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))."

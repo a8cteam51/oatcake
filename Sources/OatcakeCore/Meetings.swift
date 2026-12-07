@@ -21,6 +21,9 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     public var endedAt: Date?
     /// Imported from a Granola export.
     public var granola = false
+    /// The recording it was saved from, for a call Oatcake recorded: one that can be carried on (Carry
+    /// On Recording). nil for an import, from Granola or from a file: there's no call to record more of.
+    public var recording: String?
     /// Who was in it, as meeting.json names them. Read with the tree, so a person's page needn't open every meeting.
     public var participants: [String] = []
     /// The summary's first line of prose.
@@ -65,9 +68,13 @@ public struct MeetingMeta: Codable, Equatable, Sendable {
     /// The summary template it was last regenerated with, by name (Config.summaryTemplates). nil = the
     /// summary instructions.
     public var template: String?
-    /// Seconds recorded, for a call that was paused: its end minus its start counts the time paused.
-    /// nil for any other meeting, whose length is that.
+    /// Seconds recorded, for a call that was paused or carried on: its end minus its start counts the
+    /// time paused, or between the parts. nil for any other meeting, whose length is that.
     public var length: Double?
+    /// The later parts of a call carried on (Carry On Recording), in order.
+    public var carriedOn: [CarriedOnPart]?
+    /// Saved from an audio or video file rather than recorded. Imports saved before Carry On Recording came don’t say.
+    public var imported: Bool?
     public init() {}
 }
 
@@ -143,6 +150,7 @@ public final class Meetings: @unchecked Sendable {
         let node = TreeNode(name: "", path: "", kind: .meeting, title: meta?.title, summaryTemplate: meta?.template,
                             calendarIDs: meta?.calendarIDs, series: meta?.series, startedAt: parseISO(meta?.startedAt),
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
+                            recording: meta?.source == nil && meta?.imported != true ? meta?.recording : nil,
                             participants: meta?.participants ?? [])
         lock.withLock { metas[file.path] = (modified, node) }
         return node
