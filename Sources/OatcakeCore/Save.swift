@@ -408,10 +408,15 @@ public struct SummaryDraft: Sendable, Equatable {
 /// What a draft says when the model's reply for the to-dos wasn't the JSON it was asked for.
 public let todosUnreadMessage = "The model’s reply for the to-dos wasn’t in the form Oatcake asks for, so none were collected from this call."
 
-/// What a draft says when the request for the to-dos failed after the summary was written: `why` is
-/// the failure in plain words (explainModelError).
-func todosFailedMessage(_ why: String) -> String {
-    "The to-dos couldn’t be written. \(why) To ask for them again, choose Regenerate To-dos in the ⋯ menu."
+/// What a draft says when the request for the to-dos failed after the summary was written: `raw` is
+/// the failure as it was thrown, put in plain words (explainModelError). A status that has none is
+/// given by its number alone: this notice has no Details to keep the server's own words behind.
+func todosFailedMessage(_ raw: String) -> String {
+    var why = explainModelError(raw)
+    if why == raw, let status = firstMatch(try! NSRegularExpression(pattern: #"^The model at .+? returned (\d{3}): "#), raw).flatMap({ $0[1] }) {
+        why = "The model returned an error (\(status))."
+    }
+    return "The to-dos couldn’t be written. \(why) To ask for them again, choose Regenerate To-dos in the ⋯ menu."
 }
 
 /**
@@ -666,7 +671,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
                     // to-dos the model couldn't give are to-dos that couldn't be read, and the meeting
                     // says why. Regenerate to-dos has no summary to keep, so it fails as it did.
                     items = nil
-                    todosFailed = todosFailed ?? explainModelError(error.localizedDescription)
+                    todosFailed = todosFailed ?? error.localizedDescription
                 }
             }
             if let topicsTask {

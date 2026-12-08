@@ -154,7 +154,8 @@ import Testing
         config.outputDir = meetings.root.path
         let draft = try await draftSummary(config, meeting: rel)
         #expect(draft.summary == "## Plan\n- Agreed for both quarters.\n" && draft.todo == "- [ ] Send the plan — Jane Doe — [00:30]\n")
-        #expect(draft.todoProblem == todosFailedMessage("The model at \(server.address)/v1 returned 500: \(failure)"))
+        // The server's own words (its address, its JSON) stay out of the notice, which has no Details.
+        #expect(draft.todoProblem == "The to-dos couldn’t be written. The model returned an error (500). To ask for them again, choose Regenerate To-dos in the ⋯ menu.")
         // Each part's summary, to-dos and chapters, then the parts' notes joined.
         #expect(server.requests.count == 7)
         #expect(server.requests[6].messages.user.contains("Notes on part 1 of 2:\n## This quarter\n- Agreed.\n\nNotes on part 2 of 2:\n## Next quarter\n- Agreed."))
