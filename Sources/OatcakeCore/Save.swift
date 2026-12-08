@@ -82,6 +82,8 @@ public func leavesOutSavedVoice(_ rec: Recording, _ decisions: [String: Decision
 public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
                         unchecked: Bool = false, into existing: String? = nil, voiceprints: URL = Paths.voiceprints,
                         todoReminders: URL = Paths.todoReminders, afterSave: URL = Paths.afterSave) throws -> String {
+    // Not into a Meetings folder that has gone missing: writing the meeting would make it again, empty.
+    try requireMeetingsFolder(config.meetingsRoot)
     let analysis = try loadAnalysis(rec)
     let notes = Recordings.notes(in: rec.dir)
     var title = title.map(\.trimmed).flatMap { $0.isEmpty ? nil : $0 } ?? analysis.title

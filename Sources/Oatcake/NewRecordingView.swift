@@ -736,6 +736,9 @@ struct NewRecordingView: View {
                 // The name the pop-up showed. A top-level folder with this name already exists: use it.
                 if let existing = model.library.tree?.subfolders.first(where: { loose($0.name) == loose(folderName) }) {
                     target = existing.path
+                } else if model.library.meetings.isMissing {
+                    // Made with the meeting once it's saved: making it now would make the Meetings folder again, empty.
+                    target = folderName
                 } else {
                     target = try model.library.meetings.createFolder(in: "", named: folderName)
                 }

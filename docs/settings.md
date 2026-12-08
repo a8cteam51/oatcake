@@ -318,7 +318,9 @@ without the switch.
 ## Storage
 
 - **Meetings folder:** where meetings are saved; **Choose…** picks another. Choosing another folder
-  doesn't move anything: meetings already in the old one stay where they are.
+  doesn't move anything: meetings already in the old one stay where they are. If the folder isn't
+  there (moved or renamed in Finder, or on a drive that isn't plugged in), it says so here; see
+  [Where it is](meetings-folder.md#where-it-is).
 - **Keep call audio after saving** (off to start with): audio is deleted once a meeting is saved.
   When on, the call's audio (both sides, mixed) is saved in the meeting's folder as `audio.m4a`,
   and a part [carried on](how-it-works.md#carry-on-recording) later goes on its end.

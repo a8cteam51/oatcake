@@ -24,6 +24,9 @@ import Testing
             return config
         }
 
+        /// With the Meetings folder made, as on a first run: Oatcake doesn't make one that isn't there.
+        init() { try? FileManager.default.createDirectory(at: meetings, withIntermediateDirectories: true) }
+
         func remove() { try? FileManager.default.removeItem(at: tmp) }
 
         /// A recording as the recorder and the analysis leave one: call.json, analysis.json and notes.json,

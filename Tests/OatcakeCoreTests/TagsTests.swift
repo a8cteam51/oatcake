@@ -214,6 +214,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let meetings = Meetings(root: config.meetingsRoot)
 
         func recording(_ id: String, _ call: CallInfo, endedAt: String) throws -> Recording {

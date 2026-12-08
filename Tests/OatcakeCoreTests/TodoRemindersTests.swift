@@ -175,6 +175,7 @@ private struct SavedMeeting {
         var config = Config.defaults()
         config.myName = "Jane Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         config.todosToReminders = true
         config.remindersList = "list-1"

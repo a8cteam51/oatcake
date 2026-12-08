@@ -130,6 +130,9 @@ final class StandIn: @unchecked Sendable {
 struct TestMeetings {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-model-\(UUID().uuidString)")
 
+    /// Made, as Oatcake makes a Meetings folder on a first run: it doesn't make one that isn't there.
+    init() { try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+
     func write(_ rel: String, _ file: MeetingFile, _ text: String, meta: String = "{}") throws {
         let dir = root.appendingPathComponent(rel)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

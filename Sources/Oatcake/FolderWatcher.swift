@@ -12,8 +12,9 @@ final class FolderWatcher {
             guard let info else { return }
             Unmanaged<FolderWatcher>.fromOpaque(info).takeUnretainedValue().onChange()
         }
+        // WatchRoot: the folder itself being moved, renamed or deleted, or made again, is heard too.
         stream = FSEventStreamCreate(nil, callback, &context, [url.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.25,
-                                     FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer))
+                                     FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot))
         if let stream {
             FSEventStreamSetDispatchQueue(stream, .main)
             FSEventStreamStart(stream)

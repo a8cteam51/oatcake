@@ -601,7 +601,8 @@ one voice, so it's an exact swap wherever the model wrote it that way), and leav
 (`notes.md`, and the summary's copy of them) and its title as they are. Name them while the summary is still being written and it's written again
 from the named transcript. **Keep these names…** keeps the names it has, once you've confirmed
 that its voice clips are deleted. If a call can't be saved by
-itself, it waits here as usual, and so does one with audio in which no speech was found (so it
+itself (the [Meetings folder](meetings-folder.md#where-it-is) isn't there, say), it waits here as
+usual, with a note saying why, and so does one with audio in which no speech was found (so it
 can be checked, and its audio isn't deleted). Quit while names are being suggested, and they're
 suggested again (and the call saved) when Oatcake next opens.
 

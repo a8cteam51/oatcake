@@ -36,6 +36,8 @@ struct ImportedMeeting {
 func importMeetings<Row>(_ rows: [Row], into root: URL, folder: String, idKey: String, progress: ImportProgress,
                          id: (Row) -> String, title: (Row) -> String, startedAt: (Row) -> Date?,
                          meeting: (Row, _ id: String, _ title: String, _ startedAt: Date) throws -> ImportedMeeting?) throws -> ImportResult {
+    // Not into a Meetings folder that has gone missing: the first meeting written would make it again.
+    try requireMeetingsFolder(root)
     progress(0, rows.count)
     var known = knownIds(root, key: idKey)
     var titles: [String: Int] = [:]

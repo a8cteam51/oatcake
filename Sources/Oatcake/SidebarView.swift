@@ -85,7 +85,7 @@ struct SidebarView: View {
                         topLevelRow(m).tag(SidebarItem.meeting(m.path))
                             .contextMenu { MeetingMenuItems(model: model, node: m) }
                     }
-                    if tree.children.isEmpty { Text("No folders yet.").foregroundStyle(.secondary).font(.callout) }
+                    if tree.children.isEmpty, !model.library.isMissing { Text("No folders yet.").foregroundStyle(.secondary).font(.callout) }
                 }
             } header: {
                 HStack {
@@ -138,6 +138,7 @@ struct SidebarView: View {
             .help(model.recording.live != nil ? "Return to the call (⌘N)" : "Record a call (⌘N)")
         }
         // Settings is in the Oatcake menu (⌘,) and the menu bar item, as other Mac apps keep it.
+        .safeAreaInset(edge: .bottom, spacing: 0) { MissingFolderNotice() }
         .safeAreaInset(edge: .bottom, spacing: 0) { UpdateNotice() }
         .onChange(of: open) { UserDefaults.standard.set(Array(open), forKey: "openFolders") }
         .onChange(of: model.folder) { revealSelectedFolder() }
@@ -603,6 +604,39 @@ private struct FolderRow: View {
             Divider()
             Button("Move to Trash") { model.library.trashFolder(node) }
         }
+    }
+}
+
+/**
+ * The Meetings folder isn't where Settings says: moved or renamed in Finder, or on a drive that isn't
+ * plugged in. Oatcake doesn't make it again empty, so this says so, on every screen, until it's back
+ * (which Oatcake notices by itself; Look again is for when it doesn't) or another is chosen.
+ */
+private struct MissingFolderNotice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.library.isMissing {
+            Notice(tone: .amber, font: .callout) {
+                Text("Your Meetings folder isn’t there").fontWeight(.semibold)
+                Text("Oatcake can’t find \((model.config.outputDir as NSString).abbreviatingWithTildeInPath). It may have been moved or renamed, or be on a drive that isn’t plugged in. Calls are still recorded, and wait under Who’s who until it’s back.")
+                // Side by side when the sidebar is wide enough for both, one above the other when not.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { buttons }
+                    VStack(alignment: .leading, spacing: 6) { buttons }
+                }
+                .padding(.top, 6)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .overlay(alignment: .top) { Divider() }
+            .background(.bar)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Choose folder…") { model.chooseMeetingsFolder() }
+        Button("Look again") { model.refresh() }
     }
 }
 

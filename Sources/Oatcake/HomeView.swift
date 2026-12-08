@@ -35,9 +35,10 @@ struct HomeView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    /// Nothing recorded or imported yet: no meetings, and no recording on its way to being one.
+    /// Nothing recorded or imported yet: no meetings, and no recording on its way to being one. Not
+    /// while the Meetings folder isn't there: its meetings are wherever it went.
     private var isFirstLaunch: Bool {
-        guard let tree = model.library.tree else { return false }
+        guard let tree = model.library.tree, !model.library.isMissing else { return false }
         return tree.allMeetings.isEmpty && model.jobs.list.isEmpty && model.recording.live == nil && model.library.importingRecording == nil
     }
 

@@ -288,6 +288,8 @@ final class Jobs {
     /// written again in place, and the new names are put into its summary and to-dos. Returns its path.
     func updateMeeting(_ rec: Recording, decisions: [String: Decision]) async throws -> String {
         let config = config
+        // Said as it is, rather than as a meeting that may have been deleted.
+        try requireMeetingsFolder(config.meetingsRoot)
         saving += 1
         defer { saving -= 1 }
         // Off the main thread: a meeting that has been moved is looked for through the whole Meetings folder.

@@ -460,14 +460,31 @@ public enum Recordings {
      * with the meeting and goes to the Trash with it; if that can't be written, the folder stays to be
      * tried again, and what went wrong is returned to be said. One whose meeting has gone (to the
      * Trash, say) goes too, so its meeting isn't searched for through the whole Meetings folder every
-     * time: to the Trash if it still holds audio, deleted if not. Not when the whole Meetings folder is
-     * missing (a drive that isn't plugged in): that's no sign of what happened to one meeting. Slow for
-     * kept audio, so it's run in the background: at launch and after each save.
+     * time: to the Trash if it still holds audio, deleted if not. Slow for kept audio, so it's run in
+     * the background: at launch and after each save.
+     *
+     * Nothing is cleared away while the Meetings folder isn't there (moved, or on a drive that isn't
+     * plugged in). And a meeting that can't be found counts as gone only from a folder that holds
+     * meetings and was there when the recording was saved: one that's empty (emptied, or still
+     * syncing), or was made since (made again empty where the old one was), says nothing of where
+     * that meeting went.
      */
     @discardableResult
     public static func tidySaved(meetingsRoot: URL, recordings: URL = Paths.recordings,
                                  trash: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [String] {
         let fm = FileManager.default
+        guard fm.isDirectory(meetingsRoot) else { return [] }
+        var info = stat()
+        let made = stat(meetingsRoot.path, &info) == 0
+            ? Date(timeIntervalSince1970: TimeInterval(info.st_birthtimespec.tv_sec) + TimeInterval(info.st_birthtimespec.tv_nsec) / 1e9) : nil
+        // Looked for once, the first time a meeting isn't found.
+        var holdsMeetings: Bool?
+        func hasGone(savedIn dir: URL) -> Bool {
+            let saved = (try? fm.attributesOfItem(atPath: dir.appendingPathComponent("saved.json").path))?[.modificationDate] as? Date
+            guard let made, let saved, made <= saved else { return false }
+            if holdsMeetings == nil { holdsMeetings = anyMeeting(under: meetingsRoot) }
+            return holdsMeetings == true
+        }
         var problems: [String] = []
         // Oldest first (a recording's id is when it started): a meeting's parts in order.
         for id in ((try? fm.contentsOfDirectory(atPath: recordings.path)) ?? []).sorted() {
@@ -481,7 +498,7 @@ public enum Recordings {
             guard let meeting = savedMeeting(id, saved.meeting, under: meetingsRoot) else {
                 // Audio that never reached its meeting is the only copy, so it goes to the Trash, where
                 // it can still be got back, rather than being deleted.
-                if fm.exists(meetingsRoot) {
+                if hasGone(savedIn: dir) {
                     if hasTracks { trash(dir) } else { try? fm.removeItem(at: dir) }
                 }
                 continue
@@ -539,6 +556,15 @@ public enum Recordings {
             if url.lastPathComponent == "meeting.json", isIt(url.deletingLastPathComponent()) { return url.deletingLastPathComponent() }
         }
         return nil
+    }
+
+    /// Whether there's a meeting anywhere in the Meetings folder.
+    private static func anyMeeting(under root: URL) -> Bool {
+        let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        while let url = walker?.nextObject() as? URL {
+            if url.lastPathComponent == "meeting.json" { return true }
+        }
+        return false
     }
 }
 
