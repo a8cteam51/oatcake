@@ -67,6 +67,21 @@ private struct SavedMeeting {
 }
 
 @Suite struct AfterSaveTests {
+    /// A record of the meetings waiting that's there and can't be read is an error, not "none
+    /// waiting": a meeting saved isn't noted in it, one that's ready says its script didn't run and
+    /// why, and the file is left byte for byte as it was.
+    @Test func aRecordThatCannotBeReadIsLeftAsItIs() throws {
+        let library = try SavedMeeting()
+        defer { library.remove() }
+        try FileManager.default.createDirectory(at: library.record.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let damaged = #"{"waiting":{"2026-11-30T09-00-00-000Z":"#
+        try damaged.write(to: library.record, atomically: true, encoding: .utf8)
+        let why = "Oatcake couldn’t read after-save.json, in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh."
+        #expect(throws: OatcakeError(why)) { try library.saved() }
+        #expect(throws: OatcakeError("“Weekly sync” is saved, but your script export.sh didn’t run: \(why)")) { try library.ready() }
+        #expect(readText(library.record) == damaged)
+    }
+
     /// The script is given the meeting's folder, as its one argument and the folder it runs in, the
     /// first time the meeting is ready, and only then: writing its summary again runs nothing.
     @Test func runsOnceWhenTheMeetingIsReady() throws {

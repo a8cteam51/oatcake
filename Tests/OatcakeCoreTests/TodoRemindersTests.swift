@@ -44,6 +44,23 @@ private struct SavedMeeting {
 }
 
 @Suite struct TodoRemindersTests {
+    /// A record of the meetings waiting that's there and can't be read is an error, not "none
+    /// waiting": a meeting saved isn't noted in it, to-dos written aren't sent and that's said, and
+    /// the file is left byte for byte as it was. With the setting off nothing was to go, so nothing's said.
+    @Test func aRecordThatCannotBeReadIsLeftAsItIs() throws {
+        let library = try SavedMeeting()
+        defer { library.remove() }
+        try FileManager.default.createDirectory(at: library.record.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let damaged = #"{"waiting":{"2026-11-30T09-00-00-000Z":"#
+        try damaged.write(to: library.record, atomically: true, encoding: .utf8)
+        let why = "Oatcake couldn’t read todo-reminders.json, in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh."
+        #expect(throws: OatcakeError(why)) { try library.saved() }
+        let store = FakeReminders()
+        #expect(library.send("- [ ] Send the deck — Jane Doe", to: store) == "Your to-dos from “Weekly sync” couldn’t be added to Reminders: \(why)")
+        #expect(library.send("- [ ] Send the deck — Jane Doe", to: store, config: with(library.config) { $0.todosToReminders = false }) == nil)
+        #expect(store.added.isEmpty && readText(library.record) == damaged)
+    }
+
     /// Yours are the ones the To-dos page lists under Mine: your name or first name as the owner, and open.
     @Test func onlyYourOpenTodosAreSent() throws {
         let library = try SavedMeeting()

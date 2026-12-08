@@ -165,6 +165,31 @@ public func tryJSON<T: Decodable>(_ type: T.Type, _ url: URL) -> T? {
     try? readJSON(type, url)
 }
 
+/**
+ * What one of Oatcake's own files in its data folder holds, or nil when there's no file there. One
+ * that's there and can't be read as T (damaged, or changed by hand) throws, saying so: taken for an
+ * empty one, it would be written back without what it held the next time it's changed.
+ */
+func readJSONIfThere<T: Decodable>(_ type: T.Type, _ url: URL) throws -> T? {
+    let data: Data
+    do {
+        data = try Data(contentsOf: url)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        return nil
+    } catch {
+        throw unreadableDataFile(url)
+    }
+    do {
+        return try JSONDecoder().decode(T.self, from: data)
+    } catch {
+        throw unreadableDataFile(url)
+    }
+}
+
+private func unreadableDataFile(_ url: URL) -> OatcakeError {
+    OatcakeError("Oatcake couldn’t read \(url.lastPathComponent), in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh.")
+}
+
 public func encodeJSON<T: Encodable>(_ value: T) throws -> String {
     String(decoding: try jsonEncoder.encode(value), as: UTF8.self)
 }

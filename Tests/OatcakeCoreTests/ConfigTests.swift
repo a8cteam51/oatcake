@@ -290,6 +290,38 @@ import Testing
         #expect(readText(kept) == #"{"myName": "John", "outputDir": }"#)
     }
 
+    /// A setting that's there and can't be read (a value of the wrong kind, or null where there has to
+    /// be one) is said as a file that can't be read is, and the file is kept beside it; the others
+    /// are read. A list keeps the items that can be read. A setting that isn't there (added since the
+    /// file was saved), null where none is a choice, a choice from a newer version, and the older
+    /// forms Oatcake reads on purpose say nothing.
+    @Test func aSettingThatCannotBeRead() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-config-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("config.json"), kept = dir.appendingPathComponent("config.unreadable.json")
+        func load(_ json: String) throws -> (config: Config, problem: String?) {
+            try? FileManager.default.removeItem(at: kept)
+            try json.write(to: file, atomically: true, encoding: .utf8)
+            return Config.loadWithProblem(file: file)
+        }
+
+        let quiet = try load(#"{"myName":"John Doe","mic":null,"remindersList":null,"callNotice":false,"afterCall":"somethingNew","llm":{"model":42},"jargon":["Akismet"]}"#)
+        #expect(quiet.problem == nil && !FileManager.default.fileExists(atPath: kept.path))
+        #expect(quiet.config.myName == "John Doe" && quiet.config.callStart == .off && quiet.config.afterCall == .review && quiet.config.jargon == ["Akismet"])
+
+        let json = #"{"myName":"John Doe","outputDir":null,"keepAudio":"yes","jargon":["Akismet",3,"P2"],"summaryTemplates":[{"name":"Team","instructions":"Decisions."},{"name":"No instructions"}]}"#
+        let some = try load(json)
+        #expect(some.config.myName == "John Doe" && some.config.outputDir == Config.defaults().outputDir && some.config.keepAudio == Config.defaults().keepAudio)
+        #expect(some.config.jargon == ["Akismet", "P2"] && some.config.summaryTemplates == [SummaryTemplate(name: "Team", instructions: "Decisions.")])
+        #expect(some.problem == "Oatcake couldn’t read some of its settings in config.json (outputDir, keepAudio, jargon, summaryTemplates), so it has started without what it couldn’t read. The file is kept beside it as config.unreadable.json. Your Meetings folder may need choosing again in Settings › Storage.")
+        #expect(readText(kept) == json)
+        // A list that isn't one is said too; the Meetings folder is only mentioned when it's that setting.
+        let notAList = try load(#"{"askQuestions":"Who decided?"}"#)
+        #expect(notAList.problem == "Oatcake couldn’t read some of its settings in config.json (askQuestions), so it has started without what it couldn’t read. The file is kept beside it as config.unreadable.json.")
+        #expect(notAList.config.askQuestions == Config.defaults().askQuestions)
+    }
+
     /// The speech-to-text setting: each choice, the Electron version's name for one, and a name this
     /// version doesn't know (from a newer one), which is the default.
     @Test func speechModels() {

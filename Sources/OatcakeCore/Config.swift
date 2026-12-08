@@ -370,62 +370,89 @@ public struct Config: Codable, Equatable, Sendable {
         self.todosEnabled = todosEnabled
     }
 
-    /// Missing or unreadable settings fall back to the defaults one by one.
+    /**
+     * Settings fall back to the defaults one by one. A key that isn't there is a setting added since
+     * the file was saved, and says nothing. One that's there and can't be read (a value of the wrong
+     * kind, or null for a setting that has to have one) is noted in UnreadableSettings, when the
+     * decoder has one, for loadWithProblem to say. A list keeps the items that can be read, and is
+     * noted when one can't. What's read leniently on purpose (older shapes it converts, such as
+     * callNotice, and what's inside `llm`) says nothing.
+     */
     public init(from decoder: Decoder) throws {
         let base = Config.defaults()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        myName = (try? c.decodeIfPresent(String.self, forKey: .myName)) ?? base.myName
-        outputDir = (try? c.decodeIfPresent(String.self, forKey: .outputDir)) ?? base.outputDir
-        asrModel = (try? c.decodeIfPresent(String.self, forKey: .asrModel)) ?? base.asrModel
-        llm = (try? c.decodeIfPresent(LlmConfig.self, forKey: .llm)) ?? base.llm
-        keepAudio = (try? c.decodeIfPresent(Bool.self, forKey: .keepAudio)) ?? base.keepAudio
-        mic = try? c.decodeIfPresent(MicChoice.self, forKey: .mic)
-        callReminders = (try? c.decodeIfPresent(Bool.self, forKey: .callReminders)) ?? base.callReminders
-        updateCheck = (try? c.decodeIfPresent(Bool.self, forKey: .updateCheck)) ?? base.updateCheck
-        runInBackground = (try? c.decodeIfPresent(Bool.self, forKey: .runInBackground)) ?? base.runInBackground
+        let unreadable = decoder.userInfo[UnreadableSettings.key] as? UnreadableSettings
+        /// `key`'s value; nil when it isn't there, or is null for a setting that can be none (`optional`).
+        func value<T: Decodable>(_ type: T.Type, _ key: CodingKeys, optional: Bool = false) -> T? {
+            guard c.contains(key) else { return nil }
+            if optional, (try? c.decodeNil(forKey: key)) == true { return nil }
+            if let read = try? c.decode(T.self, forKey: key) { return read }
+            // A choice this version doesn't know (callStart, afterCall, afterSave) is one a newer
+            // version saved: it falls back, as it always has, and isn't said.
+            if T.self is any RawRepresentable.Type, (try? c.decode(String.self, forKey: key)) != nil { return nil }
+            unreadable?.keys.append(key.stringValue)
+            return nil
+        }
+        /// `key`'s list, without the items that can't be read; nil when it isn't there or isn't a list.
+        func list<T: Decodable>(_ type: T.Type, _ key: CodingKeys) -> [T]? {
+            guard c.contains(key) else { return nil }
+            let items = try? c.decode([ListItem<T>].self, forKey: key)
+            if items?.contains(where: { $0.value == nil }) ?? true { unreadable?.keys.append(key.stringValue) }
+            return items?.compactMap(\.value)
+        }
+        myName = value(String.self, .myName) ?? base.myName
+        outputDir = value(String.self, .outputDir) ?? base.outputDir
+        asrModel = value(String.self, .asrModel) ?? base.asrModel
+        llm = value(LlmConfig.self, .llm) ?? base.llm
+        keepAudio = value(Bool.self, .keepAudio) ?? base.keepAudio
+        // null is no microphone chosen, as the Electron version wrote it.
+        mic = value(MicChoice.self, .mic, optional: true)
+        callReminders = value(Bool.self, .callReminders) ?? base.callReminders
+        updateCheck = value(Bool.self, .updateCheck) ?? base.updateCheck
+        runInBackground = value(Bool.self, .runInBackground) ?? base.runInBackground
         // Settings saved while this was a switch for the offer (callNotice) mean what they meant: on
         // is the offer, off is nothing.
-        if let start = try? c.decodeIfPresent(CallStart.self, forKey: .callStart) {
+        if let start = value(CallStart.self, .callStart) {
             callStart = start
         } else if let offer = try? c.decodeIfPresent(Bool.self, forKey: .callNotice) {
             callStart = offer ? .offer : .off
         } else {
             callStart = base.callStart
         }
-        autoStop = (try? c.decodeIfPresent(Bool.self, forKey: .autoStop)) ?? base.autoStop
-        liveTranscript = (try? c.decodeIfPresent(Bool.self, forKey: .liveTranscript)) ?? base.liveTranscript
-        liveVoices = (try? c.decodeIfPresent(Bool.self, forKey: .liveVoices)) ?? base.liveVoices
-        jargon = (try? c.decodeIfPresent([String].self, forKey: .jargon)) ?? base.jargon
-        menuBarNextCall = (try? c.decodeIfPresent(Bool.self, forKey: .menuBarNextCall)) ?? base.menuBarNextCall
-        summaryInstructions = (try? c.decodeIfPresent(String.self, forKey: .summaryInstructions)) ?? base.summaryInstructions
-        todoInstructions = (try? c.decodeIfPresent(String.self, forKey: .todoInstructions)) ?? base.todoInstructions
-        summaryTemplates = (try? c.decodeIfPresent([SummaryTemplate].self, forKey: .summaryTemplates)) ?? base.summaryTemplates
-        sharingInstructions = (try? c.decodeIfPresent(String.self, forKey: .sharingInstructions)) ?? base.sharingInstructions
-        askQuestions = (try? c.decodeIfPresent([SavedQuestion].self, forKey: .askQuestions)) ?? base.askQuestions
-        recordingNotice = (try? c.decodeIfPresent(String.self, forKey: .recordingNotice)) ?? base.recordingNotice
-        ignoredEvents = (try? c.decodeIfPresent([String].self, forKey: .ignoredEvents)) ?? base.ignoredEvents
-        ignoredCalendarEvents = (try? c.decodeIfPresent([IgnoredEvent].self, forKey: .ignoredCalendarEvents)) ?? base.ignoredCalendarEvents
-        dismissedIgnoreSuggestions = (try? c.decodeIfPresent([DismissedIgnoreSuggestion].self, forKey: .dismissedIgnoreSuggestions)) ?? base.dismissedIgnoreSuggestions
+        autoStop = value(Bool.self, .autoStop) ?? base.autoStop
+        liveTranscript = value(Bool.self, .liveTranscript) ?? base.liveTranscript
+        liveVoices = value(Bool.self, .liveVoices) ?? base.liveVoices
+        jargon = list(String.self, .jargon) ?? base.jargon
+        menuBarNextCall = value(Bool.self, .menuBarNextCall) ?? base.menuBarNextCall
+        summaryInstructions = value(String.self, .summaryInstructions) ?? base.summaryInstructions
+        todoInstructions = value(String.self, .todoInstructions) ?? base.todoInstructions
+        summaryTemplates = list(SummaryTemplate.self, .summaryTemplates) ?? base.summaryTemplates
+        sharingInstructions = value(String.self, .sharingInstructions) ?? base.sharingInstructions
+        askQuestions = list(SavedQuestion.self, .askQuestions) ?? base.askQuestions
+        recordingNotice = value(String.self, .recordingNotice) ?? base.recordingNotice
+        ignoredEvents = list(String.self, .ignoredEvents) ?? base.ignoredEvents
+        ignoredCalendarEvents = list(IgnoredEvent.self, .ignoredCalendarEvents) ?? base.ignoredCalendarEvents
+        dismissedIgnoreSuggestions = list(DismissedIgnoreSuggestion.self, .dismissedIgnoreSuggestions) ?? base.dismissedIgnoreSuggestions
         // As Settings offers them: an hour before at most, a minute at least, each once, and one at least.
         var seen = Set<Int>()
-        let minutes = ((try? c.decodeIfPresent([Int].self, forKey: .reminderMinutes)) ?? []).map { min(60, max(1, $0)) }.filter { seen.insert($0).inserted }
+        let minutes = (list(Int.self, .reminderMinutes) ?? []).map { min(60, max(1, $0)) }.filter { seen.insert($0).inserted }
         reminderMinutes = minutes.isEmpty ? base.reminderMinutes : minutes
-        afterCall = (try? c.decodeIfPresent(AfterCall.self, forKey: .afterCall)) ?? base.afterCall
-        todosEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .todosEnabled)) ?? base.todosEnabled
-        chaptersEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .chaptersEnabled)) ?? true
-        todosToReminders = (try? c.decodeIfPresent(Bool.self, forKey: .todosToReminders)) ?? false
-        remindersList = try? c.decodeIfPresent(String.self, forKey: .remindersList)
-        afterSave = (try? c.decodeIfPresent(AfterSave.self, forKey: .afterSave)) ?? .off
-        afterSaveScript = try? c.decodeIfPresent(String.self, forKey: .afterSaveScript)
-        afterSaveShortcut = try? c.decodeIfPresent(String.self, forKey: .afterSaveShortcut)
-        mcpEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)) ?? false
-        mcpApprovedRoot = try? c.decodeIfPresent(MCPServer.RootIdentity.self, forKey: .mcpApprovedRoot)
-        mcpWritesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpWritesEnabled)) ?? false
+        afterCall = value(AfterCall.self, .afterCall) ?? base.afterCall
+        todosEnabled = value(Bool.self, .todosEnabled) ?? base.todosEnabled
+        chaptersEnabled = value(Bool.self, .chaptersEnabled) ?? true
+        todosToReminders = value(Bool.self, .todosToReminders) ?? false
+        remindersList = value(String.self, .remindersList, optional: true)
+        afterSave = value(AfterSave.self, .afterSave) ?? .off
+        afterSaveScript = value(String.self, .afterSaveScript, optional: true)
+        afterSaveShortcut = value(String.self, .afterSaveShortcut, optional: true)
+        mcpEnabled = value(Bool.self, .mcpEnabled) ?? false
+        mcpApprovedRoot = value(MCPServer.RootIdentity.self, .mcpApprovedRoot, optional: true)
+        mcpWritesEnabled = value(Bool.self, .mcpWritesEnabled) ?? false
         // Gravatar was off to start with up to 0.7.0, and the switch was saved whether or not anyone
         // had touched it, so a file from then can't say who turned it off. It's switched on once:
         // the file isn't marked as having had that until it's next saved, which marks it, so from
         // then on the switch is read as it was left.
-        gravatarPhotos = c.contains(.gravatarOnByDefault) ? ((try? c.decodeIfPresent(Bool.self, forKey: .gravatarPhotos)) ?? true) : true
+        gravatarPhotos = c.contains(.gravatarOnByDefault) ? (value(Bool.self, .gravatarPhotos) ?? true) : true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -541,10 +568,22 @@ public struct Config: Codable, Equatable, Sendable {
      * The settings, and what went wrong when the file is there and can't be read (a hand edit, a sync
      * conflict). Oatcake then starts on its defaults, and the first change to a setting would save
      * over the file: so it's kept beside itself as config.unreadable.json, and the problem is said.
+     * The same goes for a file that can be read but has settings in it that can't: those are on
+     * their defaults.
      */
     public static func loadWithProblem(file: URL = Paths.config) -> (config: Config, problem: String?) {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: file), let config = try? JSONDecoder().decode(Config.self, from: data) { return (config, nil) }
+        if let data = try? Data(contentsOf: file) {
+            let unreadable = UnreadableSettings()
+            let decoder = JSONDecoder()
+            decoder.userInfo[UnreadableSettings.key] = unreadable
+            if let config = try? decoder.decode(Config.self, from: data) {
+                guard !unreadable.keys.isEmpty else { return (config, nil) }
+                let kept = keepUnreadable(file)
+                let folder = unreadable.keys.contains("outputDir") ? " Your Meetings folder may need choosing again in Settings › Storage." : ""
+                return (config, "Oatcake couldn’t read some of its settings in \(file.lastPathComponent) (\(unreadable.keys.joined(separator: ", "))), so it has started without what it couldn’t read. The file is kept beside it as \(kept.lastPathComponent).\(folder)")
+            }
+        }
         let base = defaults()
         guard FileManager.default.exists(file) else {
             try? base.save(to: file)
@@ -558,4 +597,19 @@ public struct Config: Codable, Equatable, Sendable {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try writeAtomic(file, try encodeJSON(self) + "\n")
     }
+}
+
+/// The keys of config.json that were there and couldn't be read, as Config.init(from:) notes them
+/// when it's given one of these in the decoder's userInfo (loadWithProblem). Sendable because it's
+/// only touched on the thread doing the decoding.
+final class UnreadableSettings: @unchecked Sendable {
+    static let key = CodingUserInfoKey(rawValue: "unreadableSettings")!
+    var keys: [String] = []
+}
+
+/// One item of a list in config.json, nil when it can't be read: reading it never fails, so the
+/// items after it are still read.
+private struct ListItem<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }

@@ -46,8 +46,8 @@ struct MCPAdditions {
                 try meetings.addNote(path, text)
                 return .success(["path": path, "note": text.trimmed])
             case "list_upcoming_calls":
-                return .success(["calls": upcoming().map { call in
-                    ["event": call.id, "title": call.title, "start": call.start, "end": call.end, "prep": PrepNotes.load(call.id, from: prepFile)]
+                return .success(["calls": try upcoming().map { call in
+                    ["event": call.id, "title": call.title, "start": call.start, "end": call.end, "prep": try PrepNotes.load(call.id, from: prepFile)]
                 }])
             case "add_prep_notes":
                 if let event = args["event"] as? String, recordedEvents().contains(event) {

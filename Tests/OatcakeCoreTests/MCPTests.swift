@@ -467,11 +467,11 @@ struct MCPTests {
         // Who's invited isn't part of it: it's there to choose a call.
         #expect(!lines[0].contains("jane.doe@example.com"))
         #expect(try !failed(lines[1]))
-        #expect(PrepNotes.load(weekly.id, from: prep) == ["Pricing", "Renewal terms", "Who signs?"])
+        #expect(try PrepNotes.load(weekly.id, from: prep) == ["Pricing", "Renewal terms", "Who signs?"])
         #expect(try lines[2...].allSatisfy(failed))
         // The call recorded early isn't listed, and prep for it is refused with why.
         #expect(try text(lines[6]).contains("recorded already") && PrepNotes.load(early.id, from: prep).isEmpty)
-        #expect(PrepNotes.load(started.id, from: prep).isEmpty && PrepNotes.load(legacy.id, from: prep).isEmpty)
+        #expect(try PrepNotes.load(started.id, from: prep).isEmpty && PrepNotes.load(legacy.id, from: prep).isEmpty)
         #expect(try readJSON([String: PrepNotes.Entry].self, prep).keys.sorted() == [PrepNotes.key(weekly.id)])
     }
 
