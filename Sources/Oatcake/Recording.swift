@@ -126,6 +126,8 @@ final class RecordingController {
     /// The call a calling app is on, whether it has been answered (offered, or counted down to), and
     /// the countdown to recording it.
     private var noticedCall = NoticedCall()
+    /// "On a call?" is up, to be taken back once the call is over or a recording starts.
+    private var offerUp = false
     /// Whether the recording in progress has had a calling app on the microphone, and since when it
     /// has had neither that nor any call audio.
     private var callSeen = false
@@ -245,6 +247,7 @@ final class RecordingController {
         // One call at a time: a second recorder would capture the same audio.
         guard active.isEmpty else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
         let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: options)
+        withdrawOffer()
         active[rec.id] = rec
         if let eventId = options.eventId { recordedEvents.insert(eventId) }
         // The prep is in the call's notes now.
@@ -680,6 +683,7 @@ final class RecordingController {
         let step = noticedCall.look(onMic: !apps.isEmpty, recording: live != nil, at: now)
         // Called off: the calling app let go, or a recording was started some other way.
         if step == .cancel { Reminders.withdrawCountdown() }
+        if noticedCall.isOver(at: now) { withdrawOffer() }
         guard !apps.isEmpty else {
             // Not while paused: a paused recording stays paused, however quiet it is. The quarter of a
             // minute starts again at Resume, as callOverSince is cleared here.
@@ -709,7 +713,7 @@ final class RecordingController {
         } else if step == .answer {
             switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs) {
             case .record: await countDown(app: apps[0])
-            case .offer: Reminders.offerRecording(app: apps[0], event: noticedCallEvent)
+            case .offer: offer(app: apps[0])
             case .off: break
             }
         }
@@ -723,7 +727,7 @@ final class RecordingController {
      * notifications are allowed (the offer asks for them the first time, as it always has).
      */
     private func countDown(app: String) async {
-        guard await Reminders.canBeSeen() else { return Reminders.offerRecording(app: app, event: noticedCallEvent) }
+        guard await Reminders.canBeSeen() else { return offer(app: app) }
         // A recording may have been started while that was being found out.
         guard live == nil else { return }
         noticedCall.countDown(at: Date())
@@ -770,6 +774,24 @@ final class RecordingController {
 
     /// The calendar events recorded since launch, and those of the recordings still waiting to be saved.
     private var recordedEventIDs: Set<String> { recordedEvents.union(Recordings.list().compactMap(\.eventId)) }
+
+    /// "On a call?", with Start recording, for a call nothing is recording.
+    private func offer(app: String) {
+        offerUp = true
+        Reminders.offerRecording(app: app, event: noticedCallEvent)
+    }
+
+    /// "On a call?" is taken back from Notification Centre: its call is over, or a recording has started.
+    private func withdrawOffer() {
+        guard offerUp else { return }
+        offerUp = false
+        Reminders.withdrawCallOffer()
+    }
+
+    /// The call "On a call?" was about is over, as far as Oatcake can tell: its Start recording, pressed
+    /// now, would record whatever is happening instead. Also true just after Oatcake opens, before it
+    /// has looked: a press from an earlier run's notification can open it.
+    var noticedCallIsOver: Bool { noticedCall.isOver(at: Date()) }
 
     /// From the "On a call?" notification: record it, under the calendar event happening now if there is one.
     func recordCall() {

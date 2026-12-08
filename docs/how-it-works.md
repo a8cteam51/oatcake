@@ -466,7 +466,10 @@ When a calling app or a browser has been using your microphone for a few seconds
 being recorded, Oatcake does what **When a call starts** in Settings › General says. To start
 with, a notification offers **Start recording** (under the calendar event happening now, or
 starting in the next ten minutes, if there is one: of two that overlap, the one that started
-last, so a call inside a day-long block is the call). With **Record unless I say no**, the
+last, so a call inside a day-long block is the call). The offer is taken back once a recording
+starts, or once the calling app has let go of the microphone for 15 seconds; **Start recording**
+pressed after its call is over (from Notification Centre, or after Oatcake was quit) opens Record
+a call instead of recording whatever is on then. With **Record unless I say no**, the
 notification says **Oatcake will start recording in 10 seconds**, with **Don't record**. Press
 it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**

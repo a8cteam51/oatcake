@@ -338,11 +338,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func pressed(category: String, action: String, id: String) {
-        // "On a call?": its button starts recording; clicking it opens New recording.
+        // "On a call?": its button starts recording; clicking it opens New recording. So does the button
+        // once that call is over (pressed later from Notification Centre): it would record whatever
+        // is on then, under whichever event that is, so you choose on New recording instead.
         if category == Reminders.callCategory {
-            if action == Reminders.recordAction {
+            if action == Reminders.recordAction, !model.recording.noticedCallIsOver {
                 model.recording.recordCall()
-            } else if action == UNNotificationDefaultActionIdentifier {
+            } else if action == Reminders.recordAction || action == UNNotificationDefaultActionIdentifier {
                 model.newRecording(model.recording.noticedCallEvent)
             }
             return
