@@ -207,7 +207,7 @@ import Testing
         defer { try? permissions(0o644) }
 
         let error = #expect(throws: OatcakeError.self) { try library.addTodo(rel, "Book the room") }
-        #expect(error?.message.hasPrefix("Couldn’t read todo.md, so it hasn’t been changed.") == true)
+        #expect(error?.message.hasPrefix("Couldn’t read todo.md, so nothing was written.") == true)
         #expect(throws: OatcakeError.self) { try library.addNote(rel, "Ask about the rota") }
         // The window read it as blank, and that's what was typed over.
         #expect(throws: OatcakeError.self) { try library.write(rel, .notes, "Typed over", ifUnchangedFrom: "") }
