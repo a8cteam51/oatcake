@@ -208,6 +208,22 @@ public func attendeeName(_ a: CalendarEvent.Attendee, names: [String: String] = 
 }
 
 /**
+ * The email addresses of `attendees`, by the name each is listed under, for the ones the invite
+ * gives one for: what a voice confirmed under that name on the call is saved with (saveMeeting).
+ * None for a name that `all`, everyone on the invite, lists under two different addresses: which
+ * of them the voice is can't be told, and the wrong address would stay with that person's voice.
+ */
+public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [CalendarEvent.Attendee], names: [String: String] = [:]) -> [String: String] {
+    func key(_ a: CalendarEvent.Attendee) -> String { attendeeName(a, names: names).trimmed.lowercased() }
+    var claimed: [String: Set<String>] = [:]
+    for a in all where a.declined != true && a.resource != true && !a.email.trimmed.isEmpty {
+        claimed[key(a), default: []].insert(a.email.trimmed.lowercased())
+    }
+    return Dictionary(attendees.filter { !$0.email.trimmed.isEmpty && (claimed[key($0)]?.count ?? 1) == 1 }.map { (attendeeName($0, names: names), $0.email) },
+                      uniquingKeysWith: { first, _ in first })
+}
+
+/**
  * Everyone Gravatar is asked about, each under the name Oatcake shows them by: the people it
  * recognises by voice who have an address, then the people invited to the calls under Upcoming
  * (today's and tomorrow's) and to those of the last day, so Who's who still has them once the call

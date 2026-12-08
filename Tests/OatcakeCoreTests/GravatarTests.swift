@@ -450,6 +450,22 @@ import Testing
                                         "jane.smith@example.com", "jsmith@example.com"])
     }
 
+    /// What a voice confirmed on a call is saved with: the invite's address for that name, unless the
+    /// invite lists the name under two.
+    @Test func aVoiceIsGivenNoAddressWhenItsNameHasTwo() {
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let all = [person("Jane Doe", "jane.doe@example.com"), person("John Smith", "john.smith@example.com"), person("jane doe", "someone.else@example.org"),
+                   person("Joe Bloggs", "joe@example.com"), person("Joe Bloggs", " JOE@example.com"), person("Richard Roe", ""),
+                   CalendarEvent.Attendee(name: "John Smith", email: "declined@example.com", declined: true)]
+        // As the app lists them: the first of each name.
+        let listed = [all[0], all[1], all[3], all[5]]
+        #expect(attendeeEmails(listed, among: all) == ["John Smith": "john.smith@example.com", "Joe Bloggs": "joe@example.com"])
+        // Named by their Gravatar profile, as someone else on the invite is.
+        let bare = [person("Jane Smith", "jane.smith@example.com"), person(nil, "js@example.org")]
+        #expect(attendeeEmails([bare[0]], among: bare, names: ["js@example.org": "Jane Smith"]).isEmpty)
+        #expect(attendeeEmails(bare, among: bare) == ["Jane Smith": "jane.smith@example.com", "Js": "js@example.org"])
+    }
+
     @Test func aNameTwoAddressesAreListedUnderIsShownNoPhoto() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!

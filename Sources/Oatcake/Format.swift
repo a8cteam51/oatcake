@@ -62,11 +62,6 @@ func otherAttendees(_ event: CalendarEvent, myName: String, names: [String: Stri
     }
 }
 
-/// Those people's email addresses, by the name each is listed under, for the ones the invite gives one for.
-func attendeeEmails(_ attendees: [CalendarEvent.Attendee], names: [String: String] = [:]) -> [String: String] {
-    Dictionary(attendees.filter { !$0.email.trimmed.isEmpty }.map { (attendeeName($0, names: names), $0.email) }, uniquingKeysWith: { first, _ in first })
-}
-
 /// Labels that aren't a person: their avatars are grey.
 private let notAPerson = #"^(Voice \d+|Several people|Microphone|System audio|Call audio|Unknown)$"#
 

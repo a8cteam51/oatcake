@@ -754,7 +754,7 @@ struct NewRecordingView: View {
             try model.recording.startRecording(title: name, folder: target,
                                      options: .init(eventId: event?.id, series: event?.seriesId, prep: notes,
                                                     attendees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
-                                                    attendeeEmails: event.map { attendeeEmails(others($0), names: model.photos.names) } ?? [:],
+                                                    attendeeEmails: event.map { attendeeEmails(others($0), among: $0.attendees, names: model.photos.names) } ?? [:],
                                                     summaryTemplate: model.config.summaryTemplate(named: summaryTemplate)?.name,
                                                     calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? [],
                                                     severalOnMic: severalOnMic))

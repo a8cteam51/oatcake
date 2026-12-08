@@ -217,7 +217,7 @@ final class RecordingController {
         let others = otherAttendees(event, myName: config.myName, names: names)
         // Prep that can't be read stays where it is: the call is recorded without it, rather than not at all.
         return .init(eventId: event.id, series: event.seriesId, prep: (try? PrepNotes.load(event.id)) ?? [],
-                     attendees: others.map { attendeeName($0, names: names) }, attendeeEmails: attendeeEmails(others, names: names),
+                     attendees: others.map { attendeeName($0, names: names) }, attendeeEmails: attendeeEmails(others, among: event.attendees, names: names),
                      summaryTemplate: summaryTemplateForEvent(event), calendarIDs: calendar.sourceIDs(for: event))
     }
 
