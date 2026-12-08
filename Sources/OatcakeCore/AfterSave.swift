@@ -8,10 +8,11 @@
 // to-dos are first written after the save, so the files a script would want are all there, or
 // straight after the save for a call saved with the transcript only, which gets no summary. (The app
 // also waits for a call's kept audio to be written into the meeting.) As for to-dos going to
-// Reminders, the meeting is noted as waiting when it's saved (WaitingMeetings) and crossed off before
-// anything runs, so writing the summary again (Write summary on an emptied summary, Regenerate, a
-// relaunch) never runs it twice, naming the voices later isn't a new save, and a meeting saved before
-// it was set never runs it at all.
+// Reminders, the meeting is noted as waiting when it's saved (WaitingMeetings). Once it's ready it's
+// noted as that too, and it's crossed off as its run starts, so writing the summary again (Write
+// summary on an emptied summary, Regenerate, a relaunch) never runs it twice, naming the voices later
+// isn't a new save, and a meeting saved before it was set never runs it at all; and a run that a quit
+// kept from starting still happens after the next launch.
 
 import Foundation
 
@@ -74,58 +75,112 @@ public func scriptProblem(_ path: String) -> String? {
     return nil
 }
 
-/**
- * The meeting at `rel` is ready: its summary and to-dos have just been written for the first time, or
- * it was saved with the transcript only. Or `part`, a part of it carried on, is: its section of the
- * summary has just been written, or it was saved with the transcript only. If it's waiting, it stops
- * waiting, and what's set to run now is returned, given the meeting's folder: set now rather than
- * when it was saved, as it may have been changed or turned off meanwhile. Nil when nothing is to run.
- * Throws, saying so, when what's set can't be run; it isn't tried again.
- *
- * A summary of the whole meeting is of every part in it so far, so with no `part` each of them that's
- * waiting stops waiting, and it runs once for them all: but not the parts in `later`, whose own
- * sections are still to be written after it.
- */
-public func afterSaveCommand(meeting rel: String, part: String? = nil, later: Set<String> = [], config: Config,
-                             file: URL = Paths.afterSave, now: Date = Date()) throws -> AfterSaveCommand? {
-    // Only meeting.json: the transcript needn't be read for this.
-    guard let dir = try? resolveInside(config.meetingsRoot, rel),
-          let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }),
-          meta.recording != nil else { return nil }
-    let title = titleOfMeeting(rel, meta)
-    var command: AfterSaveCommand?
+/// What's set to run now, given the meeting in `dir`; nil when nothing is.
+private func commandSet(_ config: Config, dir: URL, title: String) -> AfterSaveCommand? {
     switch config.afterSave {
     case .script:
         // The meeting's folder is the script's one argument, and the folder it runs in: `$1`, or `cat summary.md`.
-        if let path = config.afterSaveScript, !path.isEmpty {
-            command = AfterSaveCommand(executable: URL(fileURLWithPath: path), arguments: [dir.path], directory: dir,
-                                       name: "script \((path as NSString).lastPathComponent)", meeting: title)
-        }
+        guard let path = config.afterSaveScript, !path.isEmpty else { return nil }
+        return AfterSaveCommand(executable: URL(fileURLWithPath: path), arguments: [dir.path], directory: dir,
+                                name: "script \((path as NSString).lastPathComponent)", meeting: title)
     case .shortcut:
-        if let shortcut = config.afterSaveShortcut, !shortcut.trimmed.isEmpty {
-            command = AfterSaveCommand(executable: shortcutsCommand, arguments: ["run", shortcut, "--input-path", dir.path], directory: dir,
-                                       name: "Shortcut “\(shortcut)”", meeting: title)
-        }
+        guard let shortcut = config.afterSaveShortcut, !shortcut.trimmed.isEmpty else { return nil }
+        return AfterSaveCommand(executable: shortcutsCommand, arguments: ["run", shortcut, "--input-path", dir.path], directory: dir,
+                                name: "Shortcut “\(shortcut)”", meeting: title)
     case .off:
-        break
+        return nil
     }
+}
+
+/**
+ * The meeting at `rel` is ready: its summary and to-dos have just been written for the first time, or
+ * it was saved with the transcript only. Or `part`, a part of it carried on, is: its section of the
+ * summary has just been written, or it was saved with the transcript only. Those of its recordings
+ * that are waiting are returned, for a run to be queued, and noted as ready, with where the meeting
+ * is: they're crossed off when the run starts (afterSaveCommand), so one that a quit, crash or update
+ * keeps from starting still runs after the next launch (afterSaveOwed). With nothing set to run now,
+ * they're crossed off at once and none are returned: one turned off meanwhile doesn't run for it
+ * once it's back on. Throws, saying so, when the record can't be read or written; nothing runs then.
+ *
+ * A summary of the whole meeting is of every part in it so far, so with no `part` each of them that's
+ * waiting is ready, and it runs once for them all: but not the parts in `later`, whose own sections
+ * are still to be written after it.
+ */
+public func afterSaveReady(meeting rel: String, part: String? = nil, later: Set<String> = [], config: Config,
+                           file: URL = Paths.afterSave, now: Date = Date()) throws -> [String] {
+    // Only meeting.json: the transcript needn't be read for this.
+    guard let dir = try? resolveInside(config.meetingsRoot, rel),
+          let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }),
+          meta.recording != nil else { return [] }
+    let command = commandSet(config, dir: dir, title: titleOfMeeting(rel, meta))
+    let candidates = part.map { [$0] } ?? meta.recordings.filter { !later.contains($0) }
+    do {
+        return try changeWaiting(file, now: now) { record in
+            let ready = candidates.filter { record.waiting[$0] != nil }
+            guard command != nil else {
+                for id in ready { record.waiting.removeValue(forKey: id) }
+                return []
+            }
+            for id in ready { record.ready = (record.ready ?? [:]).merging([id: rel]) { _, new in new } }
+            return ready
+        }
+    } catch {
+        // Not run: without the record, nothing would keep it from running twice.
+        guard let command else { return [] }
+        throw OatcakeError("“\(command.meeting)” is saved, but your \(command.name) didn’t run: \(error.localizedDescription)")
+    }
+}
+
+/**
+ * The turn has come of a run queued for the meeting saved from `recordings` (afterSaveReady), last
+ * seen at `rel`. The meeting is found where it is now, from its recordings, so one renamed or moved
+ * while it waited still runs, and they're crossed off, so it never runs twice for them. Returns what's
+ * set to run now, given the meeting's folder: set now rather than when it was saved, as it may have
+ * been changed or turned off meanwhile. Nil when nothing is to run: nothing is set (they're crossed off
+ * all the same), they've been crossed off already (another run took them), or the meeting can't be
+ * found (deleted, in the Trash, or the Meetings folder isn't there), which leaves them owed, to run
+ * after a later launch if it's back by then. Throws, saying so, when what's set can't be run; it isn't
+ * tried again. Blocking: a meeting that has moved is looked for through the whole Meetings folder.
+ */
+public func afterSaveCommand(recordings: [String], near rel: String?, config: Config,
+                             file: URL = Paths.afterSave, now: Date = Date()) throws -> AfterSaveCommand? {
+    guard let first = recordings.first,
+          let found = Recordings.meetingPath(of: first, near: rel, meetingsRoot: config.meetingsRoot),
+          let dir = try? resolveInside(config.meetingsRoot, found),
+          let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) else { return nil }
+    let command = commandSet(config, dir: dir, title: titleOfMeeting(found, meta))
     // Crossed off whatever's set now: one turned off meanwhile doesn't run for it once it's back on.
     let wasWaiting: Bool
     do {
-        let ready = part.map { [$0] } ?? meta.recordings.filter { !later.contains($0) }
         wasWaiting = try changeWaiting(file, now: now) { record in
-            ready.map { record.waiting.removeValue(forKey: $0) != nil }.contains(true)
+            recordings.map { record.waiting.removeValue(forKey: $0) != nil }.contains(true)
         }
     } catch {
-        // Not run: without the note crossed off, writing the summary again could run it twice.
+        // Not run: without the note crossed off, the next launch could run it again.
         guard let command else { return nil }
-        throw OatcakeError("“\(title)” is saved, but your \(command.name) didn’t run: \(error.localizedDescription)")
+        throw OatcakeError("“\(command.meeting)” is saved, but your \(command.name) didn’t run: \(error.localizedDescription)")
     }
     guard wasWaiting, let command else { return nil }
     if config.afterSave == .script, let problem = scriptProblem(command.executable.path) {
-        throw OatcakeError("“\(title)” is saved, but your \(command.name) didn’t run. \(problem)")
+        throw OatcakeError("“\(command.meeting)” is saved, but your \(command.name) didn’t run. \(problem)")
     }
     return command
+}
+
+/**
+ * At launch: the meetings that were ready and whose run never started (Oatcake quit, crashed or was
+ * updated first), each where it is now, with the recordings it's owed for, oldest first. A meeting
+ * owed for several (its first part and a part carried on, say) is listed once, so it runs once. One
+ * that can't be found is left out, and stays owed. Blocking: it may look through the Meetings folder.
+ */
+public func afterSaveOwed(meetingsRoot: URL, file: URL = Paths.afterSave, now: Date = Date()) -> [(meeting: String, recordings: [String])] {
+    guard let ready = try? changeWaiting(file, now: now, { record in record.ready?.filter { record.waiting[$0.key] != nil } ?? [:] }) else { return [] }
+    var owed: [(meeting: String, recordings: [String])] = []
+    for (id, rel) in ready.sorted(by: { $0.key < $1.key }) {
+        guard let found = Recordings.meetingPath(of: id, near: rel, meetingsRoot: meetingsRoot) else { continue }
+        if let i = owed.firstIndex(where: { $0.meeting == found }) { owed[i].recordings.append(id) } else { owed.append((found, [id])) }
+    }
+    return owed
 }
 
 /**

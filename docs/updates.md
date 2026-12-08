@@ -6,9 +6,11 @@ A new release shows at the bottom of the sidebar; **Update…** asks, then downl
 it, and quits and reopens Oatcake on the new version. Settings › Updates shows what's new in it,
 with its own **Install and relaunch…**, which asks the same question. It won't start while a call
 is being recorded, analysed or saved, a summary, a brief, a draft for sharing or an answer is
-being written, or meetings or a recording are being imported, nor while it would lose edits that
-couldn't be saved or notes typed for a call that couldn't be recorded: it says so, and you try
-again afterwards. Edits waiting to be saved are saved first. Nothing is installed until you click.
+being written, meetings or a recording are being imported, a saved call's audio is being put into
+its meeting, or a script or Shortcut set to run when a meeting is saved is running or waiting its
+turn, nor while it would lose edits that couldn't be saved or notes typed for a call that couldn't
+be recorded: it says so, and you try again afterwards. Edits waiting to be saved are saved first.
+Nothing is installed until you click.
 
 Each release carries `latest.json`, a manifest naming the version and its zip (address,
 SHA-256, size), signed with Oatcake's Ed25519 release key. Oatcake checks that signature

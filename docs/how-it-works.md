@@ -376,7 +376,9 @@ isn't counted), says so the same two ways, and keeps and processes whatever was 
 recorder that's stopped part-way still leaves where each track starts, so the two stay lined up;
 when it couldn't, Who's who says your lines may be out of step with the call's. Stop asks
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft
-for sharing or an answer is being written, or meetings or a recording are being imported. Quitting also asks when
+for sharing or an answer is being written, meetings or a recording are being imported, a saved call's
+audio is being put into its meeting, or a script or Shortcut set to run when a meeting is saved is
+running or waiting its turn. Quitting also asks when
 it would lose something you've typed: notes for a call that couldn't be recorded, edits that
 couldn't be saved, or names in Who's who. A question asked while another is on screen waits for
 that one to be answered.
@@ -632,7 +634,8 @@ With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
 once the summary and to-dos are first written (straight after the save for a call saved with the
 transcript only), once for each meeting (and again for a part [carried on](#carry-on-recording)
-later), in the background. If it fails, a note says so; the meeting is saved all the same.
+later), in the background. One still waiting its turn when Oatcake quits runs after it next opens.
+If it fails, a note says so; the meeting is saved all the same.
 
 A summary says where its points come from:
 

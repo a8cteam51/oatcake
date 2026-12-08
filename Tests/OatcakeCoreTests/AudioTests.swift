@@ -86,6 +86,21 @@ import Testing
         #expect(try fm.contentsOfDirectory(atPath: meeting.path) == ["audio.m4a"] && readText(audio) == "already here")
     }
 
+    /// A copy that was being written when Oatcake quit is hidden, so the next try deletes it. Hidden
+    /// files that aren't one are left alone.
+    @Test func aCopyLeftPartWrittenGoes() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-export-\(UUID().uuidString)")
+        let meeting = tmp.appendingPathComponent("Meeting")
+        try fm.createDirectory(at: meeting, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        try Data(count: 2 * sampleRate).write(to: tmp.appendingPathComponent("mic.pcm"))
+        try Data("half".utf8).write(to: meeting.appendingPathComponent(".0F1E2D3C-4B5.audio.m4a"))
+        try Data("mine".utf8).write(to: meeting.appendingPathComponent(".notes.audio.m4a"))
+        try exportAudio(recording: tmp, to: meeting.appendingPathComponent("audio.m4a"))
+        #expect(try fm.contentsOfDirectory(atPath: meeting.path).sorted() == [".notes.audio.m4a", "audio.m4a"])
+    }
+
     /// The recorder's raw tracks are read as they were written, whole or from where the last read stopped, and a clip is a proper WAV file.
     @Test func tracksAndClips() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-audio-\(UUID().uuidString)")

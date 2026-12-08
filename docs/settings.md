@@ -370,9 +370,12 @@ when, and the format of each.
   Granola or Quill, or a meeting whose summary still hasn't been written 30 days after its save.
   Which meetings are still to run is kept in `after-save.json` in Oatcake's data folder, not the
   Meetings folder, which may be synced to another Mac that could run it again. What's set when the
-  meeting is ready is what runs: turned to **Nothing** meanwhile, nothing runs for that meeting,
-  even once it's set again. Meetings take turns, in the order they're ready; one still waiting its
-  turn when Oatcake quits doesn't run.
+  meeting's turn comes is what runs: turned to **Nothing** before then, nothing runs for that
+  meeting, even once it's set again. Meetings take turns, in the order they're ready, and each is
+  found where it is when its turn comes, so one renamed or moved meanwhile still runs. One still
+  waiting its turn when Oatcake quits, crashes or is updated runs after it next opens (once, however
+  many parts of the meeting were waiting); one that has been deleted or moved to the Trash by then
+  doesn't. Quitting while one is running or waiting asks first.
 - **How long, and what it printed:** it's stopped if it's still going after 5 minutes (asked to
   stop, then made to 5 seconds later). What it prints, its errors too, goes in
   `~/Library/Application Support/Oatcake/after-save.log`, between a line saying what ran, when and
