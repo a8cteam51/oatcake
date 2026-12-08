@@ -322,14 +322,12 @@ extension ToolbarContent {
     }
 }
 
-/// The pulsing red dot of a recording in progress; a steady one with Reduce Motion.
+/// The red dot of a recording in progress. It's steady: its pulse went wrong in the toolbar, leaving
+/// the dot apart from "Recording" and the words faded (#305). It's always beside "Recording", which
+/// is what VoiceOver reads.
 struct RecDot: View {
-    @ViewState private var dim = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Circle().fill(.red).frame(width: 7, height: 7)
-            .opacity(dim && !reduceMotion ? 0.3 : 1)
-            .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 0.7).repeatForever()) { dim = true } } }
     }
 }
 

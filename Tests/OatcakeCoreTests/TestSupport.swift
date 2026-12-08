@@ -32,6 +32,9 @@ final class StandIn: @unchecked Sendable {
         var status = 200
         var headers: [String: String] = [:]
         var body = Data()
+        /// No answer at all: the connection is closed before anything is sent, as a server that has
+        /// stopped leaves it.
+        var hangsUp = false
         /// A chat completion whose message is `content`.
         static func chat(_ content: String) -> Response {
             let json: [String: Any] = ["choices": [["message": ["role": "assistant", "content": content], "finish_reason": "stop"]]]
@@ -97,6 +100,7 @@ final class StandIn: @unchecked Sendable {
                 if let request = Self.parse(buffer.value) {
                     self.lock.withLock { self.seen.append(request) }
                     let response = self.handler(request)
+                    guard !response.hangsUp else { return connection.cancel() }
                     var head = "HTTP/1.1 \(response.status) OK\r\nContent-Length: \(response.body.count)\r\nConnection: close\r\n"
                     for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
                     connection.send(content: Data((head + "\r\n").utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })

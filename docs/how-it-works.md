@@ -229,9 +229,9 @@ summaries, transcripts (the meeting's, the live one and Who's who's), notes, ans
 list, to-dos, times and section headings.
 
 Oatcake follows the Mac's accessibility settings (System Settings › Accessibility › Display). With
-**Reduce motion**, the recording dot doesn't pulse, the refresh arrow doesn't turn, notes at the
-bottom of the window fade rather than slide in, and a transcript or Ask jumps to a line rather than
-scrolling smoothly to it. With **Increase contrast**, the edges of fields and cards are darker, and
+**Reduce motion**, the refresh arrow doesn't turn, notes at the bottom of the window fade rather
+than slide in, and a transcript or Ask jumps to a line rather than scrolling smoothly to it. With
+**Increase contrast**, the edges of fields and cards are darker, and
 notices and times get an edge of their own. An error's symbol is an octagon, not the warning's
 triangle, so the two differ in more than colour. VoiceOver reads out each note at the bottom of
 the window (an error's note goes when you press it) and says when an answer in Ask or a brief on
@@ -624,7 +624,9 @@ and notes, and its summary and to-dos are written in the background and appear i
 they're ready. Your notes steer what the summary focuses on. If the
 summary can't be written (the model's download was interrupted, a server of your own that's down),
 the meeting says why in plain words (the raw message is behind Details) and shows **Write summary**
-to try again later.
+to try again later. If the summary is written but its to-dos can't be (the model's reply for them
+can't be read, or the request for them fails), the summary is kept and the meeting says why above
+its to-dos: **Regenerate To-dos** in the **⋯** menu asks for them again.
 
 With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
