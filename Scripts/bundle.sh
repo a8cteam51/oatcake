@@ -20,8 +20,8 @@ APP="$ROOT/build/Oatcake.app"
 cd "$ROOT"
 
 # OATCAKE_BIN names the folder of binaries when they're already built. The release workflow builds
-# before the signing identity is on the runner and passes it, so nothing of the package's or its
-# dependency's runs once there is something to sign with.
+# them in a job of their own and passes them to the job that signs, so nothing of the package's or
+# its dependency's is built or run on the runner that has something to sign with.
 if [[ -n "${OATCAKE_BIN:-}" ]]; then
     BIN="$OATCAKE_BIN"
 else
@@ -45,8 +45,9 @@ sed "s/VERSION/$VERSION/g" Resources/OatcakeRecorder-Info.plist > "$RECORDER/Con
 # The SDK a program was built against is written into it, and macOS draws the app as that SDK's
 # apps look: one that says it was built before macOS 26 gets no Liquid Glass. Swift 6.4's default
 # build system writes the deployment target there (15.0) instead of the SDK, so each program is
-# given the version of the SDK this Mac builds with. (Built and packaged on the same Mac: the
-# release workflow builds, then runs this with OATCAKE_BIN, on one runner.)
+# given the version of the SDK this Mac builds with. (Built and packaged with the same Xcode: the
+# release workflow's two jobs, the one that builds and the one that runs this with OATCAKE_BIN,
+# use one runner image and one DEVELOPER_DIR.)
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 for program in "$APP/Contents/MacOS/Oatcake" "$RECORDER/Contents/MacOS/oatcake-recorder"; do
     minos="$(vtool -show-build "$program" | awk '$1 == "minos" { print $2; exit }')"

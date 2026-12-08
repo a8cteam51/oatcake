@@ -5,8 +5,12 @@ name: Release
 #   Scripts/version.sh patch && git push --follow-tags
 # Running the workflow by hand (Actions › Release › Run workflow) builds and signs without releasing.
 #
-# The job runs in the "release" environment, which holds the secrets and waits for its approver:
-# a branch's own copy of this file can't read them, and nothing is signed without that approval.
+# Two jobs, on two runners. "build" tests and builds, with no secrets. "release" signs and
+# publishes what that built: it runs in the "release" environment, which holds the secrets and
+# waits for its approver, so a branch's own copy of this file can't read them and nothing is signed
+# without that approval. Nothing of the package's or its dependency's is built or run on the
+# runner that has the secrets, and nothing that ran on the first runner can reach the second but
+# the two programs it built.
 #
 # Secrets, in the release environment (docs/releasing.md):
 #   OATCAKE_SIGNING_P12, OATCAKE_SIGNING_P12_PASSWORD  the "Oatcake Release" code-signing identity
@@ -20,22 +24,20 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  # Tests and builds, on a runner that never has the secrets: this job isn't in the release
+  # environment. What the tests and the build run (the package's code and its dependency's) can
+  # change files on this runner and what its later steps do, and none of that is carried over.
+  build:
     # Built with Xcode 27.2 and its macOS 27.2 SDK, which decides how macOS draws the app (see
     # Scripts/bundle.sh). The xcode-27 image is GitHub's preview of macOS 27 with Xcode 27.
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    # A release takes about seven minutes. Anything much longer is stuck.
     timeout-minutes: 30
-    environment: release
-    permissions:
-      contents: write # to create the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # the previous tag, for the release notes
 
       - name: Check the tag matches VERSION
         if: github.ref_type == 'tag'
@@ -46,16 +48,67 @@ jobs:
             exit 1
           fi
 
-      # Tested and built before the signing identity is on the runner: nothing that runs while the
-      # package and its dependency are built or tested can sign with it. Packaging then only copies
-      # what was built (OATCAKE_BIN), without running swift again.
       - run: swift test
 
       - name: Build
         run: |
           swift build -c release --product Oatcake
           swift build -c release --product OatcakeRecorder
-          echo "OATCAKE_BIN=$(swift build -c release --show-bin-path)" >> "$GITHUB_ENV"
+          bin="$(swift build -c release --show-bin-path)"
+          mkdir "$RUNNER_TEMP/built"
+          cp "$bin/Oatcake" "$bin/OatcakeRecorder" "$RUNNER_TEMP/built/"
+
+      # The two programs, and nothing else, for the job that signs them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built
+          path: ${{ runner.temp }}/built
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: build
+    # The same image and Xcode as the build: Scripts/bundle.sh writes this runner's SDK version
+    # into the programs, and it has to be the one they were built with.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    # A release takes about seven minutes in all. Anything much longer is stuck.
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write # to create the release
+    steps:
+      # A checkout of its own: the scripts run below are the repository's, not files the build's
+      # runner had its hands on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the previous tag, for the release notes
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built
+          path: ${{ runner.temp }}/built
+
+      # Packaging only copies these (OATCAKE_BIN), without running swift's build. They're taken as
+      # two programs and nothing else: a plain file each, for this Mac. An artifact doesn't keep
+      # the mark that a file can be run, so it's put back.
+      - name: Check what was built
+        run: |
+          for program in Oatcake OatcakeRecorder; do
+            built="$RUNNER_TEMP/built/$program"
+            if [ ! -f "$built" ] || [ -L "$built" ]; then
+              echo "::error::$program didn't come from the build as a plain file."
+              exit 1
+            fi
+            case "$(file -b "$built")" in
+              "Mach-O 64-bit executable arm64"*) ;;
+              *) echo "::error::$program from the build isn't a program for Apple silicon."; exit 1 ;;
+            esac
+            chmod +x "$built"
+          done
+          echo "OATCAKE_BIN=$RUNNER_TEMP/built" >> "$GITHUB_ENV"
 
       # A throwaway keychain holding only the release identity. It's self-signed and so not trusted,
       # which codesign accepts; what matters is that every release carries the same one.
@@ -85,7 +138,7 @@ jobs:
           codesign --force --sign "Oatcake Release" --keychain "$keychain" "$RUNNER_TEMP/sign-test"
           echo "OATCAKE_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
-      # Bundles the app and the recorder (built above) with llama.cpp's server (a fixed build, checked
+      # Bundles the app and the recorder (from the build job) with llama.cpp's server (a fixed build, checked
       # against its SHA-256) and signs the lot (Scripts/bundle.sh).
       - name: Package
         env:
