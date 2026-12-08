@@ -26,8 +26,13 @@ and voiceprints: start it with `OATCAKE_DATA_DIR` pointing at another folder, an
 Meetings folder in its Settings. A development copy shares an installed Oatcake's bundle ID, so
 leave its notification buttons alone: a click can reach the installed copy.
 
-If `swift test` fails with "plugin for module 'TestingMacros' not found", the build folder is
-stale: run `rm -rf .build` and try again.
+If `swift test` fails with "plugin for module 'TestingMacros' not found", the build folder may be
+stale: run `rm -rf .build` and try again. With only the Command Line Tools 27.2, it can also need
+to be told where the plugin is:
+
+```sh
+swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+```
 
 ## Making a change
 

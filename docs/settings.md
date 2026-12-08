@@ -6,7 +6,7 @@ window, with a pane for each part of Oatcake; changes apply as you make them. Th
 and private addresses (see [Calendars](#calendars)) and the voices on the [People](how-it-works.md#people) page, which
 are in `voiceprints.json` beside it. If `config.json` can't be read, Oatcake starts
 on its defaults, says so when it opens, and keeps the file beside it as `config.unreadable.json`. A
-switch that works by notification says so when notifications are turned off for Oatcake in System
+setting that works by notification says so when notifications are turned off for Oatcake in System
 Settings, with **Open notification settings**.
 
 ## General
@@ -20,11 +20,12 @@ Settings, with **Open notification settings**.
   unplugged, then the Mac's input until it's back. It can also be changed on the record screen
   and during the call (see [Record](how-it-works.md#1-record)).
 - **Live transcript** (on to start with): shows what's being said beside your notes during the
-  call (see [Live transcript](how-it-works.md#live-transcript)).
+  call (see [Live transcript](how-it-works.md#live-transcript)). Turned off,
+  [Ask during a call](how-it-works.md#ask-during-a-call) reads only your notes.
 - **Name voices during the call** (on to start with): names the people Oatcake knows by voice in
   the live transcript, and lets you click a line to say who said it. Turned off, the live
   transcript doesn't load the voice models: about 180 MB less memory during a call, and a little
-  less CPU.
+  less CPU. It can only be changed while **Live transcript** is on.
 - **After a call:** wait for you to check who's who (the default), or save each call once it's
   transcribed, with a summary or with the transcript only (see
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).
@@ -97,8 +98,9 @@ Settings, with **Open notification settings**.
   event has gone from your calendars since, the button says so and starts nothing. Clicking the
   notification itself opens Record a call for the event. macOS asks once whether Oatcake may send
   notifications; the packaged app asks for Alerts, so reminders stay up until dealt with.
-- **Reminder** (while reminders are on): how long before each call it comes, 5 minutes to start
-  with. **Add reminder** adds another (5 minutes and 1 minute before, say), and − removes one.
+- **Reminder** (while reminders are on): how long before each call it comes, from 1 minute to 1
+  hour (5 minutes to start with). **Add reminder** adds another (5 minutes and 1 minute before,
+  say), and − removes one.
   Each call is reminded once for each; if Oatcake opens when more than one of them has come, one
   reminder covers them. Which reminders have gone out is kept in `reminders.json` in Oatcake's
   data folder, so opening Oatcake again (an update does) doesn't remind again. A call you're
@@ -110,7 +112,7 @@ Settings, with **Open notification settings**.
   notices still work with the window closed.
 ### Events that aren’t calls
 
-- **Events that aren't calls:** events whose titles start with one of these names, as whole words
+- **Leave out:** events whose titles start with one of these names, as whole words
   ("Focus time", "Out of office", "Working location" and "Task" to begin with; "Task" doesn't leave
   out "Taskforce sync"), or that have "Oatcake ignore" anywhere in the title, are left out of
   Upcoming, the menu bar and reminders. Separate them with commas; capitals don't matter. iCal
@@ -134,7 +136,7 @@ Settings, with **Open notification settings**.
 The people themselves are on the
 [People](how-it-works.md#people) page in the main window, where a voice Oatcake recognises is
 renamed, merged or forgotten, someone's colour is chosen and an email address is added, changed
-or removed. **Show People** opens it.
+or removed.
 
 - **Show photos and profiles from Gravatar** (on to start with): shows a person's photo in place
   of the coloured circle and initial, everywhere their avatar is drawn, and their public profile
@@ -150,6 +152,7 @@ or removed. **Show People** opens it.
   sent and what was fetched is deleted. A copy updated from a version that had this off to start
   with has it switched on once; turned off after that, it stays off. [Security](security.md) says
   exactly what's sent and kept. Copied and shared text never includes a photo or a profile.
+- **People:** **Show People** opens that page.
 
 ## Models
 
@@ -162,14 +165,16 @@ or removed. **Show People** opens it.
   its memory is chosen to start with, and marked "recommended for this Mac"; one this Mac has too
   little memory for says so), Qwen4 35B-A3B for high-end Macs or Google's Gemma 4 26B-A4B or 12B, to choose instead, Qwen3 8B or 4B
   (marked "older model": kept for those who chose them), or a model server of your own: Ollama, LM Studio or another with the same
-  chat API (`http://localhost:11434/v1` for Ollama). Its address has to be this Mac, a machine on
+  chat API: **Endpoint** is its address (`http://localhost:11434/v1` for Ollama) and **Model** the
+  model's name there. Its address has to be this Mac, a machine on
   your network or a private IP address, and no key is sent to it. **Context**, for a server of your
   own, is how many tokens it's set to hold (Ollama's `num_ctx`, llama.cpp's `-c`): Oatcake sends no
   more than that at once, splitting a long call into parts if it has to. It doesn't change the
   server's setting, so match it to the server. Empty means 32,768, and Oatcake needs at least
   16,384. Under the list of models, whether the chosen one is on this Mac (or a server's details),
   and **Check it works**: **Download now** fetches the
-  chosen model straight away rather than at your first call, **Stop** stops a download, **Remove…**
+  chosen model straight away rather than at your first call (**Try again** after one failed, with
+  the reason under it), **Stop** stops a download, **Remove…**
   deletes it (or **Remove partial download…**), each asking first, and **Test** asks it for one word.
   When Oatcake has no copy of its own and Ollama has the identical file, the row says **Using
   Ollama's copy** of the model and shows the file's full path, rather than offering a download;
@@ -260,10 +265,10 @@ without the switch.
 ## To-dos
 
 - **Collect to-dos** (on to start with). Turned off, no to-dos are asked for when a summary is
-  written, and the To-dos page, the sidebar's counts, each meeting's checklist, Regenerate to-dos
-  and the to-do settings (**Add my to-dos to Reminders** among them, which keeps its setting but
-  sends nothing) are hidden; Copy, Share, search, Ask, a brief on Record a call and
-  [other apps](#other-apps-local-mcp-server) leave to-dos out. Each meeting's
+  written, and the To-dos page (the sidebar's row and Home's column), each meeting's checklist,
+  Regenerate to-dos and the to-do settings (**Add my to-dos to Reminders** among them, which
+  keeps its setting but sends nothing) are hidden; Copy, Share, search, Ask, a brief on Record a
+  call and [other apps](#other-apps-local-mcp-server) leave to-dos out. Each meeting's
   `todo.md` is left as it is, so turning it back on brings them back. The summary still doesn't
   list action items (Summary instructions say so), so with this off they aren't kept anywhere
   unless you change those instructions.
@@ -278,14 +283,15 @@ without the switch.
   doesn't change its reminder.
   - **When:** the first time a meeting's to-dos are written, which is as its summary is written
     after the save (or, if the model's reply for the to-dos couldn't be read then, when they're
-    regenerated). Writing them again never sends them again: not **Write summary**, not
-    **Regenerate to-dos**, not after a relaunch. Meetings saved before it was turned on aren't
-    sent, and nor are to-dos added by hand or by another app. Which meetings are still to send is
-    kept in `todo-reminders.json` in Oatcake's data folder, not the Meetings folder, which may be
-    synced to another Mac that could send them again. A meeting whose to-dos still haven't been
-    written 30 days after it was saved is dropped from it, and its to-dos don't go. Turning the
-    switch off, or choosing another list, applies to to-dos written from then on, even for a call
-    whose summary was already being written.
+    regenerated). A part [carried on](how-it-works.md#carry-on-recording) later sends only its new
+    to-dos, as its section of the summary is written. Writing them again never sends them again:
+    not **Write summary**, not **Regenerate to-dos**, not after a relaunch. Meetings saved before
+    it was turned on aren't sent, and nor are to-dos added by hand or by another app. Which
+    meetings are still to send is kept in `todo-reminders.json` in Oatcake's data folder, not the
+    Meetings folder, which may be synced to another Mac that could send them again. A meeting
+    whose to-dos still haven't been written 30 days after it was saved is dropped from it, and its
+    to-dos don't go. Turning the switch off, or choosing another list, applies to to-dos written
+    from then on, even for a call whose summary was already being written.
   - **When it can't:** if Oatcake isn't allowed to use Reminders (refused when asked, or taken
     away later in System Settings › Privacy & Security › Reminders), or the chosen list has been
     deleted, Settings says so beside the switch, and a meeting's to-dos that couldn't be added are
@@ -299,7 +305,7 @@ without the switch.
   it stricter or looser, or keep it to your own action items. The shape of each to-do (task,
   owner, due date, time) isn't part of it. **Edit…**, **Restore default…** and **Reasoning** work
   as they do in [Summaries](#summaries). Reasoning starts off with every model but Qwen4: with Qwen3, to-dos
-  lost detail with it.
+  lost detail with it. A call's chapters go by this switch too.
 
 (Earlier versions had Collect to-dos in General, and the to-do instructions in Summaries.)
 
@@ -308,15 +314,10 @@ without the switch.
 - **Meetings folder:** where meetings are saved; **Choose…** picks another. Choosing another folder
   doesn't move anything: meetings already in the old one stay where they are.
 - **Keep call audio after saving** (off to start with): audio is deleted once a meeting is saved.
-  When on, the call's audio (both sides, mixed) is saved in the meeting's folder as `audio.m4a`.
+  When on, the call's audio (both sides, mixed) is saved in the meeting's folder as `audio.m4a`,
+  and a part [carried on](how-it-works.md#carry-on-recording) later goes on its end.
   If it can't be written there, Oatcake says why and tries again after the next save or launch. A
   meeting deleted before its audio was written sends that audio to the Trash.
-- **Import a recording:** **Import…** picks an audio or video file recorded somewhere else. It's
-  transcribed like a call and its voices are named in Who's who; the file itself isn't changed or
-  moved (see [Importing](importing.md#an-audio-or-video-file)). File › **Import Recording…** does
-  the same.
-- **Import from Granola** and **Import from Quill:** **Import…** picks an export (see
-  [Importing](importing.md)). One import runs at a time.
 
 ### When a meeting is saved
 
@@ -373,6 +374,15 @@ without a summary has none, and one with no notes or nothing agreed has no `note
   change. Settings says so under the choice: choose only a script you trust. See
   [Security](security.md).
 
+### Import
+
+- **Import a recording:** **Import…** picks an audio or video file recorded somewhere else. It's
+  transcribed like a call and its voices are named in Who's who; the file itself isn't changed or
+  moved (see [Importing](importing.md#an-audio-or-video-file)). File › **Import Recording…** does
+  the same.
+- **Import from Granola** and **Import from Quill:** **Import…** picks an export (see
+  [Importing](importing.md)). One import runs at a time.
+
 ### Other apps (local MCP server)
 
 Turn on **Let other apps read my meetings** to let an app that supports the Model Context Protocol
@@ -407,7 +417,8 @@ recorded yet. It can't change a transcript, and it can't delete or replace anyth
 tools while it's on, and none of them while it's off: `tick_todo`, `add_todo`, `add_note`,
 `list_upcoming_calls` and `add_prep_notes`. The server checks both switches before every change,
 so turning this off stops apps adding at once; an app that was already running when you turned it
-on sees the new tools once it's restarted.
+on sees the new tools once it's restarted. If turning either switch off can't be saved, Settings
+says what apps can still do, with **Retry saving**.
 
 What's said on a call reaches the app's model when it reads a meeting, so a sentence in a
 transcript could steer that model into writing to your notes or to-dos. Settings says so beside

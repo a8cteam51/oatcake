@@ -33,8 +33,9 @@ To try a model Oatcake doesn't offer yet, add its `LocalModel` on a branch, with
 model card gives, and run it the same way.
 
 To try one of llama.cpp's server options, set its `LLAMA_ARG_` variable (`llama-server --help` names
-them) and a tag, so the results go in a folder of their own. Qwen4's multi-token prediction, for example,
-with Qwen4 added on a branch as above:
+them) and a tag, so the results go in a folder of their own. An option Oatcake already starts the server
+with wins over the variable. This is how Qwen4's multi-token prediction could be tried, with Qwen4 added
+on a branch as above, before Oatcake started Qwen4 with it (`--spec-type draft-mtp`):
 
 ```sh
 OATCAKE_BENCH_TAG=mtp LLAMA_ARG_SPEC_TYPE=draft-mtp LLAMA_ARG_SPEC_DRAFT_MODEL=/path/to/mtp-Qwen4-35B-A3B-Q8_0.gguf \

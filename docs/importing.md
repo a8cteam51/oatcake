@@ -31,6 +31,8 @@ The meeting's title starts as the file's name without its extension, and its dat
 file was created (or last changed, when that isn't known). It's saved into the folder the meeting
 list is showing when you import; the title and the folder can be changed in Who's who. With
 **Keep call audio after saving** on, the sound is kept in the meeting as `audio.m4a`, as a call's is.
+It has no call to [carry on](how-it-works.md#carry-on-recording), so it doesn't offer
+**Carry On Recording**, and nor does a meeting imported from Granola or Quill.
 
 Oatcake says why, and imports nothing, when a file has no sound in it, can't be read, is longer
 than 8 hours, or needs more room than the disk has free. Quit while a file is being imported and

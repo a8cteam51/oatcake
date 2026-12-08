@@ -15,6 +15,7 @@ describes the menus.
 | ⌥⌘F | Search every meeting | Edit › Search Meetings |
 | ⌘L | Open Ask's column, with the keyboard in its field, on Home, in a meeting or during a call; close it again | Edit › Ask About Your Meetings (Ask About This Call on a call's screen; Hide Ask while it's open) |
 | Escape | Close Ask's column, wherever the keyboard is | |
+| Escape | Put away a note at the bottom of the window that says something went wrong, before Escape does anything else | |
 | ⌘[ and ⌘] | Back and Forward, after following a to-do's link, a citation in Ask, a search result, a link in a summary or a person's name | Go › Back, Go › Forward |
 | ⌘+, ⌘- and ⌘0 | Bigger text, smaller text and actual size | View |
 | ⌃⌘S | Hide or show the sidebar | View › Hide Sidebar |
@@ -26,9 +27,9 @@ macOS menu bar, beside ⌘, for Settings. They work while that menu is open; nei
 system-wide shortcut. Hover over a button or icon to see its key: Start recording, Stop, Save,
 Cancel, Ask, the new folder icon and the calendar refresh icon say it there.
 
-Go › Home, To-dos, People and All Meetings, Recording › Pause Recording (Resume Recording while paused),
-Join Call, Show Live Notes and Copy Recording Notice, and Help › Oatcake Help (these pages) have
-no keys of their own.
+File › Import Recording…, Edit › Ask a Saved Question, Go › Home, To-dos, People and All Meetings,
+Recording › Pause Recording (Resume Recording while paused), Join Call, Show Live Notes and Copy
+Recording Notice, and Help › Oatcake Help (these pages) have no keys of their own.
 
 ## In a meeting
 
@@ -53,6 +54,9 @@ and **Move to Trash**.
 | ⌘1, ⌘2, ⌘3 | Show Open, Done or All to-dos | View › Open To-dos, Done To-dos, All To-dos |
 
 These only change the status filter on the full To-dos page, not on Home.
+
+A to-do of your own being edited (right-click it and choose **Edit**): Return saves it, Escape leaves
+it as it was.
 
 ## The meeting list and the sidebar
 
@@ -80,3 +84,11 @@ Search keeps its words and results when you open one: ⌥⌘F and ↓ go on to t
 | Return | Start recording, on Record a call (in the prep field at the bottom, it adds the note typed instead) |
 | Escape | Cancel Record a call, back to where you were before |
 | ⌘S | Save in Who's who, or Update meeting for one saved without checking |
+
+## The call's screen
+
+| Keys | What it does |
+|---|---|
+| Return | Add the point typed in the field at the bottom; in a point above it, start a new point under it |
+| ↑ and ↓ | The point above or below, or the field |
+| ⌫ | Remove a point that's empty |

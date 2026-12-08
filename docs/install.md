@@ -15,8 +15,9 @@ its checksum and that it's signed with Oatcake's own release certificate, puts O
 Applications (or `~/Applications`, if that's where it is already or you can't write to
 Applications) and opens it. The installer comes from the release itself. Files that curl
 downloads don't get macOS's quarantine flag, so there's no warning to get past. Run it again to
-update to the latest release; it quits Oatcake first if it's open. When that version is installed
-already, it just opens it; when a newer one is (because a release was withdrawn, say), it says so
+update to the latest release; it quits Oatcake first if it's open, or, while a call is being
+recorded, stops and asks you to stop the recording first. When that version is installed already,
+it just opens it; when a newer one is (because a release was withdrawn, say), it says so
 and installs nothing. Two settings go before `sh`: `OATCAKE_REINSTALL=1` installs the same version
 again, and `OATCAKE_INSTALL_DIR=<folder>` installs somewhere else:
 

@@ -129,8 +129,9 @@ public enum LocalModels {
     /// and Qwen3.5 4B fits every Mac Oatcake runs on. Qwen4 comes after Qwen3.6, so it's only ever
     /// chosen: it needs more of a Mac than Qwen3.6 does, and it's slow with the reasoning it starts
     /// with. Then Google's Gemma 4, to choose instead, and Qwen3, kept for those who chose it. Qwen publishes the newer families' weights but not GGUF
-    /// files, so theirs are llama.cpp's own conversions (ggml-org), which were checked by converting
-    /// Qwen's weights again with llama.cpp's published steps. Gemma's are Google's own.
+    /// files, so theirs are llama.cpp's own conversions (ggml-org). Qwen3.5's and Qwen3.6's were checked
+    /// by converting Qwen's weights again with llama.cpp's published steps; Qwen4's hasn't been yet.
+    /// Gemma's are Google's own.
     public static let all: [LocalModel] = [
         LocalModel(id: "qwen3.6-35b-a3b", title: "Qwen3.6 35B-A3B",
                    detail: "By Alibaba. One of the most accurate in Oatcake’s tests, with full summaries and to-do lists, and quick for its size. 20.5 GB to download; needs a Mac with 32 GB of memory or more.",
