@@ -53,8 +53,8 @@ said.
 
 ## Language model
 
-Summaries, to-dos, drafts for sharing, name suggestions and Ask's answers come from one model, run
-on this Mac:
+Summaries, chapters, to-dos, drafts for sharing, briefs, name suggestions and Ask's answers come
+from one model, run on this Mac:
 Alibaba's Qwen or Google's Gemma. Each one's description in Settings › Models says, in a few
 words, how it did in the tests below.
 
@@ -62,7 +62,7 @@ words, how it did in the tests below.
 | --- | --- | --- | --- | --- |
 | Qwen3.6 35B-A3B (Q4_K_M) | Alibaba | Macs with 32 GB of memory or more; the default there | 20.5 GB | Apache-2.0 |
 | Qwen4 35B-A3B (Q4_K_M) | Alibaba | High-end Macs with 36 GB of memory or more, to choose instead | 34.9 GB | Apache-2.0 |
-| Qwen3.5 4B (Q4_K_M) | Alibaba | Macs with less; the default there | 3.0 GB | Apache-2.0 |
+| Qwen3.5 4B (Q4_K_M) | Alibaba | Macs with less than 32 GB; the default there | 3.0 GB | Apache-2.0 |
 | Gemma 4 26B-A4B (QAT Q4_0) | Google | Macs with 24 GB of memory or more, to choose instead | 14.4 GB | Apache-2.0 |
 | Gemma 4 12B (QAT Q4_0) | Google | Macs with 16 GB of memory or more, to choose instead | 7.0 GB | Apache-2.0 |
 | Qwen3 8B (Q4_K_M) | Alibaba | Older model, kept for those who chose it; the earlier default on Macs with 16 GB or more | 5.0 GB | Apache-2.0 |
@@ -172,16 +172,19 @@ words, how it did in the tests below.
   reasoning switch. The
   summary's instructions are yours to change (Settings › Summaries), and so is what counts as a
   to-do (Settings › To-dos).
-- **How much it reads at once.** As little as the job needs, up to what this Mac's memory allows
+- **How much it reads at once.** As little as the job needs (but at least 32,768 tokens for a
+  question during a call, so the model isn't started again as the call grows), up to what this
+  Mac's memory allows
   (the 35B-A3B takes about 21 GB plus 0.02 GB for every thousand tokens, Qwen4 about 23 GB plus
   0.02 with its prediction layer, the 3.5 4B about 3 GB plus
   0.03, Gemma 4 26B-A4B about 15.5 GB plus 0.03, Gemma 4 12B about 8.5 GB plus 0.02, the Qwen3 8B
   about 5 GB plus 0.14; an hour's call is around 12,000). Qwen3.5, Qwen3.6 and Gemma 4 read
   262,144 tokens natively and Qwen4 1,048,576, more than Oatcake ever sends. Qwen4 has room for
-  32,768 tokens of reasoning and reply, twice the others': a summary's reached 15,500 in the tests. Qwen3 reads 32,768; a longer call
+  32,768 tokens of reasoning and reply, twice what Qwen3.5, Qwen3.6 and Gemma 4 have (Qwen3 has
+  8,192): a summary's reached 15,500 in the tests. Qwen3 reads 32,768; a longer call
   stretches that with YaRN, by no more than it needs. A server of your own is sent as much at once as you've told Oatcake it holds
-  (Settings › Models › Context), or 32,768 tokens. A call too long for this Mac (or for that
-  server) is summarised in parts, which are then joined.
+  (Settings › Models › Context; 16,384 at least), or 32,768 tokens. A call too long for this Mac
+  (or for that server) is summarised in parts, which are then joined.
 - **A model of your own.** Any server with the same chat API on this Mac or your network (Ollama,
   LM Studio, your own llama.cpp). Oatcake only talks to a local address, and sends no key. It
   doesn't follow a redirect from that address to another (the redirect is reported as an error). It

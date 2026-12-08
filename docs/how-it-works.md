@@ -80,8 +80,8 @@ sidebar, the meeting list, the meeting and Ask (about 1,400 points with the colu
 usual widths), the meeting list folds away while Ask is open and comes back when it closes,
 leaving the meeting where you were reading, with Find and a playing recording as they were (in
 **Edit**, a long file's box starts again at the top: where you were inside it isn't kept); in
-one too narrow even for the sidebar, Ask and the meeting (or Home) beside it, the sidebar makes
-way too.
+one too narrow even for the sidebar, Ask and the meeting (or Home, or a call's screen) beside it,
+the sidebar makes way too.
 
 The sidebar has a recording in progress, Home, To-dos, People, Upcoming, Who's who, folders, and any
 meetings at the top level. A one-off call with no folder of its own is saved at the top level;
@@ -191,7 +191,7 @@ were and ⌘] forward again.
 The window's commands are in the menus: File (New Folder, Refresh Calendars, Import Recording…, Move to Trash), Edit (Find, Search
 Meetings, Ask About Your Meetings, Ask a Saved Question), View (the meeting's tabs, the To-dos page's Open, Done and All,
 and Bigger Text, Smaller Text and Actual Size for what you read and type), Go (Back, Forward,
-Home, To-dos, All Meetings), Meeting (everything in the open meeting's **⋯** menu), Recording
+Home, To-dos, People, All Meetings), Meeting (everything in the open meeting's **⋯** menu), Recording
 (Record a Call…, Pause Recording or Resume Recording, Stop Recording…, Join Call, Show Live Notes, Copy Recording Notice) and Help, which opens these pages. [Keyboard shortcuts](keyboard-shortcuts.md)
 lists the keys. Bigger Text (⌘+), Smaller Text (⌘-) and Actual Size (⌘0) change the size of
 summaries, transcripts (the meeting's, the live one and Who's who's), notes, answers, the meeting
@@ -600,8 +600,8 @@ to try again later.
 With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
 once the summary and to-dos are first written (straight after the save for a call saved with the
-transcript only), once for each meeting, in the background. If it fails, a note says so; the
-meeting is saved all the same.
+transcript only), once for each meeting (and again for a part [carried on](#carry-on-recording)
+later), in the background. If it fails, a note says so; the meeting is saved all the same.
 
 A summary says where its points come from:
 
@@ -733,7 +733,7 @@ to-dos again for other people to read, following your
 edits, the meeting's title, its people and your jargon, and nothing else: not the transcript and
 not your notes (the summary's **Your notes** section is left out, and so are its times in the
 call, which mean nothing to someone who wasn't on it), so it can't bring back anything you took out of the summary. The draft goes in the meeting's `draft.md` and opens in a **Draft** tab
-(⌘4), which only meetings with a draft have; edit it there, then **Copy** or
+(⌘4), which only meetings with a draft have; edit it there, then **Copy Draft** or
 **Share** it. Asking again replaces the draft, edits included, and says so first; the old draft
 stays until the new one is ready, and stays if it fails or is edited meanwhile. Renaming speakers
 renames them in the draft too.
@@ -855,7 +855,7 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
 - **To-dos**: the model is given the meeting's to-dos so as not to list them again, and this
   part's go below them; those there stay exactly as they are, ticks and edits included. With
   [Add my to-dos to Reminders](settings.md#to-dos) on, only the new ones go.
-- **Chapters**: this part's are added to the meeting's.
+- **Chapters**: this part's are added to the meeting's, when the part runs ten minutes or more.
 - **Script or Shortcut**: one set to run [when a meeting is saved](settings.md#when-a-meeting-is-saved)
   runs again with the meeting's folder once this part is in, its summary too if one is written.
 - **Audio**: with [Keep call audio](settings.md#storage) on, this part's audio goes on the end of
@@ -891,9 +891,9 @@ text: select any stretch of it, or all of it, and copy. Web links in an answer a
 not made clickable. Follow-ups continue the same conversation as you move between Home and meetings.
 Choose **New chat** to start over. **Stop** ends an answer early. The toggle at the top right of
 the column, ⌘L or Escape closes it; the conversation is still there when you open it again. It
-shows on Home and beside a meeting; drag its edge to make it wider or narrower, and it keeps that
-width. The first question about a call takes longest, while the model reads it; follow-ups about
-the same call are quicker.
+shows on Home, beside a meeting and on [a call's screen](#ask-during-a-call); drag its edge to
+make it wider or narrower, and it keeps that width. The first question about a call takes
+longest, while the model reads it; follow-ups about the same call are quicker.
 
 **What Ask looks through.** The menu under Ask's title says which meetings a question may draw
 on: **This meeting** (only the meeting you have open), one folder (**Folder: Clients**), **All
@@ -913,8 +913,8 @@ meeting is answered from that meeting alone.
 [Settings › Summaries](settings.md#summaries). Pick one from the bookmark button on the Ask field
 at any time, from **Edit › Ask a Saved Question** (which opens Ask's column to show the answer), or
 from a new chat, where yours are listed by name above Oatcake's own suggestions. Picking one asks
-it straight away, about the meeting that's open or from Home. **Edit Saved Questions…** in the
-bookmark's menu opens Settings on them.
+it straight away, about the meeting that's open, the call being recorded, or from Home.
+**Edit Saved Questions…** in the bookmark's menu opens Settings on them.
 
 ### Ask during a call
 

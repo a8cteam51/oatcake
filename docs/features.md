@@ -42,10 +42,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - **Pause** and **Resume** during a call, on its screen, in the Recording menu and in the menu
   bar: nothing is recorded or transcribed in between, the pause takes no time in the transcript,
   and a paused recording isn't stopped for being quiet. [Record](how-it-works.md#1-record)
-- An offer to record when a calling app starts using the microphone, or a 10-second countdown to
-  recording with **Don't record** (off to start with, and never during a calendar event you've
-  ignored), and an automatic stop when the call ends, with **Keep recording** and **Stop now**.
-  [Calls are noticed](how-it-works.md#calls-are-noticed)
+- An offer to record when a calling app or a browser starts using the microphone, or a 10-second
+  countdown to recording with **Don't record** (off to start with, and never during a calendar
+  event you've ignored), and an automatic stop when the call ends, with **Keep recording** and
+  **Stop now**. [Calls are noticed](how-it-works.md#calls-are-noticed)
 - An option to keep call notices working after you close the window. Reopen or quit Oatcake from
   its menu bar icon. [The menu bar](how-it-works.md#the-menu-bar)
 - The running time, **Pause Recording** and **Stop Recording…** in the menu bar, including over
@@ -94,6 +94,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Process](how-it-works.md#2-process)
 - Voices recognised from earlier calls by their fingerprints, and names suggested from the
   conversation for the rest. [Process](how-it-works.md#2-process)
+- Recordings transcribed in the background, one at a time: a notification when one is ready for
+  Who's who and Oatcake isn't in front, the Dock icon's badge counting those ready and any that
+  failed, and **Try again** or **Discard…** for one that failed. [Process](how-it-works.md#2-process)
 - Who's who: play each voice's clips, name it (or pick someone from the invite), merge voices,
   mark one as several people, or leave out one that isn't part of the call.
   [Review](how-it-works.md#3-review-whos-who)
@@ -150,12 +153,14 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   dates and the meeting's name. Off to start with, and one way: a tick in Reminders stays there.
   [To-dos](settings.md#to-dos)
 - To-dos can be turned off altogether. [To-dos](settings.md#to-dos)
-- Qwen3.6 35B-A3B or Qwen3.5 4B, by this Mac's memory (or Google's Gemma 4 26B-A4B or 12B
-  instead; Qwen3 8B and 4B are still there for those who chose them), downloaded and run by
-  Oatcake, or a model server of your own on your Mac or network, sent as much at once as its
-  context holds. Choosing a model sets the reasoning switches that suited it, and says which
-  changed. If Ollama already has the exact GGUF, Oatcake can use it without downloading a second
-  copy. [Language model](models.md#language-model)
+- Qwen3.6 35B-A3B or Qwen3.5 4B, by this Mac's memory (or Qwen4 35B-A3B on a Mac with 36 GB of
+  memory or more, or Google's Gemma 4 26B-A4B or 12B, instead; Qwen3 8B and 4B are still there for
+  those who chose them), downloaded and run by Oatcake, or a model server of your own on your Mac
+  or network, sent as much at once as its context holds. Choosing a model sets the reasoning
+  switches that suited it, and says which changed. Oatcake's own summary instructions ask Qwen4
+  for a call's main topics, at most about eight, rather than every topic. If Ollama already has
+  the exact GGUF, Oatcake can use it without downloading a second copy.
+  [Language model](models.md#language-model)
 
 ## Meetings
 
@@ -225,8 +230,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 ## Accessibility
 
 - VoiceOver: headings, a name for every button and note line, the notes at the bottom of the
-  window read out, a word when an answer in Ask is ready, and the menu bar item's countdown.
-  [The window](how-it-works.md#the-window)
+  window read out, a word when an answer in Ask or a brief is ready, and the menu bar item's
+  countdown. [The window](how-it-works.md#the-window)
 - Reduce motion and Increase contrast followed, errors told from warnings by their symbol as well
   as their colour, and Bigger Text for lists, to-dos and transcripts as well as what you read.
   [The window](how-it-works.md#the-window)

@@ -15,7 +15,9 @@ the photo and public profile of each person with an email address, sent only a s
 your to-dos added to the Reminders app ([off to start with](docs/settings.md#to-dos)), Reminders
 usually syncs them through your iCloud account. A script or Shortcut of yours set to run when a
 meeting is saved ([off to start with](docs/settings.md#when-a-meeting-is-saved)) is given the
-meeting's folder, and what it does with it is up to it.
+meeting's folder, and what it does with it is up to it. So is what an app you let read your
+meetings ([off to start with](docs/settings.md#other-apps-local-mcp-server)) does with them: one
+that uses an online model may send them to that service.
 [Security](docs/security.md) has the details.
 
 ## What it does
@@ -36,11 +38,13 @@ meeting's folder, and what it does with it is up to it.
   saved meeting.
 - **Summaries and to-dos** written by a language model on this Mac, steered by your notes, with
   your own instructions and [templates](docs/how-it-works.md#regenerate-and-summary-templates).
-  [To-dos](docs/how-it-works.md#to-dos) from every meeting gather on one page, or can be turned
-  off.
+  [To-dos](docs/how-it-works.md#to-dos) from every meeting gather on one page, your own can go to
+  [Reminders](docs/settings.md#to-dos), or they can be turned off.
 - **Meetings as folders** of Markdown in a folder you choose, organised by dragging, searched, and
-  copied or shared formatted. [Save](docs/how-it-works.md#4-save)
-- **[Ask](docs/how-it-works.md#5-ask)** questions about a meeting or across them.
+  copied or shared formatted. A [script or Shortcut](docs/settings.md#when-a-meeting-is-saved) of
+  yours can be run on each once it's saved. [Save](docs/how-it-works.md#4-save)
+- **[Ask](docs/how-it-works.md#5-ask)** questions about a meeting or across them, or
+  [about a call](docs/how-it-works.md#ask-during-a-call) while it's going.
 - **[Imports](docs/importing.md)** of audio and video files recorded elsewhere, and from Granola
   and Quill, and **[updates itself](docs/updates.md)** from signed releases.
 
@@ -81,8 +85,9 @@ recording's permissions and the model downloads, and what to tell the people on 
 - [Moving from the Electron version](docs/moving-from-electron.md) (0.3 and earlier).
 - [What's next](https://github.com/a8cteam51/oatcake/issues?q=is%3Aissue%20state%3Aopen%20label%3Aenhancement): what we'd like to add, as issues.
 - [Development](docs/development.md): [building from source](docs/development.md#build-from-source),
-  [trying a build](docs/development.md#trying-a-build) and the
-  [code's layout](docs/development.md#layout).
+  [trying a build](docs/development.md#trying-a-build), the
+  [code's layout](docs/development.md#layout) and the
+  [language-model benchmark](Benchmark/README.md).
 - [Releasing](docs/releasing.md): versioning, the Release workflow and its secrets.
 
 ## Contributing

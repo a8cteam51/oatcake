@@ -37,9 +37,9 @@
   The rule is `linkClick` in `Sources/OatcakeCore/Links.swift`. It covers a click in Oatcake: a
   summary copied into another app carries its links with it, as before.
 - Speech models are fetched from pinned commits (see [Speech models](models.md#speech-models)).
-- The language model and the program that runs it are fixed builds. The model's file is checked
-  against its SHA-256 when it's downloaded, and again before the model is started whenever the
-  file's size or modification date has changed since it last passed; a file changed without
+- The language model and the program that runs it are fixed builds. Each of the model's files is
+  checked against its SHA-256 when it's downloaded, and again before the model is started whenever
+  that file's size or modification date has changed since it last passed; a file changed without
   changing either isn't noticed. Until Oatcake has its own copy, it may run the model's file from
   Ollama's folder instead (`~/.ollama/models`, or `OLLAMA_MODELS`), where it is: only reading it,
   never changing or removing it, and only once its SHA-256 matches the pinned value. It's read
@@ -100,17 +100,21 @@
   Oatcake's data folder. They're the to-dos that are yours from each call saved while it's on,
   added to the Reminders list you choose through macOS's own store (EventKit). Oatcake asks for
   access only when the switch is turned on (or **Allow access…** beside it, when the permission
-  has been reset), and reads nothing there but the lists' names, for you to choose one: not your
-  reminders, and it never changes or deletes one. Each reminder carries the to-do's text, its due date, and the meeting's title and
-  day. Reminders usually syncs through your iCloud account, so those leave this Mac that way, to
-  Apple and your other devices; Settings says so under the switch. Nothing else from the call
-  goes: not the transcript, the summary, your notes or anyone else's to-dos. macOS has no
-  hardened-runtime entitlement for Reminders of its own (Oatcake's for calendars is already in
-  `Resources/Oatcake.entitlements`); what it needs before it will ask is the usage description in
-  `Resources/Oatcake-Info.plist`.
+  has been reset), and reads nothing there but the lists' names (and the account each is in), for
+  you to choose one: not your reminders, and it never changes or deletes one. Each reminder carries
+  the to-do's text, its due date (or the words for it, when they aren't a day), the meeting's title
+  and day, and when in the call it was agreed. Reminders usually syncs through your iCloud
+  account, so those leave this Mac that way, to Apple and your other devices; Settings says so
+  under the switch. Nothing else from the call goes: not the transcript, the summary, your notes or
+  anyone else's to-dos. macOS has no hardened-runtime entitlement for Reminders of its own
+  (Oatcake's for calendars is already in `Resources/Oatcake.entitlements`); what it needs before
+  it will ask is the usage description in `Resources/Oatcake-Info.plist`. Which saved meetings'
+  to-dos are still to go is kept in `todo-reminders.json` in Oatcake's data folder, not the
+  Meetings folder, so a synced copy of the Meetings folder on another Mac can't send them again.
 - **When a meeting is saved** (Settings › Storage, **Nothing** to start with) is the one place
   Oatcake runs a program named in its settings: a script of yours, or one of your Shortcuts through
-  macOS's `shortcuts` command, given the meeting's folder once the meeting is ready (see
+  macOS's `shortcuts` command, given the meeting's folder once the meeting is ready, and again
+  once a part [carried on](how-it-works.md#carry-on-recording) into it is (see
   [Settings](settings.md#when-a-meeting-is-saved)). A script Oatcake runs can use Oatcake's
   microphone and system-audio permissions, and its path is kept in `config.json`, which any
   program running as you can change: something that rewrote that path could have its own script
@@ -207,6 +211,14 @@
   photos and profiles from Gravatar)
   are written to a new temporary file and renamed into place, never through an existing file or
   link.
+- Oatcake notices a call from what Core Audio says about which apps have a microphone open
+  (`Sources/OatcakeCore/CallDetector.swift`), without listening to it. With **Record unless I say
+  no** (Settings › General › When a call starts; **Offer to record** to start with), it records a
+  call that nobody clicked to record: a notification says so 10 seconds before, with **Don't
+  record**, and another once it's recording, with **Stop**. It does this only while Oatcake's
+  notifications are allowed and shown as banners or alerts, so that there's a way to say no, and
+  never during a calendar event you've ignored or left out, or one recorded already: those calls
+  are offered instead (see [Calls are noticed](how-it-works.md#calls-are-noticed)).
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives
   them to Oatcake, which it is inside), so it records only for Oatcake. As it starts it connects to a socket Oatcake gave it, checks from the system's own
   record of the process at the other end that it is Oatcake, signed with the recorder's own
