@@ -510,6 +510,19 @@ import Testing
         #expect(second.failures == 2)
     }
 
+    /// A server that sends a byte now and then holds a fetch only up to its time limit; then the fetch
+    /// fails as one that waited too long for a byte does, and counts towards the wait before the next.
+    @Test func fetchTimeLimit() async throws {
+        let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:slow\nDTSTART:20261110T100000Z\nSUMMARY:Slow call\nEND:VEVENT\nEND:VCALENDAR\n"
+        // About three seconds for the whole feed, and never more than a few hundredths of one between bytes.
+        let server = try await StandIn { _ in .init(body: Data(feed.utf8), trickle: 0.03) }
+        let slow = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache(updatedAt: "2026-11-10T08:00:00Z"), timeLimit: 1)
+        #expect(slow.error == "the calendar took too long to answer" && slow.failures == 1 && slow.updatedAt == "2026-11-10T08:00:00Z")
+        // Given long enough, the same feed is read.
+        let patient = await fetchCalendar(server.address + "/calendar.ics", previous: slow, timeLimit: 60)
+        #expect(patient.error == nil && patient.failures == nil && patient.updatedAt != slow.updatedAt)
+    }
+
     /// A feed is read up to a limit, so a server that sends without end doesn't fill the memory.
     @Test func feedSizeLimit() async throws {
         func bytes(_ count: Int) -> AsyncStream<UInt8> {

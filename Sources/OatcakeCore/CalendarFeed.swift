@@ -308,15 +308,23 @@ let calendarSizeLimit = 50_000_000
 /**
  * Downloads the calendar and keeps the events from a day ago to two weeks ahead. A failed fetch keeps
  * the previous events and records the error. The address is a secret, so it never appears in errors.
+ *
+ * A fetch is given up after 30 seconds without a byte, or after `timeLimit` in all: a server that
+ * sends a byte now and then would otherwise hold it open, and the calendar isn't fetched again
+ * (Refresh included) while it is. Two minutes is four times the wait for a byte, and enough for a
+ * 10 MB feed at 1 Mbit/s.
  */
-public func fetchCalendar(_ address: String, previous: CalendarCache) async -> CalendarCache {
+public func fetchCalendar(_ address: String, previous: CalendarCache, timeLimit: TimeInterval = 120) async -> CalendarCache {
     let checkedAt = isoString(Date())
     let https = address.trimmed.replacingOccurrences(of: "^webcal:", with: "https:", options: [.regularExpression, .caseInsensitive])
     do {
         var request = URLRequest(url: try calendarURL(https), timeoutInterval: 30)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         // A session that keeps nothing on disk: the address is a secret, and the shared one's cache would hold it.
-        let session = URLSession(configuration: .ephemeral)
+        let configuration = URLSessionConfiguration.ephemeral
+        // Past `timeLimit`, the fetch fails as one that waited too long for a byte does (URLError.timedOut).
+        configuration.timeoutIntervalForResource = timeLimit
+        let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         let (bytes, response) = try await session.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

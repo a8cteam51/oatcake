@@ -61,7 +61,8 @@ Settings, with **Open notification settings**.
   Oatcake refreshes each calendar once an hour, or when you press ↻ next to Upcoming (⌘R). If one
   feed fails, it keeps that feed’s last fetched events and reports the problem beside that calendar
   in Settings (not connected to the internet, server not found, no secure connection, too slow to
-  answer), and tries again a minute later, then after waits that double, up to the hour. The other
+  answer), and tries again a minute later, then after waits that double, up to the hour. A fetch is
+  too slow if nothing comes for 30 seconds, or it hasn't finished after two minutes. The other
   feeds continue to update.
 
   The sidebar shows one chronological list of timed events in progress or starting today or
