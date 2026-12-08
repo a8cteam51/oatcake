@@ -495,6 +495,18 @@ struct MCPTests {
         #expect(try text(lines[6]).contains("recorded already") && PrepNotes.load(early.id, from: prep).isEmpty)
         #expect(try PrepNotes.load(started.id, from: prep).isEmpty && PrepNotes.load(legacy.id, from: prep).isEmpty)
         #expect(try readJSON([String: PrepNotes.Entry].self, prep).keys.sorted() == [PrepNotes.key(weekly.id)])
+
+        // A prep.json that can't be read doesn't hide the calls: they're listed without prep, with
+        // why, and nothing is added over it.
+        let damaged = #"{"weekly@example.com": {"notes": ["#
+        try damaged.write(to: prep, atomically: true, encoding: .utf8)
+        let after = try session(server, [call(1, "list_upcoming_calls"), call(2, "add_prep_notes", #"{"event":"\#(weekly.id)","notes":"Budget"}"#)])
+        let listed = try #require(try result(after[0])["structuredContent"] as? [String: Any])
+        #expect((listed["calls"] as? [[String: Any]])?.compactMap { $0["event"] as? String } == [weekly.id, legacy.id])
+        #expect((listed["calls"] as? [[String: Any]])?.allSatisfy { $0["prep"] == nil } == true)
+        #expect((listed["prepProblem"] as? String)?.contains("couldn’t read prep.json") == true)
+        #expect(try failed(after[1]) && text(after[1]).contains("couldn’t read prep.json"))
+        #expect(readText(prep) == damaged)
     }
 
     @Test func oversizedMessageIsSkipped() throws {
