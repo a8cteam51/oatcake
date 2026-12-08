@@ -21,6 +21,8 @@ public enum Paths {
     public static let afterSave = data.appendingPathComponent("after-save.json")
     /// What that script or Shortcut printed each time it ran, and how it ended.
     public static let afterSaveLog = data.appendingPathComponent("after-save.log")
+    /// Which parts carried on still have their summary and to-dos to be written (WaitingMeetings, CarryOn.swift).
+    public static let carriedOnSummaries = data.appendingPathComponent("carried-on.json")
     /// The calendar's private address (Secrets). Not "secrets.json": that's the Electron version's file.
     public static let secretFile = data.appendingPathComponent("private.json")
     public static let updateLog = data.appendingPathComponent("update.log")

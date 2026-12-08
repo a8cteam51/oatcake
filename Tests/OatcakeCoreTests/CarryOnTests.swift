@@ -318,6 +318,61 @@ import Testing
         await #expect(throws: OatcakeError("This part of the meeting isn’t in it any more.")) { try await draftCarriedOn(config, meeting: rel, part: "call-c") }
     }
 
+    /// A part whose summary is still to be written when Oatcake quits is noted in Oatcake's data folder
+    /// and taken up at the next launch, in its meeting wherever that is now, in the meeting's order.
+    /// One whose section is there already isn't written again; one whose meeting has gone (or whose
+    /// Meetings folder isn't there) isn't taken up, and stays noted; a summary of the whole meeting is
+    /// of the parts in it, so none of them is owed one of its own after it.
+    @Test func aPartsSummaryIsOwedUntilItsWritten() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let data = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-carried-on-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: data) }
+        let record = data.appendingPathComponent("carried-on.json")
+        func noted() -> [String] { tryJSON(WaitingMeetings.self, record)?.waiting.keys.sorted() ?? [] }
+        func owed() -> [String] { carriedOnSummariesOwed(meetingsRoot: meetings.root, file: record).map { "\($0.meeting) \($0.part)" } }
+        let rel = "Team/2026-11-10 1400 Weekly sync"
+        try meetings.write(rel, .transcript, "**[10:00] Jane Smith:** The deck is late.\n\n*Carried on at 15:10.*\n\n**[35:01] Jane Smith:** Pricing.\n\n"
+                           + "*Carried on at 15:40.*\n\n**[45:01] Jane Smith:** Launch.\n",
+                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-10T14:00:00.000Z","recording":"call-a","carriedOn":["#
+                           + #"{"recording":"call-b","startedAt":"2026-11-10T15:10:00.000Z","at":2100},"#
+                           + #"{"recording":"call-c","startedAt":"2026-11-10T15:40:00.000Z","at":2700}]}"#)
+        try meetings.write(rel, .summary, "## Deck\n- Late [10:00].\n")
+        let library = Meetings(root: meetings.root)
+        let heading = carriedOnHeading(try #require(carriedOnWords(try library.read(rel).meta, part: 1)))
+        for part in ["call-c", "call-b", "call-z"] { try expectCarriedOnSummary(part: part, file: record) }
+        #expect(owed() == ["\(rel) call-b", "\(rel) call-c"])
+
+        // The second part's section was written, and Oatcake went before crossing it off.
+        try library.write(rel, .summary, "## Deck\n- Late [10:00].\n\n\(heading)\n\n### Pricing\n- Agreed [35:01].\n")
+        #expect(owed() == ["\(rel) call-c"] && noted() == ["call-c", "call-z"])
+
+        // Renamed and moved: found all the same.
+        let moved = "Elsewhere/2026-11-10 1400 Weekly sync, continued"
+        try FileManager.default.createDirectory(at: meetings.root.appendingPathComponent("Elsewhere"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: meetings.root.appendingPathComponent(rel), to: meetings.root.appendingPathComponent(moved))
+        #expect(owed() == ["\(moved) call-c"])
+
+        // In the Trash, or the Meetings folder unplugged: not taken up, and still noted.
+        let away = data.appendingPathComponent("Trash")
+        try FileManager.default.moveItem(at: meetings.root.appendingPathComponent(moved), to: away)
+        #expect(owed().isEmpty && noted() == ["call-c", "call-z"])
+        try FileManager.default.moveItem(at: away, to: meetings.root.appendingPathComponent(moved))
+        let unplugged = meetings.root.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: meetings.root, to: unplugged)
+        #expect(owed().isEmpty && noted() == ["call-c", "call-z"])
+        try FileManager.default.moveItem(at: unplugged, to: meetings.root)
+
+        // A summary of the whole meeting covers its parts, but not one waiting to have its own written after it.
+        carriedOnSummariesDone(meeting: moved, later: ["call-c"], meetingsRoot: meetings.root, file: record)
+        #expect(noted() == ["call-c", "call-z"])
+        carriedOnSummariesDone(meeting: moved, meetingsRoot: meetings.root, file: record)
+        #expect(noted() == ["call-z"] && owed().isEmpty)
+        // Its own written, or put aside with Dismiss.
+        carriedOnSummaryDone(part: "call-z", file: record)
+        #expect(noted().isEmpty)
+    }
+
     /// A second part's section, as a summary of it was written in a test copy (with made-up names).
     private let partTwo = """
         ### Android Launch Scope Reversal

@@ -976,7 +976,12 @@ final class AppModel {
         }
         if !jobs.summarising.isEmpty {
             doing.append("writing a summary")
-            after.append("A summary that isn’t finished can be written later, with Write summary in its meeting.")
+            if jobs.isWritingMeetingSummary { after.append("A summary that isn’t finished can be written later, with Write summary in its meeting.") }
+        }
+        // A part's isn't: Write summary only shows on a meeting with no summary. It's kept, and taken up
+        // again at the next launch (Jobs.takeUpWhatWasLeft).
+        if jobs.hasPartsOwed {
+            after.append("A part carried on whose summary isn’t written yet has its summary and to-dos written the next time you open Oatcake.")
         }
         if jobs.tidyingRuns > 0 {
             doing.append("putting a saved call’s audio into its meeting")
@@ -1012,9 +1017,12 @@ final class AppModel {
         if edits.hasFailed(in: library.meetings) { lost.append("edits that couldn’t be saved") }
         // Not while an update is under way: it said so before it started, and its quit isn't asked again.
         if updater.installing == nil, jobs.hasNamesTyped { lost.append("the names you’ve typed in Who’s who") }
-        guard !doing.isEmpty || !lost.isEmpty else { return nil }
+        // Work still to do though nothing is doing it: its notice, with Try again, is in a meeting that
+        // may not be open. It isn't lost (the after sentence says when it's written).
+        let failed = jobs.hasPartFailed ? "The summary of a part carried on couldn’t be written." : nil
+        guard !doing.isEmpty || !lost.isEmpty || failed != nil else { return nil }
         func listed(_ items: [String]) -> String { items.count > 1 ? items.dropLast().joined(separator: ", ") + " and " + items.last! : items[0] }
-        let text = [doing.isEmpty ? nil : "Oatcake is \(listed(doing)).", lost.isEmpty ? nil : "Quitting loses \(listed(lost))."].compactMap { $0 } + after
+        let text = [doing.isEmpty ? nil : "Oatcake is \(listed(doing)).", failed, lost.isEmpty ? nil : "Quitting loses \(listed(lost))."].compactMap { $0 } + after
         return ("Quit Oatcake?", text.joined(separator: " "), "Quit")
     }
 
@@ -1044,14 +1052,16 @@ final class AppModel {
 
     /// The updater asks this as it starts and again just before it quits. Edits waiting to be saved are
     /// written first. Any that can't be, and notes typed for a call that wasn't recorded, would be lost,
-    /// so they're reasons to wait too: unlike `busyReason`, they don't end by themselves, so closing the
-    /// window doesn't wait for them (quitting asks instead).
+    /// so they're reasons to wait too, as is a part carried on whose summary couldn't be written: unlike
+    /// `busyReason`, they don't end by themselves, so closing the window doesn't wait for them
+    /// (quitting asks instead).
     private func whyUpdateWaits() -> String? {
         saveEdits()
         if edits.hasFailed(in: library.meetings) { return "Oatcake couldn’t save some edits to a meeting. Choose Try again in the meeting, then install the update." }
         if let title = notesOfCallNotRecorded {
             return "Installing the update would delete the notes you’ve typed for “\(title)”, a call that wasn’t recorded. Copy them somewhere else and close the call first."
         }
+        if jobs.hasPartFailed { return "Oatcake couldn’t write the summary of a part carried on. Choose Try again in its meeting, then install the update." }
         return busyReason
     }
 }

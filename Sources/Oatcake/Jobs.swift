@@ -125,6 +125,16 @@ final class Jobs {
     /// Whether any call is being analysed now.
     var isAnalysingAny: Bool { !analysing.isEmpty }
 
+    /// A summary of a whole meeting is being written, rather than of a part carried on.
+    var isWritingMeetingSummary: Bool { summarising.contains { carryingOn[$0] == nil } }
+
+    /// A part carried on still to have its own summary written: being written, waiting for another of
+    /// its meeting's, or failed. Kept on disk too (expectCarriedOnSummary), so it's written after a quit.
+    var hasPartsOwed: Bool { carryingOn.values.contains { $0.only == nil } || carriedOnWaiting.contains { $0.job.only == nil } }
+
+    /// A part carried on whose summary couldn't be written: its meeting shows why, with Try again.
+    var hasPartFailed: Bool { carryingOn.contains { $0.value.only == nil && !summarising.contains($0.key) } }
+
     /// Recordings waiting to be processed start straight away, in the background, one at a time. So
     /// does the last step of one that a quit cut short (names, then saving by itself).
     func startWaiting() {
@@ -269,7 +279,10 @@ final class Jobs {
             let (path, into) = try await offTaskThreads {
                 Result {
                     let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
-                    return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                    let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
+                    // A part whose summary is to come: noted, so it's written even if Oatcake quits first.
+                    if into != nil, withSummary { try? expectCarriedOnSummary(part: rec.id) }
+                    return (path, into)
                 }
             }.get()
             reviewDrafts.removeValue(forKey: id)
@@ -430,7 +443,10 @@ final class Jobs {
         let (path, into) = try await offTaskThreads {
             Result {
                 let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
-                return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
+                // Its summary is to come: noted, so it's written even if Oatcake quits first.
+                if into != nil { try? expectCarriedOnSummary(part: rec.id) }
+                return (path, into)
             }
         }.get()
         reviewDrafts[rec.id]?.edited = false
@@ -458,12 +474,14 @@ final class Jobs {
         }
     }
 
-    /// At launch, what a quit, crash or update left undone after a save: the script or Shortcut of
-    /// meetings that were ready and never had their turn, queued as they were.
+    /// At launch, what a quit, crash or update left undone after a save: the summaries of parts carried
+    /// on, written now as they would have been then, and the script or Shortcut of meetings that were
+    /// ready and never had their turn, queued as they were.
     func takeUpWhatWasLeft() {
         let root = config.meetingsRoot
         Task {
-            let runs = await offTaskThreads { afterSaveOwed(meetingsRoot: root) }
+            let (parts, runs) = await offTaskThreads { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
+            for (meeting, part) in parts { writeSummary(meeting, carriedOn: CarriedOnJob(part: part)) }
             for (meeting, recordings) in runs { queueAfterSave(recordings, near: meeting) }
         }
     }
@@ -623,30 +641,43 @@ final class Jobs {
                             }
                         }
                     }
+                    // Written, or nobody said anything in it: it's no longer owed.
+                    if later.only == nil { carriedOnSummaryDone(part: later.part) }
                     carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
                     // A part's own summary, as against one written again: the part is ready.
                     if later.only == nil { runAfterSave(summaryJobs[job] ?? path, part: later.part) }
                 } else if let draft, let part, let previous {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
+                    // A summary of the whole meeting in place of the parts' sections: none of the parts in it
+                    // is owed one of its own now, but those waiting to have theirs written after it.
+                    if part == .summary, request == nil {
+                        let meeting = summaryJobs[job] ?? path
+                        carriedOnSummariesDone(meeting: meeting, later: Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part)),
+                                               meetingsRoot: config.meetingsRoot)
+                    }
                     // The first to-dos this meeting has had, when the model's reply for them couldn't be read after its save.
                     if part == .todos { addToReminders(draft.todo, meeting: summaryJobs[job] ?? path) }
                     regenerating.removeValue(forKey: summaryJobs[job] ?? path)
                     regeneratingWith.removeValue(forKey: summaryJobs[job] ?? path)
                     if request != nil { summaryChanged(summaryJobs[job] ?? path, from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
                 } else if let draft {
-                    try OatcakeCore.writeSummary(draft, config: config, meeting: summaryJobs[job] ?? path)
+                    let meeting = summaryJobs[job] ?? path
+                    let waitingParts = Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part))
+                    try OatcakeCore.writeSummary(draft, config: config, meeting: meeting)
+                    // It's of the parts carried on in it so far too, so none of them is owed one of its own
+                    // now, but those waiting to have theirs written after it.
+                    carriedOnSummariesDone(meeting: meeting, later: waitingParts, meetingsRoot: config.meetingsRoot)
                     // The summary is there, but its to-dos couldn't be read from what the model sent.
                     if let problem = draft.todoProblem {
-                        todoProblems[summaryJobs[job] ?? path] = problem
+                        todoProblems[meeting] = problem
                     } else {
-                        addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
+                        addToReminders(draft.todo, meeting: meeting)
                     }
                     // Ready now, even with to-dos that couldn't be read: the summary is there, and Regenerate
                     // to-dos may never be asked for. All of it: the parts carried on that it covers too, but
                     // not those still waiting to have their own sections written after it.
-                    let meeting = summaryJobs[job] ?? path
-                    runAfterSave(meeting, later: Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part)))
+                    runAfterSave(meeting, later: waitingParts)
                 }
             } catch {
                 summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
@@ -674,7 +705,8 @@ final class Jobs {
     /// a part of the meeting waiting for it goes on, as it would have once that one was written.
     func dismissCarriedOn(_ path: String) {
         summaryErrors.removeValue(forKey: path)
-        carryingOn.removeValue(forKey: path)
+        // Not taken up again at the next launch either.
+        if let part = carryingOn.removeValue(forKey: path)?.part { carriedOnSummaryDone(part: part) }
         guard !summarising.contains(path), let next = carriedOnWaiting.firstIndex(where: { $0.path == path }) else { return }
         writeSummary(path, carriedOn: carriedOnWaiting.remove(at: next).job)
     }

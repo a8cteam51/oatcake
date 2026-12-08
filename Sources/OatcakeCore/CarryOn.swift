@@ -216,6 +216,65 @@ public func carriedOnInto(_ recording: String, in rel: String, meetingsRoot: URL
     return (at, titleOfMeeting(rel, meta))
 }
 
+// MARK: - Parts whose summary is still to be written
+
+/**
+ * A part has just been saved into its meeting, and its section of the summary and its to-dos are to
+ * be written after it: noted, by its recording, until they are. Kept in Oatcake's data folder
+ * (carried-on.json), as the meetings waiting for Reminders or a script are (WaitingMeetings), so a part
+ * whose summary is waiting, being written or has failed when Oatcake quits, crashes or is updated is
+ * written the next time it opens (carriedOnSummariesOwed). Nothing else on disk says so: meeting.json
+ * lists every part, and a part with no section may have added nothing, been saved with the transcript
+ * only or been put aside; the other records are kept only while their settings are on; and the
+ * recording's saved.json goes with its working folder straight after the save.
+ */
+public func expectCarriedOnSummary(part: String, file: URL = Paths.carriedOnSummaries, now: Date = Date()) throws {
+    try changeWaiting(file, now: now) { $0.waiting[part] = isoString(now) }
+}
+
+/// The part's summary has been written (or it had nothing in it to summarise), or it was put aside
+/// with Dismiss: it's no longer owed. One that can't be crossed off is crossed off at the next launch,
+/// as its section is there by then, or is written again if it isn't (a part that added nothing).
+public func carriedOnSummaryDone(part: String, file: URL = Paths.carriedOnSummaries, now: Date = Date()) {
+    _ = try? changeWaiting(file, now: now) { $0.waiting.removeValue(forKey: part) }
+}
+
+/// A summary of the whole meeting at `rel` has been written, first or again: it's of every part in it
+/// so far, so none of them is owed one of its own, but for those in `later`, whose own are still to be
+/// written after it.
+public func carriedOnSummariesDone(meeting rel: String, later: Set<String> = [], meetingsRoot: URL,
+                                   file: URL = Paths.carriedOnSummaries, now: Date = Date()) {
+    guard let dir = try? resolveInside(meetingsRoot, rel),
+          let meta = fileInside(meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) else { return }
+    let parts = meta.recordings.dropFirst().filter { !later.contains($0) }
+    guard !parts.isEmpty else { return }
+    _ = try? changeWaiting(file, now: now) { record in for part in parts { record.waiting.removeValue(forKey: part) } }
+}
+
+/**
+ * At launch: the parts still owed their summary, each with its meeting where it is now, in the order
+ * they're to be written (a meeting's parts in its order). A part whose section is in the summary
+ * already was written, and Oatcake went before it could cross it off: it's crossed off now rather
+ * than written twice. One whose meeting can't be found (deleted, in the Trash, or the Meetings folder
+ * isn't there) is left out, and stays owed until it's forgotten (todoRemindersWait). Blocking: a
+ * part's meeting is looked for through the whole Meetings folder.
+ */
+public func carriedOnSummariesOwed(meetingsRoot: URL, file: URL = Paths.carriedOnSummaries, now: Date = Date()) -> [(meeting: String, part: String)] {
+    guard let waiting = try? changeWaiting(file, now: now, { Array($0.waiting.keys) }), !waiting.isEmpty else { return [] }
+    let meetings = Meetings(root: meetingsRoot)
+    var owed: [(meeting: String, part: String, index: Int)] = []
+    for part in waiting.sorted() {
+        guard let rel = Recordings.meetingPath(of: part, near: nil, meetingsRoot: meetingsRoot),
+              let files = try? meetings.read(rel), let index = files.meta.recordings.firstIndex(of: part), index > 0 else { continue }
+        if hasOwnSection(files.summary, meta: files.meta, part: part) {
+            carriedOnSummaryDone(part: part, file: file, now: now)
+        } else {
+            owed.append((rel, part, index))
+        }
+    }
+    return owed.sorted { ($0.meeting, $0.index) < ($1.meeting, $1.index) }.map { ($0.meeting, $0.part) }
+}
+
 // MARK: - Summarising a later part
 
 /// Said after the summary's instructions (yours, a template's or Oatcake's own) for a later part of a

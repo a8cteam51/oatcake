@@ -378,7 +378,8 @@ when it couldn't, Who's who says your lines may be out of step with the call's. 
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft
 for sharing or an answer is being written, meetings or a recording are being imported, a saved call's
 audio is being put into its meeting, or a script or Shortcut set to run when a meeting is saved is
-running or waiting its turn. Quitting also asks when
+running or waiting its turn. Quitting also asks when the summary of a part
+[carried on](#carry-on-recording) couldn't be written, and when
 it would lose something you've typed: notes for a call that couldn't be recorded, edits that
 couldn't be saved, or names in Who's who. A question asked while another is on screen waits for
 that one to be answered.
@@ -902,7 +903,11 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   asked to say "Nothing new" for one; its to-dos still go in. If it can't be written (a reply with
   nothing in it included), the meeting says so with **Try again**, which writes only this part's
   section, and a section it had stays as it was. **Dismiss** puts it aside, and a part carried on
-  after it that was waiting has its summary written. A meeting with no summary yet (one saved with **Save the
+  after it that was waiting has its summary written. A part whose summary hasn't been written when
+  Oatcake quits, crashes or is updated (it was waiting, being written, or couldn't be written) has it
+  written, with its to-dos, the next time Oatcake opens, unless its meeting has been deleted or moved
+  to the Trash; which parts are still to have theirs is kept in `carried-on.json` in Oatcake's data
+  folder. A part that has its section already isn't written again. A meeting with no summary yet (one saved with **Save the
   transcript only**, say) gets one of the whole meeting instead, once this part is saved from
   Who's who; saved by itself with **Save the transcript only**, it gets none, as any call does.
 - **To-dos**: the model is given the meeting's to-dos so as not to list them again, and this

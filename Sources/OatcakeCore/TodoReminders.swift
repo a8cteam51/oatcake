@@ -31,7 +31,8 @@ public protocol ReminderStore {
 /// recording each was saved from: their to-dos to go to Reminders (todo-reminders.json), or a script
 /// or Shortcut to run (after-save.json, AfterSave.swift). In Oatcake's data folder rather than the
 /// Meetings folder, which syncs and is copied to other Macs: a copy there could send the same to-dos
-/// again, or run the same script, from another Mac.
+/// again, or run the same script, from another Mac. A part carried on still to have its summary
+/// written is kept the same way (carried-on.json, CarryOn.swift), so another Mac doesn't write it too.
 struct WaitingMeetings: Codable, Equatable {
     /// Recording ID → when its meeting was saved.
     var waiting: [String: String] = [:]

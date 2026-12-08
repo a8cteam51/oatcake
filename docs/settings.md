@@ -362,12 +362,13 @@ when, and the format of each.
   **Save the transcript only** (General › After a call), which has no summary to come. A
   recording imported from a file is saved like a call, so it runs for those too. If the summary
   couldn't be written, it waits until **Write summary** writes it; for a part's section below
-  the meeting's summary, **Try again** (a part of a meeting with no summary yet gets one of the
-  whole meeting, and runs it once with the meeting). It doesn't run again when the
-  summary or to-dos are written again (**Write summary** on an emptied summary, **Regenerate**,
-  **Change Summary…**), when the voices of a meeting saved without checking who's who are named
-  later, or after a relaunch; nor for meetings saved before it was set, meetings imported from
-  Granola or Quill, or a meeting whose summary still hasn't been written 30 days after its save.
+  the meeting's summary, **Try again** or the next time Oatcake opens (a part of a meeting with
+  no summary yet gets one of the whole meeting, and runs it once with the meeting). It doesn't
+  run again when the summary or to-dos are written again (**Write summary** on an emptied
+  summary, **Regenerate**, **Change Summary…**), when the voices of a meeting saved without
+  checking who's who are named later, or after a relaunch; nor for meetings saved before it was
+  set, meetings imported from Granola or Quill, or a meeting whose summary still hasn't been
+  written 30 days after its save.
   Which meetings are still to run is kept in `after-save.json` in Oatcake's data folder, not the
   Meetings folder, which may be synced to another Mac that could run it again. What's set when the
   meeting's turn comes is what runs: turned to **Nothing** before then, nothing runs for that
