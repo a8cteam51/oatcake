@@ -76,16 +76,22 @@ public func scriptProblem(_ path: String) -> String? {
 
 /**
  * The meeting at `rel` is ready: its summary and to-dos have just been written for the first time, or
- * it was saved with the transcript only. If it's waiting, it stops waiting, and what's set to run now
- * is returned, given the meeting's folder: set now rather than when it was saved, as it may have been
- * changed or turned off meanwhile. Nil when nothing is to run. Throws, saying so, when what's set
- * can't be run; it isn't tried again.
+ * it was saved with the transcript only. Or `part`, a part of it carried on, is: its section of the
+ * summary has just been written, or it was saved with the transcript only. If it's waiting, it stops
+ * waiting, and what's set to run now is returned, given the meeting's folder: set now rather than
+ * when it was saved, as it may have been changed or turned off meanwhile. Nil when nothing is to run.
+ * Throws, saying so, when what's set can't be run; it isn't tried again.
+ *
+ * A summary of the whole meeting is of every part in it so far, so with no `part` each of them that's
+ * waiting stops waiting, and it runs once for them all: but not the parts in `later`, whose own
+ * sections are still to be written after it.
  */
-public func afterSaveCommand(meeting rel: String, config: Config, file: URL = Paths.afterSave, now: Date = Date()) throws -> AfterSaveCommand? {
+public func afterSaveCommand(meeting rel: String, part: String? = nil, later: Set<String> = [], config: Config,
+                             file: URL = Paths.afterSave, now: Date = Date()) throws -> AfterSaveCommand? {
     // Only meeting.json: the transcript needn't be read for this.
     guard let dir = try? resolveInside(config.meetingsRoot, rel),
           let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }),
-          let recording = meta.recording else { return nil }
+          meta.recording != nil else { return nil }
     let title = titleOfMeeting(rel, meta)
     var command: AfterSaveCommand?
     switch config.afterSave {
@@ -106,7 +112,10 @@ public func afterSaveCommand(meeting rel: String, config: Config, file: URL = Pa
     // Crossed off whatever's set now: one turned off meanwhile doesn't run for it once it's back on.
     let wasWaiting: Bool
     do {
-        wasWaiting = try changeWaiting(file, now: now) { $0.waiting.removeValue(forKey: recording) != nil }
+        let ready = part.map { [$0] } ?? meta.recordings.filter { !later.contains($0) }
+        wasWaiting = try changeWaiting(file, now: now) { record in
+            ready.map { record.waiting.removeValue(forKey: $0) != nil }.contains(true)
+        }
     } catch {
         // Not run: without the note crossed off, writing the summary again could run it twice.
         guard let command else { return nil }

@@ -202,8 +202,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [The window](how-it-works.md#the-window)
 - The call's audio kept with the meeting, if you choose. [Storage](settings.md#storage)
 - A script or a Shortcut of yours run with each meeting's folder once it's saved and its summary
-  written, to copy it into your notes or send it on. Off to start with; Oatcake doesn't send the
-  meeting anywhere itself. [When a meeting is saved](settings.md#when-a-meeting-is-saved)
+  written, and again for each part carried on, to copy it into your notes or send it on. Off to
+  start with; Oatcake doesn't send the meeting anywhere itself.
+  [When a meeting is saved](settings.md#when-a-meeting-is-saved)
 
 ## Ask
 

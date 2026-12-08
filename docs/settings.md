@@ -342,11 +342,14 @@ The folder holds `transcript.md` and `meeting.json`, and `summary.md`, `todo.md`
 `chapters.md` and `audio.m4a` when it has them (see [Save](how-it-works.md#4-save)): a call saved
 without a summary has none, and one with no notes or nothing agreed has no `notes.md` or `todo.md`.
 
-- **When:** once for each meeting, when it's ready: as its summary and to-dos are first written
+- **When:** once for each meeting, and for each part [carried on](how-it-works.md#carry-on-recording)
+  later, when it's ready: as its summary and to-dos are first written
   after the save, so they're there to read, or straight after the save for a call saved with
   **Save the transcript only** (General › After a call), which has no summary to come. A
   recording imported from a file is saved like a call, so it runs for those too. If the summary
-  couldn't be written, it waits until **Write summary** writes it. It doesn't run again when the
+  couldn't be written, it waits until **Write summary** writes it; for a part's section below
+  the meeting's summary, **Try again** (a part of a meeting with no summary yet gets one of the
+  whole meeting, and runs it once with the meeting). It doesn't run again when the
   summary or to-dos are written again (**Write summary** on an emptied summary, **Regenerate**,
   **Change Summary…**), when the voices of a meeting saved without checking who's who are named
   later, or after a relaunch; nor for meetings saved before it was set, meetings imported from

@@ -7,13 +7,14 @@ import Testing
 /// saveMeeting). Every meeting, recording and name here is made up.
 @Suite struct CarryOnTests {
     /// A folder for one test: its Meetings folder and recordings, and the files saving writes besides
-    /// (voiceprints, the to-dos waiting for Reminders), so nothing reaches the Mac's own.
+    /// (voiceprints, the meetings waiting for Reminders or a script), so nothing reaches the Mac's own.
     struct Place {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-carry-on-\(UUID().uuidString)")
         var meetings: URL { tmp.appendingPathComponent("Meetings") }
         var recordings: URL { tmp.appendingPathComponent("Recordings") }
         var voiceprints: URL { tmp.appendingPathComponent("voiceprints.json") }
         var todoReminders: URL { tmp.appendingPathComponent("todo-reminders.json") }
+        var afterSave: URL { tmp.appendingPathComponent("after-save.json") }
         var config: Config {
             var config = Config.defaults()
             config.myName = "John Doe"
@@ -54,7 +55,7 @@ import Testing
         @discardableResult
         func save(_ config: Config, _ rec: Recording, _ decisions: [String: Decision] = [:], unchecked: Bool = false, into existing: String? = nil) throws -> String {
             try saveMeeting(config, rec, decisions: decisions, folder: "Team", title: rec.title, unchecked: unchecked, into: existing,
-                            voiceprints: voiceprints, todoReminders: todoReminders)
+                            voiceprints: voiceprints, todoReminders: todoReminders, afterSave: afterSave)
         }
     }
 
@@ -114,6 +115,8 @@ import Testing
         var config = place.config
         config.todosToReminders = true
         config.remindersList = "made-up-list"
+        config.afterSave = .shortcut
+        config.afterSaveShortcut = "Add to Notes"
         // A 35-minute call, saved without checking who's who: one voice named from before, one not.
         let first = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:35:00.000Z",
                                         lines: [Line(speaker: me, start: 2, end: 4, text: "Morning all."),
@@ -154,6 +157,8 @@ import Testing
         #expect(Recordings.meetingPath(try #require(Recordings.get(second.id, recordings: place.recordings)), meetingsRoot: place.meetings) == moved)
         let waiting = try #require(tryJSON(WaitingMeetings.self, place.todoReminders)).waiting
         #expect(Set(waiting.keys) == [first.id, second.id])
+        // And so does the Shortcut set to run when a meeting is saved: it runs again once the part is ready.
+        #expect(Set(try #require(tryJSON(WaitingMeetings.self, place.afterSave)).waiting.keys) == [first.id, second.id])
 
         // Saved again after a failure part-way: in its own place, not added a second time.
         try place.save(config, second, ["C": .name("Jane Smith"), "D": .name("")], unchecked: true)
