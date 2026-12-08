@@ -77,8 +77,18 @@ import Testing
         #expect(readText(weekly.appendingPathComponent("summary.md")) == "## Decisions\n- Ship on the 4th\n")
         #expect(readText(weekly.appendingPathComponent("transcript.md")) == "Hello there\n\nShall we start?\n")
         #expect(readText(weekly.appendingPathComponent("notes.md")) == "My own point\n")
-        let meta = try JSONSerialization.jsonObject(with: Data(contentsOf: weekly.appendingPathComponent("meeting.json"))) as? [String: String]
-        #expect(meta == ["title": "Weekly sync", "startedAt": "2026-01-05T12:00:00.000Z", "source": "granola", "granolaNote": "https://notes.granola.ai/d/aaaaaaaa-1111-1111-1111-111111111111"])
+        // MeetingMeta has every key: it reads the file back and writes it again unchanged.
+        let metaFile = weekly.appendingPathComponent("meeting.json")
+        #expect(try encodeJSON(readJSON(MeetingMeta.self, metaFile)) + "\n" == readText(metaFile))
+        #expect(readText(metaFile) == """
+            {
+              "granolaNote" : "https://notes.granola.ai/d/aaaaaaaa-1111-1111-1111-111111111111",
+              "source" : "granola",
+              "startedAt" : "2026-01-05T12:00:00.000Z",
+              "title" : "Weekly sync"
+            }
+
+            """)
         // Granola kept no notes for the second: no notes.md. A note on its own isn't in a series folder.
         let second = root.appendingPathComponent("Granola/Weekly sync/" + meetingFolderName(title: "Weekly sync", startedAt: date("2026-01-12T12:00:00Z")))
         #expect(fm.fileExists(atPath: second.appendingPathComponent("summary.md").path) && !fm.fileExists(atPath: second.appendingPathComponent("notes.md").path))

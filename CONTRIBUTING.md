@@ -51,6 +51,9 @@ swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/us
 - A change people can see or use goes in the docs in the same pull request: the page in
   [docs/](docs/) that describes it, and [Features](docs/features.md) if it adds or removes a
   feature.
+- A change to what Oatcake writes in the Meetings folder (a file, a key in `meeting.json` or the
+  form of a line) goes in [The Meetings folder](docs/meetings-folder.md) in the same pull request.
+  `MeetingsFolderDocTests` fails when the page's keys or examples no longer match the code.
 
 ## Commits and pull requests
 

@@ -1,6 +1,7 @@
 # Importing
 
 An audio or video file recorded anywhere else, and the meetings you have in Granola or Quill.
+Each becomes a meeting folder: [The Meetings folder](meetings-folder.md) describes its files.
 
 ## An audio or video file
 

@@ -78,6 +78,8 @@ recording's permissions and the model downloads, and what to tell the people on 
   [To-dos](docs/settings.md#to-dos), [Storage](docs/settings.md#storage) and
   [Updates](docs/settings.md#updates).
 - [Importing](docs/importing.md) an audio or video file, and from Granola and Quill.
+- [The Meetings folder](docs/meetings-folder.md): each meeting's files and their formats, for a
+  script or an app that reads or changes them.
 - [Speech and language models](docs/models.md): [speech models](docs/models.md#speech-models),
   [the language model](docs/models.md#language-model) and [accuracy](docs/models.md#accuracy).
 - [Updates](docs/updates.md): how Oatcake checks for and installs a new release.

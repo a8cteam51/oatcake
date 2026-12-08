@@ -345,9 +345,8 @@ sending it on. Oatcake itself doesn't send the meeting anywhere; what you run ca
   `summary.md`, reaches its files. A Shortcut chosen that has since been renamed or deleted is
   said, and isn't swapped for another.
 
-The folder holds `transcript.md` and `meeting.json`, and `summary.md`, `todo.md`, `notes.md`,
-`chapters.md` and `audio.m4a` when it has them (see [Save](how-it-works.md#4-save)): a call saved
-without a summary has none, and one with no notes or nothing agreed has no `notes.md` or `todo.md`.
+[The Meetings folder](meetings-folder.md#a-meetings-files) says which files the folder holds, and
+when, and the format of each.
 
 - **When:** once for each meeting, and for each part [carried on](how-it-works.md#carry-on-recording)
   later, when it's ready: as its summary and to-dos are first written
@@ -399,7 +398,8 @@ off to start with, and it only reads: drafts for sharing, recordings and setting
 A summary is given without its **Your notes** section, since the notes are given as themselves.
 The app sees four tools: `browse_meetings`, `search_meetings`, `read_meeting` and `list_todos`.
 With [Collect to-dos](#to-dos) off, to-dos are left out of what it reads and finds, and
-`list_todos` says they're turned off.
+`list_todos` says they're turned off. [The Meetings folder](meetings-folder.md#reading-it) says
+what's in each file it reads, and what it leaves out.
 
 While it's on, Settings shows what to add to the app's MCP settings: a server named `oatcake`
 whose command is Oatcake's own program (`/Applications/Oatcake.app/Contents/MacOS/Oatcake` for an
