@@ -84,6 +84,110 @@ import Testing
         #expect(todos.todo == "- [ ] Ship it — John — due Friday — [00:00]\n")
     }
 
+    /// A request for the to-dos that fails once the summary is back (the reply out of room, a status
+    /// that isn't 2xx, a server that has gone) doesn't take the summary with it: it's written, the
+    /// to-dos there stay as they were, and the meeting is told why there are no new ones. The chapters
+    /// asked for after them fail as quietly as they always have. Regenerate to-dos has no summary to
+    /// keep, so it still fails, and once the model answers it writes the to-dos.
+    @Test func summaryKeptWhenTodosFail() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .transcript, "**[00:00] John Doe:** Morning. Jane, where are we with the deck?\n\n**[10:04] Jane Doe:** I will send the deck on Friday.\n",
+                           meta: #"{"title":"Weekly sync","participants":["John Doe","Jane Doe"]}"#)
+        let typed = "- [ ] Typed during the call — John Doe\n"
+        try meetings.write(rel, .todo, typed)
+        let summary = "## Deck\n- Jane Doe will send the deck on Friday.\n"
+        let store = Meetings(root: meetings.root)
+        // Each failure, and what the meeting says of it given the server's address.
+        let failures: [(StandIn.Response, (String) -> String)] = [
+            (StandIn.Response(body: Data(#"{"choices":[{"message":{"content":"{\"todos\":[{\"task\":\"Send the"},"finish_reason":"length"}]}"#.utf8)), { _ in outOfRoomMessage }),
+            (StandIn.Response(status: 500, body: Data(#"{"error":{"message":"out of memory"}}"#.utf8)),
+             { #"The model at \#($0)/v1 returned 500: {"error":{"message":"out of memory"}}"# }),
+            (StandIn.Response(hangsUp: true), { _ in "The model couldn’t be reached. If it’s a server of your own, check that it’s running." }),
+        ]
+        for (failure, said) in failures {
+            try store.write(rel, .summary, "")
+            let server = try await StandIn { $0.json["response_format"] == nil ? .chat("Here is the summary.\n\n" + summary) : failure }
+            var config = server.config
+            config.outputDir = meetings.root.path
+            let why = said(server.address)
+            let draft = try await draftSummary(config, meeting: rel)
+            #expect(draft == SummaryDraft(summary: summary, todo: "", todoProblem: todosFailedMessage(why)))
+            #expect(server.requests.count == 3 && server.requests[2].messages.user.contains(#"{"chapters":"#))
+            try writeSummary(draft, config: config, meeting: rel)
+            let files = try store.read(rel)
+            #expect(files.summary == summary && files.todo == typed)
+
+            let regenerating = await #expect(throws: (any Error).self) { try await draftSummary(config, meeting: rel, only: .todos) }
+            #expect(regenerating.map { explainModelError($0.localizedDescription) } == why)
+        }
+
+        let server = try await StandIn.model { _ in #"{"todos":[{"task":"send the deck","owner":"Jane Doe","due":"Friday","at":"[10:04]"}]}"# }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let todos = try await draftSummary(config, meeting: rel, only: .todos)
+        try writeRegenerated(.todos, todos, config: config, meeting: rel, previous: typed)
+        #expect(try store.read(rel).todo == "- [ ] Send the deck — Jane Doe — due Friday — [10:04]\n")
+    }
+
+    /// A call summarised in parts keeps every part's summary when a part's to-dos can't be had: the
+    /// parts' notes are still joined into the meeting's summary, the to-dos that came back are kept,
+    /// and the meeting is told why some may be missing.
+    @Test func partsKeptWhenTodosFail() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Planning"
+        let turns = (0..<200).map { "**[\(clock(Double($0) * 30))] Jane Doe:** " + String(repeating: "We went through the plan for the quarter in detail. ", count: 12) }
+        try meetings.write(rel, .transcript, turns.joined(separator: "\n\n") + "\n", meta: #"{"title":"Planning","participants":["Jane Doe"]}"#)
+        let failure = #"{"error":{"message":"out of memory"}}"#
+        let server = try await StandIn { request in
+            let user = request.messages.user
+            if user.contains("Notes on part 1 of 2:") { return .chat("## Plan\n- Agreed for both quarters.\n") }
+            if request.json["response_format"] == nil { return .chat(user.contains("part 1 of 2") ? "## This quarter\n- Agreed.\n" : "## Next quarter\n- Agreed.\n") }
+            if user.contains(#"{"chapters":"#) { return .chat(#"{"chapters":[]}"#) }
+            // The last part's to-dos fail, once every part's summary but the joined one is back.
+            return user.contains("part 2 of 2") ? StandIn.Response(status: 500, body: Data(failure.utf8))
+                : .chat(#"{"todos":[{"task":"send the plan","owner":"Jane Doe","due":null,"at":"[00:30]"}]}"#)
+        }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let draft = try await draftSummary(config, meeting: rel)
+        #expect(draft.summary == "## Plan\n- Agreed for both quarters.\n" && draft.todo == "- [ ] Send the plan — Jane Doe — [00:30]\n")
+        #expect(draft.todoProblem == todosFailedMessage("The model at \(server.address)/v1 returned 500: \(failure)"))
+        // Each part's summary, to-dos and chapters, then the parts' notes joined.
+        #expect(server.requests.count == 7)
+        #expect(server.requests[6].messages.user.contains("Notes on part 1 of 2:\n## This quarter\n- Agreed.\n\nNotes on part 2 of 2:\n## Next quarter\n- Agreed."))
+    }
+
+    /// Stopped while the to-dos are being written: the summary stops too, rather than coming back
+    /// without them as if they had failed, and nothing more is asked for.
+    @Test func stoppedWhileWritingTodos() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .transcript, "**[00:00] John Doe:** Morning. Jane, where are we with the deck?\n\n**[10:04] Jane Doe:** I will send the deck on Friday.\n",
+                           meta: #"{"title":"Weekly sync","participants":["John Doe","Jane Doe"]}"#)
+        let held = DispatchSemaphore(value: 0)
+        let server = try await StandIn { request in
+            if request.json["response_format"] == nil { return .chat("## Deck\n- Jane Doe will send the deck on Friday.\n") }
+            // The to-dos aren't answered until the summary has been stopped.
+            _ = held.wait(timeout: .now() + 30)
+            return .chat(#"{"todos":[]}"#)
+        }
+        defer { held.signal() }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let summary = Task { [config] in try await draftSummary(config, meeting: rel) }
+        let giveUp = Date().addingTimeInterval(10)
+        while server.requests.count < 2, Date() < giveUp { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(server.requests.count == 2 && server.requests[1].json["response_format"] != nil)
+        summary.cancel()
+        let stopped = await #expect(throws: (any Error).self) { try await summary.value }
+        #expect(stopped.map(isCancellation) == true)
+        #expect(server.requests.count == 2)
+    }
+
     /// A template picked for Regenerate summary is what the model is told, and the meeting keeps it
     /// once the summary is written: later summaries of it use it too. The default, a template that
     /// has gone, or one with no instructions, means the summary instructions.
