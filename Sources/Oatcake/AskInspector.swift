@@ -222,8 +222,13 @@ struct AskInspector: View {
             return model.config.liveTranscript ? "Ask anything about this call so far. Answers link to the moments they draw on."
                 : "The live transcript is off, so Ask reads only your notes for this call. Answers link to the notes they draw on."
         }
-        return model.ask.scope == .thisMeeting ? "Ask anything about this meeting. Answers link to the moments they draw on."
-            : "Ask anything across your meetings. Answers link to the meetings they draw on."
+        switch model.ask.scope {
+        case .thisMeeting: return "Ask anything about this meeting. Answers link to the moments they draw on."
+        // As it starts on a folder's page: only that folder's meetings are read.
+        case .folder(let path) where !path.isEmpty:
+            return "Ask anything across the meetings in “\(baseName(path))”. Answers link to the meetings they draw on."
+        default: return "Ask anything across your meetings. Answers link to the meetings they draw on."
+        }
     }
 
     /// Beside a meeting. Earlier meetings are only asked about when Ask looks through more than this one.
