@@ -467,33 +467,20 @@ struct ContentView: View {
         let neededBesideAsk = sidebarWidth.start + page + ask
         Group {
             if model.listShown {
-                NavigationSplitView(columnVisibility: sidebar(hiddenAs: .doubleColumn)) {
+                withAsk(NavigationSplitView(columnVisibility: sidebar(hiddenAs: .doubleColumn)) {
                     SidebarView().modifier(sidebarWidth)
                 } content: {
                     MeetingListView().modifier(listWidth)
                 } detail: {
                     DetailView()
-                }
+                }, width: askWidth)
             } else {
-                NavigationSplitView(columnVisibility: sidebar(hiddenAs: .detailOnly)) {
+                withAsk(NavigationSplitView(columnVisibility: sidebar(hiddenAs: .detailOnly)) {
                     SidebarView().modifier(sidebarWidth)
                 } detail: {
                     DetailView()
-                }
+                }, width: askWidth)
             }
-        }
-        // Ask's column, on the split view rather than in its detail column: Apple's inspector is the
-        // window's full height there, with a section of the toolbar of its own over it for Ask's
-        // title and buttons. (Inside a navigation structure it sits under the toolbar instead.) The
-        // group hands it to whichever split view is showing.
-        .inspector(isPresented: Binding(get: { model.askShown }, set: { shown in
-            if shown {
-                model.ask.show(meetingOpen: model.openMeetingPath != nil, folder: model.folderPage)
-            } else if model.askShown {
-                model.ask.open = false
-            }
-        })) {
-            AskInspector().modifier(askWidth)
         }
         .onGeometryChange(for: Room.self) { geometry in
             let width = geometry.size.width
@@ -538,6 +525,26 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Changes the meeting’s title and its folder’s name.")
+        }
+    }
+
+    /// Ask's column, on the split view rather than in its detail column: Apple's inspector is the
+    /// window's full height there, with a section of the toolbar of its own over it for Ask's title
+    /// and buttons. (Inside a navigation structure it sits under the toolbar instead.) Each split view
+    /// has its own, made open or closed with it. One shared by both stayed as they were swapped, and
+    /// Ask closing as the meeting list came back laid the new split view out before the old one had
+    /// left the window: AppKit threw as it took the old one out (a list of the toolbar's sections
+    /// changed while it went through it), and Oatcake quit. A column made with its split view doesn't
+    /// slide in or out as the list folds away or comes back; it's there, or gone, with the new one.
+    private func withAsk(_ splitView: some View, width: KeepsWidth) -> some View {
+        splitView.inspector(isPresented: Binding(get: { model.askShown }, set: { shown in
+            if shown {
+                model.ask.show(meetingOpen: model.openMeetingPath != nil, folder: model.folderPage)
+            } else if model.askShown {
+                model.ask.open = false
+            }
+        })) {
+            AskInspector().modifier(width)
         }
     }
 
