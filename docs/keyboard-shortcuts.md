@@ -13,10 +13,10 @@ describes the menus.
 | ⇧⌘N | New folder | File › New Folder |
 | ⌘R | Refresh calendars | File › Refresh Calendars |
 | ⌥⌘F | Search every meeting | Edit › Search Meetings |
-| ⌘L | Open Ask's column, with the keyboard in its field, on Home, in a meeting or during a call; close it again | Edit › Ask About Your Meetings (Ask About This Call on a call's screen; Hide Ask while it's open) |
+| ⌘L | Open Ask's column, with the keyboard in its field, on Home, in a meeting, on a folder's page or during a call; close it again | Edit › Ask About Your Meetings (Ask About This Call on a call's screen; Hide Ask while it's open) |
 | Escape | Close Ask's column, wherever the keyboard is | |
 | Escape | Put away a note at the bottom of the window that says something went wrong, before Escape does anything else | |
-| ⌘[ and ⌘] | Back and Forward, after following a to-do's link, a citation in Ask, a search result, a link in a summary or a person's name | Go › Back, Go › Forward |
+| ⌘[ and ⌘] | Back and Forward, after following a to-do's link, a citation in Ask, a search result, a link in a summary or a person's name, or opening a meeting beside a folder's page | Go › Back, Go › Forward |
 | ⌘+, ⌘- and ⌘0 | Bigger text, smaller text and actual size | View |
 | ⌃⌘S | Hide or show the sidebar | View › Hide Sidebar |
 | ⌘Z | Put back what was just moved to the Trash, untick the to-do just ticked, or put back the summary from before a change you asked for | Edit › Undo |

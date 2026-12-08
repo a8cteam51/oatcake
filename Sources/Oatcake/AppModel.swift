@@ -13,7 +13,8 @@ enum Selection: Equatable {
     /// A meeting, optionally opened on a tab at a transcript time (the nonce makes a repeat jump count).
     case meeting(String, jump: Jump? = nil)
     case todos
-    /// The meeting list (`AppModel.folder`), with no meeting open.
+    /// The meeting list (`AppModel.folder`) with no meeting open, beside the folder's page
+    /// (`AppModel.folderPage`), or, for All meetings or an empty folder, beside nothing to read.
     case folder
     /// New recording, for a calendar event or none. Choosing the same again keeps what's been typed.
     case new(CalendarEvent?)
@@ -136,8 +137,8 @@ final class AppModel {
             if listShown(oldValue, askOpen: ask.open, crowded: askCrowdsList) != listShown { forgetSavedColumns() }
             // This meeting has nothing to read away from a meeting, and the menu doesn't offer it there.
             if openMeetingPath == nil, ask.scope != ask.scope.withoutOpenMeeting { ask.scope = ask.scope.withoutOpenMeeting }
-            // Kept for the next launch: Home, To-dos, People or a meeting. The other screens don't last,
-            // and a person's page gives way to Home.
+            // Kept for the next launch: Home, To-dos, People, a folder's page or a meeting. The other
+            // screens don't last, and a person's page gives way to Home.
             let screen: String?
             switch selection {
             case .meeting(let path, _):
@@ -146,6 +147,7 @@ final class AppModel {
             case .home, .person: screen = "home"
             case .todos: screen = "todos"
             case .people: screen = "people"
+            case .folder: screen = "folder"
             default: screen = nil
             }
             if let screen { UserDefaults.standard.set(screen, forKey: "lastScreen") }
@@ -156,13 +158,15 @@ final class AppModel {
         }
     }
     /// A folder or All meetings chosen, or a meeting open: the meeting list is beside it, unless Ask
-    /// is open beside the meeting in a window without room for the list as well.
+    /// is open beside the meeting or the folder's page in a window without room for the list as well.
     var listShown: Bool { listShown(selection, askOpen: ask.open, crowded: askCrowdsList) }
 
-    private func listShown(_ selection: Selection?, askOpen: Bool, crowded: Bool) -> Bool {
+    /// `folder`: the folder the list shows, when it isn't the one it shows now (it has just changed).
+    private func listShown(_ selection: Selection?, askOpen: Bool, crowded: Bool, folder: String? = nil) -> Bool {
         switch selection {
-        case .folder: true
         case .meeting: !(askOpen && crowded)
+        // An empty folder and All meetings have no page, so Ask isn't beside them to make room for.
+        case .folder: !(askOpen && crowded && hasPage(folder ?? self.folder))
         default: false
         }
     }
@@ -187,12 +191,14 @@ final class AppModel {
         if case .meeting(let path, _) = selection { path } else { nil }
     }
 
-    /// Ask's column can show here: on Home once a meeting is saved, beside a meeting, or on the
-    /// screen of a call being recorded (not one that couldn't be: there's nothing to ask about).
+    /// Ask's column can show here: on Home once a meeting is saved, beside a meeting or a folder's
+    /// page, or on the screen of a call being recorded (not one that couldn't be: there's nothing to
+    /// ask about).
     var canAsk: Bool {
         switch selection {
         case .home, nil: !(library.tree?.allMeetings.isEmpty ?? true)
         case .meeting(let path, _): library.tree?.find(path)?.kind == .meeting
+        case .folder: folderPage != nil
         case .live: askingAboutCall
         default: false
         }
@@ -206,7 +212,16 @@ final class AppModel {
 
     /// The Ask button, and Edit › Ask About Your Meetings (⌘L): Ask's column opens, or closes.
     func toggleAsk() {
-        if askShown { ask.open = false } else { ask.show(meetingOpen: openMeetingPath != nil) }
+        if askShown { ask.open = false } else { ask.show(meetingOpen: openMeetingPath != nil, folder: folderPage) }
+    }
+
+    /// The folder whose page is showing: one chosen in the sidebar, other than All meetings, with a
+    /// meeting in it or in the folders inside it. An empty one has Record here instead.
+    var folderPage: String? { selection == .folder && hasPage(folder) ? folder : nil }
+
+    private func hasPage(_ folder: String) -> Bool {
+        guard !folder.isEmpty, let node = library.tree?.find(folder), node.kind == .folder else { return false }
+        return !node.allMeetings.isEmpty
     }
 
     /// A question asked on the call's screen: about the call as far as it has got now.
@@ -216,7 +231,14 @@ final class AppModel {
     }
 
     /// The folder the middle column lists.
-    var folder = "" { didSet { UserDefaults.standard.set(folder, forKey: "lastFolder") } }
+    var folder = "" {
+        didSet {
+            UserDefaults.standard.set(folder, forKey: "lastFolder")
+            // One folder can have a page where another has none, so Ask may fold the list away or
+            // bring it back: the split view is made again (see `selection`).
+            if listShown(selection, askOpen: ask.open, crowded: askCrowdsList, folder: oldValue) != listShown { forgetSavedColumns() }
+        }
+    }
     /// The meeting last open, kept while another screen shows: a recording discarded or cancelled comes back to it.
     private(set) var lastMeeting: String? { didSet { UserDefaults.standard.set(lastMeeting, forKey: "lastMeeting") } }
     private var history = History<Place>()
@@ -438,6 +460,9 @@ final class AppModel {
             // Another Meetings folder was chosen while this one was being read: its read is on its way.
             guard library.meetings === meetings else { return }
             let previous = library.tree
+            // A folder's page comes or goes with what's read (its last meeting moved away, or one
+            // added), and with it the list Ask folds away: the split view is made again (see `selection`).
+            let listWas = listShown
             // Without animation: the sidebar's outline animates rows in when a section (Needs review)
             // appears, and leaves a stray copy of an expanded folder's selected row behind.
             var quiet = Transaction()
@@ -459,6 +484,7 @@ final class AppModel {
                     // nil: the same tree as before, so nothing has gone.
                     self.keepPlace(previous: previous, tree: tree)
                 }
+                if self.listShown != listWas { forgetSavedColumns() }
             }
             jobs.startWaiting()
             jobs.updateBadge()
@@ -485,8 +511,9 @@ final class AppModel {
         return outcomes
     }
 
-    /// Where Oatcake was when it last closed: the folder listed, and Home, To-dos, People or the meeting that
-    /// was open (on the tab last chosen). One that has gone since gives way to the nearest folder, or Home.
+    /// Where Oatcake was when it last closed: the folder listed, and Home, To-dos, People, the folder's
+    /// page or the meeting that was open (on the tab last chosen). One that has gone since gives way
+    /// to the nearest folder, or Home.
     private func restorePlace(in tree: TreeNode) {
         let defaults = UserDefaults.standard
         folder = nearestFolder(defaults.string(forKey: "lastFolder") ?? "", in: tree)
@@ -496,6 +523,7 @@ final class AppModel {
         switch defaults.string(forKey: "lastScreen") {
         case "todos" where config.todosEnabled: selection = .todos
         case "people": selection = .people
+        case "folder" where !folder.isEmpty: selection = .folder
         case "meeting": selection = lastMeeting.map { .meeting($0) } ?? .home
         default: selection = .home
         }
@@ -573,7 +601,7 @@ final class AppModel {
     }
 
     /// Back from a screen that's done with (a recording discarded or cancelled): to the meeting that
-    /// was open, in the list that was showing; failing that, the list's newest.
+    /// was open, in the list that was showing; failing that, the folder as choosing it shows it.
     func backToMeetings() {
         if let lastMeeting, library.tree?.find(lastMeeting)?.kind == .meeting {
             selection = .meeting(lastMeeting)
@@ -583,9 +611,12 @@ final class AppModel {
     }
 
     /// Opens a meeting picked in the middle column, which stays as it is (all meetings, a folder, or
-    /// search results) rather than switching to the meeting's own folder.
+    /// search results) rather than switching to the meeting's own folder. Picked beside the folder's
+    /// page, Back (⌘[) returns to the page: choosing the folder again in the sidebar does nothing, as
+    /// it's still the one chosen.
     func selectMeeting(_ path: String, jump: Jump? = nil) {
         guard library.tree?.find(path)?.kind == .meeting else { return }
+        if selection == .folder, let here { history.leave(here) }
         selection = .meeting(path, jump: jump)
     }
 
@@ -601,13 +632,15 @@ final class AppModel {
         return meetingShowing
     }
 
-    /// Edit › Ask a Saved Question: asked about the open meeting, or from Home, as choosing it on
-    /// Ask's field would.
+    /// Edit › Ask a Saved Question: asked about the open meeting, or from Home or a folder's page, as
+    /// choosing it on Ask's field would.
     func askSaved(_ question: SavedQuestion) {
         guard ask.running == nil else { return }
         showWindow()
         if askingAboutCall { return askAboutCall(question.question.trimmed) }
         let meeting: String? = if case .meeting(let path, _) = selection { path } else { nil }
+        // Opened first, so a conversation that starts here starts on the folder, as the Ask button's does.
+        ask.show(meetingOpen: meeting != nil, folder: folderPage)
         ask.send(question.question.trimmed, meeting: meeting, config: config, downloads: downloads, meetings: library.meetings)
     }
 
@@ -617,9 +650,11 @@ final class AppModel {
         meetingRequest = MeetingRequest(command: command)
     }
 
+    /// A folder chosen in the sidebar: its meetings in the list, beside its page. All meetings has no
+    /// page (Home, To-dos and People sum up everything), so it opens its newest meeting.
     func openFolder(_ path: String) {
         folder = path
-        if let first = newestIn(library.tree?.find(path), 1).first {
+        if path.isEmpty, let first = newestIn(library.tree?.find(path), 1).first {
             selection = .meeting(first.path)
         } else {
             selection = .folder

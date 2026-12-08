@@ -156,10 +156,10 @@ private struct FindItems: View {
         Button("Find Previous") { model.request(.findPrevious) }.keyboardShortcut("g", modifiers: [.command, .shift])
             .disabled(!(open?.canFindNext ?? false))
         Button("Search Meetings") { model.searchMeetings() }.keyboardShortcut("f", modifiers: [.command, .option])
-        // Ask's column opens on Home and beside a meeting, once there's a meeting to ask about, and on
-        // the screen of a call being recorded. The item closes it too, and says so.
-        let asking = model.selection == .home || open != nil
-        let nothingToAsk = !model.askingAboutCall && (!asking || (model.library.tree?.allMeetings.isEmpty ?? true))
+        // Ask's column opens where it can show (canAsk): on Home once there's a meeting to ask about,
+        // beside a meeting or a folder's page, and on the screen of a call being recorded. The item
+        // closes it too, and says so.
+        let nothingToAsk = !model.canAsk
         Button(model.askShown ? "Hide Ask" : model.askingAboutCall ? "Ask About This Call" : "Ask About Your Meetings") { model.showWindow(); model.toggleAsk() }
             .keyboardShortcut("l")
             .disabled(nothingToAsk)
@@ -488,7 +488,7 @@ struct ContentView: View {
         // group hands it to whichever split view is showing.
         .inspector(isPresented: Binding(get: { model.askShown }, set: { shown in
             if shown {
-                model.ask.show(meetingOpen: model.openMeetingPath != nil)
+                model.ask.show(meetingOpen: model.openMeetingPath != nil, folder: model.folderPage)
             } else if model.askShown {
                 model.ask.open = false
             }
@@ -685,7 +685,29 @@ struct DetailView: View {
                 // Its toolbar starts with what it is and which call, so the title isn't said twice there.
                 .toolbar(removing: .title)
             case .folder:
-                blank
+                if let path = model.folderPage {
+                    // Made again for another folder: what one page was showing (a to-do just ticked) isn't the next one's.
+                    let page = FolderView(path: path).id(path)
+                        // As Home has it: Ask at the toolbar's trailing end until it's open. Otherwise a
+                        // space, so the search button stays over the list.
+                        .toolbar {
+                            if !model.askShown {
+                                if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
+                                ToolbarItem(placement: .automatic) { AskButton() }
+                            } else {
+                                EmptyPaneToolbar()
+                            }
+                        }
+                    if model.listShown {
+                        page
+                    } else {
+                        // The list folded away for Ask, and the folder's name with it: the page names it instead.
+                        page.navigationTitle(baseName(path))
+                    }
+                } else {
+                    // All meetings, or a folder with no meetings in it or the folders inside it: Record here.
+                    blank
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

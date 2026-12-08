@@ -223,6 +223,9 @@ import Testing
 
         // Where a conversation starts, and what each choice becomes away from a meeting.
         #expect(AskScope.starting(meetingOpen: true) == .thisMeeting && AskScope.starting(meetingOpen: false) == .everything)
+        // On a folder's page, that folder; All meetings has no page.
+        #expect(AskScope.starting(meetingOpen: false, folder: "Clients/Acme") == .folder("Clients/Acme"))
+        #expect(AskScope.starting(meetingOpen: false, folder: "") == .everything)
         #expect(AskScope.thisMeeting.withoutOpenMeeting == .everything && AskScope.everything.withoutOpenMeeting == .everything)
         #expect(AskScope.folder("Team").withoutOpenMeeting == .folder("Team") && AskScope.person("Jane Doe").withoutOpenMeeting == .person("Jane Doe"))
     }

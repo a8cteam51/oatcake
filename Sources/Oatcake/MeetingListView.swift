@@ -22,7 +22,8 @@ struct MeetingListView: View {
                 Color.clear
             } else if rows.isEmpty {
                 // Record here is in the main pane beside this, which an empty folder leaves free. A folder
-                // lists only its own meetings: one whose meetings are all in the folders inside it says so.
+                // lists only its own meetings: one whose meetings are all in the folders inside it says so,
+                // and has its page beside this instead.
                 let inside = folder?.allMeetings.count ?? 0
                 Text(everything ? "No meetings yet."
                      : inside == 1 ? "This folder’s one meeting is in a folder inside it."

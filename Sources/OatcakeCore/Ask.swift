@@ -31,9 +31,11 @@ public enum AskScope: Equatable, Hashable, Sendable {
     case thisMeeting
 
     /// What a conversation starts on: the open meeting alone, as that's what a question asked
-    /// beside it is most often about, or every meeting when none is open.
-    public static func starting(meetingOpen: Bool) -> AskScope {
-        meetingOpen ? .thisMeeting : .everything
+    /// beside it is most often about; on a folder's page (`folder`), that folder; or else every meeting.
+    public static func starting(meetingOpen: Bool, folder: String? = nil) -> AskScope {
+        if meetingOpen { return .thisMeeting }
+        if let folder, !folder.isEmpty { return .folder(folder) }
+        return .everything
     }
 
     /// What it becomes with no meeting open. This meeting would have nothing to read, so it widens
@@ -102,17 +104,7 @@ private let thisMeetingClosed = "There’s no meeting open to ask about. Open on
  * it's first met. `me` is left out: nearly every meeting is yours.
  */
 public func askPeople(_ meetings: [TreeNode], besides me: String, limit: Int = 12) -> [String] {
-    var people: [String: (name: String, meetings: Int)] = [:]
-    for meeting in meetings {
-        // Once for a meeting, however often its meeting.json lists them.
-        var seen: Set<String> = [personKey(me), ""]
-        for name in meeting.participants where seen.insert(personKey(name)).inserted {
-            people[personKey(name), default: (name.trimmed, 0)].meetings += 1
-        }
-    }
-    return people.values
-        .sorted { $0.meetings != $1.meetings ? $0.meetings > $1.meetings : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        .prefix(limit).map(\.name)
+    peopleByMeetings(meetings, besides: me).prefix(limit).map(\.name)
 }
 
 /// Ask's rules wherever it's asked, during a call too (askDuringCall): whose words a line is, and

@@ -30,7 +30,8 @@ final class AskChat {
         didSet { if open != oldValue { openChanged?(oldValue) } }
     }
     /// What this conversation's questions look through (the menu under Ask's title): This meeting
-    /// when it starts beside a meeting, All meetings from Home. It isn't kept from one launch to the next.
+    /// when it starts beside a meeting, the folder on a folder's page, All meetings from Home. It
+    /// isn't kept from one launch to the next.
     var scope = AskScope.everything
     /// The time in an answer last clicked, which its chip and the transcript line it opened show.
     /// It goes with New chat, and when another link in an answer is clicked.
@@ -50,11 +51,11 @@ final class AskChat {
 
     var running: AskTurn? { turns.first(where: \.running) }
 
-    /// Opens the column. A conversation that hasn't begun starts on the scope for where you are; one
-    /// under way keeps the one it has.
-    func show(meetingOpen: Bool) {
+    /// Opens the column. A conversation that hasn't begun starts on the scope for where you are (the
+    /// folder, on a folder's page); one under way keeps the one it has.
+    func show(meetingOpen: Bool, folder: String? = nil) {
         guard !open else { return }
-        if turns.isEmpty { scope = .starting(meetingOpen: meetingOpen) }
+        if turns.isEmpty { scope = .starting(meetingOpen: meetingOpen, folder: folder) }
         wantsKeyboard = true
         open = true
     }
@@ -133,10 +134,11 @@ final class AskChat {
         if let running { tasks[running.id]?.cancel() }
     }
 
-    /// Starts again by the same rule as opening: This meeting beside a meeting, All meetings from Home.
-    func newChat(meetingOpen: Bool) {
+    /// Starts again by the same rule as opening: This meeting beside a meeting, the folder on a
+    /// folder's page, All meetings from Home.
+    func newChat(meetingOpen: Bool, folder: String? = nil) {
         turns = []
-        scope = .starting(meetingOpen: meetingOpen)
+        scope = .starting(meetingOpen: meetingOpen, folder: folder)
         activeCitation = nil
         open = true
     }

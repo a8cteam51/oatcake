@@ -167,7 +167,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Home: your next two calls, each with **Record**, its brief and, on now or next, **Join the
   call**; your three latest meetings; your own open to-dos due soonest, to tick off or add to; and
   Ask across every meeting from the toolbar. [The window](how-it-works.md#the-window)
-- A window laid out as Mail's: the sidebar, a folder's meetings and the meeting, or the sidebar
+- A window laid out as Mail's: the sidebar, a folder's meetings and the meeting (or the folder's
+  page), or the sidebar
   and one screen for Home, To-dos, People, recording and Who's who, with Ask in a column down the
   right when it's open. It narrows to about half a laptop's screen, the meeting list folding away
   for Ask, the sidebar making way for the meeting, and a call's live transcript for Ask during the
@@ -176,6 +177,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   their name in a meeting, on a to-do or on the People page, made from the Meetings folder, with
   their public Gravatar profile above them when Oatcake has their address.
   [The window](how-it-works.md#the-window)
+- A page for each folder, beside its meetings: how many and when the first and last were, the
+  people in the most of them and the to-dos still open from them, the folders inside it counted
+  in, with Ask about the folder. [The window](how-it-works.md#the-window)
 - Each meeting a folder of Markdown (`summary.md`, `todo.md`, `transcript.md`, `notes.md`) and
   `meeting.json` in a Meetings folder you choose, kept in step with Finder.
   [Save](how-it-works.md#4-save), [The Meetings folder](meetings-folder.md)
@@ -215,7 +219,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 
 ## Ask
 
-- Ask in a column beside Home or the meeting you have open (the **Ask** button or ⌘L), with the
+- Ask in a column beside Home, a folder's page or the meeting you have open (the **Ask** button or ⌘L), with the
   meeting still in view. Answers link to the meetings and times they draw on, and the transcript
   line a time goes to is marked. [Ask](how-it-works.md#5-ask)
 - Follow-ups in the same conversation as you move between Home and meetings. [Ask](how-it-works.md#5-ask)
@@ -224,7 +228,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   first question, so a call nobody asks about takes no more memory.
   [Ask during a call](how-it-works.md#ask-during-a-call)
 - Choose what Ask looks through: this meeting alone (where a conversation beside a meeting
-  starts), all meetings, one folder and the folders inside it, or one person's meetings.
+  starts), all meetings, one folder and the folders inside it (where one on its page starts), or
+  one person's meetings.
   [Ask](how-it-works.md#5-ask)
 - Saved questions: keep the ones you ask often under a name, and ask one from the Ask field.
   [Summaries](settings.md#summaries)

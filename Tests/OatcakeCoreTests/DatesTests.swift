@@ -27,6 +27,21 @@ import Testing
         #expect(weekdayName(thursday, short: true, locale: british) == "Thu")
     }
 
+    /// Days on the calendar, then weeks, months and years as the gap grows.
+    @Test func saysHowLongAgoADayWas() {
+        func before(_ unit: Calendar.Component, _ n: Int) -> Date { gregorian.date(byAdding: unit, value: -n, to: thursday)! }
+        #expect(howLongAgo(gregorian.date(bySettingHour: 0, minute: 5, second: 0, of: thursday)!, now: thursday) == "today")
+        // Late the night before is still yesterday, though it's under a day ago.
+        #expect(howLongAgo(gregorian.date(bySettingHour: 23, minute: 0, second: 0, of: before(.day, 1))!, now: thursday) == "yesterday")
+        #expect(howLongAgo(before(.day, 11), now: thursday) == "11 days ago")
+        #expect(howLongAgo(before(.day, 13), now: thursday) == "13 days ago" && howLongAgo(before(.day, 14), now: thursday) == "2 weeks ago")
+        #expect(howLongAgo(before(.day, 58), now: thursday) == "8 weeks ago")
+        #expect(howLongAgo(before(.month, 3), now: thursday) == "3 months ago" && howLongAgo(before(.month, 13), now: thursday) == "13 months ago")
+        #expect(howLongAgo(before(.year, 2), now: thursday) == "2 years ago")
+        // A day still to come isn't any time ago.
+        #expect(howLongAgo(before(.day, -1), now: thursday) == nil)
+    }
+
     /// The year only when it isn't this one.
     @Test func addsTheYearForAnotherYear() {
         let nextYear = gregorian.date(byAdding: .year, value: 1, to: thursday)!
