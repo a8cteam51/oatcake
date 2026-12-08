@@ -85,12 +85,6 @@ public struct CalendarSource: Codable, Equatable, Identifiable, Sendable {
         }
         let inherited = (inheritedAddress ?? ProcessInfo.processInfo.environment[environmentVariable] ?? "").trimmed
         if var calendars = stored.calendars {
-            // Early test builds saved the legacy cache ID as the calendar’s own ID.
-            if let index = calendars.firstIndex(where: { $0.id == legacyCacheID }) {
-                calendars[index].cacheID = calendars[index].fetchID
-                calendars[index].id = UUID()
-                try save(calendars, to: file)
-            }
             for index in calendars.indices where calendars[index].isFromShell {
                 calendars[index].shellAddress = inherited
             }

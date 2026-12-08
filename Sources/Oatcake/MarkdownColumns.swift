@@ -5,13 +5,13 @@
 import AppKit
 
 /**
- * `first` and `second` as the two columns of a one-row table, each half the width with `gap`
+ * `first` and `second` as the two columns of a one-row table, each half the width with 28 points
  * between them, laid out again at whatever width the text is given (AnswerTextView lays text
  * blocks out afresh when its width changes). Each column is its Markdown as markdownText makes it,
  * every paragraph of it in that column's cell, keeping its own indents and spacing. A heading
  * that opens a column is its title: bold, a step smaller than the text, close above what it heads.
  */
-func markdownColumns(_ first: String, _ second: String, fontSize: CGFloat, gap: CGFloat = 28, marks: [String] = []) -> NSAttributedString {
+func markdownColumns(_ first: String, _ second: String, fontSize: CGFloat, marks: [String] = []) -> NSAttributedString {
     let table = NSTextTable()
     table.numberOfColumns = 2
     // Each column half the width whatever is in it, rather than as wide as its text.
@@ -22,7 +22,7 @@ func markdownColumns(_ first: String, _ second: String, fontSize: CGFloat, gap: 
         let cell = NSTextTableBlock(table: table, startingRow: 0, rowSpan: 1, startingColumn: column, columnSpan: 1)
         cell.setContentWidth(50, type: .percentageValueType)
         // The gap, half on each side of the line between them. No border, and no background.
-        cell.setWidth(gap / 2, type: .absoluteValueType, for: .padding, edge: column == 0 ? .maxX : .minX)
+        cell.setWidth(28 / 2, type: .absoluteValueType, for: .padding, edge: column == 0 ? .maxX : .minX)
         cell.verticalAlignment = .topAlignment
         let text = NSMutableAttributedString(attributedString: markdownText(markdown, fontSize: fontSize, marks: marks))
         titleColumn(text, fontSize: fontSize)

@@ -131,7 +131,7 @@ private func utcOffset(_ value: String) -> Int? {
  * it is): which of the zones that keep those hours hardly matters, since they agree all year but
  * for the weeks the clocks change in.
  */
-func zoneFromRules(_ zone: ICalComponent, now: Date = Date()) -> TimeZone? {
+func zoneFromRules(_ zone: ICalComponent) -> TimeZone? {
     func block(_ name: String) -> ICalComponent? { zone.components(name).first { $0.first("RRULE") != nil } ?? zone.components(name).first }
     func offset(_ block: ICalComponent?) -> Int? { block?.first("TZOFFSETTO").flatMap { utcOffset($0.value) } }
     /// The month a block's time starts in each year: its rule's BYMONTH, or its DTSTART's month.
@@ -146,7 +146,7 @@ func zoneFromRules(_ zone: ICalComponent, now: Date = Date()) -> TimeZone? {
     }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "UTC")!
-    let year = calendar.component(.year, from: now)
+    let year = calendar.component(.year, from: Date())
     // The months the clocks change in are left out: which side of the change their middle falls on isn't said here.
     let expected = (1...12).filter { $0 != starts && $0 != ends }.compactMap { m -> (Date, Int)? in
         let inDaylight = starts < ends ? (m > starts && m < ends) : (m > starts || m < ends)

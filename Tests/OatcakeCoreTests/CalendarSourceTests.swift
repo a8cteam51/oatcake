@@ -4,11 +4,9 @@ import Security
 import Testing
 
 struct CalendarSourceTests {
-    @Test func sharedSwatchesKeepPeopleIndicesAndReadTestBuildColours() throws {
+    @Test func sharedSwatchesKeepPeopleIndicesAndReadUnknownColours() throws {
         #expect(SwatchColour.allCases.map(\.hue) == [265, 25, 160, 330, 200, 60, 295, 130, 230, 0, 95, 180])
         let decoder = JSONDecoder()
-        #expect(try decoder.decode(SwatchColour.self, from: Data("\"pink\"".utf8)) == .raspberry)
-        #expect(try decoder.decode(SwatchColour.self, from: Data("\"brown\"".utf8)) == .mustard)
         // A colour this version doesn't know still loads, as the first one.
         #expect(try decoder.decode(SwatchColour.self, from: Data("\"chartreuse\"".utf8)) == .indigo)
         for colour in SwatchColour.allCases {
@@ -52,13 +50,11 @@ struct CalendarSourceTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let first = root.appendingPathComponent("first/private.json")
         let second = root.appendingPathComponent("second/private.json")
-        let earlyBuild = root.appendingPathComponent("early/private.json")
         let address = "https://example.com/calendar.ics"
         try Secrets.set(.calendar, address, file: first)
         try Secrets.set(.calendar, address, file: second)
         let oldID = UUID(uuidString: "A3528273-EE38-4738-8553-8967CBDB50B9")!
-        try CalendarSource.save([CalendarSource(id: oldID, name: "Work", colour: .blue, address: address)], to: earlyBuild)
-        let files = [first, second, earlyBuild]
+        let files = [first, second]
         let sources = try files.map { file in try #require(CalendarSource.load(from: file).first) }
         #expect(Set(sources.map(\.id)).count == files.count)
         for (file, source) in zip(files, sources) {
@@ -67,7 +63,6 @@ struct CalendarSourceTests {
             #expect(source.cacheFile(in: root).lastPathComponent == "calendar.json")
             #expect(try CalendarSource.load(from: file).first == source)
         }
-        #expect(sources.last?.name == "Work")
     }
 
     @Test func shellCalendarKeepsItsIDWithoutSavingItsAddressOrEvents() throws {

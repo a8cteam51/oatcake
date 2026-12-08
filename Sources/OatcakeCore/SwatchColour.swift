@@ -26,14 +26,8 @@ public enum SwatchColour: String, Codable, CaseIterable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let name = try container.decode(String.self)
-        // Calendar test builds used two colours outside the shared palette.
-        switch name {
-        case "pink": self = .raspberry
-        case "brown": self = .mustard
-        default:
-            // One this version doesn't know (from a newer version, or edited by hand) mustn't stop every
-            // calendar from loading: it shows as the first colour until another is picked.
-            self = Self(rawValue: name) ?? .indigo
-        }
+        // One this version doesn't know (from a newer version, or edited by hand) mustn't stop every
+        // calendar from loading: it shows as the first colour until another is picked.
+        self = Self(rawValue: name) ?? .indigo
     }
 }
