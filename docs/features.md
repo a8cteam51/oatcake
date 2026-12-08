@@ -202,9 +202,12 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Folders within folders, meetings dragged or moved between them, several at a time; rename, Show
   in Finder, Move to Trash and Undo to put back. A meeting dragged out of Oatcake is its folder, or
   its summary as text. [Organising meetings](how-it-works.md#organising-meetings)
-- Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`) or
-  a person (`with:`) if you like, with its words and results kept for the next look, and find on
-  the tab you're reading. [The window](how-it-works.md#the-window)
+- Tags on a meeting, for a kind of call that's in several folders: added under its title, completed
+  from the tags you use, and each one a click from its other meetings.
+  [Tags](how-it-works.md#tags)
+- Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
+  person (`with:`) or a tag (`tag:`) if you like, with its words and results kept for the next look,
+  and find on the tab you're reading. [The window](how-it-works.md#the-window)
 - Bigger and smaller text, and dates and times written the way your Mac's region writes them.
   [The window](how-it-works.md#the-window)
 - The window's commands in the menu bar, with keys for what's done on every call, and Back and
@@ -248,11 +251,11 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 ## Local MCP server
 
 [Turn it on in Settings](settings.md#other-apps-local-mcp-server) to let an MCP app on the same Mac browse
-and search your Meetings folder, read summaries, transcripts, notes and to-dos, and list both open
-and completed to-dos. The app runs it itself, over its own input and output: nothing listens on
-the network. It only reads unless you turn on adding as well, a switch of its own: then the app
-can tick and add to-dos, add a line to a meeting's notes and add prep notes to an upcoming call,
-but never change a transcript or delete anything.
+and search your Meetings folder (with each meeting's tags), read summaries, transcripts, notes and
+to-dos, and list both open and completed to-dos. The app runs it itself, over its own input and
+output: nothing listens on the network. It only reads unless you turn on adding as well, a switch
+of its own: then the app can tick and add to-dos, add a line to a meeting's notes and add prep
+notes to an upcoming call, but never change a transcript or delete anything.
 
 ## Getting started and staying up to date
 

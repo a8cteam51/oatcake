@@ -552,6 +552,12 @@ struct MeetingView: View {
                         }
                         .padding(.top, 6)
                     }
+                    MeetingTags(path: path, tags: keptTags(meta.tags)) { tags in
+                        meta.tags = tags.isEmpty ? nil : tags
+                        // A read still on its way has meeting.json as it was before.
+                        loads += 1
+                    }
+                    .padding(.top, 6)
                     RecordingPlayerView(url: recordingAudio, playback: playback, chapters: shownChapters,
                                         showInFinder: { model.library.reveal(path) },
                                         // Handed on to the view made in this one's place (MeetingPlace).

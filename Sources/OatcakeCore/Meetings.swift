@@ -26,6 +26,8 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     public var recording: String?
     /// Who was in it, as meeting.json names them. Read with the tree, so a person's page needn't open every meeting.
     public var participants: [String] = []
+    /// What it's tagged, as meeting.json has them and as they're kept (keptTags).
+    public var tags: [String] = []
     /// The summary's first line of prose.
     public var preview = ""
     public var id: String { path }
@@ -85,6 +87,9 @@ public struct MeetingMeta: Codable, Equatable, Sendable {
     public var carriedOn: [CarriedOnPart]?
     /// Saved from an audio or video file rather than recorded. Imports saved before Carry On Recording came don’t say.
     public var imported: Bool?
+    /// What it's tagged ("renewal"), in the order they were added, as normalisedTag keeps them. Added
+    /// and taken off in the meeting's header (Meetings.addTag, removeTag).
+    public var tags: [String]?
     public init() {}
 }
 
@@ -161,7 +166,7 @@ public final class Meetings: @unchecked Sendable {
                             calendarIDs: meta?.calendarIDs, series: meta?.series, startedAt: parseISO(meta?.startedAt),
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
                             recording: meta?.source == nil && meta?.imported != true ? meta?.recording : nil,
-                            participants: meta?.participants ?? [])
+                            participants: meta?.participants ?? [], tags: keptTags(meta?.tags))
         lock.withLock { metas[file.path] = (modified, node) }
         return node
     }
@@ -499,6 +504,45 @@ public final class Meetings: @unchecked Sendable {
         try writeAtomic(file, written + Data("\n".utf8))
     }
 
+    /// Tags a meeting `typed`, as addingTag adds it (`known` being the tags in use, for its capitals),
+    /// in its meeting.json as it is now. Returns its tags afterwards.
+    @discardableResult
+    public func addTag(_ rel: String, _ typed: String, spelledAs known: [String] = []) throws -> [String] {
+        try changeTags(rel) { addingTag(typed, to: $0, spelledAs: known) }
+    }
+
+    /// Takes a tag off a meeting, in whatever capitals it has there. Returns its tags afterwards.
+    @discardableResult
+    public func removeTag(_ rel: String, _ tag: String) throws -> [String] {
+        try changeTags(rel) { $0.filter { !sameTag($0, tag) } }
+    }
+
+    /**
+     * Writes back what `change` makes of a meeting's tags, read afresh from its meeting.json, with the
+     * file's other keys kept (as retitling keeps them) and none at all written as no key. Under the
+     * locks the other changes to a meeting's files take: an app over MCP may be changing the meeting
+     * too, and a tag added in the window mustn't write back over one taken off a moment before.
+     */
+    private func changeTags(_ rel: String, _ change: ([String]) -> [String]) throws -> [String] {
+        guard !rel.isEmpty else { throw OatcakeError("That isn't a meeting") }
+        let dir = try resolveInside(root, rel)
+        return try changingFiles {
+            guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
+                  var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                throw OatcakeError("This meeting's details (meeting.json) can't be read")
+            }
+            // Tags of another type, from a hand edit, aren't written over: they'd be lost.
+            let had = meta["tags"] is NSNull ? nil : meta["tags"]
+            guard had == nil || had is [String] else { throw OatcakeError("This meeting's tags in meeting.json can't be read") }
+            let tags = change(keptTags(had as? [String]))
+            if tags == had as? [String] ?? [] { return tags }
+            if tags.isEmpty { meta.removeValue(forKey: "tags") } else { meta["tags"] = tags }
+            let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            try writeAtomic(dir.appendingPathComponent("meeting.json"), written + Data("\n".utf8))
+            return tags
+        }
+    }
+
     @discardableResult
     public func createFolder(in parent: String, named name: String) throws -> String {
         let clean = try checkName(name)
@@ -769,7 +813,7 @@ private func isASCIIWordByte(_ byte: UInt8) -> Bool {
  * - A phrase is in straight or curly double quotes and is looked for whole. One left open runs to
  *   the end, so the results narrow as it's typed. `""` is nothing, and a single quote or apostrophe
  *   is part of a word ("don't").
- * - `folder:x` and `with:x`, in any case, are filters, with x in quotes if it has spaces
+ * - `folder:x`, `with:x` and `tag:x`, in any case, are filters, with x in quotes if it has spaces
  *   (`with:"Jane Doe"`). One with nothing after it is left out. Any other word with a colon in it
  *   ("12:30", "re:launch") is a word like the rest.
  *
@@ -783,6 +827,8 @@ public struct SearchQuery: Equatable, Sendable {
     public var folders: [String] = []
     /// What `with:` asks for: someone who took part has to have each in their name.
     public var people: [String] = []
+    /// What `tag:` asks for, as tags are kept (normalisedTag): the meeting has to have each tag.
+    public var tags: [String] = []
 
     public init(_ text: String, filters: Bool = true) {
         let quotes: Set<Character> = ["\"", "“", "”"]
@@ -811,7 +857,7 @@ public struct SearchQuery: Equatable, Sendable {
                     continue
                 }
                 let key = word[..<colon].lowercased()
-                guard key == "folder" || key == "with" else {
+                guard key == "folder" || key == "with" || key == "tag" else {
                     terms.append(word)
                     continue
                 }
@@ -822,14 +868,19 @@ public struct SearchQuery: Equatable, Sendable {
                     value = phrase()
                 }
                 if value.isEmpty { continue }
-                if key == "folder" { folders.append(value) } else { people.append(value) }
+                switch key {
+                case "folder": folders.append(value)
+                case "with": people.append(value)
+                // `tag:#renewal` is the tag renewal, as typing it in a meeting's tags is. `tag:#` is nothing.
+                default: if let tag = normalisedTag(value) { tags.append(tag) }
+                }
             }
         }
     }
 
     /// Nothing to look for and nothing to narrow by: what's typed is spaces, `""` or a filter with
     /// no value.
-    public var isEmpty: Bool { terms.isEmpty && folders.isEmpty && people.isEmpty }
+    public var isEmpty: Bool { terms.isEmpty && folders.isEmpty && people.isEmpty && tags.isEmpty }
 
     /// The terms that `text` doesn't have, as typed: [] when it has every one. Case and accents are
     /// folded away, as `Meetings.search` folds them: this is how search matches a meeting's title and
@@ -842,14 +893,17 @@ public struct SearchQuery: Equatable, Sendable {
     /**
      * Whether a meeting passes every filter: the path of the folder it's in has each `folder:`
      * value, so the folders inside that one count too, and its own name doesn't; and someone it lists
-     * as taking part has each `with:` value in their name. A meeting at the top level is in no
-     * folder, so `folder:` leaves it out. Folded as search folds its words.
+     * as taking part has each `with:` value in their name; and it has each `tag:` tag, the whole
+     * tag (`tag:plan` isn't "planning"). A meeting at the top level is in no folder, so `folder:`
+     * leaves it out. Folded as search folds its words.
      */
     public func admits(_ meeting: TreeNode) -> Bool {
         let folder = foldedForSearch((meeting.path as NSString).deletingLastPathComponent)
         let names = meeting.participants.map(foldedForSearch)
+        let tagged = Set(meeting.tags.map(foldedForSearch))
         return folders.allSatisfy { folder.contains(foldedForSearch($0)) }
             && people.allSatisfy { person in names.contains { $0.contains(foldedForSearch(person)) } }
+            && tags.allSatisfy { tagged.contains(foldedForSearch($0)) }
     }
 }
 

@@ -626,6 +626,13 @@ final class AppModel {
         searching = true
     }
 
+    /// A tag's chip in a meeting's header: search, over the window, for the meetings with that tag
+    /// (`tag:`). The chip is in the window, so it's in front already.
+    func searchTag(_ tag: String) {
+        search.query = tagSearch(tag)
+        searching = true
+    }
+
     /// What the open meeting said it can do, while it's still the one open.
     var meetingInView: OpenMeeting? {
         guard case .meeting(let path, _) = selection, meetingShowing?.path == path else { return nil }

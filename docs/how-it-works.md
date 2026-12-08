@@ -204,17 +204,20 @@ beside a folder's page, ⌘[ goes back to where you were and ⌘] forward again.
 
 Words in quotes are found together and in that order: `"launch date"` finds "the launch date is
 Friday" but not "the date of the launch". Straight or curly quotes both work, and a quote left
-open runs to the end, so the results narrow as you type. Search and Find both take them. Two
+open runs to the end, so the results narrow as you type. Search and Find both take them. Three
 filters narrow search to some of your meetings:
 
 - `folder:clients` keeps the meetings in a folder whose path has "clients" in it, the folders
   inside it included. A meeting at the top level is in no folder.
 - `with:jane` keeps the meetings that someone named Jane was in, going by the names each meeting
   was saved with, as a person's page does.
+- `tag:renewal` keeps the meetings [tagged](#tags) renewal: the whole tag, so not those tagged
+  "renewals". A `#` in front is left off, as it is when tagging.
 
-Put a value with a space in quotes: `with:"Jane Doe"`. Filters work whatever the capitals, and with
-more than one, a meeting needs them all. On their own they list their meetings at once, newest
-first. Any other word with a colon in it, such as 12:30, is looked for as it is.
+Put a value with a space in quotes: `with:"Jane Doe"`, `tag:"q3 review"`. Filters work whatever
+the capitals, and with more than one, a meeting needs them all. On their own they list their
+meetings at once, newest first. Any other word with a colon in it, such as 12:30, is looked for as
+it is.
 
 The window's commands are in the menus: File (New Folder, Refresh Calendars, Import Recording…, Move to Trash), Edit (Find, Search
 Meetings, Ask About Your Meetings, Ask a Saved Question), View (the meeting's tabs, the To-dos page's Open, Done and All,
@@ -819,6 +822,23 @@ or meeting that can't be created or renamed (another already has the name, say) 
 again with what you typed, and the note at the bottom of the window says why. Finder and
 the app stay in step: a folder or meeting that goes from Finder while it's open gives way to the
 nearest folder that's still there. The meeting list's width drags, like the sidebar's.
+
+### Tags
+
+A meeting is in one folder, but can have any number of tags: for a kind of call that's in several
+folders ("renewal" calls with each client, say), or a meeting that belongs in two places. They're
+under the meeting's title, after who it was with. Type a tag into **Add a tag** and press Return;
+the tags your other meetings have are offered as you type. Click one to put it in the field, or
+choose one with ↓ and press Return to add it. Click a tag to search for every meeting with it
+(`tag:renewal`). Its **×** takes it off.
+
+A tag is kept as you first typed it, without a `#` in front (`#renewal` is the tag renewal), extra
+spaces or double quotes. A meeting has each tag once, whatever its capitals and accents, and a tag
+your other meetings have takes the spelling they have it in. Tags are kept in the meeting's `meeting.json`
+([The Meetings folder](meetings-folder.md#meetingjson)), so they go wherever it's moved, and they're
+listed from the meetings: a tag goes when its last meeting drops it. The
+[MCP server](settings.md#other-apps-local-mcp-server) gives each meeting's tags with its path and
+title.
 
 ### Rename People
 
