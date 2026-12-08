@@ -1,9 +1,9 @@
-// A connected calendar's events as Oatcake keeps them: fetched from its private iCal address at most
-// once an hour (sooner again after a failure), the events from a day ago to two weeks ahead kept in
-// that calendar's own cache file (CalendarSource.cacheFile, merged with the others' in
-// MergedCalendar), and which of them are calls. The feed's text is read in ICalReader.swift, and
-// its recurring events are expanded in Recurrence.swift. This Mac's own calendars give the same
-// events, read afresh rather than cached (MacCalendar.swift).
+// A connected calendar's events as Oatcake keeps them: fetched from its private iCal address once an
+// hour (sooner again after a failure, and whenever Refresh is pressed), the events from a day ago to
+// two weeks ahead kept in that calendar's own cache file (CalendarSource.cacheFile, merged with the
+// others' in MergedCalendar), and which of them are calls. The feed's text is read in
+// ICalReader.swift, and its recurring events are expanded in Recurrence.swift. This Mac's own
+// calendars give the same events, read afresh rather than cached (MacCalendar.swift).
 
 import Foundation
 

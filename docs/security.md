@@ -143,8 +143,12 @@
     Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
     Oatcake fetches the newest release's `latest.json` from GitHub (see [Updates](updates.md)).
-  - **Calendar feeds:** a calendar added by its private address is fetched from that address, at
-    most once an hour. A calendar added from this Mac isn't fetched over the network at all.
+  - **Calendar feeds:** a calendar added by its private address is fetched from that address when
+    you add it or paste a new address, then once an hour while Oatcake is open, and whenever you
+    press ↻ next to Upcoming (⌘R), unless a fetch is already under way. A fetch that fails is tried
+    again a minute later, then after waits that double, up to the hour. A fetch is given up after
+    30 seconds with nothing from the server, or two minutes in all. A calendar added from this Mac
+    isn't fetched over the network at all.
   - **Reminders:** with **Add my to-dos to Reminders** on, your own to-dos, as above. Oatcake
     doesn't send them anywhere itself: Reminders syncs them, usually through iCloud.
   - **Your script or Shortcut:** whatever one you've set to run when a meeting is saved sends,
