@@ -23,12 +23,12 @@ extension MeetingView {
     /// it's clicked. Nothing for a meeting without chapters, or for a transcript that has lost its
     /// times since they were written (there's nowhere for one to go).
     @ViewBuilder private func chapterList(_ rows: [Row]) -> some View {
-        if !chapters.isEmpty, rows.contains(where: { $0.at != nil }) {
+        if !shownChapters.isEmpty, rows.contains(where: { $0.at != nil }) {
             VStack(alignment: .leading, spacing: 0) {
                 SectionLabel(text: "Chapters").padding(.horizontal, 10).padding(.bottom, 4)
                 // Each is known by its place in the list as text, not as a number: a jump finds the
                 // transcript's rows below by number, and a chapter mustn't answer to a row's.
-                ForEach(Array(zip(chapters.indices.map { "chapter \($0)" }, chapters)), id: \.0) { _, chapter in
+                ForEach(Array(zip(shownChapters.indices.map { "chapter \($0)" }, shownChapters)), id: \.0) { _, chapter in
                     Button { goTo(chapter) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(chapter.title).font(.system(size: 14 * scale)).multilineTextAlignment(.leading)

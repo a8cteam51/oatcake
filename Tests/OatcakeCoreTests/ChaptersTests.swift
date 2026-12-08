@@ -130,14 +130,14 @@ import Testing
         #expect(files.todo == "- [ ] Send the new price list — Jane Doe — due Friday — [04:10]\n")
         #expect(files.chapters == "- [00:05] Pricing\n- [09:58] Hiring\n- [20:05] The offsite\n")
         // The third request: after the same transcript as the other two, held to the chapters' shape
-        // as it's written (the title first), with the to-dos' reasoning switch.
+        // as it's written (the title first), with the summary's reasoning switch.
         #expect(server.requests.count == 3)
         let asked = server.requests[2]
         let shared = try #require(server.requests[0].messages.user.range(of: "Last thing, the offsite.\n\n")).upperBound
         #expect(asked.messages.user.hasPrefix(server.requests[0].messages.user[..<shared]) && asked.messages.system == server.requests[0].messages.system)
         #expect(asked.messages.user.hasSuffix(chaptersTask(atMost: maxChapters)))
         #expect(String(decoding: asked.body, as: UTF8.self).contains(chaptersSchema))
-        #expect(server.requests.map { $0.json["reasoning_effort"] as? String } == ["medium", "none", "none"])
+        #expect(server.requests.map { $0.json["reasoning_effort"] as? String } == ["medium", "none", "medium"])
 
         // Regenerate To-dos leaves the chapters alone, and asks nothing about them.
         let todos = try await draftSummary(config, meeting: rel, only: .todos)
@@ -145,12 +145,13 @@ import Testing
         try writeRegenerated(.todos, todos, config: config, meeting: rel, previous: files.todo)
         #expect(try store.read(rel).chapters == files.chapters)
 
-        // Regenerate Summary asks for both again, with the switches as they are now, and the new chapters replace the old.
+        // Regenerate Summary asks for both again, with the switches as they are now (the to-dos' has no
+        // say in the chapters), and the new chapters replace the old.
         named.value = #"{"chapters":[{"title":"Prices","at":"00:05"},{"title":"Offsite plans","at":"20:05"}]}"#
         config.llm.reasoning.todos = true
         config.llm.reasoning.summary = false
         let again = try await draftSummary(config, meeting: rel, only: .summary)
-        #expect(server.requests.count == 6 && server.requests[4...].map { $0.json["reasoning_effort"] as? String } == ["none", "medium"])
+        #expect(server.requests.count == 6 && server.requests[4...].map { $0.json["reasoning_effort"] as? String } == ["none", "none"])
         #expect(again.chapters.map(\.title) == ["Prices", "Offsite plans"])
         try writeRegenerated(.summary, again, config: config, meeting: rel, previous: files.summary)
         files = try store.read(rel)
@@ -161,12 +162,20 @@ import Testing
         let without = try await draftSummary(config, meeting: rel)
         #expect(server.requests.count == 8 && without.todo.isEmpty && without.chapters.count == 2)
 
+        // With chapters turned off, none are asked for, and Regenerate Summary leaves chapters.md as it was.
+        config.chaptersEnabled = false
+        let unchaptered = try await draftSummary(config, meeting: rel, only: .summary)
+        #expect(server.requests.count == 9 && unchaptered.chapters.isEmpty && !server.requests[8].messages.user.contains("chapters"))
+        try writeRegenerated(.summary, unchaptered, config: config, meeting: rel, previous: files.summary)
+        #expect(try store.read(rel).chapters == files.chapters)
+        config.chaptersEnabled = true
+
         // A short call isn't asked about: two requests, as before there were chapters.
         let brief = "Team/2026-11-10 1000 Catch-up"
         try meetings.write(brief, .transcript, "**[00:05] John Doe:** Morning.\n\n**[04:10] Jane Doe:** I will send the new price list on Friday.\n")
         config.todosEnabled = true
         try await writeSummary(config, meeting: brief)
-        #expect(server.requests.count == 10 && server.requests[8...].allSatisfy { !$0.messages.user.contains("chapters") })
+        #expect(server.requests.count == 11 && server.requests[9...].allSatisfy { !$0.messages.user.contains("chapters") })
         #expect(!FileManager.default.fileExists(atPath: meetings.root.appendingPathComponent(brief + "/chapters.md").path))
     }
 

@@ -636,9 +636,10 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var todos: [String] = []
     var todosUnread = false
     // The call's chapters are asked for alongside its summary, as a third task after the same
-    // transcript (Chapters.swift). A call done in parts shares the meeting's chapters between them.
+    // transcript (Chapters.swift), with the summary's reasoning switch, unless Settings › Summaries ›
+    // Chapters is off. A call done in parts shares the meeting's chapters between them.
     var topics: [ChapterTopic] = []
-    let topicsTask = only != .todos && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
+    let topicsTask = only != .todos && config.chaptersEnabled && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
         ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
     let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
     for (i, part) in parts.enumerated() {
@@ -654,7 +655,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
                 items = todoLines(try await model.complete([system, ChatMessage("user", prompt + todosTask)], schema: todosSchema, think: reasoning.todos, maxTokens: room))
             }
             if let topicsTask {
-                topics += await askForChapters(model, [system, ChatMessage("user", prompt + topicsTask)], think: reasoning.todos, room: room)
+                topics += await askForChapters(model, [system, ChatMessage("user", prompt + topicsTask)], think: reasoning.summary, room: room)
             }
             return (summary, items)
         }

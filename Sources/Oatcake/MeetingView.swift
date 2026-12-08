@@ -102,6 +102,8 @@ struct MeetingView: View {
     @ViewState var speakers: [MeetingSpeaker] = []
     /// The call's topics and where each starts (chapters.md): none in a meeting that has no chapters.
     @ViewState var chapters: [Chapter] = []
+    /// The chapters shown: none while Settings › Summaries › Chapters is off, though chapters.md is kept.
+    var shownChapters: [Chapter] { model.config.chaptersEnabled ? chapters : [] }
     @ViewState private var renamingSpeakers = false
     @ViewState private var askingForDraft = false
     @ViewState private var askingForChange = false
@@ -549,7 +551,7 @@ struct MeetingView: View {
                         }
                         .padding(.top, 6)
                     }
-                    RecordingPlayerView(url: recordingAudio, playback: playback, chapters: chapters,
+                    RecordingPlayerView(url: recordingAudio, playback: playback, chapters: shownChapters,
                                         showInFinder: { model.library.reveal(path) },
                                         // Handed on to the view made in this one's place (MeetingPlace).
                                         keepsPlaying: { [model] in model.foldedPlace?.playback === $0 })

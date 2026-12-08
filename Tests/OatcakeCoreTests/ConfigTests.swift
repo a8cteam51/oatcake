@@ -195,6 +195,10 @@ import Testing
         #expect(config.todosEnabled)
         let noTodos = try JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.todosEnabled = false }).utf8))
         #expect(!noTodos.todosEnabled)
+        // Chapters too: on unless you've turned them off, which reads back.
+        #expect(config.chaptersEnabled)
+        let noChapters = try JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.chaptersEnabled = false }).utf8))
+        #expect(!noChapters.chaptersEnabled)
     }
 
     /// Every setting is saved and read back: a Config with each one changed from what Oatcake comes
@@ -237,6 +241,7 @@ import Testing
         changed.recordingNotice = "This call is recorded for my notes."
         changed.ignoredEvents = ["Lunch"]
         changed.todosEnabled = false
+        changed.chaptersEnabled = false
         changed.todosToReminders = true
         changed.remindersList = "list-1"
         changed.afterSave = .shortcut
