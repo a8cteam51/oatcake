@@ -131,6 +131,8 @@ final class Updater {
             return
         }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-update-\(UUID().uuidString)")
+        // For a download that fails. Quitting to install never returns to this, so the folder also goes
+        // as soon as the new copy is staged (below).
         defer { try? FileManager.default.removeItem(at: tmp) }
         do {
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -142,6 +144,8 @@ final class Updater {
             }
             installing = "Checking…"
             let staged = try await Task.detached { () throws -> URL in
+                // The zip and what was unpacked from it: the copy staged beside the app is what's swapped in.
+                defer { try? FileManager.default.removeItem(at: tmp) }
                 let requirement = try Update.designatedRequirement(bundle)
                 let app = try Update.unpack(zip, into: tmp, manifest: m)
                 guard Update.satisfies(app, requirement) else {
