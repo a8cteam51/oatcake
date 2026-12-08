@@ -85,6 +85,7 @@ struct AskInspector: View {
         }
         .onAppear { takeKeyboard() }
         .onChange(of: chat.open) { takeKeyboard() }
+        .onChange(of: focused) { if focused { model.ask.wantsKeyboard = false } }
         // VoiceOver hears nothing of an answer arriving unless it's told.
         .onChange(of: chat.turns.last.map { !$0.running } ?? false) { _, finished in
             guard finished, let last = chat.turns.last, !last.stopped else { return }
@@ -97,10 +98,12 @@ struct AskInspector: View {
         focused = false
     }
 
-    /// The field takes the keyboard when the column has just been opened (the Ask button, ⌘L).
+    /// The field takes the keyboard when the column has just been opened (the Ask button, ⌘L). It's
+    /// asked for until a field has it (above): opening Ask can fold the meeting list away, and the
+    /// column here is then on its way out with the split view it's in, while the new split view's own
+    /// column, made open, is the one to take it.
     private func takeKeyboard() {
         guard model.ask.open, model.ask.wantsKeyboard else { return }
-        model.ask.wantsKeyboard = false
         // Once the field is in the window: the column may only now be being made.
         Task { focused = true }
     }
