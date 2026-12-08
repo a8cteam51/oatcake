@@ -144,6 +144,19 @@ public enum AfterCall: String, Codable, CaseIterable, Sendable {
     case saveTranscript
 }
 
+/// What happens when a calling app starts using the microphone and nothing is being recorded
+/// (Settings › General › When a call starts; NoticedCall).
+public enum CallStart: String, Codable, CaseIterable, Sendable {
+    /// Nothing: each recording is started from Record a call or a reminder.
+    case off
+    /// A notification offers to record the call, with Start recording.
+    case offer
+    /// A notification says the call will be recorded in a few seconds, with Don't record; unless
+    /// that's pressed, it is (NoticedCall.countdown). Never during a calendar event you've ignored
+    /// (Config.answer), and never without notifications: nobody could say no.
+    case record
+}
+
 /// What runs when a meeting is saved (Settings › Storage › When a meeting is saved, AfterSave.swift).
 public enum AfterSave: String, Codable, CaseIterable, Sendable {
     /// Nothing: Oatcake's own work is all there is. To start with.
@@ -227,8 +240,10 @@ public struct Config: Codable, Equatable, Sendable {
     public var updateCheck: Bool
     /// Keep checking for calls after the last window closes.
     public var runInBackground: Bool
-    /// A notification offering to record when a calling app starts using the microphone.
-    public var callNotice: Bool
+    /// When a calling app starts using the microphone: nothing, a notification offering to record, or
+    /// one saying it will be recorded unless you say no. The offer to start with: nobody's calls are
+    /// recorded without a click unless they've chosen it.
+    public var callStart: CallStart
     /// Stop recording once the calling app has let go of the microphone and the call audio has gone quiet.
     public var autoStop: Bool
     /// Transcribe during the call, for the live transcript beside your notes.
@@ -321,7 +336,7 @@ public struct Config: Codable, Equatable, Sendable {
     }
 
     init(myName: String, outputDir: String, asrModel: String, llm: LlmConfig, keepAudio: Bool, mic: MicChoice?, callReminders: Bool, updateCheck: Bool,
-         runInBackground: Bool = true, callNotice: Bool = true, autoStop: Bool = true, liveTranscript: Bool = true, liveVoices: Bool = true, jargon: [String] = [], menuBarNextCall: Bool = true,
+         runInBackground: Bool = true, callStart: CallStart = .offer, autoStop: Bool = true, liveTranscript: Bool = true, liveVoices: Bool = true, jargon: [String] = [], menuBarNextCall: Bool = true,
          summaryInstructions: String = "", todoInstructions: String = "", ignoredEvents: [String] = Config.defaultIgnoredEvents,
          afterCall: AfterCall = .review, summaryTemplates: [SummaryTemplate] = [], todosEnabled: Bool = true,
          sharingInstructions: String = "", recordingNotice: String = "", askQuestions: [SavedQuestion] = []) {
@@ -334,7 +349,7 @@ public struct Config: Codable, Equatable, Sendable {
         self.callReminders = callReminders
         self.updateCheck = updateCheck
         self.runInBackground = runInBackground
-        self.callNotice = callNotice
+        self.callStart = callStart
         self.autoStop = autoStop
         self.liveTranscript = liveTranscript
         self.liveVoices = liveVoices
@@ -364,7 +379,15 @@ public struct Config: Codable, Equatable, Sendable {
         callReminders = (try? c.decodeIfPresent(Bool.self, forKey: .callReminders)) ?? base.callReminders
         updateCheck = (try? c.decodeIfPresent(Bool.self, forKey: .updateCheck)) ?? base.updateCheck
         runInBackground = (try? c.decodeIfPresent(Bool.self, forKey: .runInBackground)) ?? base.runInBackground
-        callNotice = (try? c.decodeIfPresent(Bool.self, forKey: .callNotice)) ?? base.callNotice
+        // Settings saved while this was a switch for the offer (callNotice) mean what they meant: on
+        // is the offer, off is nothing.
+        if let start = try? c.decodeIfPresent(CallStart.self, forKey: .callStart) {
+            callStart = start
+        } else if let offer = try? c.decodeIfPresent(Bool.self, forKey: .callNotice) {
+            callStart = offer ? .offer : .off
+        } else {
+            callStart = base.callStart
+        }
         autoStop = (try? c.decodeIfPresent(Bool.self, forKey: .autoStop)) ?? base.autoStop
         liveTranscript = (try? c.decodeIfPresent(Bool.self, forKey: .liveTranscript)) ?? base.liveTranscript
         liveVoices = (try? c.decodeIfPresent(Bool.self, forKey: .liveVoices)) ?? base.liveVoices
@@ -412,7 +435,7 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(callReminders, forKey: .callReminders)
         try c.encode(updateCheck, forKey: .updateCheck)
         try c.encode(runInBackground, forKey: .runInBackground)
-        try c.encode(callNotice, forKey: .callNotice)
+        try c.encode(callStart, forKey: .callStart)
         try c.encode(autoStop, forKey: .autoStop)
         try c.encode(liveTranscript, forKey: .liveTranscript)
         try c.encode(liveVoices, forKey: .liveVoices)
@@ -445,7 +468,7 @@ public struct Config: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
-        case todosToReminders, remindersList
+        case todosToReminders, remindersList, callStart
         case afterSave, afterSaveScript, afterSaveShortcut
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }

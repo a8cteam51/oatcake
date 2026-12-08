@@ -13,6 +13,12 @@ enum Reminders {
     static let stopCategory = "call-ending"
     static let keepAction = "keep"
 
+    static let countdownCategory = "call-countdown"
+    static let dontRecordAction = "dont-record"
+
+    static let recordingCategory = "call-recording"
+    static let stopAction = "stop"
+
     /// When Oatcake last posted a notification with a sound. The sound comes out of the Mac like any
     /// other, so a recording in progress hears it as call audio (see RecordingController.callAudioQuiet).
     @MainActor private(set) static var lastSound = Date.distantPast
@@ -21,11 +27,15 @@ enum Reminders {
         let center = UNUserNotificationCenter.current()
         let start = UNNotificationAction(identifier: startAction, title: "Join and start recording", options: [.foreground])
         let record = UNNotificationAction(identifier: recordAction, title: "Start recording", options: [.foreground])
-        // Not in the foreground: keeping a recording going shouldn't take you away from the call.
+        // Not in the foreground: keeping a recording going, stopping it, or saying no to one, shouldn't take you away from the call.
         let keep = UNNotificationAction(identifier: keepAction, title: "Keep recording", options: [])
+        let stop = UNNotificationAction(identifier: stopAction, title: "Stop", options: [])
+        let dontRecord = UNNotificationAction(identifier: dontRecordAction, title: "Don’t record", options: [])
         center.setNotificationCategories([UNNotificationCategory(identifier: category, actions: [start], intentIdentifiers: []),
                                           UNNotificationCategory(identifier: callCategory, actions: [record], intentIdentifiers: []),
-                                          UNNotificationCategory(identifier: stopCategory, actions: [keep], intentIdentifiers: [])])
+                                          UNNotificationCategory(identifier: stopCategory, actions: [keep], intentIdentifiers: []),
+                                          UNNotificationCategory(identifier: countdownCategory, actions: [dontRecord], intentIdentifiers: []),
+                                          UNNotificationCategory(identifier: recordingCategory, actions: [stop], intentIdentifiers: [])])
     }
 
     /// Something about the recording you'd want to know while looking at the call, not at Oatcake.
@@ -54,6 +64,13 @@ enum Reminders {
         center.removePendingNotificationRequests(withIdentifiers: [stopCategory])
     }
 
+    /// Whether a notification from Oatcake would be seen now: it's allowed, as banners or alerts. Not
+    /// asked for here: a countdown nobody can see is one nobody can say no to.
+    static func canBeSeen() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .authorized && settings.alertStyle != .none
+    }
+
     /// Whether Oatcake may show notifications, asking the first time.
     private static func allowed() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
@@ -76,6 +93,48 @@ enum Reminders {
         content.sound = .default
         post(content, id: "call-noticed")
     }
+
+    /// Record unless I say no (Settings › General › When a call starts): a calling app has started
+    /// using the microphone, and the call is recorded when the countdown runs out (NoticedCall)
+    /// unless Don't record is pressed.
+    @MainActor static func countdown(app: String, event: String?) {
+        let content = UNMutableNotificationContent()
+        content.title = "Oatcake will start recording in \(Int(NoticedCall.countdown)) seconds"
+        content.body = "\(app) is using your microphone\(event.map { " (\($0))" } ?? ""). Press Don’t record if this isn’t a call to record."
+        content.categoryIdentifier = countdownCategory
+        content.sound = .default
+        post(content, id: countdownCategory)
+    }
+
+    /// The countdown has run out or been called off: what it said is no longer coming.
+    static func withdrawCountdown() {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [countdownCategory])
+        center.removePendingNotificationRequests(withIdentifiers: [countdownCategory])
+    }
+
+    /// The countdown ran out and Oatcake has started recording. Nobody clicked to record this call,
+    /// so it's said, with Stop, and with the reminder to tell the people on it.
+    @MainActor static func recordingStarted(app: String, event: String?, recording id: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Oatcake is recording"
+        content.body = "\(app) is using your microphone\(event.map { " (\($0))" } ?? ""), so Oatcake started recording. Let everyone know you’re recording."
+        content.categoryIdentifier = recordingCategory
+        content.sound = .default
+        post(content, id: startedPrefix + id)
+    }
+
+    /// The recording has ended: its "Oatcake is recording" notification, and its Stop, have nothing left to do.
+    static func withdrawRecordingStarted(_ id: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [startedPrefix + id])
+    }
+
+    /// The recording an "Oatcake is recording" notification is about, from the notification's identifier.
+    static func recording(started notification: String) -> String? {
+        notification.hasPrefix(startedPrefix) ? String(notification.dropFirst(startedPrefix.count)) : nil
+    }
+
+    private static let startedPrefix = "recording-"
 
     /// A recording stopped by itself because its call ended.
     @MainActor static func stopped(_ title: String) {

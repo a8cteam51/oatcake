@@ -49,11 +49,15 @@ extension SettingsView {
         }
 
         Section {
-            Toggle(isOn: bind(\.callNotice)) {
-                Text("Offer to record when a call starts")
-                Text("A notification with a Start recording button when a calling app or browser starts using your microphone.")
+            Picker(selection: bind(\.callStart)) {
+                Text("Do nothing").tag(CallStart.off)
+                Text("Offer to record").tag(CallStart.offer)
+                Text("Record unless I say no").tag(CallStart.record)
+            } label: {
+                Text("When a call starts")
+                Text(callStartHint(config.callStart))
             }
-            if model.config.callNotice { notificationsHint }
+            if config.callStart != .off { notificationsHint }
             Toggle(isOn: bind(\.autoStop)) {
                 Text("Stop recording when the call ends")
                 Text("Once the calling app has let go of your microphone and the call audio has been quiet for 15 seconds, Oatcake says the call seems to have ended. It stops recording 30 seconds later, unless you choose Keep recording or the call comes back.")
@@ -66,7 +70,15 @@ extension SettingsView {
         } header: {
             Text("Calls")
         } footer: {
-            Text("Oatcake notices a call by which apps have the microphone open. It doesn’t listen until you record.").settingsHint()
+            Text("Oatcake notices a call by which apps have the microphone open. It doesn’t listen until a recording starts.").settingsHint()
+        }
+    }
+
+    private func callStartHint(_ choice: CallStart) -> String {
+        switch choice {
+        case .off: "You start each recording yourself, from Record a call or a reminder."
+        case .offer: "A notification with a Start recording button when a calling app or browser starts using your microphone."
+        case .record: "When a calling app or browser starts using your microphone, a notification says Oatcake will start recording in \(Int(NoticedCall.countdown)) seconds, with a Don’t record button. If you don’t press it, recording starts, and the call’s screen asks you to let everyone know. During a calendar event you’ve ignored or left out, it only offers. Without notifications nobody could say no, so nothing is recorded."
         }
     }
 

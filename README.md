@@ -23,7 +23,8 @@ meeting's folder, and what it does with it is up to it.
 - **Records a call**: your microphone and everything the Mac plays, with notes you type during
   it, each stamped with its time, and a [live transcript](docs/how-it-works.md#live-transcript)
   beside them. It [notices calls](docs/how-it-works.md#calls-are-noticed) starting and ending,
-  and [carries on](docs/how-it-works.md#carry-on-recording) one that's saved already.
+  can record one unless you say no, and [carries on](docs/how-it-works.md#carry-on-recording) one
+  that's saved already.
 - **Works from your calendar**: the next calls on Home and in the sidebar and the
   [menu bar](docs/how-it-works.md#the-menu-bar), a reminder before each, **Join the call**, prep
   notes, and a folder for each recurring meeting. [Calendars](docs/settings.md#calendars)

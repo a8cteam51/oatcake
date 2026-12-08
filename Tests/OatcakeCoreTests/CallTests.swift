@@ -17,6 +17,119 @@ import Testing
         #expect(CallDetector.callingApp("com.microsoft.teams2") == "Microsoft Teams" && CallDetector.callingApp("com.microsoft.teams2.helper") == "Microsoft Teams")
     }
 
+    /// A call is answered (offered, or counted down to) once a calling app has had the
+    /// microphone for four seconds while nothing is being recorded, and only once: not again after a
+    /// recording of it is stopped part-way, nor when the app lets go for a moment.
+    @Test func noticedCallIsAnsweredOnce() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var call = NoticedCall()
+        /// A look every two seconds from `from` to `to`, a calling app on the microphone or not: the
+        /// seconds at which the call was to be answered.
+        func looks(_ onMic: Bool, recording: Bool = false, _ from: Double, _ to: Double) -> [Double] {
+            stride(from: from, through: to, by: 2).filter { call.look(onMic: onMic, recording: recording, at: start.addingTimeInterval($0)) == .answer }
+        }
+        // An app that takes the microphone for a moment isn't on a call, and taking it again a few
+        // seconds later is counted from then. Then it's answered once, however long the call goes on.
+        #expect(looks(true, 0, 2).isEmpty && looks(false, 4, 4).isEmpty)
+        #expect(looks(true, 6, 600) == [10])
+        // Recorded, then stopped part-way through the call: not answered again.
+        #expect(looks(true, recording: true, 602, 700).isEmpty && looks(true, 702, 800).isEmpty)
+        // Nor when the app lets go for less than a quarter of a minute (a change of microphone).
+        #expect(looks(false, 802, 812).isEmpty && looks(true, 814, 900).isEmpty)
+        // A quarter of a minute without one, and the next is a new call.
+        #expect(looks(false, 902, 914).isEmpty && looks(true, 916, 930) == [920])
+        // As it is after a quarter of a minute without a look.
+        #expect(looks(true, 960, 970) == [964])
+        // A recording that was going before the call (Record a call, then join) is its answer.
+        call = NoticedCall()
+        #expect(looks(true, recording: true, 0, 10).isEmpty && looks(true, 12, 60).isEmpty)
+    }
+
+    /// Record unless I say no: once the countdown is up, the call is recorded at the first look from
+    /// then that still finds the calling app on the microphone, never sooner. The app letting go, a
+    /// recording started some other way, or Don't record calls it off; only after the first is the
+    /// call answered again.
+    @Test func countdownToRecording() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+        var call = NoticedCall()
+        /// A look every two seconds from `from` to `to`: what each one said, by its second.
+        func looks(_ onMic: Bool, recording: Bool = false, _ from: Double, _ to: Double) -> [Double: NoticedCall.Step] {
+            var said: [Double: NoticedCall.Step] = [:]
+            for second in stride(from: from, through: to, by: 2) {
+                if let step = call.look(onMic: onMic, recording: recording, at: at(second)) { said[second] = step }
+            }
+            return said
+        }
+        /// A new call, answered at four seconds, its countdown starting at `counted`.
+        func countingDown(from counted: Double = 4) {
+            call = NoticedCall()
+            #expect(looks(true, 0, 4) == [4: .answer])
+            call.countDown(at: at(counted))
+            #expect(call.countingDown)
+        }
+
+        // Ten seconds on, at the first look from then, and only once.
+        countingDown()
+        #expect(looks(true, 6, 12).isEmpty && looks(true, 14, 14) == [14: .start] && !call.countingDown)
+        #expect(looks(true, recording: true, 16, 100).isEmpty)
+        countingDown(from: 5)
+        #expect(looks(true, 6, 14).isEmpty && looks(true, 16, 16) == [16: .start])
+        // The calling app lets go: called off, and answered again if it takes the microphone again.
+        countingDown()
+        #expect(looks(false, 6, 6) == [6: .cancel] && !call.countingDown)
+        #expect(looks(true, 8, 20) == [12: .answer])
+        // A recording started some other way (Record a call, a reminder): called off, and that's the answer.
+        countingDown()
+        #expect(looks(true, recording: true, 6, 6) == [6: .cancel] && looks(true, 8, 60).isEmpty)
+        // Don't record: nothing starts, and the call isn't answered again, through a moment's gap too.
+        countingDown()
+        call.callOff()
+        #expect(!call.countingDown && looks(true, 6, 600).isEmpty)
+        #expect(looks(false, 602, 612).isEmpty && looks(true, 614, 700).isEmpty)
+        // A quarter of a minute without one, and the next is a new call.
+        #expect(looks(false, 702, 716).isEmpty && looks(true, 718, 730) == [722: .answer])
+        // A countdown outlasted by a quarter of a minute without a look was for another call.
+        countingDown()
+        #expect(looks(true, 30, 30) == [30: .cancel] && looks(true, 32, 34) == [34: .answer])
+    }
+
+    /// Record unless I say no: never counted down to during a calendar event you've ignored, by itself
+    /// or by its title, nor during one recorded already. Those are offered instead.
+    @Test func callsRecordedUnlessYouSayNo() throws {
+        func event(_ id: String, _ title: String, _ start: String, _ end: String, series: String? = nil) -> CalendarEvent {
+            CalendarEvent(id: id, seriesId: series, title: title, start: "2026-11-18T\(start)Z", end: "2026-11-18T\(end)Z", allDay: false, attendees: [])
+        }
+        func at(_ time: String) -> Date { parseISO("2026-11-18T\(time)Z")! }
+        let conference = event("conference", "Conference", "09:00:00", "17:00:00")
+        let oneToOne = event("one-to-one@14", "1:1 with Jane Smith", "14:00:00", "14:30:00", series: "one-to-one")
+        let focus = event("focus", "Focus time", "15:00:00", "16:00:00")
+        let doctor = event("doctor", "Doctor (Oatcake ignore)", "16:00:00", "16:30:00")
+        let events = [conference, oneToOne, focus, doctor]
+        var config = with(Config.defaults()) { $0.callStart = .record }
+        func answer(_ time: String, recorded: Set<String> = []) -> CallStart { config.answer(toCallAt: at(time), events: events, recorded: recorded) }
+
+        // Any call is recorded: with no event, during one, and during one inside a longer one.
+        #expect(answer("08:00:00") == .record && answer("10:00:00") == .record && answer("14:05:00") == .record)
+        // An event left out by its title is offered, whether by the list or by "Oatcake ignore".
+        #expect(answer("15:05:00") == .offer && answer("16:05:00") == .offer)
+        // An occurrence or a series ignored from Upcoming is offered, though the day's block around it isn't ignored.
+        config.ignoredCalendarEvents = [.occurrence(oneToOne)]
+        #expect(answer("14:05:00") == .offer && answer("14:35:00") == .record)
+        config.ignoredCalendarEvents = [try #require(IgnoredEvent.series(of: oneToOne))]
+        #expect(answer("14:05:00") == .offer)
+        // Joined a few minutes early, it's the event that's about to start, as for the event a recording is filed under.
+        #expect(config.answer(toCallAt: at("13:55:00"), events: [oneToOne], recorded: []) == .offer)
+        config.ignoredCalendarEvents = []
+        // Recorded already: maybe the call you've just stopped, joined again.
+        #expect(answer("14:05:00", recorded: ["one-to-one@14"]) == .offer && answer("14:05:00", recorded: ["conference"]) == .record)
+        // The other choices are as they are, ignored event or not.
+        for choice in [CallStart.off, .offer] {
+            config.callStart = choice
+            #expect(answer("08:00:00") == choice && answer("15:05:00") == choice)
+        }
+    }
+
     /// The silent-microphone notification: once a recording, and once more for each change of microphone.
     @Test func micSilenceIsSaidOnce() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)

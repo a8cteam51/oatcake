@@ -65,3 +65,5 @@ form of each address, theirs and those of the people invited to your calls, is s
 for their photo and public profile; nothing from the call is. Whether
 you need their agreement depends on where you and they are; asking costs nothing.
 **Copy recording notice**, on a call's screen, gives you a sentence to paste into the call's chat.
+With **Record unless I say no** ([When a call starts](settings.md#general)), nobody clicks to start
+a recording: the notification that says it has started, and the call's screen, remind you.
