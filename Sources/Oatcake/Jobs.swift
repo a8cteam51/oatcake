@@ -47,6 +47,8 @@ final class Jobs {
     /// was added to the end of the meeting (Carry On Recording), this many seconds in; 0 when it's
     /// the meeting.
     var callSaved: @MainActor (_ recording: String, _ meeting: String, _ start: Double) -> Void = { _, _, _ in }
+    /// Whether a recording is a call being recorded now, so not one to transcribe yet.
+    var isLive: @MainActor (_ recording: String) -> Bool = { _ in false }
     private var config: Config { app.config() }
     private func toast(_ text: String, isError: Bool = false) { app.toast(text, isError) }
     private func refresh() { app.refresh() }
@@ -155,6 +157,11 @@ final class Jobs {
         }
     }
 
+    /// A call has ended and is to be transcribed now. A read of the recordings that began before it
+    /// started may have taken it for one waiting, and tried to start it then (which `analyse` refused):
+    /// that try doesn't keep this one from starting.
+    func callEnded(_ id: String) { autoStarted.remove(id) }
+
     /// A folder or meeting has been renamed or moved: `remap` gives a path's new place.
     func moved(_ remap: (String) -> String) {
         // A summary on its way follows the meeting to where it is now.
@@ -176,7 +183,9 @@ final class Jobs {
     }
 
     func analyse(_ id: String) {
-        guard let rec = Recordings.get(id), !analysing.contains(id) else { return }
+        // Not a call still being recorded: until its recorder has said it's there, its folder looks
+        // like one waiting, and the analysis would finish it off (finishInterrupted), stopping the recorder.
+        guard let rec = Recordings.get(id), !analysing.contains(id), !isLive(id) else { return }
         analysing.insert(id)
         progress[id] = JobProgress(stage: progress[id]?.stage)
         analyses[id] = Task {
