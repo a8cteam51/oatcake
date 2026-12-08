@@ -117,10 +117,10 @@ import Testing
         return recordings
     }
 
-    private func make(_ id: String, in recordings: URL, title: String = "Weekly sync", files: [String: String] = [:]) throws -> URL {
+    private func make(_ id: String, in recordings: URL, title: String = "Weekly sync", folder: String = "Team", files: [String: String] = [:]) throws -> URL {
         let dir = recordings.appendingPathComponent(id)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try encodeJSON(CallInfo(title: title, folder: "Team", startedAt: "2026-11-10T14:00:00.000Z", eventId: "e1", attendees: ["Jane"]))
+        try encodeJSON(CallInfo(title: title, folder: folder, startedAt: "2026-11-10T14:00:00.000Z", eventId: "e1", attendees: ["Jane"]))
             .write(to: dir.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
         for (name, text) in files { try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
         return dir
@@ -187,6 +187,30 @@ import Testing
         #expect(Recordings.get(id, recordings: recordings)?.severalOnMic == nil && !readText(dir.appendingPathComponent("call.json")).contains("severalOnMic"))
         // A recording whose call.json can't be read isn't changed.
         #expect(throws: (any Error).self) { try Recordings.setSeveralOnMic(recordings.appendingPathComponent("nowhere"), true) }
+    }
+
+    /// A folder renamed or moved while a call in it is being recorded, or waits to be transcribed or
+    /// checked: the call is saved where the folder is now, not under its old name. A call already
+    /// saved, or in a folder that only starts with the same letters, is left as it was.
+    @Test func recordingsFollowAFolderThatMoves() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let meta = try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:00:00Z", endedAt: "2026-11-10T14:30:00Z", micOffset: 0, systemOffset: 0))
+        _ = try make("2026-11-10T14-00-00-000Z", in: recordings)
+        _ = try make("2026-11-11T14-00-00-000Z", in: recordings, folder: "Team/Planning", files: ["meta.json": meta])
+        _ = try make("2026-11-12T14-00-00-000Z", in: recordings, files: ["meta.json": meta, "analysis.json": "{}"])
+        _ = try make("2026-11-13T14-00-00-000Z", in: recordings, files: ["meta.json": meta, "analysis.json": "{}", "saved.json": "{}"])
+        _ = try make("2026-11-14T14-00-00-000Z", in: recordings, folder: "Teams")
+        _ = try make("2026-11-15T14-00-00-000Z", in: recordings, folder: "")
+
+        Recordings.folderMoved(from: "Team", to: "Clients/Acme team", recordings: recordings)
+        let folders = Dictionary(uniqueKeysWithValues: Recordings.list(recordings: recordings).map { ($0.id, $0.folder) })
+        #expect(folders == ["2026-11-10T14-00-00-000Z": "Clients/Acme team", "2026-11-11T14-00-00-000Z": "Clients/Acme team/Planning",
+                            "2026-11-12T14-00-00-000Z": "Clients/Acme team", "2026-11-13T14-00-00-000Z": "Team",
+                            "2026-11-14T14-00-00-000Z": "Teams", "2026-11-15T14-00-00-000Z": ""])
+        // Only the folder changes: the rest of what call.json says stays.
+        let moved = try #require(Recordings.get("2026-11-10T14-00-00-000Z", recordings: recordings))
+        #expect(moved.title == "Weekly sync" && moved.eventId == "e1" && moved.attendees == ["Jane"] && moved.state == .recording)
     }
 
     /// Notes are kept by the recording's ID, which is only ever its start time: nothing else names a folder.

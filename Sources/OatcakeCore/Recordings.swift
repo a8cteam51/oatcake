@@ -408,6 +408,22 @@ public enum Recordings {
         try writeAtomic(file, try encodeJSON(call))
     }
 
+    /**
+     * A folder in the Meetings folder has been renamed or moved in Oatcake (`from` is now `to`): a
+     * recording that isn't saved yet (being recorded, or waiting to be transcribed or checked) is
+     * saved where its folder is now. Left with the old name in call.json, saving it would make that
+     * folder again, holding only this meeting. One whose call.json can't be written keeps the old name.
+     */
+    public static func folderMoved(from: String, to: String, recordings: URL = Paths.recordings) {
+        for rec in list(recordings: recordings) where rec.state != .saved {
+            guard let folder = rec.folder, case let moved = remapped(folder, from: from, to: to), moved != folder else { continue }
+            let file = rec.dir.appendingPathComponent("call.json")
+            guard var call = tryJSON(CallInfo.self, file) else { continue }
+            call.folder = moved
+            if let text = try? encodeJSON(call) { try? writeAtomic(file, text) }
+        }
+    }
+
     /// Takes a recording back to how it was before it was analysed, so it's analysed again: its
     /// analysis, the clips cut for Who's who, and the mark that the app's part of it was due. The
     /// tracks, notes and names given during the call stay.

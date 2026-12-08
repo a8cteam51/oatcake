@@ -831,7 +831,9 @@ Folders can hold folders. Click the arrow next to a folder's name, or press → 
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder** or **Move to Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 or meeting that can't be created or renamed (another already has the name, say) is asked about
-again with what you typed, and the note at the bottom of the window says why. Finder and
+again with what you typed, and the note at the bottom of the window says why. A call being
+recorded, transcribed or checked for a folder you rename or move in Oatcake is saved where the
+folder is now, rather than making the old one again. Finder and
 the app stay in step: a folder or meeting that goes from Finder while it's open gives way to the
 nearest folder that's still there. The meeting list's width drags, like the sidebar's.
 

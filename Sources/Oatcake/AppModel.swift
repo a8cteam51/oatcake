@@ -690,6 +690,9 @@ final class AppModel {
         lastMeeting = lastMeeting.map(remap)
         jobs.moved(remap)
         edits.moved(remap)
+        // A call being recorded or waiting to be saved goes where its folder is now, and its screen says so.
+        Recordings.folderMoved(from: from, to: to)
+        if let folder = recording.live?.folder { recording.live?.folder = remap(folder) }
         if case .folder(let asked) = ask.scope { ask.scope = .folder(remap(asked)) }
         if case .meeting(let p, let jump) = selection { selection = .meeting(remap(p), jump: jump) }
         refresh()
