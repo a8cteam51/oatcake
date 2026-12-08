@@ -148,7 +148,10 @@ or removed.
   an email address and a [Gravatar](https://gravatar.com). Everyone with an address is looked up:
   the people Oatcake recognises by voice who have one, and the people invited to the calls under
   Upcoming and to those of the last day, you among them when an invite lists you by your name. An
-  invite that only has someone's address calls them by the name on their profile. For each,
+  invite that only has someone's address calls them by the name on their profile. Someone Oatcake
+  recognises by voice is shown from the address saved with their voice, whatever an invite lists
+  under their name. When invites list two different addresses under the name of someone else,
+  nobody of that name is shown a photo or a profile, as Oatcake can't tell whose each is. For each,
   Oatcake asks Gravatar for the photo and the profile, sending a scrambled form (SHA-256) of the
   address; Gravatar also sees this Mac's internet address and when it asked. Nothing from your
   calls is sent. Photos are kept on this Mac and asked about again every 30 days, profiles every
