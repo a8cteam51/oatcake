@@ -828,9 +828,9 @@ nearest folder that's still there. The meeting list's width drags, like the side
 A meeting is in one folder, but can have any number of tags: for a kind of call that's in several
 folders ("renewal" calls with each client, say), or a meeting that belongs in two places. They're
 under the meeting's title, after who it was with. Type a tag into **Add a tag** and press Return;
-the tags your other meetings have are offered as you type, and picking one puts it in the field.
-Click a tag to search for every meeting with it (`tag:renewal`). Its **×** takes it off, and so does
-Delete in the empty field: the first press marks the last tag, the second takes it off.
+the tags your other meetings have are offered as you type. Click one to put it in the field, or
+choose one with ↓ and press Return to add it. Click a tag to search for every meeting with it
+(`tag:renewal`). Its **×** takes it off.
 
 A tag is kept as you first typed it, without a `#` in front (`#renewal` is the tag renewal), extra
 spaces or double quotes. A meeting has each tag once, whatever its capitals and accents, and a tag

@@ -42,8 +42,7 @@ Recording Notice, and Help › Oatcake Help (these pages) have no keys of their 
 | Escape | Close Find, wherever the keyboard is (while Ask's column is open, Escape closes that first) | |
 | Space | Play or pause the recording, when no text field has the keyboard | |
 | ⌥← and ⌥→ | Back and on 15 seconds in the recording, when no text field has the keyboard | |
-| Return | In **Add a tag**, under the title: tag the meeting with what's typed | |
-| Delete | In **Add a tag** while it's empty: mark the last tag, then take it off | |
+| Return | In **Add a tag**, under the title: tag the meeting with what's typed, or with the suggestion chosen with ↓ | |
 
 Everything else that can be done to the meeting is in the Meeting menu, which has the same
 commands as the meeting's **⋯** menu and its right-click menu, including **Rename…**, **Move To**
