@@ -75,7 +75,9 @@ it as it was.
 | Return | Open it, on the tab where the words are |
 | Escape | Close search |
 
-Search keeps its words and results when you open one: ⌥⌘F and ↓ go on to the next.
+Search keeps its words and results when you open one: ⌥⌘F and ↓ go on to the next. Words in
+quotes are found together, and `folder:` and `with:` narrow it to a folder's or a person's meetings
+([The window](how-it-works.md#the-window)).
 
 ## Record a call and Who's who
 

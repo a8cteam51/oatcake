@@ -236,41 +236,58 @@ public final class Meetings: @unchecked Sendable {
     }
 
     /**
-     * The meetings that have every word of `query`, in the order given. A word can be in a meeting's
-     * `label` (what the list shows for it: its title and folder) or anywhere in its summary, to-dos,
-     * notes or transcript. Case and accents don't matter. A hit carries the first line with a word that
-     * the label doesn't have, so the list can show why the meeting was found. With `todos` false (to-dos
-     * turned off in Settings), todo.md isn't looked in. A search whose task is cancelled (the words
-     * have changed, or Ask was stopped) stops looking at the next meeting.
+     * The meetings that have every word and phrase of `query` (SearchQuery's terms), in the order
+     * given, except that those with all of them in their `label` (what the list shows for a meeting:
+     * its title and folder) come first. A term can be in the label or anywhere in the meeting's
+     * summary, to-dos, notes or transcript. Case and accents don't matter. A hit carries the first
+     * line with a term that the label doesn't have, so the list can show why the meeting was found.
+     * The query's filters aren't applied here: they need more than a path and a label, so the meetings
+     * given are those that pass them (SearchQuery.admits). With `todos` false (to-dos turned off in
+     * Settings), todo.md isn't looked in. A search whose task is cancelled (the words have changed, or
+     * Ask was stopped) stops looking at the next meeting.
      */
     public func search(_ query: String, in meetings: [(path: String, label: String)], todos: Bool = true) -> [SearchHit] {
-        let words = foldedForSearch(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        let words = SearchQuery(query).terms.map(foldedForSearch)
         guard !words.isEmpty else { return [] }
         let order: [MeetingFile] = todos ? [.summary, .todo, .notes, .transcript] : [.summary, .notes, .transcript]
-        return meetings.compactMap { meeting in
+        // Those found by their label are the ones listed before every meeting's text has been looked
+        // through: first, they stay where they were when the rest arrive.
+        var byLabel: [SearchHit] = [], byText: [SearchHit] = []
+        for meeting in meetings {
             // Words typed since: what's found from here on would be thrown away.
-            guard !Task.isCancelled, let dir = try? resolveInside(root, meeting.path) else { return nil }
+            guard !Task.isCancelled else { break }
+            guard let dir = try? resolveInside(root, meeting.path) else { continue }
             let label = foldedForSearch(meeting.label)
-            let files = order.map { ($0, fileInside(root, dir, $0.rawValue).map { searchable($0) } ?? "") }
-            guard words.allSatisfy({ w in label.contains(w) || files.contains { $0.1.contains(w) } }) else { return nil }
             let wanted = words.filter { !label.contains($0) }
-            guard !wanted.isEmpty else { return SearchHit(path: meeting.path) }
-            for (file, content) in files where wanted.contains(where: { content.contains($0) }) {
-                for raw in (fileInside(root, dir, file.rawValue).map(readText) ?? "").components(separatedBy: "\n") {
-                    let folded = foldedForSearch(raw)
-                    guard let word = wanted.first(where: { folded.contains($0) }) else { continue }
-                    let plain = plainLine(raw)
-                    guard file == .transcript else { return SearchHit(path: meeting.path, file: file, line: excerpt(plain, around: word)) }
-                    // A transcript line keeps who said it, however far into it the word is.
-                    var line = excerpt(plain, around: word)
-                    if let said = firstMatch(transcriptSpeaker, plain), let whole = said[0], let speaker = said[1] {
-                        line = "\(speaker): \(excerpt(String(plain.dropFirst(whole.count)), around: word))"
-                    }
-                    return SearchHit(path: meeting.path, file: file, line: line, stamp: firstMatch(transcriptStamp, raw)?[1] ?? nil)
-                }
+            guard !wanted.isEmpty else {
+                byLabel.append(SearchHit(path: meeting.path))
+                continue
             }
-            return SearchHit(path: meeting.path)
+            let files = order.map { ($0, fileInside(root, dir, $0.rawValue).map { searchable($0) } ?? "") }
+            guard wanted.allSatisfy({ w in files.contains { $0.1.contains(w) } }) else { continue }
+            byText.append(firstLine(meeting.path, in: dir, files: files, with: wanted))
         }
+        return byLabel + byText
+    }
+
+    /// A search's hit for a meeting found by its text: the first line, in `files`' order, with one of
+    /// the `wanted` terms (folded).
+    private func firstLine(_ path: String, in dir: URL, files: [(MeetingFile, String)], with wanted: [String]) -> SearchHit {
+        for (file, content) in files where wanted.contains(where: { content.contains($0) }) {
+            for raw in (fileInside(root, dir, file.rawValue).map(readText) ?? "").components(separatedBy: "\n") {
+                let folded = foldedForSearch(raw)
+                guard let word = wanted.first(where: { folded.contains($0) }) else { continue }
+                let plain = plainLine(raw)
+                guard file == .transcript else { return SearchHit(path: path, file: file, line: excerpt(plain, around: word)) }
+                // A transcript line keeps who said it, however far into it the word is.
+                var line = excerpt(plain, around: word)
+                if let said = firstMatch(transcriptSpeaker, plain), let whole = said[0], let speaker = said[1] {
+                    line = "\(speaker): \(excerpt(String(plain.dropFirst(whole.count)), around: word))"
+                }
+                return SearchHit(path: path, file: file, line: line, stamp: firstMatch(transcriptStamp, raw)?[1] ?? nil)
+            }
+        }
+        return SearchHit(path: path)
     }
 
     /**
@@ -735,11 +752,95 @@ private func isASCIIWordByte(_ byte: UInt8) -> Bool {
     (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
 }
 
-/// Whether `text` has every word of `query`, folded as `Meetings.search` folds them: how search
-/// matches a meeting's title and folder before every meeting's text has been looked through.
-public func hasEveryWord(of query: String, in text: String) -> Bool {
-    let folded = foldedForSearch(text)
-    return foldedForSearch(query).split(whereSeparator: \.isWhitespace).allSatisfy { folded.contains($0) }
+/**
+ * What's typed in search: the words and phrases to look for, and the filters that narrow which
+ * meetings are looked through.
+ *
+ * - A phrase is in straight or curly double quotes and is looked for whole. One left open runs to
+ *   the end, so the results narrow as it's typed. `""` is nothing, and a single quote or apostrophe
+ *   is part of a word ("don't").
+ * - `folder:x` and `with:x`, in any case, are filters, with x in quotes if it has spaces
+ *   (`with:"Jane Doe"`). One with nothing after it is left out. Any other word with a colon in it
+ *   ("12:30", "re:launch") is a word like the rest.
+ *
+ * Find reads what's typed in it with `filters` false: it has no meetings to narrow.
+ */
+public struct SearchQuery: Equatable, Sendable {
+    /// The words and phrases, as typed. A meeting needs every one, found as it is (with case and
+    /// accents folded away), in its title, folder or text.
+    public var terms: [String] = []
+    /// What `folder:` asks for: the meeting's folder path has to have each.
+    public var folders: [String] = []
+    /// What `with:` asks for: someone who took part has to have each in their name.
+    public var people: [String] = []
+
+    public init(_ text: String, filters: Bool = true) {
+        let quotes: Set<Character> = ["\"", "“", "”"]
+        let chars = Array(text)
+        var i = 0
+        // From just after an opening quote to the closing one, or to the end; past the closing quote.
+        func phrase() -> String {
+            let start = i
+            while i < chars.count, !quotes.contains(chars[i]) { i += 1 }
+            defer { i += 1 }
+            return String(chars[start..<i]).trimmed
+        }
+        while i < chars.count {
+            if chars[i].isWhitespace {
+                i += 1
+            } else if quotes.contains(chars[i]) {
+                i += 1
+                let typed = phrase()
+                if !typed.isEmpty { terms.append(typed) }
+            } else {
+                let start = i
+                while i < chars.count, !chars[i].isWhitespace, !quotes.contains(chars[i]) { i += 1 }
+                let word = String(chars[start..<i])
+                guard filters, let colon = word.firstIndex(of: ":") else {
+                    terms.append(word)
+                    continue
+                }
+                let key = word[..<colon].lowercased()
+                guard key == "folder" || key == "with" else {
+                    terms.append(word)
+                    continue
+                }
+                var value = String(word[word.index(after: colon)...])
+                // `with:"Jane Doe"`: the value is the phrase straight after the colon.
+                if value.isEmpty, i < chars.count, quotes.contains(chars[i]) {
+                    i += 1
+                    value = phrase()
+                }
+                if value.isEmpty { continue }
+                if key == "folder" { folders.append(value) } else { people.append(value) }
+            }
+        }
+    }
+
+    /// Nothing to look for and nothing to narrow by: what's typed is spaces, `""` or a filter with
+    /// no value.
+    public var isEmpty: Bool { terms.isEmpty && folders.isEmpty && people.isEmpty }
+
+    /// The terms that `text` doesn't have, as typed: [] when it has every one. Case and accents are
+    /// folded away, as `Meetings.search` folds them: this is how search matches a meeting's title and
+    /// folder before every meeting's text has been looked through.
+    public func missing(from text: String) -> [String] {
+        let folded = foldedForSearch(text)
+        return terms.filter { !folded.contains(foldedForSearch($0)) }
+    }
+
+    /**
+     * Whether a meeting passes every filter: the path of the folder it's in has each `folder:`
+     * value, so the folders inside that one count too, and its own name doesn't; and someone it lists
+     * as taking part has each `with:` value in their name. A meeting at the top level is in no
+     * folder, so `folder:` leaves it out. Folded as search folds its words.
+     */
+    public func admits(_ meeting: TreeNode) -> Bool {
+        let folder = foldedForSearch((meeting.path as NSString).deletingLastPathComponent)
+        let names = meeting.participants.map(foldedForSearch)
+        return folders.allSatisfy { folder.contains(foldedForSearch($0)) }
+            && people.allSatisfy { person in names.contains { $0.contains(foldedForSearch(person)) } }
+    }
 }
 
 /// The time a transcript line starts with: "**[12:34] Jane:** …".
