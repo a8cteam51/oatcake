@@ -551,7 +551,10 @@ ready to check and any that failed.
 When one is ready for Who's who and Oatcake isn't in front, a notification says so. A
 failure shows the reason, with **Try again** and **Discard…** (and says when trying again won't help); **Discard…** is in the toolbar while
 it's being transcribed and on Who's who as well, and in the menu you get by Control-clicking the
-recording in the sidebar. Once it's transcribed, it's **Ready to check**. A recording whose Who's who can't be opened says why, with **Try again**
+recording in the sidebar. A call that starts being saved as a meeting while **Discard…** is asking
+(by itself, with **After a call** set to save it) is no longer one to discard: the question goes.
+**Discard…** chosen or confirmed for one that's being saved, or has been, deletes nothing and says
+so. Once it's transcribed, it's **Ready to check**. A recording whose Who's who can't be opened says why, with **Try again**
 (it's analysed again) and **Discard…**. A recording whose recorder went without being able to
 finish it (the disk was full) still waits here, rather than being hidden until Oatcake reopens.
 
