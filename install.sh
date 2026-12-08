@@ -53,6 +53,24 @@ main() {
     signed_by_oatcake() {
         /usr/bin/codesign --verify --deep --strict -R "=identifier \"$2\" and $CERTIFICATE" "$1" 2>/dev/null
     }
+    # True when Oatcake's program is running as $1. Its helpers have the same name, so they're told
+    # apart by the flag they were started with (Sources/Oatcake/main.swift): "work" is one
+    # transcribing a call (--analyse, --live), and "mcp" one an app that reads your meetings started
+    # (--mcp). Quitting Oatcake doesn't end that, and needn't: it runs on from the old copy while
+    # the app is replaced, as it does when Oatcake updates itself. "app" is Oatcake itself, with its
+    # menu bar item's helper (--menu-bar), which leaves when it does.
+    running() {
+        for pid in $(/usr/bin/pgrep -x Oatcake); do
+            case " $(/bin/ps -ww -o args= -p "$pid") " in
+                "  ") continue ;; # gone since pgrep saw it
+                *" --analyse "* | *" --live "*) kind=work ;;
+                *" --mcp "*) kind=mcp ;;
+                *) kind=app ;;
+            esac
+            [ "$kind" != "$1" ] || return 0
+        done
+        return 1
+    }
 
     [ "$(id -u)" -ne 0 ] || die "don't run this with sudo; install as the person who will use Oatcake."
     [ "$(uname -s)" = "Darwin" ] || die "Oatcake is a Mac app."
@@ -156,12 +174,15 @@ main() {
     if /usr/bin/pgrep -xq oatcake-recorder; then
         die "Oatcake is recording a call. Stop the recording, then run the installer again."
     fi
-    if /usr/bin/pgrep -xq Oatcake; then
+    if running work; then
+        die "Oatcake is transcribing a call. Run the installer again when it's done."
+    fi
+    if running app; then
         say "Quitting Oatcake..."
         /usr/bin/osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
         i=0
-        while /usr/bin/pgrep -xq Oatcake && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
-        /usr/bin/pgrep -xq Oatcake && die "Oatcake is still open. Quit it, then run the installer again."
+        while running app && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+        running app && die "Oatcake is still open. Quit it, then run the installer again."
     fi
 
     # From here to the end of the swap, Ctrl-C waits: stopping half-way would leave no Oatcake.
@@ -187,6 +208,9 @@ main() {
     say "The first recording asks for microphone and system-audio permission for Oatcake; allow both."
     say "Summaries are written on this Mac. Oatcake downloads the model for them (3 GB, or 20.5 GB on a Mac with 32 GB of memory or more) during your first call."
     say "Oatcake checks for updates itself from now on (Settings > Updates)."
+    if running mcp; then
+        say "Apps already reading your meetings go on using the copy of Oatcake they started until you restart them."
+    fi
 }
 
 main "$@"
