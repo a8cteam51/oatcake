@@ -378,8 +378,7 @@ when it couldn't, Who's who says your lines may be out of step with the call's. 
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft
 for sharing or an answer is being written, meetings or a recording are being imported, a saved call's
 audio is being put into its meeting, or a script or Shortcut set to run when a meeting is saved is
-running or waiting its turn. Quitting also asks when the summary of a part
-[carried on](#carry-on-recording) couldn't be written, and when
+running or waiting its turn. Quitting also asks when
 it would lose something you've typed: notes for a call that couldn't be recorded, edits that
 couldn't be saved, or names in Who's who. A question asked while another is on screen waits for
 that one to be answered.

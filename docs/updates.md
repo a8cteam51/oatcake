@@ -9,7 +9,7 @@ is being recorded, analysed or saved, a summary, a brief, a draft for sharing or
 being written, meetings or a recording are being imported, a saved call's audio is being put into
 its meeting, or a script or Shortcut set to run when a meeting is saved is running or waiting its
 turn, nor while it would lose edits that couldn't be saved or notes typed for a call that couldn't
-be recorded, or while the summary of a part carried on is waiting for **Try again**: it says so,
+be recorded: it says so,
 and you try again afterwards. Edits waiting to be saved are saved first. Nothing is installed
 until you click.
 
