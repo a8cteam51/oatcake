@@ -856,6 +856,8 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   part's go below them; those there stay exactly as they are, ticks and edits included. With
   [Add my to-dos to Reminders](settings.md#to-dos) on, only the new ones go.
 - **Chapters**: this part's are added to the meeting's.
+- **Script or Shortcut**: one set to run [when a meeting is saved](settings.md#when-a-meeting-is-saved)
+  runs again with the meeting's folder once this part is in, its summary too if one is written.
 - **Audio**: with [Keep call audio](settings.md#storage) on, this part's audio goes on the end of
   `audio.m4a`, where the transcript's times say it is. A meeting whose audio wasn't kept gets
   silence up to there, so the player and the times still agree.

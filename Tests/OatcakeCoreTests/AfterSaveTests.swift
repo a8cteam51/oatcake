@@ -83,6 +83,31 @@ private struct SavedMeeting {
         #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
     }
 
+    /// A part carried on (Carry On Recording) runs it again, once, when the part is ready; the meeting
+    /// being ready doesn't run it for the part. A meeting whose summary is written once for both (it
+    /// had none when the part was saved) runs it once.
+    @Test func aPartCarriedOnRunsItAgain() throws {
+        let library = try SavedMeeting()
+        defer { library.remove() }
+        let part = "2026-12-01T13-00-00-000Z"
+        func partReady() throws -> AfterSaveCommand? {
+            try afterSaveCommand(meeting: library.meeting, part: part, config: library.config, file: library.record)
+        }
+        try library.saved()
+        #expect(try library.ready() != nil)
+        try expectAfterSave(recording: part, config: library.config, file: library.record)
+        #expect(try library.ready() == nil)
+        #expect(try partReady()?.directory.path == library.folder.path)
+        #expect(try partReady() == nil)
+        #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
+
+        try library.saved()
+        try expectAfterSave(recording: part, config: library.config, file: library.record)
+        #expect(try partReady() != nil)
+        #expect(try library.ready() == nil && partReady() == nil)
+        #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
+    }
+
     /// A Shortcut is run with macOS's shortcuts command, by its name, with the meeting's folder as its input.
     @Test func aShortcutGetsTheMeetingsFolder() throws {
         let library = try SavedMeeting(.shortcut)

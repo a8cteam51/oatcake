@@ -273,9 +273,9 @@ final class Jobs {
             tidySavedRecordings()
             // Under the meeting's title now: it may have been renamed while this part was recorded.
             toast(into.map { "Added to the end of “\($0.title)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
-            // With no summary to come, it's ready now. After the note above, which would take the place
-            // of one saying the script couldn't run.
-            if !withSummary { runAfterSave(path) }
+            // With no summary to come, it's ready now (a part carried on as well). After the note above,
+            // which would take the place of one saying the script couldn't run.
+            if !withSummary { runAfterSave(path, part: into != nil ? id : nil) }
             refresh()
             // Watching it being processed: on to the meeting.
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: withSummary ? .summary : .transcript))) }
@@ -565,6 +565,9 @@ final class Jobs {
                     let files = try? Meetings(root: root).read(asked)
                     return (max(1, files?.meta.recordings.count ?? 1), files.map { withoutYourNotes($0.summary).trimmed.isEmpty } ?? false)
                 }
+                // A part carried on whose summary this is, as against one written again: once it's
+                // written, the meeting is ready again for the script or Shortcut (runAfterSave).
+                let newPart = later?.only == nil ? later?.part : nil
                 var later = later
                 if later?.only == nil, nothingBefore {
                     later = nil
@@ -601,6 +604,7 @@ final class Jobs {
                         }
                     }
                     carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
+                    runAfterSave(summaryJobs[job] ?? path, part: newPart)
                 } else if let draft, let part, let previous {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
@@ -618,8 +622,9 @@ final class Jobs {
                         addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
                     }
                     // Ready now, even with to-dos that couldn't be read: the summary is there, and Regenerate
-                    // to-dos may never be asked for.
-                    runAfterSave(summaryJobs[job] ?? path)
+                    // to-dos may never be asked for. With the part carried on that it was written for, if
+                    // the meeting had none before.
+                    runAfterSave(summaryJobs[job] ?? path, part: newPart)
                 }
             } catch {
                 summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
@@ -661,14 +666,15 @@ final class Jobs {
     }
 
     /// The meeting is ready for the script or Shortcut set in Settings › Storage: its summary and
-    /// to-dos have just been written for the first time, or it was saved with the transcript only. It
-    /// runs if the meeting was saved while one was set, once (afterSaveCommand), as Settings has it
+    /// to-dos have just been written for the first time, or it was saved with the transcript only; or
+    /// the same for `part`, a part of it carried on. It runs if the meeting (or the part) was saved
+    /// while one was set, once for each (afterSaveCommand), as Settings has it
     /// now: in the background, after any that's still running and once a call's kept audio is in its
     /// meeting. If it can't be run, or doesn't end well, that's said; the meeting is as it was either way.
-    private func runAfterSave(_ path: String) {
+    private func runAfterSave(_ path: String, part: String? = nil) {
         let command: AfterSaveCommand
         do {
-            guard let ready = try afterSaveCommand(meeting: path, config: config) else { return }
+            guard let ready = try afterSaveCommand(meeting: path, part: part, config: config) else { return }
             command = ready
         } catch {
             return toast(error.localizedDescription, isError: true)
