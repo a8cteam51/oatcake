@@ -921,20 +921,24 @@ final class AppModel {
     /// does, and the question is asked in the window, which comes forward. A window that was closed
     /// has to be there before anything can be asked in it, so the question waits for it. If no window
     /// comes, the recording is stopped: that's what was chosen, and it mustn't carry on with you
-    /// thinking it had ended.
+    /// thinking it had ended. A call that ends while the window comes (it stopped by itself, say) is
+    /// asked nothing about.
     func stopFromMenuBar() {
         let wasUp = mainWindowIsUp
+        let call = recording.live?.id
         showWindow()
         if wasUp { return recording.confirmStop() }
+        let stillRecording = { [unowned self] in call != nil && recording.live?.id == call && recording.recorderFailure == nil }
         Task {
             for _ in 0..<30 where !mainWindowIsUp { try? await Task.sleep(for: .milliseconds(100)) }
+            guard stillRecording() else { return }
             guard mainWindowIsUp else {
                 await recording.stopLive()
                 return
             }
             // The window is there a moment before what's in it is.
             try? await Task.sleep(for: .milliseconds(300))
-            recording.confirmStop()
+            if stillRecording() { recording.confirmStop() }
         }
     }
 
