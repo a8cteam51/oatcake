@@ -387,7 +387,9 @@ The call's screen says one thing at a time about the recording, in a band across
 field, the most pressing first: something gone wrong (the recorder failed or stopped), with an
 octagon and a red tint, then that recording hasn't started, that it's paused, that it's about to
 stop because the call seems to have ended, no call audio, and a silent microphone. If your notes
-couldn't be saved, a second band above it says so, whatever else is showing. While the language model downloads during a first call, a quieter line above the
+couldn't be saved, a second band above it says so, whatever else is showing; if they still
+can't be when the recording stops, the note at the bottom of the window says so, and stays until
+you click it, since the call's screen goes. While the language model downloads during a first call, a quieter line above the
 field says so.
 
 ### Live transcript
