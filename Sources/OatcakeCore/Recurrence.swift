@@ -55,7 +55,9 @@ public func parseCalendar(_ text: String, from: Date, to: Date) -> [CalendarEven
     parseCalendar(parseICal(text), from: from, to: to)
 }
 
-func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date) -> [CalendarEvent] {
+/// `fromFirstDate` walks every rule from its first date, as daily and longer ones were before they
+/// started near the window: the tests compare the two.
+func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDate: Bool = false) -> [CalendarEvent] {
     // VTIMEZONE blocks name zones; Outlook's own names ("GMT Standard Time") are matched through
     // the IANA location some feeds include alongside.
     var aliases: [String: TimeZone] = [:]
@@ -157,8 +159,19 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date) -> [Calendar
             let c = eventCalendar.dateComponents([.year, .month, .day], from: instant)
             return String(format: "%04d%02d%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
         }
-        // From early enough that one still going at the window's start is included.
-        let instants = Set(rule.occurrences(start: event.start, from: from.addingTimeInterval(-max(0, event.duration)), until: to) + rdates.filter { $0 < to })
+        // From early enough that one still going at the window's start is included, and so is one that
+        // a change moved into the window: one made from an occurrence onwards, or to that occurrence alone.
+        var earliest = from.addingTimeInterval(-max(0, event.duration))
+        for onward in fromThisOn {
+            guard let changed = ICalEvent(onward.component, aliases: aliases) else { continue }
+            earliest = min(earliest, from.addingTimeInterval(-changed.start.date.timeIntervalSince(onward.from) - max(0, changed.duration)))
+        }
+        for (instant, change) in replaced[uid] ?? [:] where instant < earliest {
+            guard let changed = ICalEvent(change, aliases: aliases), changed.start.date < to, changed.end(from: changed.start.date) > from else { continue }
+            earliest = instant
+        }
+        let walked = rule.occurrences(start: event.start, from: fromFirstDate ? .distantPast : earliest, until: to)
+        let instants = Set(walked + rdates.filter { $0 < to })
         for instant in instants.sorted() where !excluded.contains(instant) && (excludedDays.isEmpty || !excludedDays.contains(day(instant))) {
             emit(instant)
         }
@@ -220,25 +233,36 @@ struct RecurrenceRule {
         } else {
             until = parts["UNTIL"].flatMap { parseICalTime($0, tzid: nil, valueType: nil, aliases: aliases)?.date }
         }
-        byDay = (parts["BYDAY"] ?? "").split(separator: ",").compactMap { item in
+        // Each period goes through every value of these lists, so past what any rule needs (BYDAY has
+        // 749 different values) they're cut short.
+        let longest = 1000
+        byDay = Array((parts["BYDAY"] ?? "").split(separator: ",").compactMap { item -> (Int, Int)? in
             let s = String(item).uppercased()
             guard let day = Self.weekdays[String(s.suffix(2))], let ordinal = Optional(Int(s.dropLast(2)) ?? 0), (-53...53).contains(ordinal) else { return nil }
             return (ordinal, day)
-        }
-        byMonthDay = (parts["BYMONTHDAY"] ?? "").split(separator: ",").compactMap { Int($0) }
-        byMonth = (parts["BYMONTH"] ?? "").split(separator: ",").compactMap { Int($0) }
-        bySetPos = (parts["BYSETPOS"] ?? "").split(separator: ",").compactMap { Int($0) }
+        }.prefix(longest))
+        byMonthDay = Array((parts["BYMONTHDAY"] ?? "").split(separator: ",").compactMap { Int($0) }.prefix(longest))
+        byMonth = Array((parts["BYMONTH"] ?? "").split(separator: ",").compactMap { Int($0) }.prefix(longest))
+        bySetPos = Array((parts["BYSETPOS"] ?? "").split(separator: ",").compactMap { Int($0) }.prefix(longest))
         weekStart = parts["WKST"].flatMap { Self.weekdays[$0.uppercased()] } ?? 2
     }
 
-    /// Occurrence start instants from DTSTART up to (not including) `limit`. Weekly meetings that began
-    /// years ago are a few hundred periods; the cap guards against odd rules. An hourly or finer rule
-    /// with no COUNT starts at the last of its steps at or before `from` instead: from DTSTART, one that
-    /// began long ago (minutely, a fortnight; hourly, a couple of years) would reach the cap before the window.
+    /**
+     * Occurrence start instants up to (not including) `limit`; those before `from` may be left out.
+     * Walked from DTSTART a period at a time, a daily meeting that began ten years ago is 3,650
+     * periods at every fetch, and one that ended years ago is walked to its end. So one that has ended
+     * by `from` gives none, and one with no COUNT starts near `from`, at a period found by a division.
+     * Periods are still counted from DTSTART, so INTERVAL keeps its phase. An hourly or finer rule
+     * starts at the last of its steps at or before `from`; a daily or longer one two periods before
+     * the one `from` falls in, so a day or week counted differently across a clock change or a
+     * month's end can't start it late. COUNT counts from DTSTART, so a rule with one is walked from
+     * there. The cap, counted from where the walk starts, guards against odd rules.
+     */
     func occurrences(start: ICalTime, from: Date = .distantPast, until limit: Date) -> [Date] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = start.zone
         let until = until ?? untilDay.flatMap { calendar.date(from: $0) }
+        if let until, until < from { return [] }
         calendar.firstWeekday = weekStart
         let wall = calendar.dateComponents([.hour, .minute, .second], from: start.date)
         let startDay = calendar.dateComponents([.year, .month, .day, .weekday], from: start.date)
@@ -272,7 +296,9 @@ struct RecurrenceRule {
                 return byMonthDay.map { $0 > 0 ? $0 : count + 1 + $0 }.filter { (1...count).contains($0) }
             }
             if !byDay.isEmpty {
-                return byDay.flatMap { ordinal, day in picked((1...count).filter { weekday(y, m, $0) == day }, ordinal) }
+                // Each day's weekday found once, not once for each BYDAY value.
+                let weekdays = (1...count).map { weekday(y, m, $0) }
+                return byDay.flatMap { ordinal, day in picked((1...count).filter { weekdays[$0 - 1] == day }, ordinal) }
             }
             return [startDay.day!]
         }
@@ -280,7 +306,8 @@ struct RecurrenceRule {
         /// counted within the year (BYDAY=20MO is the twentieth Monday).
         func daysOfYear(_ y: Int) -> [Date] {
             let all = (1...12).flatMap { m in (1...max(1, daysIn(y, m))).map { (m, $0) } }
-            return byDay.flatMap { ordinal, day in picked(all.filter { weekday(y, $0.0, $0.1) == day }, ordinal) }.compactMap { at(y, $0.0, $0.1) }
+            let weekdays = all.map { weekday(y, $0.0, $0.1) }
+            return byDay.flatMap { ordinal, day in picked(all.indices.filter { weekdays[$0] == day }.map { all[$0] }, ordinal) }.compactMap { at(y, $0.0, $0.1) }
         }
 
         var period = 0
@@ -290,10 +317,21 @@ struct RecurrenceRule {
         case .SECONDLY: 1
         default: nil
         }
-        // Each step is a whole number of hours, minutes or seconds from DTSTART, so the one to start at
-        // is a division; the BY filters are applied to each step as before.
-        if let step, count == nil, from > start.date {
-            period = Int(from.timeIntervalSince(start.date) / (step * Double(interval)))
+        if count == nil, from > start.date {
+            if let step {
+                // Each step is a whole number of hours, minutes or seconds from DTSTART, so the one to
+                // start at is a division; the BY filters are applied to each step as before.
+                period = Int(from.timeIntervalSince(start.date) / (step * Double(interval)))
+            } else {
+                let unit: Calendar.Component = switch frequency {
+                case .DAILY: .day
+                case .WEEKLY: .weekOfYear
+                case .MONTHLY: .month
+                default: .year
+                }
+                let whole = calendar.dateComponents([unit], from: start.date, to: from).value(for: unit) ?? 0
+                period = max(0, whole / interval - 2)
+            }
         }
         let firstPeriod = period
         while period - firstPeriod < 20_000 {

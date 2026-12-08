@@ -282,13 +282,15 @@ public func callApp(_ url: String) -> String? {
     return callHosts.first { host.range(of: $0.pattern, options: .regularExpression) != nil }?.name
 }
 
+/// Made once: it's looked for in every occurrence of every event in the window, at every fetch.
+private let webAddress = try! NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive)
+
 /**
  * The first video-call link in an event's text. Hosts are checked whole, so a look-alike such as
  * "meet.google.com.example.net" or "evilzoom.us" is never offered as the call.
  */
 public func findCallLink(_ text: String) -> String? {
-    let regex = try! NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive)
-    for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+    for match in webAddress.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let range = Range(match.range, in: text) else { continue }
         let url = String(text[range]).replacingOccurrences(of: #"[),.;\]]+$"#, with: "", options: .regularExpression)
         if callApp(url) != nil { return url }
