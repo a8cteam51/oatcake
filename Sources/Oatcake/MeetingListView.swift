@@ -100,11 +100,11 @@ struct MeetingListView: View {
 }
 
 private extension TreeNode {
-    /// What a meeting's row is known by in the list: its path, and what decides how tall the row is
-    /// (its title line, calendar badges and a preview of one or two lines). The list doesn't always
-    /// measure a row again when what's in it changes: a meeting saved while the list was showing kept
-    /// the height it had before its summary was written, with the preview cut off (#272). Listed under
-    /// a new name once any of these change, it's measured again.
+    /// What a meeting's row is known by in the list: its path, and what's in its title line and preview
+    /// (its title, calendar badges and summary). The list doesn't always measure a row again when
+    /// what's in it changes: before every row was the same height, a meeting saved while the list was
+    /// showing kept the height it had before its summary was written, with the preview cut off (#272).
+    /// Listed under a new name once any of these change, it's measured again.
     var listRow: String {
         [path, title ?? "", (calendarIDs ?? []).map(\.uuidString).joined(separator: ","), preview].joined(separator: "\u{1}")
     }
@@ -126,6 +126,11 @@ struct MeetingListRow: View {
         let date = meetingDate(m)
         let title = meetingTitle(m)
         let calendars = model.calendar.labels(for: m.calendarIDs)
+        // Every row is the same height, whatever it has to show (#304): the title line and two lines
+        // of preview take their room even when empty, so a meeting with no title line or no summary
+        // yet isn't a bare date among taller rows, and a row doesn't grow when its summary arrives.
+        let titled = everything || !sameAsFolder(title, folder) || !calendars.isEmpty
+        let writing = m.preview.isEmpty && model.jobs.summarising.contains(m.path)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(date.map { shortDay($0) } ?? m.name).fontWeight(.semibold).lineLimit(1)
@@ -136,26 +141,36 @@ struct MeetingListRow: View {
                 }
                 Spacer(minLength: 4)
                 if m.granola {
+                    // Its background reaches past the word rather than padding it: padded, the label
+                    // made the line, and so the row, a point taller at some text sizes.
                     Text("Granola").font(.scaled(.caption2, textScale, weight: .medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.fill))
+                        .padding(.horizontal, 5)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.fill).padding(.vertical, -1))
                 }
             }
-            if everything || !sameAsFolder(title, folder) || !calendars.isEmpty {
-                let parent = parentOf(m.path)
-                HStack(spacing: 5) {
-                    CalendarBadges(calendars: calendars, describe: true)
-                    if everything, !parent.isEmpty {
-                        (Text(folderPath(parent)).fontWeight(.medium) + Text(sameAsFolder(title, parent) ? "" : " · \(title)").foregroundStyle(.secondary))
-                            .lineLimit(1)
-                    } else {
-                        Text(title).fontWeight(.medium).lineLimit(1)
-                    }
+            let parent = parentOf(m.path)
+            HStack(spacing: 5) {
+                CalendarBadges(calendars: calendars, describe: true)
+                if everything, !parent.isEmpty {
+                    (Text(folderPath(parent)).fontWeight(.medium) + Text(sameAsFolder(title, parent) ? "" : " · \(title)").foregroundStyle(.secondary))
+                        .lineLimit(1)
+                } else {
+                    Text(title).fontWeight(.medium).lineLimit(1)
                 }
             }
-            if !m.preview.isEmpty {
-                Text(m.preview).font(.scaled(.caption1, textScale)).foregroundStyle(.secondary).lineLimit(2)
+            // A title that only repeats the folder's name is left out, but its line keeps its height.
+            .opacity(titled ? 1 : 0)
+            .accessibilityHidden(!titled)
+            // Two lines tall even when shorter or empty, held by two hidden empty lines.
+            // `lineLimit(2, reservesSpace: true)` held less: much less for an empty preview, and a
+            // point or two less than two real lines at some text sizes. With no summary and none
+            // being written (saved without one, or it couldn't be written), it's left empty.
+            ZStack(alignment: .topLeading) {
+                Text("\n").hidden().accessibilityHidden(true)
+                Text(writing ? "Writing the summary…" : m.preview).lineLimit(2)
+                    .accessibilityHidden(!writing && m.preview.isEmpty)
             }
+            .font(.scaled(.caption1, textScale)).foregroundStyle(.secondary)
         }
         .font(.scaled(.body, textScale))
         .padding(.vertical, 4)
