@@ -3,7 +3,7 @@
 // them through EventKit (Sources/Oatcake/MacReminders.swift); which ones go, and when, is decided
 // here against ReminderStore, so it can be tested without asking for access to Reminders.
 //
-// A meeting saved while the setting is on is noted as waiting (TodoRemindersRecord). Its to-dos go
+// A meeting saved while the setting is on is noted as waiting (WaitingMeetings). Its to-dos go
 // the first time they're written (the summary after the save, or Regenerate to-dos when the model's
 // reply for them couldn't be read), and the note is crossed off before they're sent, so writing them
 // again (Write summary on an emptied summary, Regenerate, a relaunch) never sends them twice, and a
@@ -27,26 +27,28 @@ public protocol ReminderStore {
     func add(_ reminders: [NewReminder], toList list: String) throws
 }
 
-/// Which meetings' to-dos are still to go to Reminders, by the recording each was saved from. In
-/// Oatcake's data folder rather than the Meetings folder, which syncs and is copied to other Macs:
-/// a copy there could send the same to-dos again from another Mac.
-struct TodoRemindersRecord: Codable {
+/// Which saved meetings are still waiting for something to happen once they're ready, by the
+/// recording each was saved from: their to-dos to go to Reminders (todo-reminders.json), or a script
+/// or Shortcut to run (after-save.json, AfterSave.swift). In Oatcake's data folder rather than the
+/// Meetings folder, which syncs and is copied to other Macs: a copy there could send the same to-dos
+/// again, or run the same script, from another Mac.
+struct WaitingMeetings: Codable {
     /// Recording ID → when its meeting was saved.
     var waiting: [String: String] = [:]
 }
 
-/// How long a saved meeting waits for its to-dos to be written. One whose to-dos never come (it was
-/// deleted first, or the model's reply for them couldn't be read and they were never regenerated) is
-/// forgotten after this, so the record doesn't grow for ever.
+/// How long a saved meeting waits for its to-dos (or, for a script, its summary) to be written. One
+/// whose to-dos never come (it was deleted first, or the model's reply for them couldn't be read and
+/// they were never regenerated) is forgotten after this, so the record doesn't grow for ever.
 let todoRemindersWait: TimeInterval = 30 * 24 * 60 * 60
 
-/// Reads the record, lets `change` change it, and writes it back if it did, holding the data
-/// folder's lock: a call can be saved off the main thread while another's to-dos are being sent.
-private func changeRecord<T>(_ file: URL, now: Date, _ change: (inout TodoRemindersRecord) -> T) throws -> T {
+/// Reads a record of waiting meetings, lets `change` change it, and writes it back if it did, holding
+/// the data folder's lock: a call can be saved off the main thread while another's to-dos are being sent.
+func changeWaiting<T>(_ file: URL, now: Date, _ change: (inout WaitingMeetings) -> T) throws -> T {
     let folder = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return try holdingFolderLock(folder) {
-        var record = tryJSON(TodoRemindersRecord.self, file) ?? TodoRemindersRecord()
+        var record = tryJSON(WaitingMeetings.self, file) ?? WaitingMeetings()
         let before = record.waiting
         record.waiting = record.waiting.filter { _, saved in parseISO(saved).map { now.timeIntervalSince($0) < todoRemindersWait } ?? false }
         let result = change(&record)
@@ -59,7 +61,7 @@ private func changeRecord<T>(_ file: URL, now: Date, _ change: (inout TodoRemind
 /// Reminders once they're written. Saved with it off, they never go.
 func expectTodosForReminders(recording: String, config: Config, file: URL = Paths.todoReminders, now: Date = Date()) throws {
     guard config.sendsTodosToReminders else { return }
-    try changeRecord(file, now: now) { $0.waiting[recording] = isoString(now) }
+    try changeWaiting(file, now: now) { $0.waiting[recording] = isoString(now) }
 }
 
 /// The reminders for the to-dos in `todo` that are yours and open.
@@ -93,7 +95,7 @@ public func sendTodosToReminders(_ todo: String, meeting rel: String, config: Co
     }
     let wasWaiting: Bool
     do {
-        wasWaiting = try changeRecord(file, now: now) { $0.waiting.removeValue(forKey: recording) != nil }
+        wasWaiting = try changeWaiting(file, now: now) { $0.waiting.removeValue(forKey: recording) != nil }
     } catch {
         // Not sent: without the note crossed off, writing the to-dos again could send them twice.
         return failed(error.localizedDescription)

@@ -15,8 +15,12 @@ public enum Paths {
     public static let prep = data.appendingPathComponent("prep.json")
     /// Which call reminders have gone out (SentReminders).
     public static let reminders = data.appendingPathComponent("reminders.json")
-    /// Which meetings' to-dos are still to go to the Reminders app (TodoRemindersRecord).
+    /// Which meetings' to-dos are still to go to the Reminders app (WaitingMeetings).
     public static let todoReminders = data.appendingPathComponent("todo-reminders.json")
+    /// Which meetings' script or Shortcut is still to run (WaitingMeetings, AfterSave.swift).
+    public static let afterSave = data.appendingPathComponent("after-save.json")
+    /// What that script or Shortcut printed each time it ran, and how it ended.
+    public static let afterSaveLog = data.appendingPathComponent("after-save.log")
     /// The calendar's private address (Secrets). Not "secrets.json": that's the Electron version's file.
     public static let secretFile = data.appendingPathComponent("private.json")
     public static let updateLog = data.appendingPathComponent("update.log")
