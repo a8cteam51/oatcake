@@ -273,8 +273,9 @@ struct GivenSection {
  * sections, all of it as it is when it fits. When it doesn't, its lines are given room by their
  * turn (GivenSection), so the summary is what's cut first. The sections with lines in a turn
  * share what's left equally, what one doesn't need going to the others, and each takes its lines in
- * order until the next one doesn't fit: a line is given whole or not at all, a section keeps its
- * order, and one with nothing given is left out. A heading that doesn't fit is cut at a whole character.
+ * order until the next one doesn't fit, and has no more after that, in this turn or a later one: a
+ * line is given whole or not at all, a section keeps its order, and one with nothing given is left
+ * out. A heading that doesn't fit is cut at a whole character.
  */
 func fitted(_ heading: String, _ sections: [GivenSection], bytes: Int) -> String {
     let text = { (given: GivenSection, kept: (Int) -> Bool) in
@@ -283,9 +284,12 @@ func fitted(_ heading: String, _ sections: [GivenSection], bytes: Int) -> String
     let whole = ([heading] + sections.compactMap { text($0) { _ in true } }).joined(separator: "\n\n")
     guard whole.utf8.count > bytes, heading.utf8.count <= bytes else { return whole.prefix(utf8: bytes) }
     var kept = sections.map { _ in Set<Int>() }
+    // Sections with a line left out: nothing of theirs from a later turn goes in, or a to-do that's
+    // done would be given where one still open wasn't.
+    var stopped = Set<Int>()
     var left = bytes - heading.utf8.count
     for turn in Set(sections.flatMap { $0.lines.map(\.turn) }).sorted() {
-        let lines = sections.map { given in given.lines.indices.filter { given.lines[$0].turn == turn } }
+        let lines = sections.indices.map { s in stopped.contains(s) ? [] : sections[s].lines.indices.filter { sections[s].lines[$0].turn == turn } }
         // A section's first line brings its title with it, and the blank line before that.
         let titles = sections.indices.map { kept[$0].isEmpty ? sections[$0].title.utf8.count + 4 : 0 }
         let wanted = sections.indices.map { s in lines[s].isEmpty ? 0 : lines[s].reduce(titles[s]) { $0 + sections[s].lines[$1].text.utf8.count } }
@@ -293,7 +297,10 @@ func fitted(_ heading: String, _ sections: [GivenSection], bytes: Int) -> String
             var room = share
             for i in lines[s] {
                 let size = sections[s].lines[i].text.utf8.count + (kept[s].isEmpty ? titles[s] : 0)
-                guard size <= room else { break }
+                guard size <= room else {
+                    stopped.insert(s)
+                    break
+                }
                 kept[s].insert(i)
                 room -= size
                 left -= size

@@ -482,6 +482,9 @@ import Testing
         // the rest, which holds the first whole. What the second would have had is enough for the done to-do.
         #expect(fitted("[M1] Sync", sections, bytes: open.utf8.count - 1)
                 == "[M1] Sync\n\nTo-dos:\n\(todos)\n\nLines:\n**[03:10] Jane Doe:** The offsite budget is five thousand.")
+        // An open to-do that doesn't fit isn't passed over for a done one that would.
+        let tight = [GivenSection.todos("To-dos", "- [x] Paid — Jane Doe\n- [ ] Send the long deck to everyone on the launch list — John Doe")].compactMap { $0 }
+        #expect(fitted("[M1] Sync", tight, bytes: 60) == "[M1] Sync")
         // Not even room for the heading: cut at a whole character, as everything was before.
         #expect(fitted("[M1] Sync", sections, bytes: 5) == "[M1] ")
         #expect(GivenSection.summary(" \n ") == nil)
