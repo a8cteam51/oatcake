@@ -610,9 +610,9 @@ private struct FolderRow: View {
 /**
  * The Meetings folder isn't where Settings says: moved or renamed in Finder, or on a drive that isn't
  * plugged in. Oatcake doesn't make it again empty, so this says so until it's back (which Oatcake
- * notices by itself; Look again is for when it doesn't) or another is chosen. It's at the foot of
- * the sidebar, on every screen, and at the top of Home, which would otherwise only say there are no
- * meetings yet, and is where the window opens with the sidebar hidden.
+ * notices by itself; Look again is for when it doesn't) or another is chosen. It's at the top of
+ * Home, which would otherwise only say there are no meetings yet and is where the window opens with
+ * the sidebar hidden, and at the foot of the sidebar on every other screen.
  */
 struct MissingFolderMessage: View {
     @Environment(AppModel.self) private var model
@@ -637,12 +637,13 @@ struct MissingFolderMessage: View {
     }
 }
 
-/// The sidebar's own: at its foot while the Meetings folder isn't there.
+/// The sidebar's own: at its foot while the Meetings folder isn't there, except beside Home, which
+/// says it itself.
 private struct MissingFolderNotice: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.library.isMissing {
+        if model.library.isMissing, model.selection != .home {
             MissingFolderMessage(font: .callout)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 10)
