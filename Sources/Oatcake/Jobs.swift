@@ -47,6 +47,8 @@ final class Jobs {
     /// was added to the end of the meeting (Carry On Recording), this many seconds in; 0 when it's
     /// the meeting.
     var callSaved: @MainActor (_ recording: String, _ meeting: String, _ start: Double) -> Void = { _, _, _ in }
+    /// Whether a recording is a call being recorded now, so not one to transcribe yet.
+    var isLive: @MainActor (_ recording: String) -> Bool = { _ in false }
     private var config: Config { app.config() }
     private func toast(_ text: String, isError: Bool = false) { app.toast(text, isError) }
     private func refresh() { app.refresh() }
@@ -88,6 +90,11 @@ final class Jobs {
     /// Meetings being written from a call now that the work is off the main thread: quitting part-way
     /// would leave one half written.
     var saving = 0
+    /// The recordings those are written from, whose working folders Discard… leaves alone meanwhile.
+    private var savingRecordings = Set<String>()
+    /// Discard…'s question, by recording, while it's asked: taken back once the recording is being
+    /// saved as a meeting, when it isn't one to discard any more.
+    private var discardQuestions: [String: Confirmation.ID] = [:]
     var draftErrors: [String: String] = [:]
     /// What was asked for a draft alone, by path: kept after a failure, so Try again asks the same.
     var draftRequests: [String: String] = [:]
@@ -147,6 +154,11 @@ final class Jobs {
         }
     }
 
+    /// A call has ended and is to be transcribed now. A read of the recordings that began before it
+    /// started may have taken it for one waiting, and tried to start it then (which `analyse` refused):
+    /// that try doesn't keep this one from starting.
+    func callEnded(_ id: String) { autoStarted.remove(id) }
+
     /// A folder or meeting has been renamed or moved: `remap` gives a path's new place.
     func moved(_ remap: (String) -> String) {
         // A summary on its way follows the meeting to where it is now.
@@ -168,7 +180,9 @@ final class Jobs {
     }
 
     func analyse(_ id: String) {
-        guard let rec = Recordings.get(id), !analysing.contains(id) else { return }
+        // Not a call still being recorded: until its recorder has said it's there, its folder looks
+        // like one waiting, and the analysis would finish it off (finishInterrupted), stopping the recorder.
+        guard let rec = Recordings.get(id), !analysing.contains(id), !isLive(id) else { return }
         analysing.insert(id)
         progress[id] = JobProgress(stage: progress[id]?.stage)
         analyses[id] = Task {
@@ -204,7 +218,14 @@ final class Jobs {
         Recordings.finishInterrupted(rec)
         // Steps arrive as they happen; the outcome is read from the full output once it exits.
         let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.analyse, rec.dir.path], onStart: { process in
-            Task { @MainActor in self.helpers[id] = process }
+            Task { @MainActor in
+                // Discarded before its handle got here, so Discard couldn't stop it: it's stopped now.
+                guard self.analysing.contains(id) else {
+                    process.terminate()
+                    return
+                }
+                self.helpers[id] = process
+            }
         }, onLine: { line in
             guard let p = try? JSONDecoder().decode(AnalysisProgress.self, from: Data(line.utf8)), p.stage != nil else { return }
             Task { @MainActor in self.apply(id, p) }
@@ -272,7 +293,10 @@ final class Jobs {
             // Off the main thread: with Keep call audio off it deletes the call's tracks, and it writes
             // the transcript and voiceprints. More of a meeting (Carry On Recording) goes into it.
             saving += 1
-            defer { saving -= 1 }
+            savingRecordings.insert(id)
+            defer { saving -= 1; savingRecordings.remove(id) }
+            // It isn't one to discard now: a question about that is taken back.
+            if let question = discardQuestions.removeValue(forKey: id) { app.withdraw(question) }
             let (path, into) = try await offTaskThreads {
                 Result {
                     let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
@@ -408,12 +432,33 @@ final class Jobs {
     }
 
     func discard(_ rec: Recording) {
+        // Asked once: clicked again while it's on screen, or waiting its turn behind another question.
+        if let asked = discardQuestions[rec.id], app.isAsking(asked) { return }
+        // Not one to discard once it's being saved as a meeting (by itself, say), off the main thread
+        // from its working folder, or has been: the folder is the meeting's then (its audio until that's
+        // put into the meeting, its voices until they're named). Looked at as it's asked, and again as
+        // it's confirmed.
+        func notToDiscard() -> String? {
+            if savingRecordings.contains(rec.id) { return "“\(rec.title)” is being saved as a meeting, so nothing was deleted." }
+            if !FileManager.default.fileExists(atPath: rec.dir.path) { return "“\(rec.title)” isn’t waiting any more, so nothing was deleted." }
+            if Recordings.get(rec.id)?.state == .saved { return "“\(rec.title)” has been saved as a meeting, so nothing was deleted." }
+            return nil
+        }
+        if let why = notToDiscard() {
+            refresh()
+            return toast(why, isError: true)
+        }
         // An imported file isn't a call, and what goes is Oatcake's copy of its sound: the file itself is what you'd fear for.
         let imported = rec.imported == true
-        app.confirm(Confirmation(title: imported ? "Discard this recording?" : "Discard this call?",
+        let question = Confirmation(title: imported ? "Discard this recording?" : "Discard this call?",
                                     text: imported ? "Oatcake’s copy of the audio and its transcript will be deleted. The file you imported stays where it is."
                                         : "The audio, transcript and your notes will be deleted. This can’t be undone.",
                                     ok: "Discard", cancel: "Cancel") { [self] in
+            discardQuestions.removeValue(forKey: rec.id)
+            if let why = notToDiscard() {
+                refresh()
+                return toast(why, isError: true)
+            }
             // A helper still analysing it would write its transcript and clips back after the folder had gone.
             helpers.removeValue(forKey: rec.id)?.terminate()
             analyses.removeValue(forKey: rec.id)?.cancel()
@@ -426,7 +471,9 @@ final class Jobs {
             app.showFolder()
             toast(imported ? "Recording discarded" : "Call discarded")
             refresh()
-        })
+        }
+        discardQuestions[rec.id] = question.id
+        app.confirm(question)
     }
 
     /// Saves a reviewed recording as a meeting and starts writing its summary. Returns the meeting's
@@ -435,7 +482,10 @@ final class Jobs {
     func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
         saving += 1
-        defer { saving -= 1 }
+        savingRecordings.insert(rec.id)
+        defer { saving -= 1; savingRecordings.remove(rec.id) }
+        // It isn't one to discard now: a question about that is taken back.
+        if let question = discardQuestions.removeValue(forKey: rec.id) { app.withdraw(question) }
         // Off the main thread, as when a call is saved by itself (autoSave).
         let (path, into) = try await offTaskThreads {
             Result {

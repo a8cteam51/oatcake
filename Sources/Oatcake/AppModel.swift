@@ -323,6 +323,7 @@ final class AppModel {
         library.whenMoved = { [unowned self] from, to in self.moved(from: from, to: to) }
         // What Ask answered during the call now links to the meeting it was saved as.
         jobs.callSaved = { [unowned self] recording, meeting, start in self.ask.callSaved(recording, as: meeting, after: start) }
+        jobs.isLive = { [unowned self] in self.recording.activeIDs.contains($0) }
         // A meeting saved without checking who's who keeps voice clips in Oatcake's own folder: they go with it.
         // Edits still waiting for them have nowhere to go.
         library.whenTrashed = { [unowned self] paths in
@@ -350,7 +351,10 @@ final class AppModel {
         // The call's brief was for before it. It isn't carried into the call, and one still being
         // written would keep the language model busy as the call starts.
         recording.began = { [unowned self] event in self.briefs.forget(event) }
-        recording.ended = { [unowned self] rec in self.jobs.progress[rec.id] = JobProgress() }
+        recording.ended = { [unowned self] rec in
+            self.jobs.progress[rec.id] = JobProgress()
+            self.jobs.callEnded(rec.id)
+        }
     }
 
     /// Why the settings couldn't be read at launch, once: Oatcake is on its defaults, and should say so.
@@ -477,7 +481,10 @@ final class AppModel {
             quiet.disablesAnimations = true
             withTransaction(quiet) {
                 self.library.landed(tree, changedOnDisk: changedOnDisk, missing: missing)
-                self.jobs.pending = pending
+                // Without what's live now, not only what was when the read began: a call started
+                // meanwhile looks like a recording waiting until its recorder has said it's there.
+                let liveNow = self.recording.activeIDs
+                self.jobs.pending = pending.filter { !liveNow.contains($0.id) }
                 self.jobs.unchecked = unchecked
                 self.library.setTodos(todos, items: items)
                 // In the same transaction as the read it follows. Set after it, under another, the
