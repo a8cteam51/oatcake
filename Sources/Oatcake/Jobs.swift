@@ -43,8 +43,10 @@ final class Jobs {
     var app = AppServices()
     /// The language model: summaries wait for it, and name suggestions start it downloading.
     private let downloads: ModelDownloads
-    /// A recording has been saved as this meeting (its path), by Who's who or by itself.
-    var callSaved: @MainActor (_ recording: String, _ meeting: String) -> Void = { _, _ in }
+    /// A recording has been saved as this meeting (its path), by Who's who or by itself. `start`: it
+    /// was added to the end of the meeting (Carry On Recording), this many seconds in; 0 when it's
+    /// the meeting.
+    var callSaved: @MainActor (_ recording: String, _ meeting: String, _ start: Double) -> Void = { _, _, _ in }
     private var config: Config { app.config() }
     private func toast(_ text: String, isError: Bool = false) { app.toast(text, isError) }
     private func refresh() { app.refresh() }
@@ -63,6 +65,11 @@ final class Jobs {
     /// What Change Summary… was asked, by path, while the model makes the change; kept after a
     /// failure, so Try again asks the same.
     var changing: [String: String] = [:]
+    /// The part of a meeting carried on (Carry On Recording) whose summary is being written, by path;
+    /// kept after a failure, so Try again writes that part's again and nothing else.
+    var carryingOn: [String: CarriedOnJob] = [:]
+    /// Parts carried on whose summary waits for another of the same meeting's to be written, in order.
+    private var carriedOnWaiting: [(path: String, job: CarriedOnJob)] = []
     /// Where each meeting being summarised lives now: it can be renamed or moved while the model writes.
     private var summaryJobs: [UUID: String] = [:]
     /// Summaries being written of a transcript that has since had its voices named (a meeting saved
@@ -137,6 +144,8 @@ final class Jobs {
         regenerating = Dictionary(regenerating.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
         regeneratingWith = Dictionary(regeneratingWith.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
         changing = Dictionary(changing.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
+        carryingOn = Dictionary(carryingOn.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
+        carriedOnWaiting = carriedOnWaiting.map { (remap($0.path), $0.job) }
         todoProblems = Dictionary(todoProblems.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
         drafting = Set(drafting.map(remap))
         draftJobs = draftJobs.mapValues(remap)
@@ -249,17 +258,21 @@ final class Jobs {
         let config = config
         do {
             // Off the main thread: with Keep call audio off it deletes the call's tracks, and it writes
-            // the transcript and voiceprints.
+            // the transcript and voiceprints. More of a meeting (Carry On Recording) goes into it.
             saving += 1
             defer { saving -= 1 }
-            let path = try await Task.detached {
-                try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
-            }.value
+            let (path, into) = try await offTaskThreads {
+                Result {
+                    let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
+                    return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                }
+            }.get()
             reviewDrafts.removeValue(forKey: id)
-            callSaved(id, path)
-            if withSummary { writeSummary(path) }
+            callSaved(id, path, into?.at ?? 0)
+            if withSummary { writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: id) : nil) }
             tidySavedRecordings()
-            toast("“\(rec.title)” saved to \(folderPath(folder))")
+            // Under the meeting's title now: it may have been renamed while this part was recorded.
+            toast(into.map { "Added to the end of “\($0.title)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
             // With no summary to come, it's ready now. After the note above, which would take the place
             // of one saying the script couldn't run.
             if !withSummary { runAfterSave(path) }
@@ -283,11 +296,21 @@ final class Jobs {
         }
         // Also before the save: a summary finished while the meeting is written would keep the old names.
         staleSummaries.formUnion(summaryJobs.filter { $0.value == path }.map(\.key))
-        let (saved, leftOut) = try await Task.detached {
-            // Asked before saving: after it, what the voices were saved as is no longer on record.
-            let leftOut = leavesOutSavedVoice(rec, decisions)
-            return (try saveMeeting(config, rec, decisions: decisions, folder: "", into: path), leftOut)
-        }.value
+        let (saved, leftOut, hasSummary, ownSection) = try await offTaskThreads {
+            Result {
+                // Asked before saving: after it, what the voices were saved as is no longer on record.
+                let leftOut = leavesOutSavedVoice(rec, decisions)
+                let saved = try saveMeeting(config, rec, decisions: decisions, folder: "", into: path)
+                let files = try? Meetings(root: config.meetingsRoot).read(saved)
+                // A meeting carried on whose summary is in parts: only this part's is written again. A
+                // part that added nothing has no section, but the other parts' say it's in parts.
+                let own = files.map { f in
+                    f.meta.carriedOn?.isEmpty == false && (hasOwnSection(f.summary, meta: f.meta, part: rec.id)
+                        || f.meta.recordings.dropFirst().contains { hasOwnSection(f.summary, meta: f.meta, part: $0) })
+                } ?? false
+                return (saved, leftOut, files.map { !$0.summary.trimmed.isEmpty } ?? false, own)
+            }
+        }.get()
         // A summary of it that's still being written was asked for with the old names.
         let writing = summaryJobs.filter { $0.value == saved }.map(\.key)
         staleSummaries.formUnion(writing)
@@ -295,9 +318,9 @@ final class Jobs {
         // out what the summary says of that voice, so the summary is written again from the transcript
         // as it is now. One being written is read again anyway; a job that's only regenerating the
         // to-dos is followed by the summary.
-        if leftOut, (try? Meetings(root: config.meetingsRoot).read(saved).summary.trimmed.isEmpty) == false {
+        if leftOut, hasSummary {
             if writing.isEmpty {
-                writeSummary(saved, only: .summary)
+                writeSummary(saved, only: .summary, carriedOn: ownSection ? CarriedOnJob(part: rec.id, only: .summary) : nil)
             } else if regenerating[saved] == .todos {
                 summaryAgain.formUnion(writing)
             }
@@ -389,22 +412,27 @@ final class Jobs {
         })
     }
 
-    /// Saves a reviewed recording as a meeting and starts writing its summary. Returns the meeting's path.
-    func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> String {
+    /// Saves a reviewed recording as a meeting and starts writing its summary. Returns the meeting's
+    /// path, and when it was added to the end of a meeting there already (Carry On Recording), that
+    /// meeting's title as it is now.
+    func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
         saving += 1
         defer { saving -= 1 }
         // Off the main thread, as when a call is saved by itself (autoSave).
-        let path = try await Task.detached {
-            try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
-        }.value
+        let (path, into) = try await offTaskThreads {
+            Result {
+                let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
+                return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+            }
+        }.get()
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)
-        callSaved(rec.id, path)
-        writeSummary(path)
+        callSaved(rec.id, path, into?.at ?? 0)
+        writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: rec.id) : nil)
         tidySavedRecordings()
         app.peopleChanged()
-        return path
+        return (path, into?.title)
     }
 
     /// A saved recording's working folder has done its job: it goes, in the background, with any
@@ -496,15 +524,24 @@ final class Jobs {
     /// Write summary when an earlier attempt couldn't reach the model. With `only`, that one part is
     /// written again in place of what's there (Regenerate), with `template` for a summary. With
     /// `change`, the summary is changed as that asks rather than written afresh (Change Summary…).
+    /// With `carriedOn`, it's the summary and to-dos of a part of the meeting carried on (Carry On
+    /// Recording), below the meeting's (writeCarriedOn); while another of the meeting's summaries is
+    /// being written, it waits for that one.
     func writeSummary(_ path: String, only part: SummaryPart? = nil, template: SummaryTemplateChoice = .meetings,
-                      change request: String? = nil) {
-        guard !summarising.contains(path) else { return }
+                      change request: String? = nil, carriedOn later: CarriedOnJob? = nil) {
+        guard !summarising.contains(path) else {
+            if let later { carriedOnWaiting.append((path, later)) }
+            return
+        }
         summarising.insert(path)
         summaryErrors.removeValue(forKey: path)
-        if part != .summary { todoProblems.removeValue(forKey: path) }
-        regenerating[path] = part
-        if part == .summary { regeneratingWith[path] = template } else { regeneratingWith.removeValue(forKey: path) }
+        if part != .summary || later != nil { todoProblems.removeValue(forKey: path) }
+        // A part's summary says which part it is, and Try again writes that again. One of the whole
+        // meeting is of every part.
+        regenerating[path] = later == nil ? part : nil
+        if part == .summary, later == nil { regeneratingWith[path] = template } else { regeneratingWith.removeValue(forKey: path) }
         changing[path] = request
+        carryingOn[path] = later
         let job = UUID()
         summaryJobs[job] = path
         let config = config
@@ -518,23 +555,53 @@ final class Jobs {
                         return part == .summary ? files.summary : files.todo
                     }
                 }
-                var previous = try partNow()
+                var previous = later == nil ? try partNow() : nil
+                // How many parts the meeting has now: one carried on after this gets a summary of its
+                // own, so this one isn't of it. And for a part, whether there's a summary before it to
+                // carry on from: if not (it was never written, or has been emptied), the whole
+                // meeting's is written instead.
+                let (root, asked) = (config.meetingsRoot, summaryJobs[job] ?? path)
+                let (parts, nothingBefore) = await offTaskThreads {
+                    let files = try? Meetings(root: root).read(asked)
+                    return (max(1, files?.meta.recordings.count ?? 1), files.map { withoutYourNotes($0.summary).trimmed.isEmpty } ?? false)
+                }
+                var later = later
+                if later?.only == nil, nothingBefore {
+                    later = nil
+                    carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
+                }
                 try await downloads.ensureModel()
-                var draft: SummaryDraft
+                var draft: SummaryDraft?
                 var wholeTranscript = true
                 repeat {
                     // The meeting's voices were named meanwhile: the transcript is read again with its new
                     // names, and what's there now is what they were just put into.
-                    if staleSummaries.remove(job) != nil { previous = try partNow() }
+                    if staleSummaries.remove(job) != nil, later == nil { previous = try partNow() }
                     // Where the meeting is now: it may have been renamed or moved while the model downloaded.
-                    if let request {
+                    if let later {
+                        // nil: nobody said anything in that part, so there's nothing to summarise.
+                        draft = try await draftCarriedOn(config, meeting: summaryJobs[job] ?? path, part: later.part, only: later.only)
+                    } else if let request {
                         let change = try await OatcakeCore.changeSummary(config, meeting: summaryJobs[job] ?? path, request: request)
                         (draft, wholeTranscript) = (change.draft, change.wholeTranscript)
                     } else {
-                        draft = try await OatcakeCore.draftSummary(config, meeting: summaryJobs[job] ?? path, only: part, template: template)
+                        draft = try await OatcakeCore.draftSummary(config, meeting: summaryJobs[job] ?? path, only: part, template: template, parts: parts)
                     }
                 } while staleSummaries.contains(job)
-                if let part, let previous {
+                if let later {
+                    if let draft {
+                        try writeCarriedOn(draft, config: config, meeting: summaryJobs[job] ?? path, part: later.part, only: later.only)
+                        // Its to-dos are new ones: only they go to Reminders.
+                        if later.only == nil {
+                            if let problem = draft.todoProblem {
+                                todoProblems[summaryJobs[job] ?? path] = problem
+                            } else {
+                                addToReminders(draft.todo, meeting: summaryJobs[job] ?? path, part: later.part)
+                            }
+                        }
+                    }
+                    carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
+                } else if let draft, let part, let previous {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
                     // The first to-dos this meeting has had, when the model's reply for them couldn't be read after its save.
@@ -542,7 +609,7 @@ final class Jobs {
                     regenerating.removeValue(forKey: summaryJobs[job] ?? path)
                     regeneratingWith.removeValue(forKey: summaryJobs[job] ?? path)
                     if request != nil { summaryChanged(summaryJobs[job] ?? path, from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
-                } else {
+                } else if let draft {
                     try OatcakeCore.writeSummary(draft, config: config, meeting: summaryJobs[job] ?? path)
                     // The summary is there, but its to-dos couldn't be read from what the model sent.
                     if let problem = draft.todoProblem {
@@ -564,16 +631,33 @@ final class Jobs {
             let meeting = summaryJobs[job] ?? path
             summarising.remove(meeting)
             summaryJobs.removeValue(forKey: job)
-            if summaryAgain.remove(job) != nil { writeSummary(meeting, only: .summary) }
+            if summaryAgain.remove(job) != nil {
+                writeSummary(meeting, only: .summary)
+            } else if carryingOn[meeting] == nil, let next = carriedOnWaiting.firstIndex(where: { $0.path == meeting }) {
+                // A part carried on while this was written: its own summary now. Not while a part's
+                // summary has failed (it's still carryingOn): starting the next would put its notice and
+                // Try again in place of that one's, and its section would never be written. The parts
+                // waiting go on in turn once Try again writes it.
+                writeSummary(meeting, carriedOn: carriedOnWaiting.remove(at: next).job)
+            }
         }
+    }
+
+    /// Dismiss on a part's summary that couldn't be written (Carry On Recording): it's put aside, and
+    /// a part of the meeting waiting for it goes on, as it would have once that one was written.
+    func dismissCarriedOn(_ path: String) {
+        summaryErrors.removeValue(forKey: path)
+        carryingOn.removeValue(forKey: path)
+        guard !summarising.contains(path), let next = carriedOnWaiting.firstIndex(where: { $0.path == path }) else { return }
+        writeSummary(path, carriedOn: carriedOnWaiting.remove(at: next).job)
     }
 
     /// The to-dos just written for a meeting go to Reminders, if they're the first it has had and it
     /// was saved with Add my to-dos to Reminders on (sendTodosToReminders). If they can't, that's said,
     /// and the meeting is as it was. Settings as they are now, not as they were when the job started:
     /// the switch may have been turned off, or another list chosen, while the model was writing.
-    private func addToReminders(_ todo: String, meeting path: String) {
-        if let problem = sendTodosToReminders(todo, meeting: path, config: config, store: macReminders.adding()) { toast(problem, isError: true) }
+    private func addToReminders(_ todo: String, meeting path: String, part: String? = nil) {
+        if let problem = sendTodosToReminders(todo, meeting: path, part: part, config: config, store: macReminders.adding()) { toast(problem, isError: true) }
     }
 
     /// The meeting is ready for the script or Shortcut set in Settings › Storage: its summary and
@@ -626,6 +710,13 @@ final class Jobs {
             draftJobs.removeValue(forKey: job)
             refresh()
         }
+    }
+
+    /// The summary of one part of a meeting carried on, to write: the part, by its recording, and with
+    /// `only: .summary`, its summary alone, written again in its place (a voice in it was left out).
+    struct CarriedOnJob: Equatable {
+        var part: String
+        var only: SummaryPart?
     }
 
     struct Job: Identifiable {

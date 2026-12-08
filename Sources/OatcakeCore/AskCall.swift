@@ -50,9 +50,23 @@ public func callRecording(inPath path: String) -> String? {
 }
 
 /// An answer from during a call, once the call has been saved as `meeting`: its times go to that
-/// moment in the meeting's transcript, as the times in any answer about a meeting do.
-public func pointCallLinks(_ answer: String, from recording: String, to meeting: String) -> String {
+/// moment in the meeting's transcript, as the times in any answer about a meeting do. `start`: the
+/// call was more of a meeting (Carry On Recording), whose times carry on from there, so each time
+/// in the answer, and its link, says that many seconds more.
+public func pointCallLinks(_ answer: String, from recording: String, to meeting: String, after start: Double = 0) -> String {
     let call = "](\(meetingHref(callPath(recording)))"
+    var answer = answer
+    if start > 0 {
+        let link = try! NSRegularExpression(pattern: #"\[([^\]\n]*)\]\("# + NSRegularExpression.escapedPattern(for: meetingHref(callPath(recording)))
+                                            + "#(\(stampForm))\\)")
+        let text = answer as NSString
+        // From the end, so the places of those before it stay where they were.
+        for found in link.matches(in: answer, range: NSRange(location: 0, length: text.length)).reversed() {
+            let stamp = text.substring(with: found.range(at: 2)), said = text.substring(with: found.range(at: 1))
+            let later = clock(seconds(stamp) + start)
+            answer = (answer as NSString).replacingCharacters(in: found.range, with: "[\(said == stamp ? later : said)\(call)#\(later))")
+        }
+    }
     return answer
         .replacingOccurrences(of: call + "#", with: "](\(meetingHref(meeting))#")
         .replacingOccurrences(of: call + ")", with: "](\(meetingHref(meeting)))")

@@ -92,21 +92,29 @@ func recordedLength(_ dir: URL) -> Double? {
 /**
  * A recording's two tracks as one file to listen to: mixed to mono, each placed where meta.json
  * says it starts, as AAC in an .m4a. Read and written half a minute at a time, so an afternoon's
- * call isn't held in memory, and under another name until it's whole.
+ * call isn't held in memory, and under another name until it's whole. `earlier`: a later part of a
+ * meeting carried on (appendAudio), the meeting's audio so far, which goes first, cut or with silence
+ * after it to `start` seconds, where the part's tracks start; the file then takes its place.
  */
-func exportAudio(recording dir: URL, to file: URL) throws {
+func exportAudio(recording dir: URL, to file: URL, after earlier: AVAudioFile? = nil, at start: Double = 0) throws {
     let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
+    let first = Int((max(0, min(start, 86_400)) * Double(sampleRate)).rounded())
     // Each track: where to read it, how many samples in it starts, and how many it has.
     let tracks = [(RecorderFile.micTrack, meta?.micOffset ?? 0), (RecorderFile.systemTrack, meta?.systemOffset ?? 0)].compactMap { name, offset -> (handle: FileHandle, lead: Int, samples: Int)? in
         let url = dir.appendingPathComponent(name)
         guard let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64, bytes >= 2,
               let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         let lead = offset.isFinite ? Int(min(max(0, offset), 86_400) * Double(sampleRate)) : 0
-        return (handle, lead, Int(bytes / 2))
+        return (handle, first + lead, Int(bytes / 2))
     }
     defer { tracks.forEach { try? $0.handle.close() } }
     let total = tracks.map { $0.lead + $0.samples }.max() ?? 0
-    guard total > 0 else { throw OatcakeError("This call has no audio to keep.") }
+    guard total > first else { throw OatcakeError("This call has no audio to keep.") }
+    // The meeting's audio so far is read as it was written: one channel, at the tracks' rate.
+    if let earlier, earlier.processingFormat.sampleRate != Double(sampleRate) || earlier.processingFormat.channelCount != 1 {
+        throw OatcakeError("The meeting’s audio.m4a isn’t in the form Oatcake writes, so this part’s audio couldn’t be added to it.")
+    }
+    let before = earlier.map { Int(min(Int64(first), $0.length)) } ?? 0
 
     let tmp = file.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString.prefix(12)).\(file.lastPathComponent)")
     do {
@@ -120,6 +128,18 @@ func exportAudio(recording dir: URL, to file: URL) throws {
                   let mixed = buffer.floatChannelData?[0] else { throw OatcakeError("Couldn’t write the call’s audio.") }
             buffer.frameLength = AVAudioFrameCount(count)
             for i in 0..<count { mixed[i] = 0 }
+            // The meeting's audio so far, in the stretch it reaches into.
+            if let earlier, at < before {
+                let n = min(count, before - at)
+                guard let read = AVAudioPCMBuffer(pcmFormat: earlier.processingFormat, frameCapacity: AVAudioFrameCount(n)) else {
+                    throw OatcakeError("Couldn’t write the call’s audio.")
+                }
+                earlier.framePosition = AVAudioFramePosition(at)
+                try earlier.read(into: read, frameCount: AVAudioFrameCount(n))
+                if let samples = read.floatChannelData?[0] {
+                    for i in 0..<min(n, Int(read.frameLength)) { mixed[i] = samples[i] }
+                }
+            }
             for track in tracks {
                 // The part of this track that falls in this stretch.
                 let from = max(at, track.lead), to = min(at + count, track.lead + track.samples)
@@ -134,9 +154,29 @@ func exportAudio(recording dir: URL, to file: URL) throws {
             at += count
         }
         writer.close()
-        try FileManager.default.moveItem(at: tmp, to: file)
+        if let earlier {
+            earlier.close()
+            _ = try FileManager.default.replaceItemAt(file, withItemAt: tmp)
+        } else {
+            try FileManager.default.moveItem(at: tmp, to: file)
+        }
     } catch {
         try? FileManager.default.removeItem(at: tmp)
         throw error
     }
+}
+
+/**
+ * A later part of a meeting carried on, put on the end of the meeting's audio.m4a, so a time in the
+ * transcript is the same time in the file: what's there is cut, or has silence after it, to `start`
+ * seconds, where the part starts, and the part's audio follows. A meeting with no audio.m4a (its
+ * first part's audio wasn't kept) gets silence until then. Nothing is done when the file already runs
+ * on well into the part: the part is in it (tidying was cut short after writing it). Within a few
+ * seconds of where it starts, it's the parts before it, whose length and the clock's can differ a little.
+ */
+func appendAudio(recording dir: URL, to file: URL, at start: Double) throws {
+    let earlier = FileManager.default.exists(file) ? try AVAudioFile(forReading: file) : nil
+    let into = min(5, (recordedLength(dir) ?? 0) / 2)
+    if let earlier, Double(earlier.length) / earlier.processingFormat.sampleRate > start + into { return }
+    try exportAudio(recording: dir, to: file, after: earlier, at: start)
 }

@@ -104,10 +104,11 @@ extension MeetingView {
         model.toast("Copied the \(what)")
     }
 
-    /// A meeting saved without checking who's who has Check who's who… instead, until Keep these names.
+    /// A meeting saved without checking who's who has Check who's who… instead, until Keep these names:
+    /// for each part of it, for a call carried on.
     private var canRenameSpeakers: Bool {
         guard !speakers.isEmpty else { return false }
-        guard let id = meta.recording else { return true }
-        return !model.jobs.unchecked.contains { $0.id == id }
+        let ids = Set(meta.recordings)
+        return !model.jobs.unchecked.contains { ids.contains($0.id) }
     }
 }

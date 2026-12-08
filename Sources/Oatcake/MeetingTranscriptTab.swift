@@ -10,6 +10,8 @@ extension MeetingView {
         var stamp = ""
         var at: Double?
         var text: String
+        /// The line between the parts of a call carried on ("Carried on at 14:05."): nobody said it.
+        var carriedOn = false
     }
 
     @ViewBuilder func transcript(_ rows: [Row], current: Int?) -> some View {
@@ -83,12 +85,15 @@ extension MeetingView {
                             .font(.callout)
                             Text(marked(row.text)).font(.system(size: 14 * scale)).lineSpacing(3).textSelection(.enabled)
                         }
+                    } else if row.carriedOn {
+                        Text(marked(row.text)).font(.system(size: 13 * scale)).italic().foregroundStyle(.secondary).textSelection(.enabled)
                     } else {
                         Text(marked(row.text)).font(.system(size: 14 * scale)).lineSpacing(3).textSelection(.enabled)
                     }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, continued ? 3 : 7)
+                .padding(.top, row.carriedOn ? 12 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Find's line first; then the cited one, which the jump to it would otherwise flash in orange.
                 .background(RoundedRectangle(cornerRadius: 8).fill(i == current ? Color.orange.opacity(0.16)

@@ -69,7 +69,8 @@ extension Meetings {
      * the meeting makes them one speaker. A blank new name leaves that speaker as they are.
      *
      * The fingerprint Oatcake saved from this call goes with the name (moveCallVoiceprints), so the
-     * next call isn't recognised as the wrong person too. Other meetings aren't touched.
+     * next call isn't recognised as the wrong person too: from each part of it, for a call carried on.
+     * Other meetings aren't touched.
      */
     public func renameSpeakers(_ rel: String, _ renames: [String: String], me: String, voiceprints: URL = Paths.voiceprints) throws {
         let changes = effective(renames)
@@ -90,11 +91,12 @@ extension Meetings {
             if renamed != text { try write(rel, file, renamed) }
         }
 
-        var call: String?
+        var calls: [String] = []
         let dir = try resolveInside(root, rel)
         let metaFile = dir.appendingPathComponent("meeting.json")
         if let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }), var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            call = meta["recording"] as? String
+            let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
+            calls = [meta["recording"] as? String].compactMap { $0 } + later
             if let people = meta["participants"] as? [String] {
                 var renamed: [String] = []
                 for name in people.map({ changes[$0] ?? $0 }) where !renamed.contains(name) { renamed.append(name) }
@@ -105,6 +107,6 @@ extension Meetings {
                 }
             }
         }
-        if let call { try moveCallVoiceprints(call: call, renames: changes, me: me, file: voiceprints) }
+        for call in calls { try moveCallVoiceprints(call: call, renames: changes, me: me, file: voiceprints) }
     }
 }
