@@ -212,7 +212,7 @@ public func readTextIfThere(_ url: URL) throws -> String {
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
         return ""
     } catch {
-        throw OatcakeError("Couldn’t read \(url.lastPathComponent), so nothing was written. \(error.localizedDescription)")
+        throw OatcakeError("Couldn’t read \(url.lastPathComponent), so Oatcake stopped rather than write without it. \(error.localizedDescription)")
     }
     // A stray byte from another editor doesn't make the whole file read as empty (and then get saved over).
     return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)

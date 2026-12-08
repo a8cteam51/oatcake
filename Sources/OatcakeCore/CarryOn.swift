@@ -373,6 +373,8 @@ public func writeCarriedOn(_ draft: SummaryDraft, config: Config, meeting rel: S
     // for the first part is never put in place of the one there.
     let empty = draft.summary.trimmed.isEmpty
     if only != .todos, index > 0, empty, !draft.nothingNew { throw OatcakeError("The model returned an empty summary.") }
+    // To-dos that can't be read stop it before the part's section is written, not after.
+    if only != .summary, !draft.todo.isEmpty { _ = try meetings.readIfThere(rel, .todo) }
     if only != .todos, index > 0 || !empty {
         let headings = recordings.indices.map { carriedOnWords(files.meta, part: $0, locale: locale).map(carriedOnHeading) }
         let heading = headings[index]

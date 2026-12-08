@@ -207,7 +207,7 @@ import Testing
         defer { try? permissions(0o644) }
 
         let error = #expect(throws: OatcakeError.self) { try library.addTodo(rel, "Book the room") }
-        #expect(error?.message.hasPrefix("Couldn’t read todo.md, so nothing was written.") == true)
+        #expect(error?.message.hasPrefix("Couldn’t read todo.md, so Oatcake stopped rather than write without it.") == true)
         #expect(throws: OatcakeError.self) { try library.addNote(rel, "Ask about the rota") }
         // The window read it as blank, and that's what was typed over.
         #expect(throws: OatcakeError.self) { try library.write(rel, .notes, "Typed over", ifUnchangedFrom: "") }
@@ -232,6 +232,14 @@ import Testing
         let back = library.tree()
         #expect(back.find(rel)?.preview == "The renewal is agreed." && back.find(rel)?.title == "Weekly sync")
         #expect(library.search("renewal", in: all(back)).map(\.path) == [rel])
+
+        // Only the to-dos can't be read: the summary isn't written either, or trying again would put
+        // it in twice.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: files[0].path)
+        let draft = SummaryDraft(summary: "A new summary.\n", todo: "- [ ] Another\n")
+        #expect(throws: OatcakeError.self) { try writeSummary(draft, config: config, meeting: rel) }
+        try permissions(0o644)
+        #expect(try files.map { try Data(contentsOf: $0) } == before)
     }
 
     /// An event whose title starts with a dot doesn't get a folder nobody can see.

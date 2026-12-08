@@ -420,7 +420,7 @@ struct MCPTests {
             call(3, "add_note", #"{"path":"Projects/Launch","text":"Ask about the rota"}"#),
         ])
         #expect(try lines.allSatisfy(failed))
-        #expect(try text(lines[0]).contains("Couldn’t read todo.md, so nothing was written.") && text(lines[2]).contains("Couldn’t read notes.md"))
+        #expect(try text(lines[0]).contains("Couldn’t read todo.md, so Oatcake stopped rather than write without it.") && text(lines[2]).contains("Couldn’t read notes.md"))
         try permissions(0o644)
         #expect(try files.map { try Data(contentsOf: $0) } == before)
     }

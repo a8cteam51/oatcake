@@ -426,6 +426,9 @@ public func writeSummary(_ draft: SummaryDraft, config: Config, meeting rel: Str
     let meetings = Meetings(root: config.meetingsRoot)
     // Notes that can't be read stop it: the summary's copy of them would be written as none.
     let notes = draft.addsYourNotes ? try meetings.readIfThere(rel, .notes) : ""
+    // And so do to-dos that can't be read, before the summary is written rather than after: written
+    // without its to-dos, the summary would be put in a second time when this is tried again.
+    if !draft.todo.isEmpty { _ = try meetings.readIfThere(rel, .todo) }
     // Anything typed into the summary while the model was writing stays, with the model's below it.
     try meetings.update(rel, .summary) { now in
         // Your notes go last: a section from a summary written here before gives way to this one's.
