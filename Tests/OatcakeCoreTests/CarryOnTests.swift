@@ -152,7 +152,7 @@ import Testing
         // The second part is found as the meeting's wherever it goes, and its to-dos wait for Reminders on their own.
         let moved = try library.retitle(path, to: "Weekly sync, all of it")
         #expect(Recordings.meetingPath(try #require(Recordings.get(second.id, recordings: place.recordings)), meetingsRoot: place.meetings) == moved)
-        let waiting = try #require(tryJSON(TodoRemindersRecord.self, place.todoReminders)).waiting
+        let waiting = try #require(tryJSON(WaitingMeetings.self, place.todoReminders)).waiting
         #expect(Set(waiting.keys) == [first.id, second.id])
 
         // Saved again after a failure part-way: in its own place, not added a second time.
