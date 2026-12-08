@@ -47,6 +47,10 @@ extension FileManager {
  * Replaces a file in one step: readers never see it half-written, and a crash mid-write leaves the
  * old file. The temporary file gets a random name and must not already exist, so a symlink planted
  * next to the target (say, in a synced Meetings folder) can't redirect the write elsewhere.
+ * The new file's contents are handed to the disk (fsync) before it takes the old one's place, so a
+ * crash just after can't leave the file there but empty; that costs about a hundredth of a
+ * millisecond a write. A power cut can still lose what the drive's own cache holds: F_FULLFSYNC
+ * would wait for that too, but costs about 4 ms a write, and isn't asked for.
  */
 public func writeAtomic(_ url: URL, _ data: Data, permissions: Int? = nil) throws {
     let tmp = url.deletingLastPathComponent()
@@ -56,6 +60,7 @@ public func writeAtomic(_ url: URL, _ data: Data, permissions: Int? = nil) throw
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     do {
         try handle.write(contentsOf: data)
+        try handle.synchronize()
         try handle.close()
         guard rename(tmp.path, url.path) == 0 else { throw OatcakeError("Couldn't save \(url.lastPathComponent): \(String(cString: strerror(errno)))") }
     } catch {
