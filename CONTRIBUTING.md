@@ -58,8 +58,8 @@ swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/us
   as "A voice that isn't part of the call can be left out in Who's who". Leave out prefixes like
   `feat:`.
 - Keep a pull request to one change, and say what it does, why, and how you tested it.
-- For a change you can see, add before and after screenshots, taken with a test copy and made-up
-  names.
+- For a change you can see, add before and after screenshots. `Scripts/screenshots.sh` takes them
+  on a made-up library ([Screenshots](docs/development.md#screenshots)).
 - The Test workflow builds everything, runs the tests and checks the scripts parse on every pull
   request. A first pull request from a fork waits for a maintainer to start its test run.
 - An automated review comments on each pull request. Answer or fix what it finds before asking
