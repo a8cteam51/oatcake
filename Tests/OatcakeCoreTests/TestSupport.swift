@@ -149,6 +149,44 @@ struct TestMeetings {
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 
+/**
+ * Runs `body` while another writer changes `file` as the MCP server, another process, would: it takes
+ * the lock on the Meetings folder `root` through its own handle (holdingFolderLock), reads the file,
+ * and 150 ms later writes back what `change` makes of what it read. A change in `body` that waits its
+ * turn for the lock lands after that one and keeps it; one that doesn't writes over it, or is written
+ * over by it. On GCD's threads: the writers block, and Swift's own threads mustn't.
+ */
+func whileAnotherProcessChanges(_ file: URL, in root: URL, _ change: @escaping @Sendable (String) -> String,
+                                _ body: @escaping @Sendable () throws -> Void) async throws {
+    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+        DispatchQueue.global().async {
+            let holding = DispatchSemaphore(value: 0)
+            let other = DispatchGroup()
+            DispatchQueue.global().async(group: other) {
+                holdingFolderLock(root) {
+                    let read = readText(file)
+                    holding.signal()
+                    usleep(150_000)
+                    try? writeAtomic(file, change(read))
+                }
+            }
+            holding.wait()
+            let result = Result { try body() }
+            other.wait()
+            done.resume(with: result)
+        }
+    }
+}
+
+/// For whileAnotherProcessChanges: meeting.json with `change` made to it, its other keys kept.
+func changingJSON(_ change: @escaping @Sendable (inout [String: Any]) -> Void) -> @Sendable (String) -> String {
+    { text in
+        var json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
+        change(&json)
+        return String(decoding: (try? JSONSerialization.data(withJSONObject: json)) ?? Data(), as: UTF8.self)
+    }
+}
+
 func with<T>(_ value: T, _ change: (inout T) -> Void) -> T {
     var copy = value
     change(&copy)

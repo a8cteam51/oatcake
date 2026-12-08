@@ -350,9 +350,34 @@ public final class Meetings: @unchecked Sendable {
     private static let changing = NSLock()
 
     /// Makes one change under `changing`, and under a lock on the Meetings folder that the MCP
-    /// server, another process, takes for its changes too (holdingFolderLock).
-    private func changingFiles<T>(_ body: () throws -> T) throws -> T {
+    /// server, another process, takes for its changes too (holdingFolderLock). Neither lock can be
+    /// taken twice: `body` mustn't make a change through anything else that takes them.
+    func changingFiles<T>(_ body: () throws -> T) throws -> T {
         try Self.changing.withLock { try holdingFolderLock(root) { try body() } }
+    }
+
+    /**
+     * Writes back what `change` makes of a meeting's meeting.json, read afresh under the locks every
+     * other change to a meeting's files takes (changingFiles), with the keys it doesn't touch kept.
+     * Every change to part of the file is made here, so none can land between another's read and its
+     * write: a title given while a part carried on is saved, say. Left alone when `change` leaves it
+     * as it was. One that isn't there, or isn't a JSON object, throws (meetingJSONUnreadable).
+     */
+    @discardableResult
+    func changeMeetingJSON<T>(_ rel: String, _ change: (inout [String: Any]) throws -> T) throws -> T {
+        guard !rel.isEmpty else { throw OatcakeError("That isn't a meeting") }
+        let dir = try resolveInside(root, rel)
+        return try changingFiles {
+            guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
+                  var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw meetingJSONUnreadable }
+            let before = meta as NSDictionary
+            let result = try change(&meta)
+            if !before.isEqual(to: meta) {
+                let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+                try writeAtomic(dir.appendingPathComponent("meeting.json"), written + Data("\n".utf8))
+            }
+            return result
+        }
     }
 
     /// Saves an edit made in the app. Only the meeting's Markdown files can be written.
@@ -493,16 +518,7 @@ public final class Meetings: @unchecked Sendable {
     public func retitle(_ rel: String, to title: String) throws -> String {
         let clean = title.trimmed
         guard !clean.isEmpty else { throw OatcakeError("Give the meeting a title") }
-        guard !rel.isEmpty else { throw OatcakeError("That isn't a meeting") }
-        let dir = try resolveInside(root, rel)
-        let file = dir.appendingPathComponent("meeting.json")
-        guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
-              var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw OatcakeError("This meeting's details (meeting.json) can't be read")
-        }
-        meta["title"] = clean
-        let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try writeAtomic(file, written + Data("\n".utf8))
+        try changeMeetingJSON(rel) { $0["title"] = clean }
         let name = (rel as NSString).lastPathComponent
         guard let date = name.range(of: folderDate, options: .regularExpression) else { return rel }
         return (try? rename(rel, to: String(name[date]) + folderSafe(clean))) ?? rel
@@ -511,18 +527,10 @@ public final class Meetings: @unchecked Sendable {
     /// Keeps the summary template a meeting was regenerated with, in meeting.json (its other keys are
     /// kept). nil = the summary instructions.
     public func setSummaryTemplate(_ rel: String, _ name: String?) throws {
-        guard !rel.isEmpty else { throw OatcakeError("That isn't a meeting") }
-        let dir = try resolveInside(root, rel)
-        let file = dir.appendingPathComponent("meeting.json")
-        guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
-              var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw OatcakeError("This meeting's details (meeting.json) can't be read")
+        try changeMeetingJSON(rel) { meta in
+            if meta["template"] as? String == name { return }
+            if let name { meta["template"] = name } else { meta.removeValue(forKey: "template") }
         }
-        let before = meta["template"] as? String
-        if before == name { return }
-        if let name { meta["template"] = name } else { meta.removeValue(forKey: "template") }
-        let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try writeAtomic(file, written + Data("\n".utf8))
     }
 
     /// Tags a meeting `typed`, as addingTag adds it (`known` being the tags in use, for its capitals),
@@ -540,26 +548,18 @@ public final class Meetings: @unchecked Sendable {
 
     /**
      * Writes back what `change` makes of a meeting's tags, read afresh from its meeting.json, with the
-     * file's other keys kept (as retitling keeps them) and none at all written as no key. Under the
-     * locks the other changes to a meeting's files take: an app over MCP may be changing the meeting
-     * too, and a tag added in the window mustn't write back over one taken off a moment before.
+     * file's other keys kept (as retitling keeps them) and none at all written as no key. An app over
+     * MCP may be changing the meeting too, and a tag added in the window mustn't write back over one
+     * taken off a moment before (changeMeetingJSON).
      */
     private func changeTags(_ rel: String, _ change: ([String]) -> [String]) throws -> [String] {
-        guard !rel.isEmpty else { throw OatcakeError("That isn't a meeting") }
-        let dir = try resolveInside(root, rel)
-        return try changingFiles {
-            guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
-                  var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                throw OatcakeError("This meeting's details (meeting.json) can't be read")
-            }
+        try changeMeetingJSON(rel) { meta in
             // Tags of another type, from a hand edit, aren't written over: they'd be lost.
             let had = meta["tags"] is NSNull ? nil : meta["tags"]
             guard had == nil || had is [String] else { throw OatcakeError("This meeting's tags in meeting.json can't be read") }
             let tags = change(keptTags(had as? [String]))
             if tags == had as? [String] ?? [] { return tags }
             if tags.isEmpty { meta.removeValue(forKey: "tags") } else { meta["tags"] = tags }
-            let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-            try writeAtomic(dir.appendingPathComponent("meeting.json"), written + Data("\n".utf8))
             return tags
         }
     }
@@ -637,6 +637,9 @@ public func requireMeetingsFolder(_ root: URL) throws {
     guard Meetings(root: root).isMissing else { return }
     throw OatcakeError("Your Meetings folder isn’t there (\((root.path as NSString).abbreviatingWithTildeInPath)). It may have been moved or renamed, or be on a drive that isn’t plugged in: put it back, or choose it again in Settings › Storage.")
 }
+
+/// Why a change to part of meeting.json wasn't made: the file isn't there, or isn't a JSON object.
+let meetingJSONUnreadable = OatcakeError("This meeting's details (meeting.json) can't be read")
 
 public struct MeetingTodos: Equatable, Sendable {
     /// The meeting, relative to the Meetings folder; "" for the Meetings folder's own list.

@@ -205,11 +205,12 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     for s in analysis.speakers { savedNames[s.id] = nameOf(s.id) }
 
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let meetings = Meetings(root: config.meetingsRoot)
     if inParts {
         if part > 0, keptPart == nil {
             // A part carried on goes on the meeting's list before its lines go in, so a save that's tried
             // again after a failure part-way puts them in its own place rather than adding them twice.
-            try changeMeetingJSON(out) { meta in
+            try meetings.changeMeetingJSON(outRel) { meta in
                 let length = recordedLength(rec.dir) ?? parseISO(analysis.endedAt).flatMap { end in parseISO(analysis.startedAt).map { end.timeIntervalSince($0) } }
                 let entry = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(CarriedOnPart(recording: rec.id, startedAt: startedAt, at: at)))
                 meta["carriedOn"] = (meta["carriedOn"] as? [Any] ?? []) + [entry]
@@ -220,14 +221,14 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         } else {
             // Naming a part's voices later: only its people change. Where the meeting ends, and its
             // parts, stay as meeting.json has them.
-            try changeMeetingJSON(out) { $0["participants"] = participants }
+            try meetings.changeMeetingJSON(outRel) { $0["participants"] = participants }
         }
         try writeAtomic(out.appendingPathComponent("transcript.md"), transcript)
         // A part's notes after the meeting's, timed on the meeting's clock: those that aren't there
         // already, for a save tried again. Naming its voices later leaves notes.md as it is.
         if existing == nil, part > 0, !notes.isEmpty {
             let shifted = notesMarkdown(notes.map { Note(at: $0.at.map { $0 + at }, text: $0.text) }).components(separatedBy: "\n").filter { !$0.isEmpty }
-            try Meetings(root: config.meetingsRoot).update(outRel, .notes) { now in
+            try meetings.update(outRel, .notes) { now in
                 let there = Set(now.components(separatedBy: "\n").map(\.trimmed))
                 let missing = shifted.filter { !there.contains($0.trimmed) }
                 guard !missing.isEmpty else { return now }
@@ -258,8 +259,17 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         meta.tags = kept?.tags
         // A file that was imported says so, as it can't be carried on: there's no call to record more of.
         meta.imported = rec.imported == true ? true : nil
-        // The whole file, from what's known now: a key it had that Oatcake doesn't know goes.
-        try writeAtomic(out.appendingPathComponent("meeting.json"), try encodeJSON(meta) + "\n")
+        // The whole file, from what's known now: a key it had that Oatcake doesn't know goes. Under the
+        // locks every change to meeting.json takes, and with the title, template and tags it has then:
+        // one given since it was read above, while this was saved, isn't written over.
+        try meetings.changingFiles {
+            if kept != nil, let now = fileInside(config.meetingsRoot, out, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) {
+                if let nowTitle = now.title?.trimmed, !nowTitle.isEmpty { meta.title = nowTitle }
+                meta.template = now.template
+                meta.tags = now.tags
+            }
+            try writeAtomic(out.appendingPathComponent("meeting.json"), try encodeJSON(meta) + "\n")
+        }
     }
 
     // Naming voices later: the summary and to-dos say the new names where they said the old ones.
@@ -278,7 +288,6 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // same name. (The summary is written again without it: see leavesOutSavedVoice.)
         let gone = Set(before.filter { savedNames[$0.key] == nil }.values).subtracting(after.keys).subtracting(elsewhere)
         if !renames.isEmpty || !gone.isEmpty {
-            let meetings = Meetings(root: config.meetingsRoot)
             let files = try meetings.read(outRel)
             for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
                 // The summary's copy of your notes stays word for word, as notes.md does.
@@ -371,17 +380,6 @@ private func savedRecording(_ meeting: URL, in root: URL) -> String? {
 private func savedRecordings(_ meeting: URL, in root: URL) -> [String]? {
     guard let file = fileInside(root, meeting, "meeting.json"), FileManager.default.exists(file) else { return nil }
     return tryJSON(MeetingMeta.self, file)?.recordings ?? []
-}
-
-/// Changes some of what meeting.json says, keeping every other key it has (as retitling does).
-func changeMeetingJSON(_ meeting: URL, _ change: (inout [String: Any]) throws -> Void) throws {
-    let file = meeting.appendingPathComponent("meeting.json")
-    guard let data = try? Data(contentsOf: file), var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        throw OatcakeError("This meeting's details (meeting.json) can't be read")
-    }
-    try change(&meta)
-    let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-    try writeAtomic(file, written + Data("\n".utf8))
 }
 
 /// A summary and its to-dos, as the model wrote them.

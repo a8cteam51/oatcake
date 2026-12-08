@@ -92,20 +92,18 @@ extension Meetings {
         }
 
         var calls: [String] = []
-        let dir = try resolveInside(root, rel)
-        let metaFile = dir.appendingPathComponent("meeting.json")
-        if let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }), var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
-            calls = [meta["recording"] as? String].compactMap { $0 } + later
-            if let people = meta["participants"] as? [String] {
-                var renamed: [String] = []
-                for name in people.map({ changes[$0] ?? $0 }) where !renamed.contains(name) { renamed.append(name) }
-                if renamed != people {
+        do {
+            try changeMeetingJSON(rel) { meta in
+                let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
+                calls = [meta["recording"] as? String].compactMap { $0 } + later
+                if let people = meta["participants"] as? [String] {
+                    var renamed: [String] = []
+                    for name in people.map({ changes[$0] ?? $0 }) where !renamed.contains(name) { renamed.append(name) }
                     meta["participants"] = renamed
-                    let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-                    try writeAtomic(metaFile, written + Data("\n".utf8))
                 }
             }
+        } catch let error as OatcakeError where error == meetingJSONUnreadable {
+            // A meeting.json that can't be read is left as it is, and so are the voiceprints it would name.
         }
         for call in calls { try moveCallVoiceprints(call: call, renames: changes, me: me, file: voiceprints) }
     }

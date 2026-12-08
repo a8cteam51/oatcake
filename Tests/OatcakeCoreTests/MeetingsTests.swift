@@ -39,6 +39,27 @@ import Testing
         #expect(holdingFolderLock(root.appendingPathComponent("Not there")) { 42 } == 42)
     }
 
+    /// A new title or summary template waits for a change to meeting.json that's under way (a tag
+    /// added, here by another process), then makes its own to the file as that left it: neither is
+    /// written over. The folder takes the new title once its meeting.json has it.
+    @Test func meetingJSONIsChangedOnceAtATime() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-10 1400 Weekly sync"
+        try meetings.write(rel, .summary, "## Launch\n", meta: #"{"recording":"2026-11-10T14-00-00-000Z","title":"Weekly sync"}"#)
+        let library = Meetings(root: meetings.root)
+        let file = meetings.root.appendingPathComponent(rel + "/meeting.json")
+        try await whileAnotherProcessChanges(file, in: meetings.root, changingJSON { $0["tags"] = ["launch"] }) {
+            try library.setSummaryTemplate(rel, "Stand-up")
+        }
+        try await whileAnotherProcessChanges(file, in: meetings.root, changingJSON { $0["participants"] = ["John Doe", "Jane Smith"] }) {
+            _ = try library.retitle(rel, to: "Launch plan")
+        }
+        let meta = try library.read("Team/2026-11-10 1400 Launch plan").meta
+        #expect(meta.title == "Launch plan" && meta.template == "Stand-up" && meta.tags == ["launch"])
+        #expect(meta.participants == ["John Doe", "Jane Smith"] && meta.recording == "2026-11-10T14-00-00-000Z")
+    }
+
     @Test func savedRecordingAudio() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-playback-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmp) }
