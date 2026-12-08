@@ -199,7 +199,8 @@ private func briefTodos(_ todo: String) -> String {
  * earlierMeetings): what was agreed last time and what's still open, as Markdown that links to the
  * meetings it cites (see citationLinks). The latest three with a summary are given to the model,
  * tagged [M1], [M2]… with their dates, each as its summary and (unless to-dos are turned off) its
- * to-dos. With no such meeting the model isn't asked. Nothing is written to disk.
+ * to-dos, in an equal share of the room (fitted: the to-dos first, the summary cut to what's left).
+ * With no such meeting the model isn't asked. Nothing is written to disk.
  */
 public func callBrief(_ config: Config, from earlier: [String], meetings: Meetings? = nil,
                       now: Date = Date(), locale: Locale = .autoupdatingCurrent) async throws -> String {
@@ -211,13 +212,14 @@ public func callBrief(_ config: Config, from earlier: [String], meetings: Meetin
     let room = replyRoom(config.llm)
     let fixed = LocalModels.tokens(in: system.content + tail) + room + 300
     // The room is shared out between the meetings as Ask shares it between the other meetings it finds.
-    let each = max(1_000, min(otherMeetingsTokens, largestContext(config.llm) - fixed)) / sources.count
+    let largest = largestContext(config.llm)
+    let each = max(1_000, min(otherMeetingsTokens(largest), largest - fixed)) / sources.count
     let given = sources.enumerated().map { index, source in
-        [
-            heading(index + 1, source.path, source.files.meta),
-            section("Summary", source.files.summary),
-            config.todosEnabled ? section("To-dos ([ ] = still open, [x] = done)", briefTodos(source.files.todo)) : nil,
-        ].compactMap { $0 }.joined(separator: "\n\n").prefix(utf8: LocalModels.bytes(forTokens: each))
+        let sections: [GivenSection?] = [
+            .summary(source.files.summary),
+            config.todosEnabled ? .todos("To-dos ([ ] = still open, [x] = done)", briefTodos(source.files.todo)) : nil,
+        ]
+        return fitted(heading(index + 1, source.path, source.files.meta), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))
     }
     let prompt = (given + [tail]).joined(separator: "\n\n")
     let reply = try await withModel(config.llm, tokens: LocalModels.tokens(in: given.joined(separator: "\n\n")) + fixed) { model, _ in

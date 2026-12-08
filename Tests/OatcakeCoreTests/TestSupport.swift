@@ -149,6 +149,25 @@ struct TestMeetings {
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 
+/**
+ * A made-up summary as long as one of a 35-minute call: `topics` headings, each with `points` bullet
+ * points of about 30 words. Eight and three make about 720 words, the length docs/models.md gives
+ * Qwen3.6 35B-A3B's (670–750); nine and four about 1,070, Qwen4's (939–1,134). `day` tells one
+ * meeting's apart from another's.
+ */
+func longSummary(_ day: String, topics: Int = 8, points: Int = 3) -> String {
+    let names = ["Jane Smith", "John Doe", "Joe Bloggs", "Richard Roe"]
+    let subjects = ["Budget", "Hiring", "Launch date", "Supplier contract", "Office move", "Customer survey", "Training", "Website", "Pricing"]
+    return (0..<topics).map { t in
+        "## \(subjects[t])\n" + (0..<points).map { p in
+            "- \(names[(t + p) % names.count]) said the \(subjects[t].lowercased()) work from \(day) needs step \(p + 1) settled before the review, with the figures checked and the notes shared with the team by Friday.\n"
+        }.joined()
+    }.joined(separator: "\n")
+}
+
+/// The words in a text, as a word count would have them.
+func wordCount(_ text: String) -> Int { text.split { !$0.isLetter && !$0.isNumber }.count }
+
 func with<T>(_ value: T, _ change: (inout T) -> Void) -> T {
     var copy = value
     change(&copy)

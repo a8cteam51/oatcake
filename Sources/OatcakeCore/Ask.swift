@@ -140,8 +140,17 @@ struct AskRoute: Decodable, Equatable {
     var search: [String]
 }
 
-/// The most that a search of the other meetings adds, in tokens, and how many meetings it's spread over.
-let otherMeetingsTokens = 6_000
+/**
+ * The most that a search of the other meetings adds, in tokens, for a model that can be given
+ * `window` tokens at once (largestContext): a tenth of the window, but never less than the 6,000
+ * every window had before (so a window of 60,000 or less has what it had) or more than 10,000. The
+ * model reads all of it before it writes a word, so the most is about what five meetings as long
+ * as a 35-minute call's take whole, with eight transcript lines that match each: about 1,800 tokens
+ * a meeting, going by AskTests' made-up ones. A brief shares out the same room between its meetings.
+ */
+func otherMeetingsTokens(_ window: Int) -> Int { min(10_000, max(6_000, window / 10)) }
+
+/// How many meetings a search of the other meetings is spread over.
 private let otherMeetingsCount = 5
 
 /**
@@ -174,7 +183,7 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
     } else { "" }
     let openTokens = LocalModels.tokens(in: open)
     // Room for what a search may add is asked for now, so the model isn't started again to fit it.
-    let extra = others.isEmpty ? 0 : max(0, min(otherMeetingsTokens, largest - fixed - openTokens))
+    let extra = others.isEmpty ? 0 : max(0, min(otherMeetingsTokens(largest), largest - fixed - openTokens))
 
     return try await withModel(config.llm, tokens: openTokens + fixed + extra) { model, _ in
         onStep(rel == nil ? "Looking through your meetings" : "Reading this meeting")
@@ -228,6 +237,81 @@ func heading(_ tag: Int, _ rel: String, _ meta: MeetingMeta, note: String = "") 
 
 func section(_ title: String, _ body: String) -> String? {
     body.trimmed.isEmpty ? nil : "\(title):\n\(body.trimmed)"
+}
+
+/**
+ * A section of an earlier meeting as the model is given it (see fitted): its title, and its lines,
+ * each with its line break so they join back into the body, and with its turn for room when there
+ * isn't room for all of the meeting, lowest first. Nil when there's nothing in it, as with section.
+ */
+struct GivenSection {
+    let title: String
+    let lines: [(text: String, turn: Int)]
+
+    private init?(_ title: String, _ body: String, turn: (String) -> Int) {
+        let lines = body.trimmed.components(separatedBy: "\n")
+        guard lines != [""] else { return nil }
+        self.title = title
+        self.lines = lines.indices.map { i in (i < lines.count - 1 ? lines[i] + "\n" : lines[i], turn(lines[i])) }
+    }
+
+    /// Transcript lines: what was said about what was searched for, so they're given room first.
+    static func transcript(_ title: String, _ body: String) -> GivenSection? { GivenSection(title, body) { _ in 0 } }
+
+    /// To-dos: those still open are given room with the transcript lines. Those done come next,
+    /// before the summary: a to-do is ticked after the call, so its summary can't say it's done.
+    static func todos(_ title: String, _ body: String) -> GivenSection? {
+        GivenSection(title, body) { parseTodos($0).first?.done == true ? 1 : 0 }
+    }
+
+    /// The summary: what's left.
+    static func summary(_ body: String) -> GivenSection? { GivenSection("Summary", body) { _ in 2 } }
+}
+
+/**
+ * An earlier meeting as the model is given it, in `bytes` of UTF-8 at most: its `heading`, then its
+ * sections, all of it as it is when it fits. When it doesn't, its lines are given room by their
+ * turn (GivenSection), so the summary is what's cut first. The sections with lines in a turn
+ * share what's left equally, what one doesn't need going to the others, and each takes its lines in
+ * order until the next one doesn't fit: a line is given whole or not at all, a section keeps its
+ * order, and one with nothing given is left out. A heading that doesn't fit is cut at a whole character.
+ */
+func fitted(_ heading: String, _ sections: [GivenSection], bytes: Int) -> String {
+    let text = { (given: GivenSection, kept: (Int) -> Bool) in
+        section(given.title, given.lines.indices.filter(kept).map { given.lines[$0].text }.joined())
+    }
+    let whole = ([heading] + sections.compactMap { text($0) { _ in true } }).joined(separator: "\n\n")
+    guard whole.utf8.count > bytes, heading.utf8.count <= bytes else { return whole.prefix(utf8: bytes) }
+    var kept = sections.map { _ in Set<Int>() }
+    var left = bytes - heading.utf8.count
+    for turn in Set(sections.flatMap { $0.lines.map(\.turn) }).sorted() {
+        let lines = sections.map { given in given.lines.indices.filter { given.lines[$0].turn == turn } }
+        // A section's first line brings its title with it, and the blank line before that.
+        let titles = sections.indices.map { kept[$0].isEmpty ? sections[$0].title.utf8.count + 4 : 0 }
+        let wanted = sections.indices.map { s in lines[s].isEmpty ? 0 : lines[s].reduce(titles[s]) { $0 + sections[s].lines[$1].text.utf8.count } }
+        for (s, share) in fairShares(wanted, of: left).enumerated() {
+            var room = share
+            for i in lines[s] {
+                let size = sections[s].lines[i].text.utf8.count + (kept[s].isEmpty ? titles[s] : 0)
+                guard size <= room else { break }
+                kept[s].insert(i)
+                room -= size
+                left -= size
+            }
+        }
+    }
+    return ([heading] + sections.indices.compactMap { s in text(sections[s], kept[s].contains) }).joined(separator: "\n\n")
+}
+
+/// `room` shared out between what several want: each has what it wants, up to an equal share of
+/// what the others leave.
+private func fairShares(_ wanted: [Int], of room: Int) -> [Int] {
+    var shares = wanted.map { _ in 0 }, left = room
+    for (n, i) in wanted.indices.sorted(by: { wanted[$0] < wanted[$1] }).enumerated() {
+        shares[i] = min(wanted[i], left / (wanted.count - n))
+        left -= shares[i]
+    }
+    return shares
 }
 
 /// The meeting that's open: everything in it, or as much of the transcript as there's room for.
@@ -295,7 +379,8 @@ func historyBlock(_ history: [AskExchange]) -> String {
  * it, anywhere in the meeting), and the ones in the same folder as the open meeting, which is where
  * a series lives. The ones that match the phrases' words best come first (matchScores), with the
  * same folder's counting for 30% more, then those the search found, then the newest. Each is given as its summary, its to-dos
- * (unless `todos` is false: they're turned off) and the transcript lines that match. The tags
+ * (unless `todos` is false: they're turned off) and the transcript lines that match, in an equal
+ * share of `tokens` (fitted: the lines and to-dos first, the summary cut to what's left). The tags
  * start at [M2] if a meeting is open and at [M1] otherwise.
  */
 func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true) -> [(path: String, text: String)] {
@@ -332,23 +417,20 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
                 foldedForSearch(phrase).split(whereSeparator: \.isWhitespace).allSatisfy { folded.contains($0) }
             }
         }.prefix(8).map { $0.trimmed.prefix(utf8: 700) }
-        let transcript: String?
+        let transcript: GivenSection?
         if rel == nil, lines.isEmpty {
             // A match on the title or participants alone can still have the answer in the transcript.
             let excerpt = transcriptFor(files.transcript, question: phrases.joined(separator: " "), tokens: min(600, each / 2))
-            transcript = section("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)
+            transcript = .transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)
         } else {
-            transcript = section("Transcript lines that match the search ([mm:ss] is the time into that call)", lines.joined(separator: "\n\n"))
+            transcript = .transcript("Transcript lines that match the search ([mm:ss] is the time into that call)", lines.joined(separator: "\n\n"))
         }
-        let text = [
-            heading(found.count + (rel == nil ? 1 : 2), node.path, files.meta),
-            // As before summaries carried your notes: the other meetings' notes aren't given.
-            section("Summary", withoutYourNotes(forReading(files.summary))) ?? "Summary: none was written.",
-            todos ? section("To-dos ([x] = done)", files.todo) : nil,
-            transcript,
-        ].compactMap { $0 }.joined(separator: "\n\n")
+        // As before summaries carried your notes: the other meetings' notes aren't given.
+        let summary = GivenSection.summary(withoutYourNotes(forReading(files.summary)))
+        let top = [heading(found.count + (rel == nil ? 1 : 2), node.path, files.meta), summary == nil ? "Summary: none was written." : nil]
+        let sections: [GivenSection?] = [summary, todos ? .todos("To-dos ([x] = done)", files.todo) : nil, transcript]
         // Cut to its share of the room, which is counted in bytes.
-        found.append((node.path, text.prefix(utf8: LocalModels.bytes(forTokens: each))))
+        found.append((node.path, fitted(top.compactMap { $0 }.joined(separator: "\n\n"), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))))
     }
     return found
 }

@@ -329,4 +329,46 @@ import Testing
         #expect(days.allSatisfy { asked.contains("- Point 0 of \($0) was agreed.") } && asked.contains("[M3] Weekly sync"))
         #expect(LocalModels.tokens(in: asked) <= 6_100)
     }
+
+    /// Three earlier meetings with summaries as long as Qwen4's for a 35-minute call (longSummary),
+    /// and ten to-dos each (the benchmark's 35-minute call has 14). A summary alone is about a
+    /// meeting's share of the room (6,000 tokens between three), so the to-dos "Still open" is written
+    /// from are given room first and the summary has what's left. A large window has room for all of
+    /// it, given as it always was.
+    @Test func briefKeepsTheTodos() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let days = ["11-09", "11-02", "10-26"]
+        let tasks = ["Book the meeting room", "Send the signed lease to the landlord", "Ask the landlord about the deposit", "Share the budget figures",
+                     "Check the loading bay hours", "Draft the move plan", "Order the new desks", "Call the removal firm back",
+                     "Update the floor plan", "Tell the team about the move date"]
+        let done = [0, 3, 6]
+        let todos = { (day: String) in
+            tasks.indices.map { "- [\(done.contains($0) ? "x" : " ")] \(tasks[$0]) for \(day) — Jane Smith — due Fri, Nov 27" }
+        }
+        for day in days {
+            let summary = longSummary(day, topics: 9, points: 4)
+            try #require((939...1_134).contains(wordCount(summary)))
+            try meetings.write(sync(day), .summary, summary, meta: meta("Weekly sync", day, participants: #""John Doe","Jane Smith""#))
+            try meetings.write(sync(day), .todo, todos(day).map { "\($0) — [12:00]\n" }.joined())
+        }
+        let server = try await StandIn.model { _ in "## Agreed last time\n- Nothing noted.\n\n## Still open\n- The lease [M1]." }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        _ = try await callBrief(config, from: days.map(sync))
+        let asked = try #require(server.requests.last).messages.user
+        for day in days {
+            for todo in todos(day) { #expect(asked.contains(todo)) }
+            #expect(asked.contains("Summary:\n## Budget\n- Jane Smith said the budget work from \(day) needs step 1 settled"))
+        }
+        #expect(LocalModels.tokens(in: asked) <= 6_100)
+
+        config.llm.own.context = 131_072
+        _ = try await callBrief(config, from: days.map(sync))
+        let large = try #require(server.requests.last).messages.user
+        for day in days {
+            let summary = longSummary(day, topics: 9, points: 4).trimmed
+            #expect(large.contains("Summary:\n\(summary)\n\nTo-dos ([ ] = still open, [x] = done):\n\(todos(day).joined(separator: "\n"))"))
+        }
+    }
 }
