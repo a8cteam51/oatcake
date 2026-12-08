@@ -151,7 +151,7 @@ words, how it did in the tests below.
   to what suits it, saying which changed. Qwen4 starts with it on for summaries, to-dos, and drafts for
   sharing as summaries do. Without it, its summaries got dates wrong, and two of three to-do lists
   wrote a Monday as 30 December and two of three left out a task; with it, none did. The to-dos
-  and the call's chapters, which go with them, then take about a minute and a half more a call on
+  and the call's chapters then take about a minute and a half more a call on
   an M5 Max (#271). It named voices and answered Ask's questions right without it.
   Qwen3.5, Qwen3.6 and Gemma 4 start with all of them off: Qwen's
   reason for 6,000–10,000 tokens before a summary, minutes on a slower Mac, and their summaries
@@ -168,8 +168,8 @@ words, how it did in the tests below.
   as it's written: the model fills in the fields in the schema's order, and a to-do's task has to
   come before its time (time first, it makes a to-do of every few minutes of the call). A call
   of ten minutes or more gets a third request after the same transcript, which the server is
-  still holding: its chapters, as JSON with each title before its time, asked with the to-dos'
-  reasoning switch. The
+  still holding: its chapters, as JSON with each title before its time, asked with the summary's
+  reasoning switch (unless Settings › Summaries › Chapters is off). The
   summary's instructions are yours to change (Settings › Summaries), and so is what counts as a
   to-do (Settings › To-dos).
 - **How much it reads at once.** As little as the job needs (but at least 32,768 tokens for a

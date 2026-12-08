@@ -30,10 +30,14 @@ extension SettingsView {
             InstructionsRow(title: "Summary instructions", setting: \.summaryInstructions, standard: model.config.defaultSummaryTask,
                             applies: "Used for summaries written from now on.")
             reasoningToggle(\.summary)
+            Toggle(isOn: bind(\.chaptersEnabled)) {
+                Text("Chapters")
+                Text("Each summary comes with the call’s main topics and the time each starts, above the transcript and along the player. Turned off, none are asked for or shown; saved ones stay in each meeting’s chapters.md.")
+            }
         } header: {
             Text("Summary")
         } footer: {
-            Text("What the model writes once it has read the transcript. Change the headings, the level of detail or the language. Each point still comes with its time in the call, and your notes are added at the end.").settingsHint()
+            Text("What the model writes once it has read the transcript. Change the headings, the level of detail or the language. Each point still comes with its time in the call, and your notes are added at the end. Chapters go by the summary’s reasoning switch.").settingsHint()
         }
         TemplatesSections()
         Section {

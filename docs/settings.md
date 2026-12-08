@@ -235,6 +235,12 @@ without the switch.
   **Your notes**: the same goes for a template. With Qwen3, reasoning starts on: decisions went to the right person more
   reliably with it. [Change Summary…](how-it-works.md#change-a-summary-by-asking) follows this
   reasoning switch too, but not these instructions: it keeps the summary's own headings and style.
+- **Chapters** (on to start with): with each summary, the model is asked for the call's
+  [chapters](how-it-works.md#4-save), its main topics and the time each starts, shown above the
+  transcript and along the player's slider. They go by the summary's reasoning switch. Turned off,
+  none are asked for when a summary is written, regenerated or carried on, and a meeting's chapters
+  aren't shown; each meeting's `chapters.md` is left as it is, so turning it back on brings them
+  back. Collect to-dos has no say in chapters.
 - **Summary templates:** other summary instructions, each with a name, for the meetings that need a
   different summary (a one-to-one you lead, one with your own lead, a team meeting). **Add
   template** starts one as a copy of the summary instructions; change its name and instructions in
@@ -305,7 +311,7 @@ without the switch.
   it stricter or looser, or keep it to your own action items. The shape of each to-do (task,
   owner, due date, time) isn't part of it. **Edit…**, **Restore default…** and **Reasoning** work
   as they do in [Summaries](#summaries). Reasoning starts off with every model but Qwen4: with Qwen3, to-dos
-  lost detail with it. A call's chapters go by this switch too.
+  lost detail with it.
 
 (Earlier versions had Collect to-dos in General, and the to-do instructions in Summaries.)
 

@@ -633,7 +633,10 @@ each with the time it starts. A time is kept only as the time of a line in the t
 topic without one is dropped. They're kept in `chapters.md`, so they're read without the model from
 then on, and can be changed there as Markdown. A call under ten minutes has none, and neither has
 a transcript without times (some imports). If the model's reply for them can't be read, the
-meeting has no chapters; its summary and to-dos are written all the same.
+meeting has no chapters; its summary and to-dos are written all the same. They're asked for with
+the summary's reasoning switch. With **Chapters** turned off in
+[Settings › Summaries](settings.md#summaries), none are asked for, and a meeting's chapters aren't
+shown until it's on again; `chapters.md` is left as it is.
 
 Summaries, to-dos, drafts for sharing and Ask's answers call everyone they/them. The model only
 has a name to go on, and guessed wrong: a man with a name it read as a woman's was "she", and

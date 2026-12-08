@@ -112,7 +112,7 @@ private let gemma4 = Sampling(temperature: 1.0, topP: 0.95, topK: 64, presencePe
 /// does Gemma 4, which took two to three times as long with it on.
 private let reasonsNothing = LlmConfig.Reasoning(summary: false, todos: false, names: false, ask: false, sharing: false)
 
-/// Qwen4 reasons before a summary and its to-dos (and a call's chapters, which go with the to-dos),
+/// Qwen4 reasons before a summary (and a call's chapters, which go with it) and its to-dos,
 /// and drafts for sharing start as summaries do. Without it, it got dates wrong in Oatcake's tests
 /// ("Monday the thirtieth" written as 30 December) and its to-do lists left out a task; with it, its
 /// summaries had the fewest mistakes of any model, and its to-do lists had the dates and the task.

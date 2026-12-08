@@ -281,6 +281,10 @@ public struct Config: Codable, Equatable, Sendable {
     /// To-dos: collected from each call with its summary, and shown on the To-dos page and in each
     /// meeting. Off, none are collected or shown; todo.md files already saved are left as they are.
     public var todosEnabled: Bool
+    /// Settings › Summaries › Chapters: a call's chapters are asked for with its summary, and shown
+    /// above its transcript and along the player's slider. Off, none are asked for or shown;
+    /// chapters.md files already saved are left as they are, so turning it on again brings them back.
+    public var chaptersEnabled = true
     /// Settings › To-dos › Add my to-dos to Reminders: the to-dos that are yours from each call saved
     /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.
     public var todosToReminders = false
@@ -408,6 +412,7 @@ public struct Config: Codable, Equatable, Sendable {
         reminderMinutes = minutes.isEmpty ? base.reminderMinutes : minutes
         afterCall = (try? c.decodeIfPresent(AfterCall.self, forKey: .afterCall)) ?? base.afterCall
         todosEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .todosEnabled)) ?? base.todosEnabled
+        chaptersEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .chaptersEnabled)) ?? true
         todosToReminders = (try? c.decodeIfPresent(Bool.self, forKey: .todosToReminders)) ?? false
         remindersList = try? c.decodeIfPresent(String.self, forKey: .remindersList)
         afterSave = (try? c.decodeIfPresent(AfterSave.self, forKey: .afterSave)) ?? .off
@@ -453,6 +458,7 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(reminderMinutes, forKey: .reminderMinutes)
         try c.encode(afterCall, forKey: .afterCall)
         try c.encode(todosEnabled, forKey: .todosEnabled)
+        try c.encode(chaptersEnabled, forKey: .chaptersEnabled)
         try c.encode(todosToReminders, forKey: .todosToReminders)
         try c.encodeIfPresent(remindersList, forKey: .remindersList)
         try c.encode(afterSave, forKey: .afterSave)
@@ -470,6 +476,7 @@ public struct Config: Codable, Equatable, Sendable {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
         case todosToReminders, remindersList, callStart
         case afterSave, afterSaveScript, afterSaveShortcut
+        case chaptersEnabled
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 

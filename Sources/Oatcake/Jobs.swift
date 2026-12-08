@@ -453,13 +453,15 @@ final class Jobs {
     func regenerate(_ part: SummaryPart, _ path: String, template: SummaryTemplateChoice = .meetings) {
         guard !summarising.contains(path) else { return }
         let summaryText: String
+        // Chapters aren't asked for while they're turned off, and those in chapters.md stay.
+        let replaced = config.chaptersEnabled ? "this summary and any chapters the meeting has" : "this summary"
         switch template {
         case .picked(let name?) where config.summaryTemplate(named: name) != nil:
-            summaryText = "It’s written again with the “\(name)” template and replaces this summary and any chapters the meeting has, including any edits. The meeting keeps the template for summaries written of it later. Your transcript, notes and to-dos are kept."
+            summaryText = "It’s written again with the “\(name)” template and replaces \(replaced), including any edits. The meeting keeps the template for summaries written of it later. Your transcript, notes and to-dos are kept."
         case .picked:
-            summaryText = "It’s written again with your summary instructions in Settings and replaces this summary and any chapters the meeting has, including any edits. Your transcript, notes and to-dos are kept."
+            summaryText = "It’s written again with your summary instructions in Settings and replaces \(replaced), including any edits. Your transcript, notes and to-dos are kept."
         case .meetings:
-            summaryText = "It’s written again with your current instructions in Settings and replaces this summary and any chapters the meeting has, including any edits. Your transcript, notes and to-dos are kept."
+            summaryText = "It’s written again with your current instructions in Settings and replaces \(replaced), including any edits. Your transcript, notes and to-dos are kept."
         }
         let confirmation = part == .summary
             ? Confirmation(title: "Regenerate this summary?", text: summaryText,
