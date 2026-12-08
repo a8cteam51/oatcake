@@ -460,6 +460,9 @@ final class AppModel {
             // Another Meetings folder was chosen while this one was being read: its read is on its way.
             guard library.meetings === meetings else { return }
             let previous = library.tree
+            // A folder's page comes or goes with what's read (its last meeting moved away, or one
+            // added), and with it the list Ask folds away: the split view is made again (see `selection`).
+            let listWas = listShown
             // Without animation: the sidebar's outline animates rows in when a section (Needs review)
             // appears, and leaves a stray copy of an expanded folder's selected row behind.
             var quiet = Transaction()
@@ -481,6 +484,7 @@ final class AppModel {
                     // nil: the same tree as before, so nothing has gone.
                     self.keepPlace(previous: previous, tree: tree)
                 }
+                if self.listShown != listWas { forgetSavedColumns() }
             }
             jobs.startWaiting()
             jobs.updateBadge()
