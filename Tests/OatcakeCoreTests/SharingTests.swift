@@ -62,7 +62,7 @@ import Testing
     }
 
     /// The new draft takes the old one's place, unless the old one was edited while the model wrote.
-    @Test func writeReplacesUnlessEdited() throws {
+    @Test func writeReplacesUnlessEdited() async throws {
         let meetings = TestMeetings()
         defer { meetings.remove() }
         let rel = "Team/2026-11-09 1000 Weekly sync"
@@ -78,6 +78,16 @@ import Testing
             try writeDraftForSharing("## Third\n", config: config, meeting: rel, previous: "## First\n")
         }
         #expect(try Meetings(root: meetings.root).read(rel).draft == "## Second\n")
+
+        // Edited just as the new one is written (here by another process): the edit stays.
+        let file = meetings.root.appendingPathComponent(rel + "/draft.md")
+        let settings = config
+        await #expect(throws: OatcakeError("The draft for sharing was changed while a new one was being written.")) {
+            try await whileAnotherProcessChanges(file, in: meetings.root, { $0 + "- Edited elsewhere.\n" }) {
+                try writeDraftForSharing("## Fourth\n", config: settings, meeting: rel, previous: "## Second\n")
+            }
+        }
+        #expect(readText(file) == "## Second\n- Edited elsewhere.\n")
     }
 
     @Test func instructionsSetting() throws {

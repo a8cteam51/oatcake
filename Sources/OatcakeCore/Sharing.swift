@@ -56,12 +56,11 @@ public func draftForSharing(_ config: Config, meeting rel: String, request: Stri
 /// Puts a new draft for sharing in the meeting. `previous` is draft.md as it was when the model was
 /// asked: if it has been edited since, nothing is written.
 public func writeDraftForSharing(_ draft: String, config: Config, meeting rel: String, previous: String) throws {
-    let meetings = Meetings(root: config.meetingsRoot)
-    // One that can't be read stops it, rather than passing for an empty one that's unchanged.
-    guard try meetings.readIfThere(rel, .draft) == previous else {
+    // Compared and written in one step (update), so an edit made just before it's written isn't
+    // written over. One that can't be read stops it, rather than passing for an empty one that's unchanged.
+    guard try Meetings(root: config.meetingsRoot).update(rel, .draft, { $0 == previous ? draft : nil }) else {
         throw OatcakeError("The draft for sharing was changed while a new one was being written.")
     }
-    try meetings.write(rel, .draft, draft)
 }
 
 /// The draft without a code fence around it.

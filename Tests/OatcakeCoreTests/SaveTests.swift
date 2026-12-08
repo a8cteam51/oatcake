@@ -103,6 +103,34 @@ import Testing
         #expect(try Meetings(root: meetings.root).read(rel).todo == "")
     }
 
+    /// Regenerate looks at the part as it is and writes the new one in a single step, under the lock
+    /// every change to a meeting's files takes: a to-do added just before it writes (over MCP, here
+    /// by another process), or an edit to the summary, stays, and the new part isn't written.
+    @Test func regenerateDoesntWriteOverAChangeMadeAsItWrites() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .todo, "- [ ] Send the deck — Jane Doe\n")
+        try meetings.write(rel, .summary, "## Launch\n- March.\n")
+        let config = with(Config.defaults()) { $0.outputDir = meetings.root.path }
+        let dir = meetings.root.appendingPathComponent(rel)
+        let draft = SummaryDraft(summary: "## New summary\n", todo: "- [ ] Regenerated\n")
+
+        await #expect(throws: OatcakeError("The to-dos were changed while they were being regenerated.")) {
+            try await whileAnotherProcessChanges(dir.appendingPathComponent("todo.md"), in: meetings.root, { addTodo($0, "Book the room — John Doe") }) {
+                try writeRegenerated(.todos, draft, config: config, meeting: rel, previous: "- [ ] Send the deck — Jane Doe\n")
+            }
+        }
+        #expect(readText(dir.appendingPathComponent("todo.md")) == "- [ ] Send the deck — Jane Doe\n- [ ] Book the room — John Doe\n")
+
+        await #expect(throws: OatcakeError("The summary was changed while a new one was being written.")) {
+            try await whileAnotherProcessChanges(dir.appendingPathComponent("summary.md"), in: meetings.root, { $0 + "- Edited elsewhere.\n" }) {
+                try writeRegenerated(.summary, draft, config: config, meeting: rel, previous: "## Launch\n- March.\n")
+            }
+        }
+        #expect(readText(dir.appendingPathComponent("summary.md")) == "## Launch\n- March.\n- Edited elsewhere.\n")
+    }
+
     /// A call isn't saved into a Meetings folder that isn't there: that would make it again, empty,
     /// where the meetings were. It isn't saved at all, and its recording waits as it was.
     @Test func notSavedWhileTheMeetingsFolderIsMissing() throws {

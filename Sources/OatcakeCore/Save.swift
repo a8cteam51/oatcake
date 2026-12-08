@@ -474,20 +474,27 @@ public enum SummaryTemplateChoice: Hashable, Sendable {
 public func writeRegenerated(_ part: SummaryPart, _ draft: SummaryDraft, config: Config, meeting rel: String, previous: String,
                              template: SummaryTemplateChoice = .meetings) throws {
     let meetings = Meetings(root: config.meetingsRoot)
-    // A file that can't be read stops it, rather than passing for an empty one that's unchanged.
+    // Compared and written in one step (update), so a change made just before it's written (a to-do
+    // added over MCP) isn't written over. A file that can't be read stops it, rather than passing for
+    // an empty one that's unchanged.
     switch part {
     case .summary:
-        guard try meetings.readIfThere(rel, .summary) == previous else { throw OatcakeError("The summary was changed while a new one was being written.") }
-        guard !draft.summary.trimmed.isEmpty else { throw OatcakeError("The model returned an empty summary.") }
-        let notes = draft.addsYourNotes ? try meetings.readIfThere(rel, .notes) : ""
-        try meetings.write(rel, .summary, draft.addsYourNotes ? withYourNotes(draft.summary, notes: notes) : draft.summary)
+        let written = try meetings.update(rel, .summary) { now in
+            guard now == previous else { return nil }
+            guard !draft.summary.trimmed.isEmpty else { throw OatcakeError("The model returned an empty summary.") }
+            return draft.addsYourNotes ? withYourNotes(draft.summary, notes: try meetings.readIfThere(rel, .notes)) : draft.summary
+        }
+        guard written else { throw OatcakeError("The summary was changed while a new one was being written.") }
         // The summary is written by now: a meeting.json that can't be read only means the choice isn't kept.
         if case .picked(let name) = template { try? meetings.setSummaryTemplate(rel, config.summaryTemplate(named: name)?.name) }
         writeChapters(draft.chapters, meetings: meetings, meeting: rel)
     case .todos:
-        guard try meetings.readIfThere(rel, .todo) == previous else { throw OatcakeError("The to-dos were changed while they were being regenerated.") }
-        if let problem = draft.todoProblem { throw OatcakeError(problem) }
-        try meetings.write(rel, .todo, draft.todo)
+        let written = try meetings.update(rel, .todo) { now in
+            guard now == previous else { return nil }
+            if let problem = draft.todoProblem { throw OatcakeError(problem) }
+            return draft.todo
+        }
+        guard written else { throw OatcakeError("The to-dos were changed while they were being regenerated.") }
     }
 }
 
