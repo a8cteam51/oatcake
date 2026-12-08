@@ -155,22 +155,19 @@ public func importQuill(_ file: URL, into root: URL, me: String, progress: Impor
     let notesOf = Dictionary(grouping: notes, by: \.meeting)
     let namesOf = Dictionary(grouping: speakers, by: \.meeting).mapValues { Dictionary($0.map { ($0.speaker, $0.name) }, uniquingKeysWith: { a, _ in a }) }
 
-    struct Meta: Encodable {
-        var title: String
-        var startedAt: String
-        var endedAt: String?
-        var participants: [String]
-        var source = "quill"
-        var quillMeeting: String
-    }
     // A time that isn't a date (between 1970 and 2100) counts as no date at all.
     let date = { (ms: Double?) in ms.flatMap { (0...4_102_444_800_000).contains($0) ? Date(timeIntervalSince1970: $0 / 1000) : nil } }
     return try importMeetings(meetings, into: root, folder: quillFolder, idKey: "quillMeeting", progress: progress,
                               id: \.id, title: { $0.title ?? "Untitled" }, startedAt: { date($0.start) }) { m, id, title, started in
         let (transcript, participants) = quillTranscript(m.transcript ?? "", start: m.start ?? 0, me: me, names: namesOf[m.id] ?? [:])
-        let meta = try encodeJSON(Meta(title: title, startedAt: isoString(started), endedAt: date(m.end).map(isoString),
-                                       participants: participants, quillMeeting: id))
-        var files = ["transcript.md": transcript, "meeting.json": meta + "\n"]
+        var meta = MeetingMeta()
+        meta.title = title
+        meta.startedAt = isoString(started)
+        meta.endedAt = date(m.end).map(isoString)
+        meta.participants = participants
+        meta.source = "quill"
+        meta.quillMeeting = id
+        var files = ["transcript.md": transcript, "meeting.json": try encodeJSON(meta) + "\n"]
         let summary = quillSummary((notesOf[m.id] ?? []).map { ($0.title, $0.body) })
         if !summary.isEmpty { files["summary.md"] = summary }
         // The folder name comes from the backup: only a plain name is followed.

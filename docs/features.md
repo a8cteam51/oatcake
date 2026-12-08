@@ -178,7 +178,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [The window](how-it-works.md#the-window)
 - Each meeting a folder of Markdown (`summary.md`, `todo.md`, `transcript.md`, `notes.md`) and
   `meeting.json` in a Meetings folder you choose, kept in step with Finder.
-  [Save](how-it-works.md#4-save)
+  [Save](how-it-works.md#4-save), [The Meetings folder](meetings-folder.md)
 - Summary, Transcript and My notes tabs (and Draft where there's a draft for sharing), each to read
   laid out or to edit as Markdown. An edit never saves over a file that changed meanwhile (a
   summary arriving, another app): yours is kept beside it. Quitting asks first when work is under

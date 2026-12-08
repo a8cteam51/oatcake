@@ -93,19 +93,18 @@ private func transcriptMarkdown(_ text: String) -> String {
 
 public func importGranola(_ file: URL, into root: URL, progress: ImportProgress = { _, _ in }) throws -> ImportResult {
     let rows = try readExport(file)
-    struct Meta: Encodable {
-        var title: String
-        var startedAt: String
-        var source = "granola"
-        var granolaNote: String
-    }
     return try importMeetings(rows, into: root, folder: granolaFolder, idKey: "granolaNote", progress: progress,
                               id: { $0["document_id"] ?? "" },
                               title: { r in (r["document_title"] ?? "").trimmed.isEmpty ? "Untitled" : (r["document_title"] ?? "").trimmed },
                               startedAt: { parseISO(($0["document_created"] ?? "").trimmed) }) { r, id, title, started in
+        var meta = MeetingMeta()
+        meta.title = title
+        meta.startedAt = isoString(started)
+        meta.source = "granola"
+        meta.granolaNote = noteURL + id
         var files = ["summary.md": (r["summary"] ?? "").trimmed + "\n",
                      "transcript.md": transcriptMarkdown(r["transcript"] ?? ""),
-                     "meeting.json": try encodeJSON(Meta(title: title, startedAt: isoString(started), granolaNote: noteURL + id)) + "\n"]
+                     "meeting.json": try encodeJSON(meta) + "\n"]
         if let notes = r["notes"]?.trimmed, !notes.isEmpty { files["notes.md"] = notes + "\n" }
         return ImportedMeeting(files: files)
     }

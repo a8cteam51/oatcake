@@ -695,6 +695,132 @@ import Testing
         #expect(Recordings.unchecked(recordings: recordings).map(\.id) == ["2026-11-10T15-00-01-000Z"])
     }
 
+    /**
+     * meeting.json as saving writes it, byte for byte: a call from a recurring calendar event that was
+     * paused, with a summary template; the same meeting once it has been carried on; and a recording
+     * imported from a file. The text expected is what saving wrote before it wrote MeetingMeta, so
+     * the change to MeetingMeta changed nothing in the file. Each also reads back as MeetingMeta and
+     * is written again unchanged: MeetingMeta has every key saving writes. All made up.
+     */
+    @Test func meetingJSONAsSaved() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let recordings = tmp.appendingPathComponent("Recordings")
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        config.keepAudio = false
+        config.llm = LlmConfig(model: LlmConfig.ownServer)
+
+        /// A recording as the recorder and the analysis leave one; `recorded`: paused at `pausedAt`, with
+        /// a microphone track that long (a sparse file: its length is all that's read).
+        func recording(_ id: String, _ call: CallInfo, endedAt: String, _ line: Line, pausedAt: Double? = nil, recorded: Double? = nil) throws -> Recording {
+            let dir = recordings.appendingPathComponent(id)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try writeAtomic(dir.appendingPathComponent("call.json"), try encodeJSON(call))
+            let analysis = Analysis(title: call.title, startedAt: call.startedAt, endedAt: endedAt, lines: [line],
+                                    speakers: [SpeakerInfo(id: line.speaker, seconds: 300, embedding: nil, suggestion: nil, quotes: [])],
+                                    echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try writeAtomic(dir.appendingPathComponent("analysis.json"), try encodeJSON(analysis))
+            if let pausedAt, let recorded {
+                try writeAtomic(dir.appendingPathComponent(RecorderFile.meta),
+                                try encodeJSON(RecorderMeta(startedAt: call.startedAt, endedAt: endedAt, micOffset: 0, systemOffset: 0, micPauses: [pausedAt])))
+                let track = dir.appendingPathComponent(RecorderFile.micTrack)
+                fm.createFile(atPath: track.path, contents: nil)
+                let handle = try FileHandle(forWritingTo: track)
+                try handle.truncate(atOffset: UInt64(recorded * Double(sampleRate) * 2))
+                try handle.close()
+            }
+            return try #require(Recordings.get(id, recordings: recordings))
+        }
+        func save(_ rec: Recording, _ name: String) throws -> String {
+            try saveMeeting(config, rec, decisions: ["A": .name(name)], folder: "Team", title: rec.title, voiceprints: tmp.appendingPathComponent("voiceprints.json"),
+                            todoReminders: tmp.appendingPathComponent("todo-reminders.json"), afterSave: tmp.appendingPathComponent("after-save.json"))
+        }
+        func written(_ rel: String) throws -> String {
+            let file = config.meetingsRoot.appendingPathComponent(rel).appendingPathComponent("meeting.json")
+            let text = readText(file)
+            #expect(try encodeJSON(readJSON(MeetingMeta.self, file)) + "\n" == text)
+            return text
+        }
+
+        let first = try recording("2026-11-10T14-00-00-000Z",
+                                  CallInfo(title: "Weekly sync", folder: "Team", startedAt: "2026-11-10T14:00:00.000Z", eventId: "made-up-event",
+                                           series: "made-up-series@example.com", calendarIDs: [UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!],
+                                           summaryTemplate: "Stand-up"),
+                                  endedAt: "2026-11-10T14:35:00.000Z", Line(speaker: "A", start: 600, end: 604, text: "The deck is late."),
+                                  pausedAt: 900, recorded: 1_987.25)
+        let rel = try save(first, "Jane Smith")
+        #expect(try written(rel) == """
+            {
+              "calendarIDs" : [
+                "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+              ],
+              "endedAt" : "2026-11-10T14:35:00.000Z",
+              "length" : 1987.25,
+              "participants" : [
+                "John Doe",
+                "Jane Smith"
+              ],
+              "recording" : "2026-11-10T14-00-00-000Z",
+              "series" : "made-up-series@example.com",
+              "startedAt" : "2026-11-10T14:00:00.000Z",
+              "template" : "Stand-up",
+              "title" : "Weekly sync"
+            }
+
+            """)
+
+        let second = try recording("2026-11-10T15-10-00-000Z",
+                                   CallInfo(title: "Weekly sync", folder: "Team", startedAt: "2026-11-10T15:10:00.000Z",
+                                            carriesOn: CarryOn(meeting: rel, recording: first.id)),
+                                   endedAt: "2026-11-10T15:20:00.000Z", Line(speaker: "A", start: 1, end: 3, text: "Where were we?"))
+        #expect(try written(try save(second, "Joe Bloggs")) == """
+            {
+              "calendarIDs" : [
+                "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+              ],
+              "carriedOn" : [
+                {
+                  "at" : 1988,
+                  "recording" : "2026-11-10T15-10-00-000Z",
+                  "startedAt" : "2026-11-10T15:10:00.000Z"
+                }
+              ],
+              "endedAt" : "2026-11-10T15:20:00.000Z",
+              "length" : 2588,
+              "participants" : [
+                "John Doe",
+                "Jane Smith",
+                "Joe Bloggs"
+              ],
+              "recording" : "2026-11-10T14-00-00-000Z",
+              "series" : "made-up-series@example.com",
+              "startedAt" : "2026-11-10T14:00:00.000Z",
+              "template" : "Stand-up",
+              "title" : "Weekly sync"
+            }
+
+            """)
+
+        let file = try recording("2026-11-12T09-30-00-000Z", CallInfo(title: "Voice memo", folder: "", startedAt: "2026-11-12T09:30:00.000Z", imported: true),
+                                 endedAt: "2026-11-12T09:31:00.000Z", Line(speaker: "A", start: 2, end: 4, text: "A note to self."))
+        #expect(try written(try save(file, "Jane Smith")) == """
+            {
+              "endedAt" : "2026-11-12T09:31:00.000Z",
+              "imported" : true,
+              "participants" : [
+                "Jane Smith"
+              ],
+              "recording" : "2026-11-12T09-30-00-000Z",
+              "startedAt" : "2026-11-12T09:30:00.000Z",
+              "title" : "Voice memo"
+            }
+
+            """)
+    }
+
     /// New names go in as whole words, and names that swap places don't run into each other.
     @Test func renamingPeople() {
         #expect(renamePeople("Voice 1 and Voice 12 met Voice 1.", ["Voice 1": "Jane Roe"]) == "Jane Roe and Voice 12 met Jane Roe.")

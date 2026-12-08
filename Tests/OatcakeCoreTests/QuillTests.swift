@@ -49,8 +49,23 @@ import Testing
                 "**[00:01] John Smith:** Morning.\n\n**[00:03] Jane:** Hi John.\n\n**[00:10] Voice 1:** Who's that?\n")
         #expect(readText(meeting.appendingPathComponent("summary.md")) == "## Plans & dates\n\n- Ship it\n")
         #expect(readText(meeting.appendingPathComponent("audio.m4a")) == "combined")
-        let meta = try JSONDecoder().decode(MeetingMeta.self, from: Data(contentsOf: meeting.appendingPathComponent("meeting.json")))
-        #expect(meta.title == "Planning" && meta.source == "quill" && meta.participants == ["John Smith", "Jane"] && meta.endedAt != nil)
+        // MeetingMeta has every key: it reads the file back and writes it again unchanged.
+        let metaFile = meeting.appendingPathComponent("meeting.json")
+        #expect(try encodeJSON(readJSON(MeetingMeta.self, metaFile)) + "\n" == readText(metaFile))
+        #expect(readText(metaFile) == """
+            {
+              "endedAt" : "2026-01-01T12:01:10.000Z",
+              "participants" : [
+                "John Smith",
+                "Jane"
+              ],
+              "quillMeeting" : "11111111-1111-1111-1111-111111111111",
+              "source" : "quill",
+              "startedAt" : "2026-01-01T12:00:00.000Z",
+              "title" : "Planning"
+            }
+
+            """)
         // The meeting without a recording or notes still comes in, with just its transcript and meeting.json.
         #expect(try fm.contentsOfDirectory(atPath: series.appendingPathComponent(folders[1]).path).sorted() == ["meeting.json", "transcript.md"])
 

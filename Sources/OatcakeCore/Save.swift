@@ -236,28 +236,25 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         try writeAtomic(out.appendingPathComponent("transcript.md"), transcript)
         // Naming voices later leaves notes.md as it is: it may have been edited since.
         if existing == nil, !notes.isEmpty { try writeAtomic(out.appendingPathComponent("notes.md"), notesMarkdown(notes)) }
-        struct Meta: Encodable {
-            var title: String
-            var startedAt: String
-            var endedAt: String
-            var participants: [String]
-            var recording: String
-            var template: String?
-            var calendarIDs: [UUID]?
-            var series: String?
-            var length: Double?
-            var imported: Bool?
-        }
         // A call that was paused ran longer by the clock than was recorded: how long it is, under its
         // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
         // length it was saved with stays.
         let length = recordingPauses(rec.dir).isEmpty ? nil
             : recordedLength(rec.dir) ?? tryJSON(MeetingMeta.self, out.appendingPathComponent("meeting.json"))?.length
+        var meta = MeetingMeta()
+        meta.title = title
+        meta.startedAt = analysis.startedAt
+        meta.endedAt = analysis.endedAt
+        meta.participants = participants
+        meta.recording = rec.id
+        meta.template = template
+        meta.calendarIDs = rec.calendarIDs
+        meta.series = rec.series
+        meta.length = length
         // A file that was imported says so, as it can't be carried on: there's no call to record more of.
-        try writeAtomic(out.appendingPathComponent("meeting.json"),
-                        try encodeJSON(Meta(title: title, startedAt: analysis.startedAt, endedAt: analysis.endedAt,
-                                            participants: participants, recording: rec.id, template: template, calendarIDs: rec.calendarIDs,
-                                            series: rec.series, length: length, imported: rec.imported == true ? true : nil)) + "\n")
+        meta.imported = rec.imported == true ? true : nil
+        // The whole file, from what's known now: a key it had that Oatcake doesn't know goes.
+        try writeAtomic(out.appendingPathComponent("meeting.json"), try encodeJSON(meta) + "\n")
     }
 
     // Naming voices later: the summary and to-dos say the new names where they said the old ones.

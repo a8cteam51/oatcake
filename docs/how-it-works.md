@@ -576,19 +576,13 @@ suggested again (and the call saved) when Oatcake next opens.
 
 ## 4. Save
 
-The meeting is a folder in the folder you picked: `2026-11-05 1400 Weekly sync/` with
-`summary.md`, `todo.md` (action items, as `- [ ] Task — Owner — due Fri, Oct 30 — [12:34]`),
-`transcript.md`, `notes.md` (your own notes, untouched; prep notes have no time, and a line an app
-added after the call has `[added]` in its place) and
-`meeting.json` (title, times, participants, for a call that was paused or
-[carried on](#carry-on-recording) its `length`: the seconds recorded, and for a call recorded from
-a recurring calendar event its `series`: the invite's own identifier, which every occurrence
-shares, so the series' later calls know the meeting as theirs; `recording` is the call's own
-identifier, `carriedOn` lists the parts recorded after it, and a recording imported from a file
-says `"imported": true`), plus `draft.md` once you've written a
-[draft for sharing](#draft-for-sharing) and `chapters.md` (the call's topics and the time each
-starts, as `- [12:34] Pricing`) for a call of ten minutes or more. A long turn in the transcript
-is broken at a pause about every half minute, each part with its own time.
+The meeting is a folder in the folder you picked, such as `2026-11-05 1400 Weekly sync/`, of files
+any app can open: `transcript.md`, `notes.md` (your own notes, untouched), `summary.md`, `todo.md`
+(its to-dos), `chapters.md` for a call of ten minutes or more, `draft.md` once you've asked for a
+[draft for sharing](#draft-for-sharing), and `meeting.json`, with its title, times and people.
+[The Meetings folder](meetings-folder.md) describes each file and its format, for a script or an
+app that reads or changes them. A long turn in the transcript is broken at a pause about every
+half minute, each part with its own time.
 
 Saving doesn't involve the summary model: the meeting is written straight away with its transcript
 and notes, and its summary and to-dos are written in the background and appear in the meeting when
@@ -839,9 +833,8 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   35-minute meeting, the first thing said is at `[35:00]` or just after. The line is nobody's:
   search, Ask, the MCP server, chapters and the summary's times pass over it.
 - **Notes**: those typed during this part are added to `notes.md` on the same clock.
-- **`meeting.json`**: its new people are added to `participants`, `endedAt` is when this part
-  ended, `length` is the parts' lengths together, and `carriedOn` gains an entry for the part:
-  its `recording`, when it `startedAt`, and `at`, the seconds into the meeting it starts.
+- **`meeting.json`**: its new people are added, it ends when this part did, and the part is listed
+  in `carriedOn` (see [Parts carried on](meetings-folder.md#parts-carried-on)).
 - **Summary**: the summary that's there stays as it is. This part's is written from its own lines,
   with the summary before it to say what moved on rather than repeat it, and goes below it under
   `## Carried on at 15:10`, its own headings one level down, above **Your notes** (which gains the

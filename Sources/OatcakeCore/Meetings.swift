@@ -49,7 +49,11 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     public var allFolders: [TreeNode] { subfolders.flatMap { [$0] + $0.allFolders } }
 }
 
-/// What meeting.json holds. Its other keys (granolaNote, recording) are kept when a meeting is retitled.
+/// What meeting.json holds: every key Oatcake writes there, as saving and the importers write this.
+/// With no CodingKeys of its own, each property's name is its key. docs/meetings-folder.md describes
+/// each one, and MeetingsFolderDocTests holds the two to each other. Oatcake's changes to the file keep
+/// the keys it doesn't know, but for saveMeeting on a meeting that isn't in parts (naming its voices
+/// later included), which writes the whole file from this.
 public struct MeetingMeta: Codable, Equatable, Sendable {
     public var title: String?
     public var startedAt: String?
@@ -62,7 +66,13 @@ public struct MeetingMeta: Codable, Equatable, Sendable {
     /// they're called and wherever they're kept. The invite's own identifier and nothing more: never
     /// a calendar's address or name.
     public var series: String?
+    /// "granola" or "quill", for a meeting imported from one of them.
     public var source: String?
+    /// The Granola note it was imported from, as a link ending in the note's id: how importing again
+    /// knows it's here (knownIds).
+    public var granolaNote: String?
+    /// The id of the Quill meeting it was imported from, for the same.
+    public var quillMeeting: String?
     /// The recording it was saved from (Oatcake's own recordings only).
     public var recording: String?
     /// The summary template it was last regenerated with, by name (Config.summaryTemplates). nil = the
