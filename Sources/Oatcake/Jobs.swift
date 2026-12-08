@@ -132,9 +132,6 @@ final class Jobs {
     /// its meeting's, or failed. Kept on disk too (expectCarriedOnSummary), so it's written after a quit.
     var hasPartsOwed: Bool { carryingOn.values.contains { $0.only == nil } || carriedOnWaiting.contains { $0.job.only == nil } }
 
-    /// A part carried on whose summary couldn't be written: its meeting shows why, with Try again.
-    var hasPartFailed: Bool { carryingOn.contains { $0.value.only == nil && !summarising.contains($0.key) } }
-
     /// Recordings waiting to be processed start straight away, in the background, one at a time. So
     /// does the last step of one that a quit cut short (names, then saving by itself).
     func startWaiting() {
