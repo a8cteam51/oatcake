@@ -18,8 +18,9 @@ public func normalisedTag(_ typed: String) -> String? {
     return tag.isEmpty ? nil : tag
 }
 
-/// Whether two tags are the same one: their capitals don't matter.
-public func sameTag(_ a: String, _ b: String) -> Bool { a.lowercased() == b.lowercased() }
+/// Whether two tags are the same one: their capitals and accents don't matter, as they don't to
+/// `tag:` in search (SearchQuery), so "Café" and "cafe" are one tag.
+public func sameTag(_ a: String, _ b: String) -> Bool { foldedForSearch(a) == foldedForSearch(b) }
 
 /**
  * `tags` with `typed` added at the end, as normalisedTag keeps it, unless it's there already in any
@@ -38,25 +39,26 @@ public func keptTags(_ tags: [String]?) -> [String] {
 }
 
 /**
- * Every tag the meetings in `tree` have, once each whatever its capitals, A to Z: what a tag being
- * typed is completed from. One spelt more than one way (by hand, in meeting.json) is spelt as most of
- * its meetings have it, and on a tie as the spelling that sorts first.
+ * Every tag the meetings in `tree` have, once each whatever its capitals and accents, A to Z: what
+ * a tag being typed is completed from. One spelt more than one way (by hand, in meeting.json) is
+ * spelt as most of its meetings have it, and on a tie as the spelling that sorts first.
  */
 public func tagsInUse(_ tree: TreeNode) -> [String] {
     var spellings: [String: [String: Int]] = [:]
     for meeting in tree.allMeetings {
-        for tag in meeting.tags { spellings[tag.lowercased(), default: [:]][tag, default: 0] += 1 }
+        for tag in meeting.tags { spellings[foldedForSearch(tag), default: [:]][tag, default: 0] += 1 }
     }
     return spellings.values.compactMap { counts in counts.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key }
         .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
 }
 
 /// The tags in use that complete `typed`: those that start with it first, then those with it anywhere
-/// else, whatever the capitals, and none the meeting has already. None until something's typed.
+/// else, whatever the capitals and accents, and none the meeting has already. None until something's
+/// typed.
 public func tagSuggestions(_ typed: String, from known: [String], leaving had: [String]) -> [String] {
-    guard let typed = normalisedTag(typed)?.lowercased() else { return [] }
-    let open = known.filter { tag in !had.contains { sameTag($0, tag) } && tag.lowercased().contains(typed) }
-    return open.filter { $0.lowercased().hasPrefix(typed) } + open.filter { !$0.lowercased().hasPrefix(typed) }
+    guard let typed = normalisedTag(typed).map(foldedForSearch) else { return [] }
+    let open = known.filter { tag in !had.contains { sameTag($0, tag) } && foldedForSearch(tag).contains(typed) }
+    return open.filter { foldedForSearch($0).hasPrefix(typed) } + open.filter { !foldedForSearch($0).hasPrefix(typed) }
 }
 
 /// What search is given to find a tag's meetings: `tag:renewal`, or `tag:"q3 review"` for one with a

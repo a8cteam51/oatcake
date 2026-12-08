@@ -23,6 +23,11 @@ import Testing
         // One that other meetings have takes their capitals, so it isn't two spellings of one tag.
         #expect(addingTag("ACME", to: ["Renewal"], spelledAs: ["Acme", "Launch"]) == ["Renewal", "Acme"])
         #expect(sameTag("Q3 Review", "q3 review") && !sameTag("plan", "planning"))
+        // Nor do its accents, as they don't to `tag:` in search: "Café" and "cafe" are one tag.
+        #expect(sameTag("Café", "cafe"))
+        #expect(addingTag("cafe", to: ["Café"]) == ["Café"])
+        #expect(addingTag("CAFE", to: [], spelledAs: ["Café"]) == ["Café"])
+        #expect(keptTags(["Café", "cafe"]) == ["Café"])
 
         // As meeting.json has them after a hand edit: each kept as it would be, once, in order.
         #expect(keptTags(["#Renewal", " launch ", "renewal", "", "Q3  review"]) == ["Renewal", "launch", "Q3 review"])
@@ -49,6 +54,10 @@ import Testing
         #expect(tagSuggestions("LA", from: known, leaving: []) == ["launch", "Pre-launch"])
         #expect(tagSuggestions("#re", from: known, leaving: ["renewal"]) == ["Pre-launch", "q3 review"])
         #expect(tagSuggestions("re", from: known, leaving: []) == ["Renewal", "Pre-launch", "q3 review"])
+        // Accents don't matter to completion either.
+        #expect(tagSuggestions("cafe", from: ["Café"], leaving: []) == ["Café"])
+        #expect(tagSuggestions("café", from: ["Cafe"], leaving: ["CAFE"]).isEmpty)
+        #expect(tagsInUse(TreeNode(name: "Meetings", path: "", kind: .folder, children: [meeting("a", ["Café"]), meeting("b", ["Café"]), meeting("c", ["cafe"])])) == ["Café"])
         #expect(tagSuggestions("  ", from: known, leaving: []).isEmpty)
     }
 

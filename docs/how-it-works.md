@@ -833,8 +833,8 @@ Click a tag to search for every meeting with it (`tag:renewal`). Its **×** take
 Delete in the empty field: the first press marks the last tag, the second takes it off.
 
 A tag is kept as you first typed it, without a `#` in front (`#renewal` is the tag renewal), extra
-spaces or double quotes. A meeting has each tag once, whatever its capitals, and a tag your other
-meetings have takes the capitals they have it in. Tags are kept in the meeting's `meeting.json`
+spaces or double quotes. A meeting has each tag once, whatever its capitals and accents, and a tag
+your other meetings have takes the spelling they have it in. Tags are kept in the meeting's `meeting.json`
 ([The Meetings folder](meetings-folder.md#meetingjson)), so they go wherever it's moved, and they're
 listed from the meetings: a tag goes when its last meeting drops it. The
 [MCP server](settings.md#other-apps-local-mcp-server) gives each meeting's tags with its path and
