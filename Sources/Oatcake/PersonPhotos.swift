@@ -40,8 +40,8 @@ final class PersonPhotos {
     }
 
     /// Everyone to look up, each under the name Oatcake shows them by.
-    private func people(at now: Date = Date()) -> [GravatarPerson] {
-        gravatarPeople(voices: voices, events: events(), now: now, names: names)
+    private func people() -> [GravatarPerson] {
+        gravatarPeople(voices: voices, events: events(), now: Date(), names: names)
     }
 
     /**

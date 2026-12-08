@@ -614,10 +614,10 @@ final class AppModel {
     /// search results) rather than switching to the meeting's own folder. Picked beside the folder's
     /// page, Back (⌘[) returns to the page: choosing the folder again in the sidebar does nothing, as
     /// it's still the one chosen.
-    func selectMeeting(_ path: String, jump: Jump? = nil) {
+    func selectMeeting(_ path: String) {
         guard library.tree?.find(path)?.kind == .meeting else { return }
         if selection == .folder, let here { history.leave(here) }
-        selection = .meeting(path, jump: jump)
+        selection = .meeting(path)
     }
 
     /// ⌥⌘F: search, over whatever is open.

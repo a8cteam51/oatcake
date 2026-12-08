@@ -252,8 +252,8 @@ func nextPause(after sample: Int, in pauses: [Double]) -> Int? {
  * the recorder has finished (meta.json is there) and everything it wrote has been transcribed, the
  * recording has been thrown away, or Oatcake itself has gone.
  */
-public func transcribeLive(_ dir: URL, config: Config = Config.load(), voiceprints: URL = Paths.voiceprints,
-                           report: @escaping (LiveEvent) -> Void) async throws {
+public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) async throws {
+    let config = Config.load()
     report(LiveEvent(stage: SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) ? .downloadingModels : .loadingModels))
     let transcriber = try await SpeechModels.loadTranscriber(config.asrModel, jargon: config.jargon)
     // The voice models (about 180 MB of memory) only when voices are named. If they won't load, the
@@ -261,7 +261,7 @@ public func transcribeLive(_ dir: URL, config: Config = Config.load(), voiceprin
     var fingerprints: OfflineDiarizerManager?
     if config.liveVoices { fingerprints = try? await SpeechModels.loadDiarizer(live: true) }
     // Only the call side is named, and you're on the microphone (as analyse has it).
-    let known = Voiceprints.load(voiceprints).without(you: config.myName)
+    let known = Voiceprints.load(Paths.voiceprints).without(you: config.myName)
     var voices: [LiveVoice] = []
     var calls: [LiveTranscriptLine] = []
     var given: [LiveName] = []

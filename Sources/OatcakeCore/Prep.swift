@@ -48,8 +48,8 @@ public enum PrepNotes {
     /// Takes a point out of an event's prep as it's saved now, by its text (the first with that text),
     /// and returns the rest: a point added meanwhile, which moves the others along, stays.
     @discardableResult
-    public static func remove(_ event: String?, _ point: String, from file: URL = Paths.prep, now: Date = Date()) throws -> [String] {
-        try change(event, in: file, now: now) { notes in
+    public static func remove(_ event: String?, _ point: String, from file: URL = Paths.prep) throws -> [String] {
+        try change(event, in: file, now: Date()) { notes in
             var rest = notes
             if let index = rest.firstIndex(of: point) { rest.remove(at: index) }
             return rest
