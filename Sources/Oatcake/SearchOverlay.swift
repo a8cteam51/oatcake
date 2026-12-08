@@ -13,7 +13,7 @@ struct SearchState {
 
 /// Search, over the window (⌥⌘F, or the button over the meeting list): the meetings with every word
 /// and phrase typed in their title, folder, summary, to-dos, notes or transcript, as you type, of
-/// those `folder:` and `with:` leave in (SearchQuery). Newest first, after those with every word in
+/// those `folder:`, `with:` and `tag:` leave in (SearchQuery). Newest first, after those with every word in
 /// their title or folder. ↑ and ↓ choose one, Return or a click opens it where the words are, and
 /// Escape or a click outside closes it.
 struct SearchOverlay: View {

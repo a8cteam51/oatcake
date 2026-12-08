@@ -70,7 +70,7 @@ An hour's call, saved with notes and with **Keep call audio after saving** on:
 
 | File | What it holds | Written | Not there when |
 | --- | --- | --- | --- |
-| `meeting.json` | Its title, times and people ([below](#meetingjson)) | At the save; by the importers | Never: without it, the folder isn't a meeting |
+| `meeting.json` | Its title, times, people and tags ([below](#meetingjson)) | At the save; by the importers | Never: without it, the folder isn't a meeting |
 | `transcript.md` | Who said what, and when | At the save; by the importers | Never. A Granola import's has no times or names, and can be empty |
 | `notes.md` | Your notes | At the save, when you took any; added to over MCP | You took none; a Quill import, or a Granola one with none |
 | `summary.md` | The model's summary, then a copy of your notes | After the save, in the background; by the importers | Not written yet, or it couldn't be; saved with **Save the transcript only**; a Quill import with no notes from Quill |
@@ -84,8 +84,8 @@ Each Markdown file is UTF-8 text.
 
 ## `meeting.json`
 
-The `meeting.json` of the meeting above, which was recorded from a recurring calendar event and
-has a summary template:
+The `meeting.json` of the meeting above, which was recorded from a recurring calendar event, has
+a summary template and has been tagged:
 
 ```json
 {
@@ -101,6 +101,10 @@ has a summary template:
   "recording" : "2026-11-05T14-00-02-682Z",
   "series" : "weekly-sync-series@example.com",
   "startedAt" : "2026-11-05T14:00:02.682Z",
+  "tags" : [
+    "launch",
+    "Q4 planning"
+  ],
   "template" : "Stand-up",
   "title" : "Weekly sync"
 }
@@ -124,6 +128,7 @@ has a summary template:
 | `template` | string | The summary template its summaries are written with, by name. When it isn't there, they're written with the summary instructions in Settings › Summaries. | The save (the call's template); **Regenerate Summary** with a template | No |
 | `calendarIDs` | array of strings (UUIDs) | Which of the calendars in Settings › Calendars the call's event came from, for its label in the meeting list. Oatcake's own identifiers for them, never a calendar's address or name. | The save, of a call from a calendar event | No |
 | `series` | string | The recurring calendar event's own identifier, which every occurrence shares: how the series' later calls find this meeting, for their folder and summary template. | The save, of a call from a recurring event | No |
+| `tags` | array of strings | What the meeting is tagged, in the order the tags were added: words to find it by across folders, with `tag:` in search. Each is kept with no `#` in front, no space at either end, one space between words and no double quotes, and once, whatever its capitals: the first spelling stays. | **Tags** under the meeting's title | Yes |
 | `imported` | boolean | `true`: saved from an audio or video file, so there's no call to carry on. Files imported before Carry On Recording came along don't say. | The save, of a file | No |
 | `carriedOn` | array of objects | The parts recorded after the first, in order ([below](#parts-carried-on)). | **Carry On Recording** | No |
 | `carriedOn[].recording` | string | That part's recording. | **Carry On Recording** | No |
@@ -133,8 +138,9 @@ has a summary template:
 | `granolaNote` | string | The Granola note it was imported from: a link ending in the note's id. | The Granola importer | No |
 | `quillMeeting` | string | The id of the Quill meeting it was imported from. | The Quill importer | No |
 
-Another tool may change `title` and `participants`. The other keys are Oatcake's, and other parts
-of Oatcake depend on them:
+Another tool may change `title`, `participants` and `tags`. A tag written another way (`#launch`,
+or twice in other capitals) is read as Oatcake would keep it. The other keys are Oatcake's, and
+other parts of Oatcake depend on them:
 
 - `recording`, and each part's in `carriedOn`, is how Oatcake finds a meeting wherever it has been
   moved or renamed: to put a call's kept audio in it, to name its voices later (**Check who's
@@ -147,10 +153,10 @@ of Oatcake depend on them:
   carried on later starts where they say the meeting ended.
 
 Keys Oatcake doesn't know are kept when a meeting is renamed, given a template, has its people
-renamed or is carried on. They're lost when **Check who's who…** › **Update meeting** names the
-voices of a meeting that was saved without checking and hasn't been carried on: that writes its
-`meeting.json` again, whole, from what Oatcake knows. Keep your own data in a file of your own (see
-[What may change](#what-may-change)).
+renamed, is tagged or has a tag taken off, or is carried on. They're lost when **Check who's who…**
+› **Update meeting** names the voices of a meeting that was saved without checking and hasn't been
+carried on: that writes its `meeting.json` again, whole, from what Oatcake knows, its tags
+included. Keep your own data in a file of your own (see [What may change](#what-may-change)).
 
 ### Parts carried on
 
@@ -182,6 +188,10 @@ ended:
   "recording" : "2026-11-05T14-00-02-682Z",
   "series" : "weekly-sync-series@example.com",
   "startedAt" : "2026-11-05T14:00:02.682Z",
+  "tags" : [
+    "launch",
+    "Q4 planning"
+  ],
   "template" : "Stand-up",
   "title" : "Weekly sync"
 }
@@ -341,7 +351,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   meeting. It runs once for each meeting saved while it's set, and again for each part carried on
   later; not for meetings imported from Granola or Quill.
 - **MCP.** The [local MCP server](settings.md#other-apps-local-mcp-server) gives an app each
-  meeting's path, title and `startedAt`, and its `summary.md` without the Your notes section,
+  meeting's path, title, `startedAt` and `tags`, and its `summary.md` without the Your notes section,
   `transcript.md`, `notes.md` and, with **Collect to-dos** on, `todo.md`. It doesn't give the
   chapters, the draft, the audio, `(your version)` files or the rest of `meeting.json`.
 - **Reading the files yourself.** Find meetings by `meeting.json`, skip names starting with `.`,
@@ -359,10 +369,11 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   `summary.md`, and to-dos below those in `todo.md`. **Regenerate**, **Change Summary…** and
   **Draft for Sharing…** write nothing when their file changed while the model was writing.
 - **Take the lock.** Oatcake and its MCP server hold an exclusive `flock` on the Meetings folder
-  itself (not a file in it) from reading a Markdown file to writing it back. To change a file the
-  same way, open the Meetings folder (`O_RDONLY | O_DIRECTORY`), `flock` it with `LOCK_EX`, read,
-  write, and close it. Be quick: after two seconds Oatcake goes ahead without the lock. Saving a
-  call writes most of its files without it, and nothing takes it to change `meeting.json`.
+  itself (not a file in it) from reading a Markdown file to writing it back, and from reading a
+  meeting's `meeting.json` to writing back its tags. To change a file the same way, open the
+  Meetings folder (`O_RDONLY | O_DIRECTORY`), `flock` it with `LOCK_EX`, read, write, and close it.
+  Be quick: after two seconds Oatcake goes ahead without the lock. Saving a call writes most of its
+  files without it, and nothing else Oatcake changes in `meeting.json` takes it.
 - **Write a file whole.** Write it under a name starting with `.` in the same folder, which Oatcake
   passes over, then rename it over the old one: nobody reads half a file. Replace a link rather than
   writing through it.
@@ -371,7 +382,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - **Add files of your own.** Oatcake never reads, changes or deletes a file in a meeting's folder
   that isn't one of its own, and it goes with the meeting when it's moved or put in the Trash.
 - **Leave these as they are:**
-  - every key in `meeting.json` but `title` and `participants`;
+  - every key in `meeting.json` but `title`, `participants` and `tags`;
   - the transcript's times, and its `*Carried on at …*` lines: the summary's and chapters' times,
     the audio and the meeting's parts go by them;
   - the summary's `## Carried on at …` headings, which mark its parts, and its Your notes section,

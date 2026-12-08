@@ -21,7 +21,12 @@ final class Library {
     private func moved(from: String, to: String) { whenMoved(from, to) }
 
     private(set) var meetings: Meetings
-    var tree: TreeNode?
+    var tree: TreeNode? {
+        didSet { tags = tree.map(tagsInUse) ?? [] }
+    }
+    /// Every tag the meetings have (tagsInUse), worked out when the tree is read rather than each time
+    /// a tag being typed is completed from them.
+    private(set) var tags: [String] = []
     /// Bumps on every change on disk, so open meetings re-read their files.
     var diskVersion = 0
     /// macOS has said something in the Meetings folder changed since it was last read.
@@ -253,6 +258,25 @@ final class Library {
         // A fingerprint that moved may have left someone with none, who is then forgotten.
         app.peopleChanged()
         refresh()
+    }
+
+    /// Tags a meeting, in its meeting.json as it is now, spelt as the tag already is in other meetings.
+    /// Returns its tags afterwards, or nil when they couldn't be changed: the toast says why.
+    func addTag(_ path: String, _ typed: String) -> [String]? {
+        changeTags { try meetings.addTag(path, typed, spelledAs: tags) }
+    }
+
+    /// Takes a tag off a meeting. Returns its tags afterwards, or nil as addTag does.
+    func removeTag(_ path: String, _ tag: String) -> [String]? {
+        changeTags { try meetings.removeTag(path, tag) }
+    }
+
+    private func changeTags(_ change: () throws -> [String]) -> [String]? {
+        var tags: [String]?
+        attempt { tags = try change() }
+        // The meeting list, search and the tags offered to complete one go by the tree.
+        refresh()
+        return tags
     }
 
     @discardableResult

@@ -90,6 +90,9 @@ final class MeetingMCP: Sendable {
                     }
                     var result: [String: Any] = ["path": next, "title": title]
                     result["startedAt"] = decoded?.startedAt
+                    // As the window shows them; a meeting with none has no key, as in meeting.json.
+                    let tags = keptTags(decoded?.tags)
+                    if !tags.isEmpty { result["tags"] = tags }
                     meetings.append(result)
                 } else {
                     folders.append(next)

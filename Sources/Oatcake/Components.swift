@@ -690,7 +690,7 @@ struct SettingsPaneLink: View {
 typealias ViewState<Value> = SwiftUI.State<Value>
 
 /// The words and phrases of a Find: a line matches when it has all of them, anywhere. A phrase is in
-/// quotes, as in search; Find has no meetings to narrow, so `folder:` and `with:` are words in it.
+/// quotes, as in search; Find has no meetings to narrow, so `folder:`, `with:` and `tag:` are words in it.
 func searchWords(_ query: String) -> [String] { SearchQuery(query, filters: false).terms }
 
 /// The text with each of the words marked wherever it appears, in any case or accent: the system's

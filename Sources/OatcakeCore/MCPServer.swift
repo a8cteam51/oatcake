@@ -180,8 +180,8 @@ public final class MCPServer {
     private static var tools: [[String: Any]] {
         let list = "The meeting's library-relative path, or \"\" for Oatcake's own list, as list_todos gives it."
         return [
-            tool("browse_meetings", "List all folders and saved meetings, with their library-relative paths."),
-            tool("search_meetings", "Find meetings containing all words in the query, across titles and meeting documents."),
+            tool("browse_meetings", "List all folders and saved meetings, with their library-relative paths, titles, start times and any tags."),
+            tool("search_meetings", "Find meetings containing all words in the query, across titles and meeting documents. Each has its path, title, start time and any tags."),
             tool("read_meeting", "Read a saved meeting's summary, transcript, notes and to-dos by its library-relative path."),
             tool("list_todos", "List open and completed to-dos, including Oatcake's standalone list."),
             tool("tick_todo", "Tick a to-do off, or untick it, in a meeting's to-dos or Oatcake's own list. Only when the user asks.",

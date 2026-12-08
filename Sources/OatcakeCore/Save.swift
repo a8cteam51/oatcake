@@ -251,6 +251,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         meta.calendarIDs = rec.calendarIDs
         meta.series = rec.series
         meta.length = length
+        // Naming its voices later: the meeting keeps the tags it was given meanwhile.
+        meta.tags = kept?.tags
         // A file that was imported says so, as it can't be carried on: there's no call to record more of.
         meta.imported = rec.imported == true ? true : nil
         // The whole file, from what's known now: a key it had that Oatcake doesn't know goes.
