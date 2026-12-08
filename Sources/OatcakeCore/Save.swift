@@ -408,6 +408,17 @@ public struct SummaryDraft: Sendable, Equatable {
 /// What a draft says when the model's reply for the to-dos wasn't the JSON it was asked for.
 public let todosUnreadMessage = "The model’s reply for the to-dos wasn’t in the form Oatcake asks for, so none were collected from this call."
 
+/// What a draft says when the request for the to-dos failed after the summary was written: `raw` is
+/// the failure as it was thrown, put in plain words (explainModelError). A status that has none is
+/// given by its number alone: this notice has no Details to keep the server's own words behind.
+func todosFailedMessage(_ raw: String) -> String {
+    var why = explainModelError(raw)
+    if why == raw, let status = firstMatch(try! NSRegularExpression(pattern: #"^The model at .+? returned (\d{3}): "#), raw).flatMap({ $0[1] }) {
+        why = "The model returned an error (\(status))."
+    }
+    return "The to-dos couldn’t be written. \(why) To ask for them again, choose Regenerate To-dos in the ⋯ menu."
+}
+
 /**
  * Writes a saved meeting's summary and to-dos from its transcript, your notes and meeting.json. It
  * runs after every save, and again from Write summary when the model couldn't be reached.
@@ -634,6 +645,8 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var summaries: [String] = []
     var todos: [String] = []
     var todosUnread = false
+    // Why a request for the to-dos failed, the first time one did.
+    var todosFailed: String?
     // The call's chapters are asked for alongside its summary, as a third task after the same
     // transcript (Chapters.swift), with the summary's reasoning switch, unless Settings › Summaries ›
     // Chapters is off. A call done in parts shares the meeting's chapters between them.
@@ -651,7 +664,15 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
                 summary = summaryBody(try await model.complete([system, ChatMessage("user", prompt + timedTask)], think: reasoning.summary, maxTokens: room))
             }
             if only != .summary {
-                items = todoLines(try await model.complete([system, ChatMessage("user", prompt + todosTask)], schema: todosSchema, think: reasoning.todos, maxTokens: room))
+                do {
+                    items = todoLines(try await model.complete([system, ChatMessage("user", prompt + todosTask)], schema: todosSchema, think: reasoning.todos, maxTokens: room))
+                } catch where only != .todos && !isCancellation(error) {
+                    // The summary that has just come back, and those of the parts before it, are kept:
+                    // to-dos the model couldn't give are to-dos that couldn't be read, and the meeting
+                    // says why. Regenerate to-dos has no summary to keep, so it fails as it did.
+                    items = nil
+                    todosFailed = todosFailed ?? error.localizedDescription
+                }
             }
             if let topicsTask {
                 topics += await askForChapters(model, [system, ChatMessage("user", prompt + topicsTask)], think: reasoning.summary, room: room)
@@ -693,7 +714,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
         return seen.insert(line.lowercased()).inserted
     }
     var draft = SummaryDraft(summary: summary.trimmed + "\n", todo: unique.isEmpty ? "" : unique.joined(separator: "\n") + "\n",
-                             todoProblem: todosUnread ? todosUnreadMessage : nil)
+                             todoProblem: todosFailed.map(todosFailedMessage) ?? (todosUnread ? todosUnreadMessage : nil))
     draft.chapters = chapters(topics, in: transcript)
     draft.nothingNew = nothingNew
     return draft

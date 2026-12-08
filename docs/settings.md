@@ -288,8 +288,8 @@ without the switch.
   doesn't tick the to-do in Oatcake, or the other way round, and editing a to-do in Oatcake
   doesn't change its reminder.
   - **When:** the first time a meeting's to-dos are written, which is as its summary is written
-    after the save (or, if the model's reply for the to-dos couldn't be read then, when they're
-    regenerated). A part [carried on](how-it-works.md#carry-on-recording) later sends only its new
+    after the save (or, if they couldn't be written then, when they're
+    regenerated: none are sent before that, even when a long call's to-dos were written in part). A part [carried on](how-it-works.md#carry-on-recording) later sends only its new
     to-dos, as its section of the summary is written. Writing them again never sends them again:
     not **Write summary**, not **Regenerate to-dos**, not after a relaunch. Meetings saved before
     it was turned on aren't sent, and nor are to-dos added by hand or by another app. Which
