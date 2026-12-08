@@ -75,7 +75,7 @@ An hour's call, saved with notes and with **Keep call audio after saving** on:
 | `notes.md` | Your notes | At the save, when you took any; added to over MCP | You took none; a Quill import, or a Granola one with none |
 | `summary.md` | The model's summary, then a copy of your notes | After the save, in the background; by the importers | Not written yet, or it couldn't be; saved with **Save the transcript only**; a Quill import with no notes from Quill |
 | `todo.md` | To-dos | With the summary, below any there; added to in the window and over MCP | Nothing was agreed; **Collect to-dos** is off; saved with the transcript only; Granola and Quill imports |
-| `chapters.md` | The call's topics, and when each starts | With the summary | A call under ten minutes, or a transcript without times; the model's reply for them couldn't be read; Granola and Quill imports |
+| `chapters.md` | The call's topics, and when each starts | With the summary | **Chapters** is off in Settings › Summaries; a call under ten minutes, or a transcript without times; the model's reply for them couldn't be read; Granola and Quill imports |
 | `draft.md` | A draft for sharing | By **Draft for Sharing…** | Until one is asked for |
 | `audio.m4a` | The call's audio, both sides mixed | After the save, with **Keep call audio after saving** on; by the Quill importer | Keep call audio is off; Granola imports; a Quill backup without the recording |
 | `summary (your version).md`, and the same for the other `.md` files | What you typed, kept beside a file that changed while you typed it | When typing couldn't be saved over its file | Nearly always |
@@ -287,6 +287,8 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - Written with the summary for a call of ten minutes or more: twelve at most, each title up to 80
   characters. A part carried on adds its own, and **Regenerate Summary** replaces them all when the
   model gives it any.
+- With **Chapters** off in [Settings › Summaries](settings.md#summaries), none are written and
+  Oatcake doesn't show them, but `chapters.md` is left as it is.
 - A line in any other form is passed over, so the file can be edited by hand.
 
 ### Summary
