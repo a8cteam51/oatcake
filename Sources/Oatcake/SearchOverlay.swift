@@ -12,9 +12,10 @@ struct SearchState {
 }
 
 /// Search, over the window (⌥⌘F, or the button over the meeting list): the meetings with every word
-/// typed in their title, folder, summary, to-dos, notes or transcript, newest first, as you type.
-/// ↑ and ↓ choose one, Return or a click opens it where the words are, and Escape or a click
-/// outside closes it.
+/// and phrase typed in their title, folder, summary, to-dos, notes or transcript, as you type, of
+/// those `folder:` and `with:` leave in (SearchQuery). Newest first, after those with every word in
+/// their title or folder. ↑ and ↓ choose one, Return or a click opens it where the words are, and
+/// Escape or a click outside closes it.
 struct SearchOverlay: View {
     @Environment(AppModel.self) private var model
     /// The results shown, and what each was found by, worked out when the words or what they found
@@ -30,8 +31,10 @@ struct SearchOverlay: View {
 
     private var root: TreeNode? { model.library.tree }
     private var search: String { model.search.query.trimmed }
-    /// Every meeting's text has been looked through for these words.
-    private var done: Bool { model.search.found?.query == search }
+    private var query: SearchQuery { SearchQuery(search) }
+    /// Every meeting's text has been looked through for these words. Filters alone need no text
+    /// looked through: their meetings are all there at once.
+    private var done: Bool { model.search.found?.query == search || query.terms.isEmpty }
     /// Where the chosen result is in the list: the first, unless another is chosen and still there.
     private var chosen: Int { rows.firstIndex { $0.path == model.search.chosen } ?? 0 }
 
@@ -47,7 +50,7 @@ struct SearchOverlay: View {
                 .background(ToolbarDim(opacity: Self.dimming) { close() })
             VStack(spacing: 0) {
                 field
-                if !search.isEmpty {
+                if !query.isEmpty {
                     Divider()
                     if !rows.isEmpty {
                         list
@@ -83,7 +86,7 @@ struct SearchOverlay: View {
                            onReturn: { if rows.indices.contains(chosen) { open(rows[chosen]) } },
                            onEscape: { close() })
                 .accessibilityLabel("Search meetings")
-            if !search.isEmpty {
+            if !query.isEmpty {
                 // Until every meeting's text has been looked through, the results are those found by title or folder.
                 Text(done ? "\(rows.count) meeting\(rows.count == 1 ? "" : "s")" : "Searching…")
                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
@@ -102,7 +105,7 @@ struct SearchOverlay: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    let words = searchWords(search)
+                    let words = query.terms
                     let chosen = chosen
                     ForEach(Array(rows.enumerated()), id: \.element.path) { i, m in
                         Button { open(m) } label: { row(m, hit: hits[m.path], words: words, chosen: i == chosen) }
@@ -157,18 +160,20 @@ struct SearchOverlay: View {
         model.search.chosen = rows[min(max(chosen + by, 0), rows.count - 1)].path
     }
 
-    /// What a meeting is found by, besides its text.
-    private func label(_ m: TreeNode) -> String { "\(meetingTitle(m)) \(folderPath(parentOf(m.path)))" }
+    /// What a meeting is found by, besides its text. On two lines, so a phrase is found in the title
+    /// or the folder, not across the two.
+    private func label(_ m: TreeNode) -> String { "\(meetingTitle(m))\n\(folderPath(parentOf(m.path)))" }
 
     /// The results for the words: what every meeting's text was found to have, once it's been looked
     /// through (a moment after you stop typing), and until then the meetings with the words in their
-    /// title or folder.
+    /// title or folder. Either way, only the meetings the filters leave in.
     private func showResults() {
         if let found = model.search.found, found.query == search {
             rows = found.hits.compactMap { root?.find($0.path) }
             hits = Dictionary(found.hits.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         } else {
-            rows = search.isEmpty ? [] : listedIn(root).filter { hasEveryWord(of: search, in: label($0)) }
+            let query = query
+            rows = query.isEmpty ? [] : listedIn(root).filter { query.admits($0) && query.missing(from: label($0)).isEmpty }
             hits = [:]
         }
     }
@@ -176,10 +181,12 @@ struct SearchOverlay: View {
     /// Looks through every meeting's text, off the main thread. Each file is read once and kept until
     /// it changes. Words typed since, or search closing, stop a look that's under way.
     private func searchText(_ search: String) async {
-        guard !search.isEmpty else { return }
+        let query = SearchQuery(search)
+        // Filters alone: their meetings are listed already, and listed again when a meeting changes.
+        guard !query.terms.isEmpty else { return showResults() }
         try? await Task.sleep(for: .milliseconds(150))
         guard !Task.isCancelled else { return }
-        let all = listedIn(root).map { (path: $0.path, label: label($0)) }
+        let all = listedIn(root).filter(query.admits).map { (path: $0.path, label: label($0)) }
         let meetings = model.library.meetings, todos = model.config.todosEnabled
         let looking = Task.detached { meetings.search(search, in: all, todos: todos) }
         let hits = await withTaskCancellationHandler { await looking.value } onCancel: { looking.cancel() }
@@ -198,9 +205,8 @@ struct SearchOverlay: View {
         let tab: MeetingTab = file == .transcript ? .transcript : file == .notes ? .notes : .summary
         // Find gets the words found in the text, not those that were only in the title or folder:
         // it looks for lines with all of them, and wouldn't find one.
-        let words = searchWords(search)
-        let inText = words.filter { !hasEveryWord(of: $0, in: label(m)) }
-        model.openMeeting(m.path, jump: Jump(tab: tab, stamp: hits[m.path]?.stamp, words: inText.isEmpty ? words : inText))
+        let inText = query.missing(from: label(m))
+        model.openMeeting(m.path, jump: Jump(tab: tab, stamp: hits[m.path]?.stamp, words: inText.isEmpty ? query.terms : inText))
     }
 
     private func close() { model.searching = false }

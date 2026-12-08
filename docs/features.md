@@ -197,8 +197,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Folders within folders, meetings dragged or moved between them, several at a time; rename, Show
   in Finder, Move to Trash and Undo to put back. A meeting dragged out of Oatcake is its folder, or
   its summary as text. [Organising meetings](how-it-works.md#organising-meetings)
-- Search across every meeting, with its words and results kept for the next look, and find on the
-  tab you're reading. [The window](how-it-works.md#the-window)
+- Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`) or
+  a person (`with:`) if you like, with its words and results kept for the next look, and find on
+  the tab you're reading. [The window](how-it-works.md#the-window)
 - Bigger and smaller text, and dates and times written the way your Mac's region writes them.
   [The window](how-it-works.md#the-window)
 - The window's commands in the menu bar, with keys for what's done on every call, and Back and

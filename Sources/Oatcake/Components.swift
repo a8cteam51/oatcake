@@ -689,8 +689,9 @@ struct SettingsPaneLink: View {
 /// with Xcode, so with the Command Line Tools alone views use the property wrapper through this name.
 typealias ViewState<Value> = SwiftUI.State<Value>
 
-/// The words of a search or a Find: a meeting matches when it has all of them, anywhere.
-func searchWords(_ query: String) -> [String] { query.split(whereSeparator: \.isWhitespace).map(String.init) }
+/// The words and phrases of a Find: a line matches when it has all of them, anywhere. A phrase is in
+/// quotes, as in search; Find has no meetings to narrow, so `folder:` and `with:` are words in it.
+func searchWords(_ query: String) -> [String] { SearchQuery(query, filters: false).terms }
 
 /// The text with each of the words marked wherever it appears, in any case or accent: the system's
 /// find highlight, with the dark text it's made for (white on its see-through yellow can't be read

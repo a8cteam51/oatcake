@@ -353,6 +353,88 @@ import Testing
         #expect(meetings.search("zebra", in: all).isEmpty)
     }
 
+    @Test func searchReadsPhrasesAndFilters() {
+        // Words are split at spaces, and a phrase in straight or curly quotes is one term.
+        #expect(SearchQuery("  launch   budget ").terms == ["launch", "budget"])
+        #expect(SearchQuery(#"budget "launch date" Friday"#).terms == ["budget", "launch date", "Friday"])
+        #expect(SearchQuery("“launch date” budget").terms == ["launch date", "budget"])
+        // A quote left open runs to the end, so the results narrow as it's typed.
+        #expect(SearchQuery(#"budget "launch da"#).terms == ["budget", "launch da"])
+        // An empty phrase is nothing.
+        #expect(SearchQuery("\"\" budget \" \"").terms == ["budget"])
+        #expect(SearchQuery("\"\"").isEmpty)
+        // A single quote or apostrophe is part of a word.
+        #expect(SearchQuery("don't").terms == ["don't"])
+        #expect(SearchQuery("don’t 'launch date'").terms == ["don’t", "'launch", "date'"])
+        // folder: and with:, in any case, take a value in quotes when it has spaces.
+        let filtered = SearchQuery(#"FOLDER:Team With:"Jane Doe" budget folder:“Leads sync”"#)
+        #expect(filtered.terms == ["budget"] && filtered.folders == ["Team", "Leads sync"] && filtered.people == ["Jane Doe"])
+        // Filters alone leave nothing to look for in the text: their meetings are listed at once.
+        let alone = SearchQuery("with:jane")
+        #expect(alone.terms.isEmpty && alone.people == ["jane"] && !alone.isEmpty && alone.missing(from: "Weekly sync").isEmpty)
+        // A filter with no value is left out.
+        let empty = SearchQuery("folder: with:\"\" budget")
+        #expect(empty.terms == ["budget"] && empty.folders.isEmpty && empty.people.isEmpty)
+        #expect(SearchQuery("with:").isEmpty)
+        // Any other word with a colon in it is a word: a time, or one that only looks like a filter.
+        #expect(SearchQuery("12:30").terms == ["12:30"])
+        #expect(SearchQuery("re:launch :budget").terms == ["re:launch", ":budget"])
+        // Find has no meetings to narrow, so a filter is a word there.
+        #expect(SearchQuery(#"with:jane "launch date""#, filters: false).terms == ["with:jane", "launch date"])
+    }
+
+    @Test func searchFiltersByFolderAndPerson() {
+        let led = TreeNode(name: "2026-11-09 1000 Weekly sync", path: "Team/Leads/2026-11-09 1000 Weekly sync", kind: .meeting,
+                           participants: ["John Smith", "Jane Doe (Acme)"])
+        let top = TreeNode(name: "2026-11-06 1400 Design review", path: "2026-11-06 1400 Design review", kind: .meeting,
+                           participants: ["John Smith", "Joe Bloggs"])
+        // A folder's own meetings and those in the folders inside it, in any case.
+        #expect(SearchQuery("folder:team").admits(led) && SearchQuery("folder:LEADS").admits(led) && SearchQuery("folder:team/leads").admits(led))
+        // A meeting's own name isn't its folder, and one at the top level is in no folder.
+        #expect(!SearchQuery("folder:weekly").admits(led))
+        #expect(!SearchQuery("folder:design").admits(top) && SearchQuery("with:joe").admits(top))
+        // Part of a name will do, the company beside it too.
+        #expect(SearchQuery("with:JANE").admits(led) && SearchQuery(#"with:"jane doe""#).admits(led) && SearchQuery("with:acme").admits(led))
+        #expect(!SearchQuery("with:jane").admits(top))
+        // Every filter has to hold: two people are both needed.
+        #expect(SearchQuery("with:jane with:john").admits(led))
+        #expect(!SearchQuery("with:jane with:joe").admits(led) && !SearchQuery("folder:team with:joe").admits(led))
+        // Words alone leave every meeting in.
+        #expect(SearchQuery("budget").admits(top))
+    }
+
+    @Test func searchFindsPhrasesWholeAndTitlesFirst() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-phrase-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ rel: String, _ file: MeetingFile, _ text: String) throws {
+            let dir = root.appendingPathComponent(rel)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try "{}".write(to: dir.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+            try text.write(to: dir.appendingPathComponent(file.rawValue), atomically: true, encoding: .utf8)
+        }
+        let sync = "Team/2026-11-09 1000 Weekly sync", planning = "Team/2026-11-05 1400 Planning", launch = "Product/2026-11-02 0900 Launch date"
+        try write(sync, .transcript, "**[00:10] Jane:** The date of the launch has moved.\n\n**[01:20] John:** So the launch date is Friday now.\n")
+        try write(planning, .summary, "The date for the launch is still to be agreed.\n")
+        try write(launch, .summary, "Nothing was decided.\n")
+        let meetings = Meetings(root: root)
+        // Newest first, as the app lists them.
+        let all = [(path: sync, label: "Weekly sync Team"), (path: planning, label: "Planning Team"), (path: launch, label: "Launch date Product")]
+
+        // A phrase is found with its words together and in order, in the title or the text. The line
+        // shown is the one with the phrase, not an earlier one with its words apart. The meeting
+        // with it in its title comes first, though it's the oldest.
+        #expect(meetings.search(#""launch date""#, in: all) == [
+            SearchHit(path: launch),
+            SearchHit(path: sync, file: .transcript, line: "John: So the launch date is Friday now.", stamp: "01:20"),
+        ])
+        #expect(meetings.search(#""date launch""#, in: all).isEmpty)
+        // As words, the order doesn't matter, and those found by their title still come first.
+        #expect(meetings.search("launch date", in: all).map(\.path) == [launch, sync, planning])
+        #expect(meetings.search("LAUNCH “date for”", in: all).map(\.path) == [planning])
+        // Filters are the caller's (SearchQuery.admits): alone, there's nothing to look for.
+        #expect(meetings.search("with:jane", in: all).isEmpty)
+    }
+
     /// A search whose task has been cancelled (the words changed while it ran) stops.
     @Test func cancelledSearchStops() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-cancel-\(UUID().uuidString)")

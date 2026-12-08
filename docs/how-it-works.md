@@ -179,7 +179,8 @@ Recording….
 
 ⌘N opens **Record a call**, and ⌥⌘F (or the search button over the meeting list) opens search over
 the window. It finds meetings by their title, folder, summary, to-dos, notes and transcript as you
-type, newest first, with the words marked; one found by its text shows the line with them. It says
+type, with the words marked; one found by its text shows the line with them. Meetings with every
+word in their title or folder come first, then the rest, each newest first. It says
 **Searching…** until every meeting's text has been looked through, then how many it found. ↑ and
 ↓ choose a meeting, Return or a click opens it on the tab where the words are, with them in Find and
 marked, and Escape or a click outside closes search. Search keeps its words and results: open it
@@ -187,6 +188,20 @@ again and ↓ goes on to the next. ⌘F finds words on the tab you're reading, m
 on the transcript, ⌘G and ⇧⌘G step through the lines with every word. After following a link (a
 to-do's, a citation in Ask or in a brief, a search result, a person's name), ⌘[ goes back to where you
 were and ⌘] forward again.
+
+Words in quotes are found together and in that order: `"launch date"` finds "the launch date is
+Friday" but not "the date of the launch". Straight or curly quotes both work, and a quote left
+open runs to the end, so the results narrow as you type. Search and Find both take them. Two
+filters narrow search to some of your meetings:
+
+- `folder:clients` keeps the meetings in a folder whose path has "clients" in it, the folders
+  inside it included. A meeting at the top level is in no folder.
+- `with:jane` keeps the meetings that someone named Jane was in, going by the names each meeting
+  was saved with, as a person's page does.
+
+Put a value with a space in quotes: `with:"Jane Doe"`. Filters work whatever the capitals, and with
+more than one, a meeting needs them all. On their own they list their meetings at once, newest
+first. Any other word with a colon in it, such as 12:30, is looked for as it is.
 
 The window's commands are in the menus: File (New Folder, Refresh Calendars, Import Recording…, Move to Trash), Edit (Find, Search
 Meetings, Ask About Your Meetings, Ask a Saved Question), View (the meeting's tabs, the To-dos page's Open, Done and All,

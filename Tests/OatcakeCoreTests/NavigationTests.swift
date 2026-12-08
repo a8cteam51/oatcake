@@ -66,10 +66,10 @@ import Testing
     }
 
     @Test func searchMatchesTitlesAsItMatchesText() {
-        #expect(hasEveryWord(of: "cafe LUMIERE", in: "Café Lumière · Team › Leads"))
-        #expect(hasEveryWord(of: "leads team", in: "Café Lumière · Team › Leads"))
-        #expect(!hasEveryWord(of: "leads budget", in: "Café Lumière · Team › Leads"))
-        #expect(hasEveryWord(of: "   ", in: "Anything"))
+        #expect(SearchQuery("cafe LUMIERE").missing(from: "Café Lumière · Team › Leads").isEmpty)
+        #expect(SearchQuery("leads team").missing(from: "Café Lumière · Team › Leads").isEmpty)
+        #expect(SearchQuery("leads budget").missing(from: "Café Lumière · Team › Leads") == ["budget"])
+        #expect(SearchQuery("   ").missing(from: "Anything").isEmpty)
     }
 
     @Test func aMeetingMovedToTheTrashCanBePutBack() throws {
