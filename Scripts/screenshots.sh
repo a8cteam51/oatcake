@@ -4,8 +4,8 @@
 # own, shown each screen in turn and captured, without ever coming to the front or touching your own
 # Oatcake, recordings, settings or meetings.
 #
-#   Scripts/screenshots.sh                      before (trunk) and after (this checkout), every screen
-#   Scripts/screenshots.sh --base origin/trunk  before from another commit
+#   Scripts/screenshots.sh                      before (origin/trunk) and after (this checkout)
+#   Scripts/screenshots.sh --base v0.9.0        before from another commit
 #   Scripts/screenshots.sh --base none          after only
 #   Scripts/screenshots.sh summary transcript   only these screens
 #
@@ -30,7 +30,8 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 
 die() { echo "error: $*" >&2; exit 1; }
 
-BASE_REF=trunk
+# origin/trunk as last fetched, not a local trunk that may be far behind it.
+BASE_REF=origin/trunk
 SCREENS=()
 while (($#)); do
     case "$1" in

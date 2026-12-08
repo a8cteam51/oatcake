@@ -81,14 +81,14 @@ microphone and system-audio permissions too.
 ## Screenshots
 
 `Scripts/screenshots.sh` takes the before and after screenshots for a pull request. It builds
-trunk (in a worktree at `.build/screenshots/base`) and your checkout, opens each in the background
-on a made-up library, and captures Home, a meeting's summary and transcript, To-dos, People and a
-call waiting under Who's who, at 1280×800. The last line says which folder under `$TMPDIR` they're
-in.
+`origin/trunk` as last fetched (in a worktree at `.build/screenshots/base`) and your checkout,
+opens each in the background on a made-up library, and captures Home, a meeting's summary and
+transcript, To-dos, People and a call waiting under Who's who, at 1280×800. The last line says
+which folder under `$TMPDIR` they're in.
 
 ```sh
-Scripts/screenshots.sh                          # before (your local trunk) and after, every screen
-Scripts/screenshots.sh --base origin/trunk      # before from another commit
+Scripts/screenshots.sh                          # before (origin/trunk) and after, every screen
+Scripts/screenshots.sh --base v0.9.0            # before from another commit
 Scripts/screenshots.sh --base none summary      # after only, one screen
 ```
 
