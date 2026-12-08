@@ -160,20 +160,27 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
             return String(format: "%04d%02d%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
         }
         // From early enough that one still going at the window's start is included, and so is one that
-        // a change moved into the window: one made from an occurrence onwards, or to that occurrence alone.
+        // a change made from an occurrence onwards moved into the window. Not from further back than
+        // an hourly or finer rule can be walked and still reach the window (occurrences' cap, counted
+        // from where the walk starts): a change that moves them further than that is left out.
         var earliest = from.addingTimeInterval(-max(0, event.duration))
+        let furthest = rule.step.map { from.addingTimeInterval(-$0 * Double(rule.interval) * 10_000) } ?? .distantPast
         for onward in fromThisOn {
             guard let changed = ICalEvent(onward.component, aliases: aliases) else { continue }
-            earliest = min(earliest, from.addingTimeInterval(-changed.start.date.timeIntervalSince(onward.from) - max(0, changed.duration)))
-        }
-        for (instant, change) in replaced[uid] ?? [:] where instant < earliest {
-            guard let changed = ICalEvent(change, aliases: aliases), changed.start.date < to, changed.end(from: changed.start.date) > from else { continue }
-            earliest = instant
+            earliest = max(furthest, min(earliest, from.addingTimeInterval(-changed.start.date.timeIntervalSince(onward.from) - max(0, changed.duration))))
         }
         let walked = rule.occurrences(start: event.start, from: fromFirstDate ? .distantPast : earliest, until: to)
         let instants = Set(walked + rdates.filter { $0 < to })
-        for instant in instants.sorted() where !excluded.contains(instant) && (excludedDays.isEmpty || !excludedDays.contains(day(instant))) {
+        let kept = { (instant: Date) in !excluded.contains(instant) && (excludedDays.isEmpty || !excludedDays.contains(day(instant))) }
+        for instant in instants.sorted() where kept(instant) {
             emit(instant)
+        }
+        // An occurrence from before where the walk started that was moved into the window: its own
+        // time wasn't reached above. Added by itself, however long ago it was, rather than walked from.
+        for (instant, change) in replaced[uid] ?? [:] where instant < earliest && !instants.contains(instant) && kept(instant) {
+            if let changed = ICalEvent(change, aliases: aliases) {
+                add(changed, start: changed.start.date, end: changed.end(from: changed.start.date), isDate: changed.start.isDate, seriesId: uid)
+            }
         }
         // An occurrence from beyond the window that was moved into it: its own time wasn't reached above.
         for (instant, change) in replaced[uid] ?? [:] where instant >= to {
@@ -247,6 +254,17 @@ struct RecurrenceRule {
         weekStart = parts["WKST"].flatMap { Self.weekdays[$0.uppercased()] } ?? 2
     }
 
+    /// How long an hourly or finer rule's step is, in seconds; nil for a daily or longer one, whose
+    /// periods aren't all the same length.
+    var step: Double? {
+        switch frequency {
+        case .HOURLY: 3600
+        case .MINUTELY: 60
+        case .SECONDLY: 1
+        default: nil
+        }
+    }
+
     /**
      * Occurrence start instants up to (not including) `limit`; those before `from` may be left out.
      * Walked from DTSTART a period at a time, a daily meeting that began ten years ago is 3,650
@@ -311,12 +329,6 @@ struct RecurrenceRule {
         }
 
         var period = 0
-        let step: Double? = switch frequency {
-        case .HOURLY: 3600
-        case .MINUTELY: 60
-        case .SECONDLY: 1
-        default: nil
-        }
         if count == nil, from > start.date {
             if let step {
                 // Each step is a whole number of hours, minutes or seconds from DTSTART, so the one to

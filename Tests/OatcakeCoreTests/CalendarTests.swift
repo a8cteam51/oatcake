@@ -676,6 +676,13 @@ import Testing
         // A list longer than any rule needs is cut short: a Tuesday after a thousand Mondays isn't reached.
         let long = try #require(RecurrenceRule("FREQ=WEEKLY;BYDAY=" + Array(repeating: "MO", count: 1000).joined(separator: ",") + ",TU", aliases: [:]))
         #expect(long.byDay.count == 1000 && long.byDay.allSatisfy { $0 == (0, 2) })
+        // An hourly rota since 2022, with an hour of 2023 moved into the window: that one is added by
+        // itself. Walked from, its 34,000 hours would run out before the window, and the rota with them.
+        let rota = parseICal((["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:rota", "SUMMARY:Rota", "DTSTART:20220101T000000Z", "DURATION:PT20M", "RRULE:FREQ=HOURLY", "END:VEVENT",
+                               "BEGIN:VEVENT", "UID:rota", "RECURRENCE-ID:20230101T000000Z", "SUMMARY:Rota, moved in", "DTSTART:20261208T121500Z", "DURATION:PT20M", "END:VEVENT",
+                               "END:VCALENDAR"]).joined(separator: "\n"))
+        let found = parseCalendar(rota, from: window.start, to: window.end)
+        #expect(found.filter { $0.title == "Rota" }.count > 24 && found.filter { $0.title == "Rota, moved in" }.count == 1)
     }
 
     /// Reminders: each call once for each of its times, one reminder when several have come at once,
