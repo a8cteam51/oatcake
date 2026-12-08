@@ -122,7 +122,7 @@ struct LiveView: View {
         ToolbarItem(placement: .automatic) {
             HStack(spacing: 8) {
                 if started && model.recording.paused {
-                    // Not red, and nothing pulsing: nothing is being recorded. The clock stands where it stopped.
+                    // Not red, and no red dot: nothing is being recorded. The clock stands where it stopped.
                     Image(systemName: "pause.fill").font(.caption)
                     Text("Paused").fontWeight(.semibold)
                     LiveClock()
