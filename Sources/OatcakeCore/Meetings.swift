@@ -521,7 +521,7 @@ public final class Meetings: @unchecked Sendable {
         try changeMeetingJSON(rel) { $0["title"] = clean }
         let name = (rel as NSString).lastPathComponent
         guard let date = name.range(of: folderDate, options: .regularExpression) else { return rel }
-        return (try? rename(rel, to: String(name[date]) + folderSafe(clean))) ?? rel
+        return (try? rename(rel, to: fittingName(String(name[date]) + folderSafe(clean)))) ?? rel
     }
 
     /// Keeps the summary template a meeting was regenerated with, in meeting.json (its other keys are
@@ -700,7 +700,7 @@ public func meetingFolderName(title: String, startedAt: Date) -> String {
     let c = gregorian.dateComponents([.year, .month, .day, .hour, .minute], from: startedAt)
     let stamp = String(format: "%04d-%02d-%02d %02d%02d", c.year!, c.month!, c.day!, c.hour!, c.minute!)
     let clean = folderSafe(title)
-    return "\(stamp) \(clean.isEmpty ? "Call" : clean)"
+    return fittingName("\(stamp) \(clean.isEmpty ? "Call" : clean)")
 }
 
 /// A title as it can appear in a folder name: no "/", ":" or "\".
@@ -708,12 +708,32 @@ func folderSafe(_ title: String) -> String {
     title.replacingOccurrences(of: #"[/:\\]"#, with: "-", options: .regularExpression).trimmed
 }
 
-/// A folder name made from free text such as an event title: no "/" or ":", and no dots to start
-/// with, which would make a hidden folder (or "." and "..") that the app never shows.
+/**
+ * `name`, with `suffix` (" (2)") after it, cut at a whole character to what a folder's name can
+ * have: 255 bytes of UTF-8, and 255 UTF-16 units with its accents taken apart, which is what the
+ * Mac's own disk counts ("ǜ" is two bytes but three units). A longer name can't be made at all.
+ * The title in meeting.json is kept whole.
+ */
+func fittingName(_ name: String, then suffix: String = "") -> String {
+    let units = { (text: String) in text.decomposedStringWithCanonicalMapping.utf16.count }
+    var bytes = suffix.utf8.count, decomposed = units(suffix)
+    var end = name.startIndex
+    for character in name {
+        bytes += character.utf8.count
+        decomposed += units(String(character))
+        guard bytes <= 255, decomposed <= 255 else { return String(name[..<end]).trimmed + suffix }
+        end = name.index(after: end)
+    }
+    return name + suffix
+}
+
+/// A folder name made from free text such as an event title: no "/" or ":", no dots to start with,
+/// which would make a hidden folder (or "." and "..") that the app never shows, and no longer than
+/// a folder's name can be (fittingName).
 public func safeName(_ name: String) -> String {
-    name.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
+    fittingName(name.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
         .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-        .replacingOccurrences(of: #"^[.\s]+"#, with: "", options: .regularExpression).trimmed
+        .replacingOccurrences(of: #"^[.\s]+"#, with: "", options: .regularExpression).trimmed)
 }
 
 /// A meeting's title: the one in meeting.json, or its folder's name without the date it starts with.

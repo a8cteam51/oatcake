@@ -29,9 +29,10 @@ struct ImportedMeeting {
  * a date; one without is counted as unreadable. One already there (its id is under `idKey` in some
  * meeting.json, wherever that meeting was moved) is skipped. Rows that share a title, like a weekly
  * meeting, go in a subfolder named after it. `meeting` turns a row into its files, or nil when
- * there's nothing in it to import. A row that can't be made or written (a title too long for a
- * folder name, say) is counted and passed over: the ones after it still come in, on this run and the
- * next. If nothing at all could be written, the first reason is thrown.
+ * there's nothing in it to import. A row that can't be made or written (a link out of the Meetings
+ * folder where its folder would go, say; a long title is cut to fit, see fittingName) is counted and
+ * passed over: the ones after it still come in, on this run and the next. If nothing at all could be
+ * written, the first reason is thrown.
  */
 func importMeetings<Row>(_ rows: [Row], into root: URL, folder: String, idKey: String, progress: ImportProgress,
                          id: (Row) -> String, title: (Row) -> String, startedAt: (Row) -> Date?,
@@ -117,7 +118,7 @@ func writeImported(_ root: URL, base: String, title: String, startedAt: Date, fi
     var rel = base + "/" + name
     var n = 2
     while fm.exists(try resolveInside(root, rel)) {
-        rel = base + "/" + "\(name) (\(n))"
+        rel = base + "/" + fittingName(name, then: " (\(n))")
         n += 1
     }
     let dest = try resolveInside(root, rel)

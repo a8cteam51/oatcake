@@ -130,7 +130,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         out = try resolveInside(config.meetingsRoot, outRel)
         var number = 2
         while let other = savedRecording(out, in: config.meetingsRoot), other != rec.id {
-            outRel = (folder.isEmpty ? name : folder + "/" + name) + " (\(number))"
+            let numbered = fittingName(name, then: " (\(number))")
+            outRel = folder.isEmpty ? numbered : folder + "/" + numbered
             out = try resolveInside(config.meetingsRoot, outRel)
             number += 1
         }

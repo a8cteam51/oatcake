@@ -280,6 +280,32 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: config.outputDir).count == 2)
     }
 
+    /// A title too long for a folder's name with the date in front (see fittingName) is saved: its
+    /// folder's name is cut to fit, never inside a character, and meeting.json keeps the whole title.
+    /// Another call with it in the same minute is numbered, still within it.
+    @Test func aLongTitleIsCutToFitItsFolder() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var config = Config.defaults()
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        func recording(_ id: String, at startedAt: String) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Call", startedAt: startedAt, endedAt: startedAt, lines: [Line(speaker: me, start: 1, end: 3, text: "Morning all.")],
+                                    speakers: [], echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
+        }
+        let title = String(repeating: "Quarterly planning with Jane Smith and Jane Doe at the café 👍🏽 ", count: 5).trimmed
+        let first = try saveMeeting(config, try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z"), decisions: [:], folder: "Team", title: title)
+        let second = try saveMeeting(config, try recording("2026-11-10T14-00-45-000Z", at: "2026-11-10T14:00:45.000Z"), decisions: [:], folder: "Team", title: title)
+        let names = [first, second].map { ($0 as NSString).lastPathComponent }
+        #expect(names.allSatisfy { $0.utf8.count <= 255 && $0.utf8.count > 245 } && names[1].hasSuffix(" (2)"))
+        #expect(title.hasPrefix(withoutFolderDate(names[0])) && title.hasPrefix(String(withoutFolderDate(names[1]).dropLast(4))))
+        #expect(try Meetings(root: config.meetingsRoot).read(first).meta.title == title)
+    }
+
     /// The title and folder chosen in review are the ones saved, and a long turn is split at pauses.
     @Test func savesUnderTheReviewedTitleInShorterParagraphs() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")

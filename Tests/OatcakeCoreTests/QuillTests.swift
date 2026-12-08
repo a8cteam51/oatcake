@@ -91,7 +91,7 @@ import Testing
             CREATE TABLE ContactMeeting (contact_id TEXT, speaker_id TEXT, meeting_id TEXT, suggested_name TEXT);
             CREATE TABLE Contact (id TEXT, name TEXT);
             INSERT INTO Meeting VALUES ('\(a)', 1767268800000, 1767268870000, '\(transcript)', 'Review', NULL, NULL, NULL, NULL, NULL);
-            INSERT INTO Meeting VALUES ('\(b)', 1767355200000, NULL, '{"blocks":[{"from":1767355201000,"to":1767355202000,"text":"Hello.","source":"mic"}]}', '\(String(repeating: "x", count: 300))', NULL, NULL, NULL, NULL, NULL);
+            INSERT INTO Meeting VALUES ('\(b)', 1767355200000, NULL, '{"blocks":[{"from":1767355201000,"to":1767355202000,"text":"Hello.","source":"mic"}]}', 'Budget', NULL, NULL, NULL, NULL, NULL);
             INSERT INTO Meeting VALUES ('\(c)', 1767441600000, NULL, '{"blocks":[{"from":1767441601000,"to":1767441602000,"text":"Right.","source":"mic"}]}', 'Retro', NULL, NULL, NULL, NULL, NULL);
             INSERT INTO Meeting VALUES ('dddddddd-4444-4444-4444-444444444444', 1798761600000, NULL, NULL, 'Dentist', NULL, NULL, NULL, NULL, NULL);
             INSERT INTO Note VALUES ('n1', '\(a)', 'Minutes', '- **Decision:** ship Friday' || char(10) || '- **Owner:** John', 1);
@@ -106,12 +106,16 @@ import Testing
         let zip = work.appendingPathComponent("QuillBackup.zip")
         _ = try runCapturing("/usr/bin/ditto", ["-c", "-k", src.path, zip.path])
 
-        // The meeting whose title is too long for a folder name is passed over; the one after it still comes in.
-        // The row with nothing in it (no words, notes or recording) isn't a meeting, and isn't counted.
+        // The meeting that can't be written (a link out of the Meetings folder is where its folder would
+        // go) is passed over; the one after it still comes in. The row with nothing in it (no words,
+        // notes or recording) isn't a meeting, and isn't counted.
+        let quill = root.appendingPathComponent("Quill")
+        let blocked = quill.appendingPathComponent(meetingFolderName(title: "Budget", startedAt: Date(timeIntervalSince1970: 1767355200)))
+        try fm.createDirectory(at: quill, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: blocked, withDestinationURL: work)
         let first = try importQuill(zip, into: root, me: "Jane")
         #expect(first.imported == 2 && first.skipped == 0 && first.unreadable == 1)
-        let quill = root.appendingPathComponent("Quill")
-        let folders = try fm.contentsOfDirectory(atPath: quill.path).sorted()
+        let folders = try fm.contentsOfDirectory(atPath: quill.path).sorted().filter { $0 != blocked.lastPathComponent }
         #expect(folders.count == 2 && folders[0].hasSuffix("Review") && folders[1].hasSuffix("Retro"))
         // The blocks that are whole are kept.
         #expect(readText(quill.appendingPathComponent("\(folders[0])/transcript.md")) == "**[00:01] John Smith:** Morning.\n\n**[00:05] Jane:** Shall we start?\n")

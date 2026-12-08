@@ -826,7 +826,8 @@ the same commands as its **⋯** menu, among them **Rename…**, **Move To**, **
 Meetings to Trash…** (with however many are selected), which asks first.
 ⌘⌫ (File › Move to Trash) moves the meetings selected in the list to the Trash (asking first for
 several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved. Renaming a meeting changes its title (in
-`meeting.json`) and its folder's name, which keeps its date. Dragged out of Oatcake, a meeting is
+`meeting.json`) and its folder's name, which keeps its date. A title too long for a folder's name
+is cut short there and kept whole in `meeting.json`. Dragged out of Oatcake, a meeting is
 its folder (into Finder or a mail, say), or its summary where only text goes.
 Folders can hold folders. Click the arrow next to a folder's name, or press → and ←, to show or hide
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
