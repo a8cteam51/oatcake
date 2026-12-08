@@ -609,34 +609,46 @@ private struct FolderRow: View {
 
 /**
  * The Meetings folder isn't where Settings says: moved or renamed in Finder, or on a drive that isn't
- * plugged in. Oatcake doesn't make it again empty, so this says so, on every screen, until it's back
- * (which Oatcake notices by itself; Look again is for when it doesn't) or another is chosen.
+ * plugged in. Oatcake doesn't make it again empty, so this says so until it's back (which Oatcake
+ * notices by itself; Look again is for when it doesn't) or another is chosen. It's at the foot of
+ * the sidebar, on every screen, and at the top of Home, which would otherwise only say there are no
+ * meetings yet, and is where the window opens with the sidebar hidden.
  */
-private struct MissingFolderNotice: View {
+struct MissingFolderMessage: View {
     @Environment(AppModel.self) private var model
+    var font: Font?
 
     var body: some View {
-        if model.library.isMissing {
-            Notice(tone: .amber, font: .callout) {
-                Text("Your Meetings folder isn’t there").fontWeight(.semibold)
-                Text("Oatcake can’t find \((model.config.outputDir as NSString).abbreviatingWithTildeInPath). It may have been moved or renamed, or be on a drive that isn’t plugged in. Calls are still recorded, and wait under Who’s who until it’s back.")
-                // Side by side when the sidebar is wide enough for both, one above the other when not.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { buttons }
-                    VStack(alignment: .leading, spacing: 6) { buttons }
-                }
-                .padding(.top, 6)
+        Notice(tone: .amber, font: font) {
+            Text("Your Meetings folder isn’t there").fontWeight(.semibold)
+            Text("Oatcake can’t find \((model.config.outputDir as NSString).abbreviatingWithTildeInPath). It may have been moved or renamed, or be on a drive that isn’t plugged in. Calls are still recorded, and wait under Who’s who until it’s back.")
+            // Side by side when there's room for both, one above the other when not.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { buttons }
+                VStack(alignment: .leading, spacing: 6) { buttons }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-            .overlay(alignment: .top) { Divider() }
-            .background(.bar)
+            .padding(.top, 6)
         }
     }
 
     @ViewBuilder private var buttons: some View {
         Button("Choose folder…") { model.chooseMeetingsFolder() }
         Button("Look again") { model.refresh() }
+    }
+}
+
+/// The sidebar's own: at its foot while the Meetings folder isn't there.
+private struct MissingFolderNotice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.library.isMissing {
+            MissingFolderMessage(font: .callout)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 10)
+                .overlay(alignment: .top) { Divider() }
+                .background(.bar)
+        }
     }
 }
 

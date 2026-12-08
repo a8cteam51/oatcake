@@ -51,6 +51,8 @@ struct HomeView: View {
             // No title of its own: the toolbar says "Home" just above. And no Record a call of its
             // own: the sidebar's (or Return to the call) is beside it.
             VStack(alignment: .leading, spacing: 0) {
+                // Before anything else: what's below says there are no meetings, which isn't so.
+                if model.library.isMissing { MissingFolderMessage().padding(.bottom, 28) }
                 nextCalls(calls, empty: upcoming.isEmpty, next: upcoming.first(where: { $0.startDate > now }), now: now)
                 HomeColumns(spacing: 32, stackedSpacing: 28, narrowest: 280 * TextScale.clamped(textScale)) {
                     recentMeetings
