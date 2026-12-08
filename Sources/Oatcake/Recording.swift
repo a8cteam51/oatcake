@@ -535,9 +535,12 @@ final class RecordingController {
     }
 
     func confirmStop() {
+        // More can be recorded once it's saved, from the meeting's menu, as this may be doing already.
+        let carriesOn = live?.carriesOn != nil
         ask(Confirmation(
             title: "Stop recording?",
-            text: "Oatcake will transcribe the call and ask you to check who’s who. You can’t record more of this call afterwards.",
+            text: carriesOn ? "Oatcake will transcribe this part of the call, ask you to check who’s who, and add it to the end of its meeting."
+                : "Oatcake will transcribe the call and ask you to check who’s who. To record more of it later, choose Carry On Recording from its meeting’s menu.",
             ok: "Stop recording", cancel: "Keep recording", destructive: false) { [self] in await stopLive() })
     }
 

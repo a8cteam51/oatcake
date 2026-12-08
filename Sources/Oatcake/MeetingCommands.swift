@@ -83,7 +83,18 @@ struct MeetingMenuItems: View {
         let canRegenerate = open.map { $0.tab == .summary && $0.hasSummary && $0.hasTranscript } ?? false
         let templates = model.config.summaryTemplateChoices
 
-        // Writing it again first, then taking it elsewhere, then the meeting itself.
+        // Recording more of it first, then writing it again, then taking it elsewhere, then the meeting itself.
+        // Only for a call Oatcake recorded: an import has no call to record more of.
+        if node == nil || node?.recording != nil {
+            // A part recorded already that isn't in the meeting yet goes in first, so the parts are in order.
+            let waiting = node?.recording.map { id in model.jobs.pending.contains { $0.carriesOn?.recording == id } } ?? false
+            Button { if let node { model.carryOn(node) } } label: { Label("Carry On Recording", systemImage: "record.circle") }
+                .disabled(node == nil || model.recording.live != nil || waiting)
+                .help(model.recording.live != nil ? "Oatcake is recording a call. Stop it first."
+                      : waiting ? "What was recorded after this meeting isn’t in it yet. Carry on once it’s saved."
+                      : "Record more of this call, added to the end of this meeting")
+            Divider()
+        }
         Button { perform(.draftForSharing) } label: { Label("Draft for Sharing…", systemImage: "square.and.pencil") }
             .keyboardShortcut(showsDraftShortcut ? KeyboardShortcut("d", modifiers: [.command, .shift]) : nil)
             .disabled(!canDraft || summarising || model.jobs.drafting.contains(path))

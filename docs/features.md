@@ -35,6 +35,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   recorded is kept, and a recording stops by itself before the disk is full. [Record](how-it-works.md#1-record)
 - Your microphone and the call audio stay lined up through a change of microphone, a pause, the
   Mac sleeping, or headphones connecting. [Record](how-it-works.md#1-record)
+- **Carry On Recording** in a saved meeting's menu, for a call that stopped and started again:
+  the new part goes on the end of the meeting, its times carrying on from where it ended, after a
+  line saying when it carried on, with its own summary below the first and its to-dos below the
+  meeting's. [Carry on recording](how-it-works.md#carry-on-recording)
 - **Pause** and **Resume** during a call, on its screen, in the Recording menu and in the menu
   bar: nothing is recorded or transcribed in between, the pause takes no time in the transcript,
   and a paused recording isn't stopped for being quiet. [Record](how-it-works.md#1-record)

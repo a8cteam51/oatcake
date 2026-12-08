@@ -557,10 +557,12 @@ The meeting is a folder in the folder you picked: `2026-11-05 1400 Weekly sync/`
 `summary.md`, `todo.md` (action items, as `- [ ] Task — Owner — due Fri, Oct 30 — [12:34]`),
 `transcript.md`, `notes.md` (your own notes, untouched; prep notes have no time, and a line an app
 added after the call has `[added]` in its place) and
-`meeting.json` (title, times, participants, for a call that was paused its `length`: the
-seconds recorded, and for a call recorded from a recurring calendar event its `series`: the
-invite's own identifier, which every occurrence shares, so the series' later calls know the
-meeting as theirs), plus `draft.md` once you've written a
+`meeting.json` (title, times, participants, for a call that was paused or
+[carried on](#carry-on-recording) its `length`: the seconds recorded, and for a call recorded from
+a recurring calendar event its `series`: the invite's own identifier, which every occurrence
+shares, so the series' later calls know the meeting as theirs; `recording` is the call's own
+identifier, `carriedOn` lists the parts recorded after it, and a recording imported from a file
+says `"imported": true`), plus `draft.md` once you've written a
 [draft for sharing](#draft-for-sharing) and `chapters.md` (the call's topics and the time each
 starts, as `- [12:34] Pricing`) for a call of ten minutes or more. A long turn in the transcript
 is broken at a pause about every half minute, each part with its own time.
@@ -785,6 +787,62 @@ when the new name is the old one spelt out ("John" → "John Smith") and the voi
 their other calls (the People page renames a person for the calls that follow; meetings already
 saved keep the name they have). A meeting saved without checking
 who's who has **Check who's who…** instead.
+
+### Carry on recording
+
+A call that stopped and started again (a break, a dropped connection, a second session the next
+day) can go on in the meeting it began in. **Carry On Recording** in a meeting's **⋯** menu, its
+right-click menu and the menu bar's **Meeting** menu opens the call's screen under the meeting's
+title and folder, with its summary template, and its people offered in Who's who as an invite's
+are. The call's screen counts from 0:00, as for any call. It's there for any
+meeting Oatcake recorded, however long ago; a meeting imported from a file or from Granola or
+Quill hasn't a call to carry on, and doesn't offer it (an audio or video file imported before
+this came along doesn't say so in its `meeting.json`, so it still offers it). It can't be chosen
+while another call is being recorded, or while a part carried on before hasn't been saved yet:
+the parts go into the meeting in the order they were recorded.
+
+This part is recorded, transcribed and checked in [Who's who](#3-review-whos-who) like any call
+(or [saved without it](#saving-without-whos-who)), and on its own: the people named before are
+recognised by their fingerprints, and Who's who is only for this part's voices. Its unnamed
+voices carry on from the meeting's, so a meeting with a "Voice 2" has a "Voice 3" next. Then it's
+added to the end of the meeting, wherever it is by then and under whatever it's called:
+
+- **Transcript**: a line saying when it carried on, `*Carried on at 15:10.*` (with the day, as in
+  `*Carried on at 09:00 on Wednesday, 11 November 2026.*`, when it isn't the day the meeting
+  started), then this part's lines. Their times carry on from where the meeting ended: after a
+  35-minute meeting, the first thing said is at `[35:00]` or just after. The line is nobody's:
+  search, Ask, the MCP server, chapters and the summary's times pass over it.
+- **Notes**: those typed during this part are added to `notes.md` on the same clock.
+- **`meeting.json`**: its new people are added to `participants`, `endedAt` is when this part
+  ended, `length` is the parts' lengths together, and `carriedOn` gains an entry for the part:
+  its `recording`, when it `startedAt`, and `at`, the seconds into the meeting it starts.
+- **Summary**: the summary that's there stays as it is. This part's is written from its own lines,
+  with the summary before it to say what moved on rather than repeat it, and goes below it under
+  `## Carried on at 15:10`, its own headings one level down, above **Your notes** (which gains the
+  notes from this part). A point of it that says nothing a point of the summary before it didn't
+  (every word of it but the common ones is in that point) is left out, with a heading left with
+  nothing under it: given a part with next to nothing in it, a model copies the summary it was
+  given. A part that adds nothing gets no section, as one nobody spoke in doesn't, and the model is
+  asked to say "Nothing new" for one; its to-dos still go in. If it can't be written (a reply with
+  nothing in it included), the meeting says so with **Try again**, which writes only this part's
+  section, and a section it had stays as it was. **Dismiss** puts it aside, and a part carried on
+  after it that was waiting has its summary written. A meeting with no summary yet (one saved with **Save the
+  transcript only**, say) gets one of the whole meeting instead, once this part is saved from
+  Who's who; saved by itself with **Save the transcript only**, it gets none, as any call does.
+- **To-dos**: the model is given the meeting's to-dos so as not to list them again, and this
+  part's go below them; those there stay exactly as they are, ticks and edits included. With
+  [Add my to-dos to Reminders](settings.md#to-dos) on, only the new ones go.
+- **Chapters**: this part's are added to the meeting's.
+- **Audio**: with [Keep call audio](settings.md#storage) on, this part's audio goes on the end of
+  `audio.m4a`, where the transcript's times say it is. A meeting whose audio wasn't kept gets
+  silence up to there, so the player and the times still agree.
+
+**Check who's who…** and **Update meeting** for a part saved without checking rename only that
+part's lines, and a name that's in another part too is left as it is in the summary and to-dos.
+**Rename People** renames across every part, and moves the fingerprints of each. **Regenerate
+Summary** writes one summary of the whole meeting, in place of the parts' sections. Throw the part
+away instead of saving it and the meeting doesn't change. If the meeting has gone (to the Trash,
+say) by the time the part is saved, it's saved as a meeting of its own in that folder.
 
 ## 5. Ask
 

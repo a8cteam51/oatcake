@@ -79,7 +79,9 @@ struct ProcessingView: View {
                         ProgressView(value: (Double(n - 1) + within) / 5)
                     }
                 }
-                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who." : "it’ll be saved to \(folderPath(rec.folder ?? "")) when it’s done."
+                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who."
+                    : rec.carriesOn != nil ? "it’ll be added to the end of “\(rec.title)” when it’s done."
+                    : "it’ll be saved to \(folderPath(rec.folder ?? "")) when it’s done."
                 Text(downloading
                      ? "After this first time, an hour-long call takes a minute or two. You can keep working — \(then)"
                      : "An hour-long call takes a minute or two. You can keep working — \(then)")
@@ -150,8 +152,9 @@ final class ClipPlayer: NSObject, AVAudioPlayerDelegate {
 }
 
 /// Who's who: one card per voice, to name, merge or mark as mixed before saving. The title and the
-/// folder it's saved in can be changed here too. For a meeting already saved without checking (Settings ›
-/// General › After a call), it names the voices and updates that meeting in place.
+/// folder it's saved in can be changed here too, except for more of a meeting (Carry On Recording),
+/// which goes into that meeting. For a meeting already saved without checking (Settings › General ›
+/// After a call), it names the voices and updates that meeting in place.
 struct ReviewView: View {
     @Environment(AppModel.self) private var model
     let rec: Recording
@@ -167,6 +170,8 @@ struct ReviewView: View {
     @ViewState private var saving = false
     @ViewState private var player = ClipPlayer()
     @ViewState private var paneWidth: CGFloat = 900
+    /// Where its unnamed voices are numbered from: on from the parts before it, for more of a meeting.
+    @ViewState private var voicesFrom = 0
 
     /// What's been set so far lives with the app, so leaving this screen and coming back keeps it.
     private var draft: ReviewDraft {
@@ -217,6 +222,12 @@ struct ReviewView: View {
         }
         // The voiceprints file is read off the main thread.
         .task { people = await Task.detached { knownPeople() }.value }
+        // So is the meeting it carries on, which may have to be looked for through the Meetings folder.
+        .task {
+            guard rec.carriesOn != nil else { return }
+            let (rec, root) = (rec, model.config.meetingsRoot)
+            voicesFrom = await offTaskThreads { voiceNumbersFrom(rec, meetingsRoot: root) }
+        }
     }
 
     /// Its analysis couldn't be read (damaged, or cut short): it can be analysed again, or discarded.
@@ -268,7 +279,7 @@ struct ReviewView: View {
 
     private var myName: String { model.config.myName.isEmpty ? "You" : model.config.myName }
 
-    private func label(_ analysis: Analysis, _ id: String) -> String { voiceLabel(analysis, id) }
+    private func label(_ analysis: Analysis, _ id: String) -> String { voiceLabel(analysis, id, after: voicesFrom) }
 
     /// The name a line will be saved under, following merges.
     private func nameOf(_ analysis: Analysis, _ id: String, _ seen: Set<String> = []) -> String {
@@ -323,6 +334,7 @@ struct ReviewView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(saved || saving)
                 .help(rechecking ? "Rewrite the meeting’s transcript with these names, and use them in its summary and to-dos (⌘S)."
+                      : rec.carriesOn != nil ? "Add this to the end of the meeting. Its summary is written straight after (⌘S)."
                       : "Save the meeting. Its summary is written straight after (⌘S).")
         }
     }
@@ -350,6 +362,14 @@ struct ReviewView: View {
                     Text(rec.title).font(.system(size: 22, weight: .bold))
                     Text(recordingMeta(rec)).foregroundStyle(.secondary)
                     Text("This meeting was saved without checking who’s who. Name the voices, then Update meeting: its transcript is written again with these names, and they replace the old ones in its summary and to-dos. Your notes stay as they are.")
+                        .foregroundStyle(.secondary).padding(.top, 8)
+                }
+            } else if rec.carriesOn != nil {
+                // It goes into its meeting, under the title that has and in its folder.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(rec.title).font(.system(size: 22, weight: .bold))
+                    Text(recordingMeta(rec)).foregroundStyle(.secondary)
+                    Text("This was recorded after the meeting carried on. Check who’s who before saving: it’s added to the end of the meeting, and Oatcake remembers these voices next time.")
                         .foregroundStyle(.secondary).padding(.top, 8)
                 }
             } else {
@@ -617,14 +637,15 @@ struct ReviewView: View {
         Task {
             defer { saving = false }
             do {
-                let path = rechecking ? try await model.jobs.updateMeeting(rec, decisions: decisions)
+                let (path, addedTo) = rechecking ? (try await model.jobs.updateMeeting(rec, decisions: decisions), nil)
                     : try await model.jobs.saveRecording(rec, decisions: decisions, folder: folder, title: title)
                 saved = true
                 // Colours are claimed in the order this screen showed them, so nobody changes colour on saving.
                 for name in everyone { _ = person(name) }
                 player.stop()
                 model.refresh()
-                model.toast(rechecking ? "Meeting updated" : "Saved to \(folderPath(folder))")
+                // More of a meeting whose meeting had gone (to the Trash) is a meeting of its own, in the folder that was in.
+                model.toast(rechecking ? "Meeting updated" : addedTo.map { "Added to the end of “\($0)”" } ?? "Saved to \(folderPath(folder))")
                 // Gone on to something else while it was written: that stays.
                 guard model.selection == .job(rec.id) else { return }
                 // On to the meeting now, as saving by itself does: it shows as soon as the folder has been read
