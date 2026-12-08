@@ -78,6 +78,29 @@ been cleared away (`electronCleanUpDone`), the newest release the updater has be
 test copy on a Mac where Oatcake has never run 0.5.0 or later withdraws the installed copy's
 microphone and system-audio permissions too.
 
+## Screenshots
+
+`Scripts/screenshots.sh` takes the before and after screenshots for a pull request. It builds
+`origin/trunk` as last fetched (in a worktree at `.build/screenshots/base`) and your checkout,
+opens each in the background on a made-up library, and captures Home, a meeting's summary and
+transcript, To-dos, People and a call waiting under Who's who, at 1280×800. The last line says
+which folder under `$TMPDIR` they're in.
+
+```sh
+Scripts/screenshots.sh                          # before (origin/trunk) and after, every screen
+Scripts/screenshots.sh --base v0.9.0            # before from another commit
+Scripts/screenshots.sh --base none summary      # after only, one screen
+```
+
+Each copy has a bundle ID, data folder and settings of its own, which the script deletes when it
+stops, so it never touches your own Oatcake, settings or meetings. The terminal you run it from
+needs Accessibility and Screen Recording (System Settings › Privacy & Security), given once; the
+script says if either is missing.
+
+`Scripts/sample-library.py <folder>` writes the made-up library on its own: `<folder>/data`, whose
+`config.json` keeps a copy to `<folder>/Meetings`, dated back from today. Open a build on it with
+`OATCAKE_DATA_DIR=<folder>/data`, as above.
+
 ## Layout
 
 - `Sources/OatcakeRecorder/` — system-audio + mic recorder (helper app)
@@ -95,4 +118,4 @@ microphone and system-audio permissions too.
   ical.js's output
 - `Sources/OatcakeBench/`, `Benchmark/` — the language-model benchmark: Oatcake's own summary,
   names and Ask on a made-up call with an answer key ([Benchmark/README.md](../Benchmark/README.md))
-- `Scripts/` — bundling, versioning, signing `latest.json`
+- `Scripts/` — bundling, versioning, signing `latest.json`, screenshots and their made-up library
