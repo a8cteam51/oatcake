@@ -369,9 +369,10 @@ without a summary has none, and one with no notes or nothing agreed has no `note
   Shortcut that can't be started, exits with anything but 0 or is stopped, is named in a note in
   the window, with the last line it printed. The meeting itself is saved as usual, and it isn't
   tried again.
-- **What a script can do:** a script Oatcake runs can use Oatcake's microphone and system-audio
-  permissions, and its path is kept in `config.json`, which any program running as you can
-  change. Settings says so under the choice: choose only a script you trust. See
+- **What a script can do:** a script Oatcake runs can use the permissions you've given Oatcake:
+  the microphone and system audio, and your calendars, reminders and folders such as Documents
+  once you've let Oatcake use them. Its path is kept in `config.json`, which any program running
+  as you can change. Settings says so under the choice: choose only a script you trust. See
   [Security](security.md).
 
 ### Import
