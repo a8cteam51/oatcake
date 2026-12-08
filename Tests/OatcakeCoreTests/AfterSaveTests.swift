@@ -83,29 +83,52 @@ private struct SavedMeeting {
         #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
     }
 
-    /// A part carried on (Carry On Recording) runs it again, once, when the part is ready; the meeting
-    /// being ready doesn't run it for the part. A meeting whose summary is written once for both (it
-    /// had none when the part was saved) runs it once.
+    /// A part carried on (Carry On Recording) runs it again, once, when the part is ready: its own
+    /// section written, or saved with the transcript only. That doesn't touch the meeting's own turn,
+    /// which may still be waiting for its summary. A summary of the whole meeting (it had none, or
+    /// Write summary after one failed) is of the parts in it too, and runs it once for them all,
+    /// except for parts whose own sections are still to be written after it.
     @Test func aPartCarriedOnRunsItAgain() throws {
         let library = try SavedMeeting()
         defer { library.remove() }
         let part = "2026-12-01T13-00-00-000Z"
+        try writeAtomic(library.folder.appendingPathComponent("meeting.json"), #"""
+            {"title":"Weekly sync","startedAt":"2026-12-01T12:00:00.000Z","recording":"\#(library.recording)",
+             "carriedOn":[{"recording":"\#(part)","startedAt":"2026-12-01T13:00:00.000Z","at":1800}]}
+            """#)
+        func partSaved() throws { try expectAfterSave(recording: part, config: library.config, file: library.record) }
         func partReady() throws -> AfterSaveCommand? {
             try afterSaveCommand(meeting: library.meeting, part: part, config: library.config, file: library.record)
         }
+        func waiting() -> [String] { tryJSON(WaitingMeetings.self, library.record)?.waiting.keys.sorted() ?? [] }
+
+        // The meeting, then the part, each in its turn.
         try library.saved()
         #expect(try library.ready() != nil)
-        try expectAfterSave(recording: part, config: library.config, file: library.record)
-        #expect(try library.ready() == nil)
+        try partSaved()
         #expect(try partReady()?.directory.path == library.folder.path)
-        #expect(try partReady() == nil)
-        #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
+        #expect(try partReady() == nil && library.ready() == nil)
 
+        // The part saved with the transcript only while the meeting's summary is still to come: each runs.
         try library.saved()
-        try expectAfterSave(recording: part, config: library.config, file: library.record)
+        try partSaved()
         #expect(try partReady() != nil)
-        #expect(try library.ready() == nil && partReady() == nil)
-        #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
+        #expect(waiting() == [library.recording])
+        #expect(try library.ready() != nil)
+
+        // One summary of the whole meeting, written for the part: once for both.
+        try library.saved()
+        try partSaved()
+        #expect(try library.ready() != nil)
+        #expect(try waiting().isEmpty && partReady() == nil)
+
+        // With the part's own section still to come after it, the part waits for that.
+        try library.saved()
+        try partSaved()
+        #expect(try afterSaveCommand(meeting: library.meeting, later: [part], config: library.config, file: library.record) != nil)
+        #expect(waiting() == [part])
+        #expect(try partReady() != nil)
+        #expect(waiting().isEmpty)
     }
 
     /// A Shortcut is run with macOS's shortcuts command, by its name, with the meeting's folder as its input.

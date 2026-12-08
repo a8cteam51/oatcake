@@ -347,9 +347,9 @@ without a summary has none, and one with no notes or nothing agreed has no `note
   after the save, so they're there to read, or straight after the save for a call saved with
   **Save the transcript only** (General › After a call), which has no summary to come. A
   recording imported from a file is saved like a call, so it runs for those too. If the summary
-  couldn't be written, it waits until **Write summary** writes it (for a part, **Try again**; a
-  part's summary goes below the meeting's, or is the whole meeting's if it had none). It doesn't
-  run again when the
+  couldn't be written, it waits until **Write summary** writes it; for a part's section below
+  the meeting's summary, **Try again** (a part of a meeting with no summary yet gets one of the
+  whole meeting, and runs it once with the meeting). It doesn't run again when the
   summary or to-dos are written again (**Write summary** on an emptied summary, **Regenerate**,
   **Change Summary…**), when the voices of a meeting saved without checking who's who are named
   later, or after a relaunch; nor for meetings saved before it was set, meetings imported from

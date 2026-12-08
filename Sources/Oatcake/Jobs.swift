@@ -565,9 +565,6 @@ final class Jobs {
                     let files = try? Meetings(root: root).read(asked)
                     return (max(1, files?.meta.recordings.count ?? 1), files.map { withoutYourNotes($0.summary).trimmed.isEmpty } ?? false)
                 }
-                // A part carried on whose summary this is, as against one written again: once it's
-                // written, the meeting is ready again for the script or Shortcut (runAfterSave).
-                let newPart = later?.only == nil ? later?.part : nil
                 var later = later
                 if later?.only == nil, nothingBefore {
                     later = nil
@@ -604,7 +601,8 @@ final class Jobs {
                         }
                     }
                     carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
-                    runAfterSave(summaryJobs[job] ?? path, part: newPart)
+                    // A part's own summary, as against one written again: the part is ready.
+                    if later.only == nil { runAfterSave(summaryJobs[job] ?? path, part: later.part) }
                 } else if let draft, let part, let previous {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
@@ -622,9 +620,10 @@ final class Jobs {
                         addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
                     }
                     // Ready now, even with to-dos that couldn't be read: the summary is there, and Regenerate
-                    // to-dos may never be asked for. With the part carried on that it was written for, if
-                    // the meeting had none before.
-                    runAfterSave(summaryJobs[job] ?? path, part: newPart)
+                    // to-dos may never be asked for. All of it: the parts carried on that it covers too, but
+                    // not those still waiting to have their own sections written after it.
+                    let meeting = summaryJobs[job] ?? path
+                    runAfterSave(meeting, later: Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part)))
                 }
             } catch {
                 summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
@@ -667,14 +666,15 @@ final class Jobs {
 
     /// The meeting is ready for the script or Shortcut set in Settings › Storage: its summary and
     /// to-dos have just been written for the first time, or it was saved with the transcript only; or
-    /// the same for `part`, a part of it carried on. It runs if the meeting (or the part) was saved
-    /// while one was set, once for each (afterSaveCommand), as Settings has it
+    /// the same for `part`, a part of it carried on. (`later`: parts whose own summaries are still to
+    /// come.) It runs if the meeting (or the part) was saved while one was set, once for each
+    /// (afterSaveCommand), as Settings has it
     /// now: in the background, after any that's still running and once a call's kept audio is in its
     /// meeting. If it can't be run, or doesn't end well, that's said; the meeting is as it was either way.
-    private func runAfterSave(_ path: String, part: String? = nil) {
+    private func runAfterSave(_ path: String, part: String? = nil, later: Set<String> = []) {
         let command: AfterSaveCommand
         do {
-            guard let ready = try afterSaveCommand(meeting: path, part: part, config: config) else { return }
+            guard let ready = try afterSaveCommand(meeting: path, part: part, later: later, config: config) else { return }
             command = ready
         } catch {
             return toast(error.localizedDescription, isError: true)
