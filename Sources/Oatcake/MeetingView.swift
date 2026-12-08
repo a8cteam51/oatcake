@@ -496,23 +496,31 @@ struct MeetingView: View {
 
     /// Parses the transcript for showing. Granola labels your track "Microphone"; the call side carries
     /// Granola's own guesses at names. Its CSV export has transcripts without times or names: those
-    /// are plain paragraphs, with no speaker.
+    /// are plain paragraphs, with no speaker, and so is any line in a transcript of Oatcake's that
+    /// isn't in its form (one added by hand), where it is.
     nonisolated private static func parsed(_ text: String, myName: String) -> ParsedTranscript {
         func named(_ l: TranscriptLine) -> TranscriptLine {
             var l = l
             if l.speaker == "Microphone" { l.speaker = myName } else if l.speaker == "System audio" { l.speaker = "Call audio" }
             return l
         }
-        func row(_ l: TranscriptLine) -> Row { Row(speaker: l.speaker, stamp: l.stamp, at: l.at, text: l.text) }
-        let lines = parseTranscript(text).map(named)
-        // A call carried on: the line between its parts, which says when, stays where it is.
-        let parts = transcriptParts(text)
-        let rows = lines.isEmpty ? text.components(separatedBy: "\n").map(\.trimmed).filter { !$0.isEmpty }.map { Row(text: $0) }
-            : parts.count == 1 ? lines.map(row)
-            : parts.flatMap { part in
-                (part.line.map { [Row(text: $0.trimmingCharacters(in: CharacterSet(charactersIn: "*")), carriedOn: true)] } ?? [])
-                    + parseTranscript(part.text).map { row(named($0)) }
+        let shown = transcriptRows(text)
+        let lines = shown.compactMap { row -> TranscriptLine? in
+            if case .said(let l) = row { return named(l) }
+            return nil
+        }
+        let rows = shown.map { row -> Row in
+            switch row {
+            case .said(let said):
+                let l = named(said)
+                return Row(speaker: l.speaker, stamp: l.stamp, at: l.at, text: l.text)
+            // A call carried on: the line between its parts, which says when.
+            case .plain(let line) where isCarriedOnLine(line):
+                return Row(text: line.trimmingCharacters(in: CharacterSet(charactersIn: "*")), carriedOn: true)
+            case .plain(let line):
+                return Row(text: line)
             }
+        }
         return (lines, meetingSpeakers(text), rows)
     }
 

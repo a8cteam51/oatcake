@@ -253,6 +253,8 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   it (`on Wednesday, 11 November 2026`) when that isn't the day the meeting started.
 - Granola's transcripts have no times or names: each paragraph is plain text. Quill's are written
   in this form. Two older forms are read as well: `[12:34] **Name:** text` and `[12:34] Name: text`.
+- A line in none of these forms (one you add by hand, say) shows on the Transcript tab as plain
+  text, where it is, with no name or time.
 
 ### To-dos
 

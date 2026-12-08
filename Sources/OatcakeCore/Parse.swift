@@ -50,15 +50,37 @@ func firstMatch(_ regex: NSRegularExpression, _ text: String) -> [String?]? {
 }
 
 public func parseTranscript(_ markdown: String) -> [TranscriptLine] {
-    markdown.components(separatedBy: "\n").compactMap { raw in
-        let line = raw.trimmed
-        for format in transcriptFormats {
-            if let g = firstMatch(format, line), let stamp = g[1], let speaker = g[2] {
-                let name = speaker.replacingOccurrences(of: #"^System audio \((.+)\)$"#, with: "$1", options: .regularExpression)
-                return TranscriptLine(stamp: padStamp(stamp), at: seconds(stamp), speaker: name, text: g[3] ?? "")
-            }
+    markdown.components(separatedBy: "\n").compactMap(transcriptLine)
+}
+
+/// One line of a transcript as something someone said at a time, in any of the forms above; nil for a line in none of them.
+private func transcriptLine(_ raw: String) -> TranscriptLine? {
+    let line = raw.trimmed
+    for format in transcriptFormats {
+        if let g = firstMatch(format, line), let stamp = g[1], let speaker = g[2] {
+            let name = speaker.replacingOccurrences(of: #"^System audio \((.+)\)$"#, with: "$1", options: .regularExpression)
+            return TranscriptLine(stamp: padStamp(stamp), at: seconds(stamp), speaker: name, text: g[3] ?? "")
         }
-        return nil
+    }
+    return nil
+}
+
+/// A line of a transcript as the Transcript tab shows it.
+public enum TranscriptRow: Equatable, Sendable {
+    /// Said by someone at a time, as parseTranscript reads it.
+    case said(TranscriptLine)
+    /// Any other line, trimmed: one without a time or a name (a Granola import's, or one added by hand),
+    /// or the line a part carried on starts with (isCarriedOnLine).
+    case plain(String)
+}
+
+/// Every line of a transcript that has anything on it, in order: nothing in the file is left out of
+/// view, whichever of its lines can be read as said by someone at a time.
+public func transcriptRows(_ markdown: String) -> [TranscriptRow] {
+    markdown.components(separatedBy: "\n").compactMap { raw in
+        if let said = transcriptLine(raw) { return .said(said) }
+        let line = raw.trimmed
+        return line.isEmpty ? nil : .plain(line)
     }
 }
 

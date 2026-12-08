@@ -691,7 +691,8 @@ Summary shows `todo.md` and `summary.md`). In **Edit**, the file's box fills the
 a long file scrolls inside it; on Summary, the to-dos' box grows with its to-dos up to eight lines, then
 scrolls. In a window too short for them, the page scrolls. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
-formatting. If the file changes while you type (its summary
+formatting. A line of the transcript that isn't something someone said at a time (one you added in
+**Edit**, say) shows as plain text where it is. If the file changes while you type (its summary
 arrives, or it's edited in another app), Oatcake doesn't save over it: it shows the file as it is
 now and keeps what you typed beside it, as `summary (your version).md` and so on, and says so.
 Everything else that can be done to the meeting is in

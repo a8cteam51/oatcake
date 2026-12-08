@@ -97,6 +97,25 @@ import Testing
         #expect(lines[2].stamp == "00:20")
     }
 
+    /// The Transcript tab shows every line of the file that has anything on it, where it is: a line
+    /// that isn't said by someone at a time (added by hand, or the one a part carried on starts with)
+    /// as plain text, and a timed line among untimed ones as said.
+    @Test func everyLineOfATranscriptIsShown() {
+        let said = { (stamp: String, speaker: String, text: String) in
+            TranscriptRow.said(TranscriptLine(stamp: stamp, at: seconds(stamp), speaker: speaker, text: text))
+        }
+        let edited = "Notes from the call, typed in.\n\n**[00:04] John Doe:** Morning all.\n\n  A line added by hand.  \n\n"
+            + "**[00:09] Jane Smith:** Acme want March.\n\n*Carried on at 15:10.*\n\n**[1:05:02] Jane Smith:** Pricing.\n"
+        #expect(transcriptRows(edited) == [.plain("Notes from the call, typed in."), said("00:04", "John Doe", "Morning all."),
+                                           .plain("A line added by hand."), said("00:09", "Jane Smith", "Acme want March."),
+                                           .plain("*Carried on at 15:10.*"), said("1:05:02", "Jane Smith", "Pricing.")])
+        // What reads it as lines said is told of the same ones.
+        #expect(parseTranscript(edited).map(\.text) == ["Morning all.", "Acme want March.", "Pricing."])
+        // One timed line among untimed ones (a Granola import with a line typed in).
+        #expect(transcriptRows("First thing.\n\nSecond thing.\n[00:30] Jane Smith: Third.\n") == [.plain("First thing."), .plain("Second thing."), said("00:30", "Jane Smith", "Third.")])
+        #expect(transcriptRows("\n  \n").isEmpty)
+    }
+
     @Test func notes() {
         let notes = parseNotes("- [03:09] Budget agreed\n- Prep question\n- **Date:** skip me\n")
         #expect(notes == [NoteLine(stamp: "03:09", text: "Budget agreed"), NoteLine(stamp: nil, text: "Prep question")])
