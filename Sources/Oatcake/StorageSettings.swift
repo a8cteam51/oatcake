@@ -69,6 +69,7 @@ extension SettingsView {
         } footer: {
             Text("Choosing another Meetings folder doesn’t move anything: meetings already in the old one stay where they are.").settingsHint()
         }
+        AfterSaveSection()
         Section("Import") {
             RecordingImportRow()
             ImportRow(source: "Granola", hint: "Pick the .zip from Granola’s export. Each note becomes a meeting; ones already here are skipped.",
@@ -77,11 +78,129 @@ extension SettingsView {
                       pick: model.library.importQuillBackup)
         }
     }
+}
 
-    /// "~/Documents/…/Meetings": long paths lose their middle; hover shows the full path.
-    private func shortPath(_ full: String) -> String {
-        let p = full.replacingOccurrences(of: #"^/Users/[^/]+"#, with: "~", options: .regularExpression)
-        return p.count <= 46 ? p : "\(p.prefix(20))…\(p.suffix(24))"
+/// "~/Documents/…/Meetings": long paths lose their middle; hover shows the full path.
+private func shortPath(_ full: String) -> String {
+    let p = full.replacingOccurrences(of: #"^/Users/[^/]+"#, with: "~", options: .regularExpression)
+    return p.count <= 46 ? p : "\(p.prefix(20))…\(p.suffix(24))"
+}
+
+/**
+ * Settings › Storage › When a meeting is saved: a script or a Shortcut of yours, run once for each
+ * meeting saved while it's set, when the meeting is ready (AfterSave.swift in the core). Off to
+ * start with. What a script can do as Oatcake is said under it.
+ */
+private struct AfterSaveSection: View {
+    @Environment(AppModel.self) private var model
+    /// The Shortcuts on this Mac, by name, as last listed: nil until they have been.
+    @ViewState private var shortcuts: [String]?
+    /// `shortcuts list` didn't answer.
+    @ViewState private var unlisted = false
+    /// What's wrong with the chosen script, as last looked at: it may be made executable in Terminal meanwhile.
+    @ViewState private var problem: String?
+
+    var body: some View {
+        let config = model.config
+        Section {
+            Group {
+                Picker(selection: Binding(get: { config.afterSave }, set: { choice in model.saveConfig(with(model.config) { $0.afterSave = choice }) })) {
+                    Text("Nothing").tag(AfterSave.off)
+                    Text("A script").tag(AfterSave.script)
+                    Text("A Shortcut").tag(AfterSave.shortcut)
+                } label: {
+                    Text("Run")
+                    Text("Once for each meeting saved from now on, given its folder: when its summary and to-dos have been written, or as soon as it’s saved when no summary is to come.")
+                }
+                switch config.afterSave {
+                case .off: EmptyView()
+                case .script: scriptRows(config.afterSaveScript)
+                case .shortcut: shortcutRows(config.afterSaveShortcut)
+                }
+            }
+            .task(id: config.afterSaveScript) { look() }
+            .task(id: config.afterSave) { if config.afterSave == .shortcut { await list() } }
+            // Made executable in Terminal, or a Shortcut made in Shortcuts, while Settings was open.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                look()
+                if model.config.afterSave == .shortcut { Task { await list() } }
+            }
+        } header: {
+            Text("When a meeting is saved")
+        } footer: {
+            switch config.afterSave {
+            case .off: EmptyView()
+            case .script:
+                Text("A script Oatcake runs can use Oatcake’s microphone and system-audio permissions, and its path is kept in Oatcake’s settings file, config.json, which any program running as you can change. Choose only a script you trust. Oatcake itself doesn’t send the meeting anywhere: what the script does with it, such as sending it on, is up to it.")
+                    .settingsHint()
+            case .shortcut:
+                Text("Oatcake itself doesn’t send the meeting anywhere: what the Shortcut does with it, such as sending it on, is up to it.").settingsHint()
+            }
+        }
+    }
+
+    @ViewBuilder private func scriptRows(_ path: String?) -> some View {
+        LabeledContent {
+            Button("Choose…") { chooseScript() }
+        } label: {
+            Text("Script")
+            if let path {
+                Text(shortPath(path)).font(.system(.caption, design: .monospaced)).help(path)
+            } else {
+                Text("Choose the script to run.").foregroundStyle(Color.amber)
+            }
+        }
+        if path != nil, let problem { Text(problem).settingsHint(.amber) }
+        Text("It runs in the meeting’s folder, given the folder’s path as its one argument, and is stopped if it’s still going after 5 minutes. macOS gives apps a short PATH, so name other programs by their full path. What it prints goes in after-save.log, in Oatcake’s data folder.")
+            .settingsHint()
+    }
+
+    /// The Shortcuts to choose from. One chosen that has gone from Shortcuts (renamed, deleted) is
+    /// said, rather than another chosen for you.
+    @ViewBuilder private func shortcutRows(_ chosen: String?) -> some View {
+        // Until they've been listed, the one chosen is all there is to show.
+        let names = shortcuts ?? chosen.map { [$0] } ?? []
+        let listed = names.contains { $0 == chosen }
+        Picker(selection: Binding(get: { listed ? chosen ?? "" : "" },
+                                  set: { name in if !name.isEmpty { model.saveConfig(with(model.config) { $0.afterSaveShortcut = name }) } })) {
+            if !listed { Text("Choose a Shortcut").tag("") }
+            ForEach(names, id: \.self) { Text($0).tag($0) }
+        } label: {
+            Text("Shortcut")
+            if unlisted {
+                Text("Oatcake couldn’t list your Shortcuts.").foregroundStyle(Color.amber)
+            } else if shortcuts?.isEmpty == true {
+                Text("There are no Shortcuts on this Mac yet. Make one in the Shortcuts app, then choose it here.").foregroundStyle(Color.amber)
+            } else if let chosen, shortcuts != nil, !listed {
+                Text("There’s no Shortcut called “\(chosen)” any more. Choose another: until you do, it can’t run.").foregroundStyle(Color.amber)
+            } else if chosen == nil {
+                Text("Choose the Shortcut to run.").foregroundStyle(Color.amber)
+            }
+        }
+        Text("It’s given the meeting’s folder as its input, and is stopped if it’s still going after 5 minutes.").settingsHint()
+    }
+
+    private func look() {
+        problem = model.config.afterSaveScript.flatMap { OatcakeCore.scriptProblem($0) }
+    }
+
+    private func list() async {
+        let names = await shortcutNames()
+        unlisted = names == nil
+        shortcuts = names ?? shortcuts
+    }
+
+    /// Any file can be chosen, as a script has no one type (`.sh`, `.py` or none at all): whether it
+    /// can run is said under it.
+    private func chooseScript() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a script"
+        panel.message = "Oatcake runs it with the folder of each meeting saved from now on."
+        panel.prompt = "Choose"
+        panel.canChooseDirectories = false
+        if let current = model.config.afterSaveScript { panel.directoryURL = URL(fileURLWithPath: current).deletingLastPathComponent() }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.saveConfig(with(model.config) { $0.afterSaveScript = url.path })
     }
 }
 

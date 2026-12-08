@@ -81,7 +81,7 @@ public func leavesOutSavedVoice(_ rec: Recording, _ decisions: [String: Decision
 @discardableResult
 public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
                         unchecked: Bool = false, into existing: String? = nil, voiceprints: URL = Paths.voiceprints,
-                        todoReminders: URL = Paths.todoReminders) throws -> String {
+                        todoReminders: URL = Paths.todoReminders, afterSave: URL = Paths.afterSave) throws -> String {
     let analysis = try loadAnalysis(rec)
     let notes = Recordings.notes(in: rec.dir)
     var title = title.map(\.trimmed).flatMap { $0.isEmpty ? nil : $0 } ?? analysis.title
@@ -317,8 +317,12 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
 
     // A new meeting, saved with Add my to-dos to Reminders on: its to-dos go there once they're
     // written. Naming its voices later isn't a new meeting. Not being able to note it only means they
-    // don't go, which mustn't stop the meeting being saved.
-    if existing == nil { try? expectTodosForReminders(recording: rec.id, config: config, file: todoReminders) }
+    // don't go, which mustn't stop the meeting being saved. The same goes for a script or Shortcut set
+    // to run when a meeting is saved.
+    if existing == nil {
+        try? expectTodosForReminders(recording: rec.id, config: config, file: todoReminders)
+        try? expectAfterSave(recording: rec.id, config: config, file: afterSave)
+    }
     let info = unchecked ? SavedInfo(meeting: outRel, unchecked: true, names: savedNames) : SavedInfo(meeting: outRel)
     try writeAtomic(rec.dir.appendingPathComponent("saved.json"), try encodeJSON(info) + "\n")
     // An unchecked meeting keeps its clips, to play when its voices are named.

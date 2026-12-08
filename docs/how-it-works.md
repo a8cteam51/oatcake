@@ -47,7 +47,9 @@ runs on this Mac, and a call's audio, transcript, notes and summary aren't sent 
 does go out is the models' downloads, the update checks, your calendar's feed and, for each person
 with an email address, a scrambled form of it, to Gravatar, for their photo and profile (see
 [People](settings.md#people)). If you turn on [Add my to-dos to Reminders](settings.md#to-dos),
-your own to-dos go to Reminders, which usually syncs them through your iCloud account.
+your own to-dos go to Reminders, which usually syncs them through your iCloud account. If you set
+a script or a Shortcut to run [when a meeting is saved](settings.md#when-a-meeting-is-saved), it's
+given the meeting's folder, and what it does with it is up to it.
 [Security](security.md) lists it all. Silero,
 Parakeet (or the
 Bark or SenseVoice you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
@@ -571,6 +573,12 @@ they're ready. Your notes steer what the summary focuses on. If the
 summary can't be written (the model's download was interrupted, a server of your own that's down),
 the meeting says why in plain words (the raw message is behind Details) and shows **Write summary**
 to try again later.
+
+With a script or a Shortcut set in Settings › Storage ›
+[When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
+once the summary and to-dos are first written (straight after the save for a call saved with the
+transcript only), once for each meeting, in the background. If it fails, a note says so; the
+meeting is saved all the same.
 
 A summary says where its points come from:
 

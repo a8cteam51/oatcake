@@ -144,6 +144,16 @@ public enum AfterCall: String, Codable, CaseIterable, Sendable {
     case saveTranscript
 }
 
+/// What runs when a meeting is saved (Settings › Storage › When a meeting is saved, AfterSave.swift).
+public enum AfterSave: String, Codable, CaseIterable, Sendable {
+    /// Nothing: Oatcake's own work is all there is. To start with.
+    case off
+    /// A script of yours (afterSaveScript), given the meeting's folder.
+    case script
+    /// A Shortcut of yours (afterSaveShortcut), given the meeting's folder as its input.
+    case shortcut
+}
+
 /// Summary instructions with a name of their own (Settings › Summaries), for the meetings that need
 /// a different summary: a one-to-one you lead, say, or one with your own lead.
 public struct SummaryTemplate: Codable, Equatable, Hashable, Sendable {
@@ -261,6 +271,13 @@ public struct Config: Codable, Equatable, Sendable {
     public var todosToReminders = false
     /// The Reminders list they go to: its identifier on this Mac (EKCalendar.calendarIdentifier).
     public var remindersList: String?
+    /// Settings › Storage › When a meeting is saved: a script or a Shortcut of yours, run once for each
+    /// meeting saved while it's set, when the meeting is ready (AfterSave.swift). Off to start with.
+    public var afterSave = AfterSave.off
+    /// The script that runs, by its full path, and the Shortcut, by its name. Each is kept while the
+    /// other is chosen, for when it's chosen again.
+    public var afterSaveScript: String?
+    public var afterSaveShortcut: String?
     /// Other apps may read the saved meetings over MCP (`Oatcake --mcp`, which reads this for every
     /// request), but only from the Meetings folder as it was when this was turned on.
     public var mcpEnabled = false
@@ -370,6 +387,9 @@ public struct Config: Codable, Equatable, Sendable {
         todosEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .todosEnabled)) ?? base.todosEnabled
         todosToReminders = (try? c.decodeIfPresent(Bool.self, forKey: .todosToReminders)) ?? false
         remindersList = try? c.decodeIfPresent(String.self, forKey: .remindersList)
+        afterSave = (try? c.decodeIfPresent(AfterSave.self, forKey: .afterSave)) ?? .off
+        afterSaveScript = try? c.decodeIfPresent(String.self, forKey: .afterSaveScript)
+        afterSaveShortcut = try? c.decodeIfPresent(String.self, forKey: .afterSaveShortcut)
         mcpEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)) ?? false
         mcpApprovedRoot = try? c.decodeIfPresent(MCPServer.RootIdentity.self, forKey: .mcpApprovedRoot)
         mcpWritesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpWritesEnabled)) ?? false
@@ -412,6 +432,9 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(todosEnabled, forKey: .todosEnabled)
         try c.encode(todosToReminders, forKey: .todosToReminders)
         try c.encodeIfPresent(remindersList, forKey: .remindersList)
+        try c.encode(afterSave, forKey: .afterSave)
+        try c.encodeIfPresent(afterSaveScript, forKey: .afterSaveScript)
+        try c.encodeIfPresent(afterSaveShortcut, forKey: .afterSaveShortcut)
         try c.encode(mcpEnabled, forKey: .mcpEnabled)
         try c.encodeIfPresent(mcpApprovedRoot, forKey: .mcpApprovedRoot)
         try c.encode(mcpWritesEnabled, forKey: .mcpWritesEnabled)
@@ -423,6 +446,7 @@ public struct Config: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
         case todosToReminders, remindersList
+        case afterSave, afterSaveScript, afterSaveShortcut
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 
@@ -466,6 +490,15 @@ public struct Config: Codable, Equatable, Sendable {
 
     /// Your to-dos go to Reminders: the switch is on, with a list chosen, and to-dos are collected at all.
     public var sendsTodosToReminders: Bool { todosEnabled && todosToReminders && remindersList != nil }
+
+    /// Something runs when a meeting is saved: a script or a Shortcut is chosen, and there is one.
+    public var runsAfterSave: Bool {
+        switch afterSave {
+        case .off: false
+        case .script: !(afterSaveScript ?? "").isEmpty
+        case .shortcut: !(afterSaveShortcut ?? "").trimmed.isEmpty
+        }
+    }
 
     /// What the model is told when it writes a draft for sharing: yours, or Oatcake's own.
     public var sharingTask: String { sharingInstructions.trimmed.isEmpty ? defaultSharingInstructions : sharingInstructions.trimmed }

@@ -13,7 +13,9 @@ opens and once a day, your calendar's feed is fetched from its address, and Grav
 the photo and public profile of each person with an email address, sent only a scrambled form
 (SHA-256) of the address ([on to start with](docs/settings.md#people)). If you choose to have
 your to-dos added to the Reminders app ([off to start with](docs/settings.md#to-dos)), Reminders
-usually syncs them through your iCloud account.
+usually syncs them through your iCloud account. A script or Shortcut of yours set to run when a
+meeting is saved ([off to start with](docs/settings.md#when-a-meeting-is-saved)) is given the
+meeting's folder, and what it does with it is up to it.
 [Security](docs/security.md) has the details.
 
 ## What it does
