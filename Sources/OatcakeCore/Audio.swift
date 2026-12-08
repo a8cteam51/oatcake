@@ -116,7 +116,14 @@ func exportAudio(recording dir: URL, to file: URL, after earlier: AVAudioFile? =
     }
     let before = earlier.map { Int(min(Int64(first), $0.length)) } ?? 0
 
-    let tmp = file.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString.prefix(12)).\(file.lastPathComponent)")
+    // A copy that an earlier try was writing when Oatcake quit is no use, and nobody would know to
+    // delete it: its name starts with a dot, so Finder doesn't show it.
+    let folder = file.deletingLastPathComponent()
+    let unfinished = "^\\.[0-9A-F-]{12}\\." + NSRegularExpression.escapedPattern(for: file.lastPathComponent) + "$"
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.range(of: unfinished, options: .regularExpression) != nil {
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+    }
+    let tmp = folder.appendingPathComponent(".\(UUID().uuidString.prefix(12)).\(file.lastPathComponent)")
     do {
         let writer = try AVAudioFile(forWriting: tmp, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1],
                                      commonFormat: .pcmFormatFloat32, interleaved: false)

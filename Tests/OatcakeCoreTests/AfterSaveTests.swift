@@ -58,9 +58,12 @@ private struct SavedMeeting {
     /// The meeting has just been saved, with the setting as `config` has it.
     func saved() throws { try expectAfterSave(recording: recording, config: config, file: record) }
 
-    /// The meeting is ready (its summary written, or saved with the transcript only).
-    func ready(config: Config? = nil) throws -> AfterSaveCommand? {
-        try afterSaveCommand(meeting: meeting, config: config ?? self.config, file: record)
+    /// The meeting (or `part`) is ready (its summary written, or saved with the transcript only), and
+    /// its turn comes straight away.
+    func ready(part: String? = nil, later: Set<String> = [], config: Config? = nil) throws -> AfterSaveCommand? {
+        let config = config ?? self.config
+        let ready = try afterSaveReady(meeting: meeting, part: part, later: later, config: config, file: record)
+        return try afterSaveCommand(recordings: ready, near: meeting, config: config, file: record)
     }
 
     func remove() { try? FileManager.default.removeItem(at: tmp) }
@@ -112,9 +115,7 @@ private struct SavedMeeting {
              "carriedOn":[{"recording":"\#(part)","startedAt":"2026-12-01T13:00:00.000Z","at":1800}]}
             """#)
         func partSaved() throws { try expectAfterSave(recording: part, config: library.config, file: library.record) }
-        func partReady() throws -> AfterSaveCommand? {
-            try afterSaveCommand(meeting: library.meeting, part: part, config: library.config, file: library.record)
-        }
+        func partReady() throws -> AfterSaveCommand? { try library.ready(part: part) }
         func waiting() -> [String] { tryJSON(WaitingMeetings.self, library.record)?.waiting.keys.sorted() ?? [] }
 
         // The meeting, then the part, each in its turn.
@@ -140,10 +141,83 @@ private struct SavedMeeting {
         // With the part's own section still to come after it, the part waits for that.
         try library.saved()
         try partSaved()
-        #expect(try afterSaveCommand(meeting: library.meeting, later: [part], config: library.config, file: library.record) != nil)
+        #expect(try library.ready(later: [part]) != nil)
         #expect(waiting() == [part])
         #expect(try partReady() != nil)
         #expect(waiting().isEmpty)
+    }
+
+    /// A run is crossed off as it starts, not as it's queued: one that Oatcake quit before starting
+    /// is still owed at the next launch, and found there wherever its meeting has been renamed or
+    /// moved to meanwhile. Once it has started, nothing runs it again.
+    @Test func aRunThatNeverStartedRunsAfterTheNextLaunch() throws {
+        let library = try SavedMeeting()
+        defer { library.remove() }
+        try library.saved()
+        #expect(try afterSaveReady(meeting: library.meeting, config: library.config, file: library.record) == [library.recording])
+        #expect(tryJSON(WaitingMeetings.self, library.record)?.ready == [library.recording: library.meeting])
+        // Oatcake quits here, with the run queued. The meeting is renamed before it opens again.
+        let renamed = "Team/2026-12-01 1200 Planning"
+        try FileManager.default.createDirectory(at: library.config.meetingsRoot.appendingPathComponent("Team"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: library.folder, to: library.config.meetingsRoot.appendingPathComponent(renamed))
+        let owed = afterSaveOwed(meetingsRoot: library.config.meetingsRoot, file: library.record)
+        #expect(owed.map(\.meeting) == [renamed] && owed.map(\.recordings) == [[library.recording]])
+        // Its turn: the meeting where it is now, from the place it was last seen.
+        let command = try #require(try afterSaveCommand(recordings: [library.recording], near: library.meeting, config: library.config, file: library.record))
+        #expect(command.directory.path == library.config.meetingsRoot.appendingPathComponent(renamed).path && command.arguments == [command.directory.path])
+        #expect(tryJSON(WaitingMeetings.self, library.record) == WaitingMeetings())
+        #expect(afterSaveOwed(meetingsRoot: library.config.meetingsRoot, file: library.record).isEmpty)
+        #expect(try afterSaveCommand(recordings: [library.recording], near: renamed, config: library.config, file: library.record) == nil)
+    }
+
+    /// A meeting owed for its first part and a part carried on runs once for both after a launch. One
+    /// that has gone (deleted, or in the Trash) when its turn comes doesn't run, and stays owed, to run
+    /// if it's back; one turned to Nothing before its turn is crossed off; one owed for 30 days is forgotten.
+    @Test func whatsOwedRunsOnceAndOnlyForAMeetingThatsThere() throws {
+        let library = try SavedMeeting()
+        defer { library.remove() }
+        let part = "2026-12-01T13-00-00-000Z"
+        try writeAtomic(library.folder.appendingPathComponent("meeting.json"), #"""
+            {"title":"Weekly sync","startedAt":"2026-12-01T12:00:00.000Z","recording":"\#(library.recording)",
+             "carriedOn":[{"recording":"\#(part)","startedAt":"2026-12-01T13:00:00.000Z","at":1800}]}
+            """#)
+        try library.saved()
+        try expectAfterSave(recording: part, config: library.config, file: library.record)
+        #expect(try afterSaveReady(meeting: library.meeting, later: [part], config: library.config, file: library.record) == [library.recording])
+        #expect(try afterSaveReady(meeting: library.meeting, part: part, config: library.config, file: library.record) == [part])
+        let owed = afterSaveOwed(meetingsRoot: library.config.meetingsRoot, file: library.record)
+        #expect(owed.count == 1 && owed.first?.meeting == library.meeting && owed.first?.recordings == [library.recording, part])
+
+        // Gone when its turn comes: nothing runs, and it's still owed once the meeting is back.
+        let away = library.tmp.appendingPathComponent("Trash/Weekly sync")
+        try FileManager.default.createDirectory(at: away.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: library.folder, to: away)
+        #expect(try afterSaveCommand(recordings: [library.recording, part], near: library.meeting, config: library.config, file: library.record) == nil)
+        #expect(afterSaveOwed(meetingsRoot: library.config.meetingsRoot, file: library.record).isEmpty)
+        try FileManager.default.moveItem(at: away, to: library.folder)
+        #expect(afterSaveOwed(meetingsRoot: library.config.meetingsRoot, file: library.record).count == 1)
+
+        // Once for both.
+        #expect(try afterSaveCommand(recordings: [library.recording, part], near: library.meeting, config: library.config, file: library.record) != nil)
+        #expect(try afterSaveCommand(recordings: [part], near: library.meeting, config: library.config, file: library.record) == nil)
+
+        // Turned to Nothing before its turn: crossed off, and nothing runs once it's set again.
+        try library.saved()
+        #expect(try afterSaveReady(meeting: library.meeting, later: [part], config: library.config, file: library.record) == [library.recording])
+        let off = with(library.config) { $0.afterSave = .off }
+        #expect(try afterSaveCommand(recordings: [library.recording], near: library.meeting, config: off, file: library.record) == nil)
+        #expect(try afterSaveCommand(recordings: [library.recording], near: library.meeting, config: library.config, file: library.record) == nil)
+
+        // Nothing set when it's ready: crossed off then, and never queued.
+        try library.saved()
+        #expect(try afterSaveReady(meeting: library.meeting, config: off, file: library.record).isEmpty)
+        #expect(tryJSON(WaitingMeetings.self, library.record) == WaitingMeetings())
+
+        // Owed for 30 days, it's forgotten, waiting and ready alike.
+        try library.saved()
+        #expect(try afterSaveReady(meeting: library.meeting, later: [part], config: library.config, file: library.record) == [library.recording])
+        #expect(afterSaveOwed(meetingsRoot: library.config.meetingsRoot, file: library.record, now: Date().addingTimeInterval(31 * 86_400)).isEmpty)
+        #expect(tryJSON(WaitingMeetings.self, library.record) == WaitingMeetings())
     }
 
     /// A Shortcut is run with macOS's shortcuts command, by its name, with the meeting's folder as its input.
@@ -318,7 +392,8 @@ private struct SavedMeeting {
         let path = try saveMeeting(config, rec, decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("voiceprints.json"),
                                    todoReminders: tmp.appendingPathComponent("data/todo-reminders.json"), afterSave: record)
         #expect(tryJSON(WaitingMeetings.self, record)?.waiting.keys.sorted() == [id])
-        #expect(try afterSaveCommand(meeting: path, config: config, file: record)?.directory.lastPathComponent == (path as NSString).lastPathComponent)
+        let ready = try afterSaveReady(meeting: path, config: config, file: record)
+        #expect(try afterSaveCommand(recordings: ready, near: path, config: config, file: record)?.directory.lastPathComponent == (path as NSString).lastPathComponent)
 
         // Saved again into the same meeting (its voices named later): not noted again.
         try saveMeeting(config, rec, decisions: [:], folder: "", into: path, voiceprints: tmp.appendingPathComponent("voiceprints.json"),

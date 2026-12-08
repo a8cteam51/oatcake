@@ -31,10 +31,15 @@ public protocol ReminderStore {
 /// recording each was saved from: their to-dos to go to Reminders (todo-reminders.json), or a script
 /// or Shortcut to run (after-save.json, AfterSave.swift). In Oatcake's data folder rather than the
 /// Meetings folder, which syncs and is copied to other Macs: a copy there could send the same to-dos
-/// again, or run the same script, from another Mac.
-struct WaitingMeetings: Codable {
+/// again, or run the same script, from another Mac. A part carried on still to have its summary
+/// written is kept the same way (carried-on.json, CarryOn.swift), so another Mac doesn't write it too.
+struct WaitingMeetings: Codable, Equatable {
     /// Recording ID → when its meeting was saved.
     var waiting: [String: String] = [:]
+    /// In after-save.json only: those of them whose meeting is ready and whose run is waiting its turn,
+    /// with where the meeting was then. Crossed off with `waiting` as the run starts, so one that a
+    /// quit kept from starting still runs after the next launch (afterSaveOwed).
+    var ready: [String: String]?
 }
 
 /// How long a saved meeting waits for its to-dos (or, for a script, its summary) to be written. One
@@ -51,10 +56,15 @@ func changeWaiting<T>(_ file: URL, now: Date, _ change: (inout WaitingMeetings) 
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return try holdingFolderLock(folder) {
         var record = try readJSONIfThere(WaitingMeetings.self, file) ?? WaitingMeetings()
-        let before = record.waiting
+        let before = record
         record.waiting = record.waiting.filter { _, saved in parseISO(saved).map { now.timeIntervalSince($0) < todoRemindersWait } ?? false }
         let result = change(&record)
-        if record.waiting != before { try writeAtomic(file, try encodeJSON(record) + "\n") }
+        // Ready only while it's waiting: one crossed off, or forgotten, goes from both.
+        if let ready = record.ready {
+            let kept = ready.filter { record.waiting[$0.key] != nil }
+            record.ready = kept.isEmpty ? nil : kept
+        }
+        if record != before { try writeAtomic(file, try encodeJSON(record) + "\n") }
         return result
     }
 }

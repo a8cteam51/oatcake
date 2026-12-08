@@ -390,6 +390,8 @@ final class AppModel {
         // A language model left running by a copy of Oatcake that didn't get to stop it.
         ModelServer.stopLeftover()
         jobs.tidySavedRecordings()
+        // After the clear-up above, which a script queued here waits for.
+        jobs.takeUpWhatWasLeft()
         // What's left of a file that was being imported when Oatcake last quit.
         Recordings.clearUnfinishedImports()
 
@@ -974,7 +976,21 @@ final class AppModel {
         }
         if !jobs.summarising.isEmpty {
             doing.append("writing a summary")
-            after.append("A summary that isn’t finished can be written later, with Write summary in its meeting.")
+            if jobs.isWritingMeetingSummary { after.append("A summary that isn’t finished can be written later, with Write summary in its meeting.") }
+        }
+        // A part's isn't: Write summary only shows on a meeting with no summary. It's kept, and taken up
+        // again at the next launch (Jobs.takeUpWhatWasLeft), one that couldn't be written too: so that
+        // one is no reason to ask by itself, or to hold up an update.
+        if jobs.hasPartsOwed {
+            after.append("A part carried on whose summary isn’t written yet has its summary and to-dos written the next time you open Oatcake.")
+        }
+        if jobs.tidyingRuns > 0 {
+            doing.append("putting a saved call’s audio into its meeting")
+            after.append("Audio that isn’t in its meeting yet goes in the next time you open Oatcake.")
+        }
+        if jobs.afterSaveQueued > 0 {
+            doing.append("running your script or Shortcut for a saved meeting")
+            after.append("One that hasn’t started yet runs the next time you open Oatcake.")
         }
         if !jobs.drafting.isEmpty {
             doing.append("writing a draft for sharing")
@@ -1020,6 +1036,8 @@ final class AppModel {
     var busyReason: String? {
         if recording.isRecording { return "Oatcake is recording a call. Install the update after you stop." }
         if jobs.saving > 0 { return "Oatcake is saving a meeting. Try again in a moment." }
+        if jobs.tidyingRuns > 0 { return "Oatcake is putting a saved call’s audio into its meeting. Try again in a moment." }
+        if jobs.afterSaveQueued > 0 { return "Oatcake is running your script or Shortcut for a saved meeting. Install the update when it’s done." }
         if jobs.isAnalysingAny { return "Oatcake is transcribing a call. Install the update when it’s done." }
         if !jobs.summarising.isEmpty { return "Oatcake is writing a summary. Try again in a moment." }
         if !jobs.drafting.isEmpty { return "Oatcake is writing a draft for sharing. Try again in a moment." }

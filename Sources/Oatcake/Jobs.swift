@@ -105,12 +105,17 @@ final class Jobs {
     private var helperQueue: [CheckedContinuation<Void, Never>] = []
     /// One at a time: two clear-ups at once could both be writing the same meeting's audio.
     private let tidying = DispatchQueue(label: "oatcake.tidy-saved", qos: .utility)
+    /// Clear-ups under way or waiting their turn: one may be writing a call's kept audio into its
+    /// meeting, which quitting would cut short.
+    private(set) var tidyingRuns = 0
 
     /// Where your to-dos go when Settings › To-dos has Add my to-dos to Reminders on.
     private let macReminders: MacReminders
     /// The script or Shortcut set in Settings › Storage, run for one meeting after another in the order
     /// they're ready, so two runs never write into its log, or into whatever it keeps, at once.
     private var afterSaveRuns: Task<Void, Never>?
+    /// Those runs, from when each is queued until it ends.
+    private(set) var afterSaveQueued = 0
 
     init(downloads: ModelDownloads, reminders: MacReminders) {
         self.downloads = downloads
@@ -119,6 +124,13 @@ final class Jobs {
 
     /// Whether any call is being analysed now.
     var isAnalysingAny: Bool { !analysing.isEmpty }
+
+    /// A summary of a whole meeting is being written, rather than of a part carried on.
+    var isWritingMeetingSummary: Bool { summarising.contains { carryingOn[$0] == nil } }
+
+    /// A part carried on still to have its own summary written: being written, waiting for another of
+    /// its meeting's, or failed. Kept on disk too (expectCarriedOnSummary), so it's written after a quit.
+    var hasPartsOwed: Bool { carryingOn.values.contains { $0.only == nil } || carriedOnWaiting.contains { $0.job.only == nil } }
 
     /// Recordings waiting to be processed start straight away, in the background, one at a time. So
     /// does the last step of one that a quit cut short (names, then saving by itself).
@@ -264,7 +276,10 @@ final class Jobs {
             let (path, into) = try await offTaskThreads {
                 Result {
                     let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
-                    return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                    let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
+                    // A part whose summary is to come: noted, so it's written even if Oatcake quits first.
+                    if into != nil, withSummary { try? expectCarriedOnSummary(part: rec.id) }
+                    return (path, into)
                 }
             }.get()
             reviewDrafts.removeValue(forKey: id)
@@ -425,7 +440,10 @@ final class Jobs {
         let (path, into) = try await offTaskThreads {
             Result {
                 let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
-                return (path, carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot))
+                let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
+                // Its summary is to come: noted, so it's written even if Oatcake quits first.
+                if into != nil { try? expectCarriedOnSummary(part: rec.id) }
+                return (path, into)
             }
         }.get()
         reviewDrafts[rec.id]?.edited = false
@@ -442,10 +460,26 @@ final class Jobs {
     /// earlier versions (which kept them) or by a copy of Oatcake that quit before it got to this.
     func tidySavedRecordings() {
         let root = config.meetingsRoot
+        tidyingRuns += 1
         tidying.async {
             let problems = Recordings.tidySaved(meetingsRoot: root)
-            // Said, rather than left to happen again unseen: the folder is kept and tried again next time.
-            if let first = problems.first { Task { @MainActor in self.toast(first, isError: true) } }
+            Task { @MainActor in
+                self.tidyingRuns -= 1
+                // Said, rather than left to happen again unseen: the folder is kept and tried again next time.
+                if let first = problems.first { self.toast(first, isError: true) }
+            }
+        }
+    }
+
+    /// At launch, what a quit, crash or update left undone after a save: the summaries of parts carried
+    /// on, written now as they would have been then, and the script or Shortcut of meetings that were
+    /// ready and never had their turn, queued as they were.
+    func takeUpWhatWasLeft() {
+        let root = config.meetingsRoot
+        Task {
+            let (parts, runs) = await offTaskThreads { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
+            for (meeting, part) in parts { writeSummary(meeting, carriedOn: CarriedOnJob(part: part)) }
+            for (meeting, recordings) in runs { queueAfterSave(recordings, near: meeting) }
         }
     }
 
@@ -604,30 +638,43 @@ final class Jobs {
                             }
                         }
                     }
+                    // Written, or nobody said anything in it: it's no longer owed.
+                    if later.only == nil { carriedOnSummaryDone(part: later.part) }
                     carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
                     // A part's own summary, as against one written again: the part is ready.
                     if later.only == nil { runAfterSave(summaryJobs[job] ?? path, part: later.part) }
                 } else if let draft, let part, let previous {
                     try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
                                                      template: template)
+                    // A summary of the whole meeting in place of the parts' sections: none of the parts in it
+                    // is owed one of its own now, but those waiting to have theirs written after it.
+                    if part == .summary, request == nil {
+                        let meeting = summaryJobs[job] ?? path
+                        carriedOnSummariesDone(meeting: meeting, later: Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part)),
+                                               meetingsRoot: config.meetingsRoot)
+                    }
                     // The first to-dos this meeting has had, when the model's reply for them couldn't be read after its save.
                     if part == .todos { addToReminders(draft.todo, meeting: summaryJobs[job] ?? path) }
                     regenerating.removeValue(forKey: summaryJobs[job] ?? path)
                     regeneratingWith.removeValue(forKey: summaryJobs[job] ?? path)
                     if request != nil { summaryChanged(summaryJobs[job] ?? path, from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
                 } else if let draft {
-                    try OatcakeCore.writeSummary(draft, config: config, meeting: summaryJobs[job] ?? path)
+                    let meeting = summaryJobs[job] ?? path
+                    let waitingParts = Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part))
+                    try OatcakeCore.writeSummary(draft, config: config, meeting: meeting)
+                    // It's of the parts carried on in it so far too, so none of them is owed one of its own
+                    // now, but those waiting to have theirs written after it.
+                    carriedOnSummariesDone(meeting: meeting, later: waitingParts, meetingsRoot: config.meetingsRoot)
                     // The summary is there, but its to-dos couldn't be read from what the model sent.
                     if let problem = draft.todoProblem {
-                        todoProblems[summaryJobs[job] ?? path] = problem
+                        todoProblems[meeting] = problem
                     } else {
-                        addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
+                        addToReminders(draft.todo, meeting: meeting)
                     }
                     // Ready now, even with to-dos that couldn't be read: the summary is there, and Regenerate
                     // to-dos may never be asked for. All of it: the parts carried on that it covers too, but
                     // not those still waiting to have their own sections written after it.
-                    let meeting = summaryJobs[job] ?? path
-                    runAfterSave(meeting, later: Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part)))
+                    runAfterSave(meeting, later: waitingParts)
                 }
             } catch {
                 summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
@@ -655,7 +702,8 @@ final class Jobs {
     /// a part of the meeting waiting for it goes on, as it would have once that one was written.
     func dismissCarriedOn(_ path: String) {
         summaryErrors.removeValue(forKey: path)
-        carryingOn.removeValue(forKey: path)
+        // Not taken up again at the next launch either.
+        if let part = carryingOn.removeValue(forKey: path)?.part { carriedOnSummaryDone(part: part) }
         guard !summarising.contains(path), let next = carriedOnWaiting.firstIndex(where: { $0.path == path }) else { return }
         writeSummary(path, carriedOn: carriedOnWaiting.remove(at: next).job)
     }
@@ -672,24 +720,39 @@ final class Jobs {
     /// to-dos have just been written for the first time, or it was saved with the transcript only; or
     /// the same for `part`, a part of it carried on. (`later`: parts whose own summaries are still to
     /// come.) It runs if the meeting (or the part) was saved while one was set, once for each
-    /// (afterSaveCommand), as Settings has it
-    /// now: in the background, after any that's still running and once a call's kept audio is in its
-    /// meeting. If it can't be run, or doesn't end well, that's said; the meeting is as it was either way.
+    /// (afterSaveReady), as Settings has it when its turn comes (queueAfterSave). If it can't be run,
+    /// or doesn't end well, that's said; the meeting is as it was either way.
     private func runAfterSave(_ path: String, part: String? = nil, later: Set<String> = []) {
-        let command: AfterSaveCommand
         do {
-            guard let ready = try afterSaveCommand(meeting: path, part: part, later: later, config: config) else { return }
-            command = ready
+            let ready = try afterSaveReady(meeting: path, part: part, later: later, config: config)
+            if !ready.isEmpty { queueAfterSave(ready, near: path) }
         } catch {
-            return toast(error.localizedDescription, isError: true)
+            toast(error.localizedDescription, isError: true)
         }
+    }
+
+    /// Runs the script or Shortcut for the meeting saved from `recordings`, last seen at `path`, in the
+    /// background: after any run still going, and once a call's kept audio is in its meeting. The
+    /// meeting is found, and crossed off, only as its turn comes (afterSaveCommand): wherever it has
+    /// been renamed or moved to by then, and still owed, to run after the next launch, if Oatcake quits first.
+    private func queueAfterSave(_ recordings: [String], near path: String) {
         let before = afterSaveRuns
+        afterSaveQueued += 1
         afterSaveRuns = Task {
+            defer { afterSaveQueued -= 1 }
             await before?.value
             // After the clear-up that follows each save, which writes a call's kept audio into its
             // meeting as audio.m4a: a script reading the folder finds it there.
             await withCheckedContinuation { done in tidying.async { done.resume() } }
-            if let problem = await OatcakeCore.runAfterSave(command, runner: AfterSaveProcess()) { toast(problem, isError: true) }
+            let config = config
+            // Off the task threads: a meeting that has moved is looked for through the whole Meetings folder.
+            let turn = await offTaskThreads { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
+            do {
+                guard let command = try turn.get() else { return }
+                if let problem = await OatcakeCore.runAfterSave(command, runner: AfterSaveProcess()) { toast(problem, isError: true) }
+            } catch {
+                toast(error.localizedDescription, isError: true)
+            }
         }
     }
 
