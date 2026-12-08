@@ -160,7 +160,9 @@ public final class Meetings: @unchecked Sendable {
     private func preview(_ file: URL) -> String {
         guard let modified = modificationDate(file) else { return "" }
         if let cached = lock.withLock({ previews[file.path] }), cached.0 == modified { return cached.1 }
-        let text = String(previewOf(readText(file)).prefix(240))
+        // Not kept when it can't be read: being let read again needn't change its modified time.
+        guard let content = try? readTextIfThere(file) else { return "" }
+        let text = String(previewOf(content).prefix(240))
         lock.withLock { previews[file.path] = (modified, text) }
         return text
     }
@@ -168,14 +170,16 @@ public final class Meetings: @unchecked Sendable {
     /// A meeting's node as meeting.json describes it, without its name, path or preview.
     private func meetingNode(_ file: URL, modified: Date) -> TreeNode {
         if let cached = lock.withLock({ metas[file.path] }), cached.0 == modified { return cached.1 }
-        // A hand-edited meeting.json shouldn't hide the meeting.
-        let meta = tryJSON(MeetingMeta.self, file)
+        // A hand-edited meeting.json shouldn't hide the meeting. One that can't be read at all isn't
+        // kept, as being let read again needn't change its modified time.
+        let data = try? Data(contentsOf: file)
+        let meta = data.flatMap { try? JSONDecoder().decode(MeetingMeta.self, from: $0) }
         let node = TreeNode(name: "", path: "", kind: .meeting, title: meta?.title, summaryTemplate: meta?.template,
                             calendarIDs: meta?.calendarIDs, series: meta?.series, startedAt: parseISO(meta?.startedAt),
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
                             recording: meta?.source == nil && meta?.imported != true ? meta?.recording : nil,
                             participants: meta?.participants ?? [], tags: keptTags(meta?.tags))
-        lock.withLock { metas[file.path] = (modified, node) }
+        if data != nil { lock.withLock { metas[file.path] = (modified, node) } }
         return node
     }
 
@@ -228,6 +232,12 @@ public final class Meetings: @unchecked Sendable {
                             meta: fileInside(root, dir, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) } ?? MeetingMeta())
     }
 
+    /// One of a meeting's files as it is now, for something to be written from it: "" when it isn't
+    /// there, as read() has it, but an error when it's there and can't be read (readTextIfThere).
+    public func readIfThere(_ rel: String, _ file: MeetingFile) throws -> String {
+        try fileInside(root, try resolveInside(root, rel), file.rawValue).map(readTextIfThere) ?? ""
+    }
+
     /// The saved recording, not the temporary tracks or speaker clips used to process a call.
     public func recordingAudio(_ rel: String) -> URL? {
         // The folder can't be a link out of the Meetings folder (resolveInside); the file can't be a link at all.
@@ -244,7 +254,9 @@ public final class Meetings: @unchecked Sendable {
             return ""
         }
         if let cached = lock.withLock({ texts[file.path] }), cached.modified == modified { return cached.folded }
-        var folded = foldedForSearch(readText(file))
+        // Not kept when it can't be read: being let read again needn't change its modified time.
+        guard let content = try? readTextIfThere(file) else { return "" }
+        var folded = foldedForSearch(content)
         // Kept as UTF-8 in one piece, so counting words in it (wordCounts) doesn't copy it each time.
         folded.makeContiguousUTF8()
         lock.withLock {
@@ -381,7 +393,8 @@ public final class Meetings: @unchecked Sendable {
         let target = dir.appendingPathComponent(file.rawValue)
         return try changingFiles {
             // A link out of the Meetings folder isn't read; what's written takes its place (writeAtomic).
-            let now = fileInside(root, dir, file.rawValue).map(readText) ?? ""
+            // A file that's there and can't be read stops the change, rather than being written over.
+            let now = try fileInside(root, dir, file.rawValue).map(readTextIfThere) ?? ""
             guard let changed = try change(now) else { return false }
             // Unchanged is left alone: an empty file isn't made where there was none.
             if changed != now { try writeAtomic(target, changed) }

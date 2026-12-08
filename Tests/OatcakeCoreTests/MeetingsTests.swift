@@ -187,6 +187,53 @@ import Testing
         #expect(try meetings.folderForEvent(title: "Weekly sync", recurring: true) == "Weekly sync" && meetings.tree().find("Weekly sync") != nil)
     }
 
+    /// A meeting's file that's there and can't be read (its permissions here; a disk error, or an
+    /// iCloud file that can't be downloaded) isn't taken for an empty one: adding a to-do or a note,
+    /// and an edit typed over what read as blank, each fail saying so, and the file is left byte for
+    /// byte as it was. Reading it to show it gives blank, and that isn't kept once it can be read.
+    @Test func aFileThatCannotBeReadIsNotWrittenOver() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-10 1400 Weekly sync"
+        try meetings.write(rel, .todo, "- [ ] Send the deck — Jane Doe\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write(rel, .notes, "[00:01] Pricing agreed\n")
+        try meetings.write(rel, .summary, "The renewal is agreed.\n")
+        let library = Meetings(root: meetings.root)
+        let dir = meetings.root.appendingPathComponent(rel)
+        let files = ["todo.md", "notes.md", "summary.md", "meeting.json"].map { dir.appendingPathComponent($0) }
+        let before = try files.map { try Data(contentsOf: $0) }
+        func permissions(_ mode: Int) throws { for file in files { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path) } }
+        try permissions(0o000)
+        defer { try? permissions(0o644) }
+
+        let error = #expect(throws: OatcakeError.self) { try library.addTodo(rel, "Book the room") }
+        #expect(error?.message.hasPrefix("Couldn’t read todo.md, so it hasn’t been changed.") == true)
+        #expect(throws: OatcakeError.self) { try library.addNote(rel, "Ask about the rota") }
+        // The window read it as blank, and that's what was typed over.
+        #expect(throws: OatcakeError.self) { try library.write(rel, .notes, "Typed over", ifUnchangedFrom: "") }
+        var edits = MeetingEdits()
+        edits.typed("Typed over", in: rel, .summary, before: "")
+        let outcome = edits.save(to: library)
+        #expect(outcome.count == 1 && edits.isWaiting(in: rel))
+        if case .failed(_, let said)? = outcome.first { #expect(said.hasPrefix("Couldn’t read summary.md")) } else { Issue.record("The edit wasn't said to have failed") }
+        // Shown as blank meanwhile: no preview, no title, nothing found in it.
+        let all = { (tree: TreeNode) in tree.allMeetings.map { (path: $0.path, label: $0.title ?? $0.name) } }
+        let blank = library.tree()
+        #expect(blank.find(rel)?.preview == "" && blank.find(rel)?.title == nil && library.search("renewal", in: all(blank)).isEmpty)
+        // Regenerate compares what was there when the model was asked with what's there now: two blank
+        // reads of a file that can't be read aren't "unchanged".
+        let config = with(Config.defaults()) { $0.outputDir = meetings.root.path }
+        #expect(throws: OatcakeError.self) { try writeRegenerated(.summary, SummaryDraft(summary: "A new summary.\n", todo: ""), config: config, meeting: rel, previous: "") }
+        #expect(throws: OatcakeError.self) { try writeRegenerated(.todos, SummaryDraft(summary: "", todo: "- [ ] Another\n"), config: config, meeting: rel, previous: "") }
+
+        try permissions(0o644)
+        #expect(try files.map { try Data(contentsOf: $0) } == before)
+        // Readable again, its modified times as they were: read afresh, not as the blank read was kept.
+        let back = library.tree()
+        #expect(back.find(rel)?.preview == "The renewal is agreed." && back.find(rel)?.title == "Weekly sync")
+        #expect(library.search("renewal", in: all(back)).map(\.path) == [rel])
+    }
+
     /// An event whose title starts with a dot doesn't get a folder nobody can see.
     @Test func noHiddenFolders() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-hidden-\(UUID().uuidString)")

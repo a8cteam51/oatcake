@@ -378,8 +378,8 @@ public func writeCarriedOn(_ draft: SummaryDraft, config: Config, meeting rel: S
         let heading = headings[index]
         let nth = headings[..<index].filter { $0 == heading }.count
         let later = headings[(index + 1)...].compactMap { $0 }.filter { $0 != heading }
-        // Your notes from this part, word for word, as notes.md has them.
-        let notes = only != nil ? [] : files.notes.components(separatedBy: "\n").filter { row in
+        // Your notes from this part, word for word, as notes.md has them: if it can't be read, nothing is written.
+        let notes = only != nil ? [] : try meetings.readIfThere(rel, .notes).components(separatedBy: "\n").filter { row in
             guard let stamp = parseNotes(row).first?.stamp else { return false }
             return seconds(stamp) >= span.from && seconds(stamp) < span.to
         }

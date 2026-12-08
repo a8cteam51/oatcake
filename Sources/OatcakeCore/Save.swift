@@ -137,7 +137,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     }
     // A later part: the transcript it goes into, in its parts, and where on the meeting's clock it
     // starts (where the meeting's recording ended, or for one saved before, where it was put then).
-    let keptTranscript = kept == nil ? "" : fileInside(config.meetingsRoot, out, MeetingFile.transcript.rawValue).map(readText) ?? ""
+    // One that can't be read stops the save: written again from nothing, the parts before would be lost.
+    let keptTranscript = kept == nil ? "" : try fileInside(config.meetingsRoot, out, MeetingFile.transcript.rawValue).map(readTextIfThere) ?? ""
     var pieces = kept == nil ? [(line: String?, text: String)]([(nil, "")]) : transcriptParts(keptTranscript)
     let keptPart = part > 0 ? kept?.carriedOn?.dropFirst(part - 1).first : nil
     let at = part == 0 ? 0 : keptPart?.at ?? carriedOnStart(kept ?? MeetingMeta(), transcript: keptTranscript)
@@ -423,7 +424,8 @@ public func writeSummary(_ config: Config, meeting rel: String) async throws {
 /// rather than when the model was asked, because it can be renamed or moved meanwhile.
 public func writeSummary(_ draft: SummaryDraft, config: Config, meeting rel: String) throws {
     let meetings = Meetings(root: config.meetingsRoot)
-    let notes = draft.addsYourNotes ? try meetings.read(rel).notes : ""
+    // Notes that can't be read stop it: the summary's copy of them would be written as none.
+    let notes = draft.addsYourNotes ? try meetings.readIfThere(rel, .notes) : ""
     // Anything typed into the summary while the model was writing stays, with the model's below it.
     try meetings.update(rel, .summary) { now in
         // Your notes go last: a section from a summary written here before gives way to this one's.
@@ -460,17 +462,18 @@ public enum SummaryTemplateChoice: Hashable, Sendable {
 public func writeRegenerated(_ part: SummaryPart, _ draft: SummaryDraft, config: Config, meeting rel: String, previous: String,
                              template: SummaryTemplateChoice = .meetings) throws {
     let meetings = Meetings(root: config.meetingsRoot)
-    let now = try meetings.read(rel)
+    // A file that can't be read stops it, rather than passing for an empty one that's unchanged.
     switch part {
     case .summary:
-        guard now.summary == previous else { throw OatcakeError("The summary was changed while a new one was being written.") }
+        guard try meetings.readIfThere(rel, .summary) == previous else { throw OatcakeError("The summary was changed while a new one was being written.") }
         guard !draft.summary.trimmed.isEmpty else { throw OatcakeError("The model returned an empty summary.") }
-        try meetings.write(rel, .summary, draft.addsYourNotes ? withYourNotes(draft.summary, notes: now.notes) : draft.summary)
+        let notes = draft.addsYourNotes ? try meetings.readIfThere(rel, .notes) : ""
+        try meetings.write(rel, .summary, draft.addsYourNotes ? withYourNotes(draft.summary, notes: notes) : draft.summary)
         // The summary is written by now: a meeting.json that can't be read only means the choice isn't kept.
         if case .picked(let name) = template { try? meetings.setSummaryTemplate(rel, config.summaryTemplate(named: name)?.name) }
         writeChapters(draft.chapters, meetings: meetings, meeting: rel)
     case .todos:
-        guard now.todo == previous else { throw OatcakeError("The to-dos were changed while they were being regenerated.") }
+        guard try meetings.readIfThere(rel, .todo) == previous else { throw OatcakeError("The to-dos were changed while they were being regenerated.") }
         if let problem = draft.todoProblem { throw OatcakeError(problem) }
         try meetings.write(rel, .todo, draft.todo)
     }

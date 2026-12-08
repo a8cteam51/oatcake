@@ -378,6 +378,11 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - **Oatcake writes into a file as it is then.** A summary that arrives goes below what's in
   `summary.md`, and to-dos below those in `todo.md`. **Regenerate**, **Change Summary…** and
   **Draft for Sharing…** write nothing when their file changed while the model was writing.
+- **A file that can't be read isn't written over.** One that's there but can't be read (its
+  permissions, a disk error, an iCloud file that can't be downloaded) shows as blank, and nothing
+  is written into it or made from it: adding a to-do or a note, an edit, a summary or a part of the
+  meeting carried on fails, saying which file couldn't be read, and typing that couldn't be saved
+  stays on screen. It shows again as soon as it can be read.
 - **Take the lock.** Oatcake and its MCP server hold an exclusive `flock` on the Meetings folder
   itself (not a file in it) from reading a Markdown file to writing it back, and from reading a
   meeting's `meeting.json` to writing back its tags. To change a file the same way, open the
