@@ -194,8 +194,26 @@ public func encodeJSON<T: Encodable>(_ value: T) throws -> String {
     String(decoding: try jsonEncoder.encode(value), as: UTF8.self)
 }
 
+/// A file's text for showing: "" when it isn't there, and when it can't be read. Anything that writes
+/// the file, or another, from what it read uses readTextIfThere.
 public func readText(_ url: URL) -> String {
-    guard let data = try? Data(contentsOf: url) else { return "" }
+    (try? readTextIfThere(url)) ?? ""
+}
+
+/**
+ * A file's text, "" when it isn't there. One that's there and can't be read (its permissions, a disk
+ * error, an iCloud file that can't be downloaded) throws, saying so: taken for an empty file, it would
+ * be written over with what was made from nothing.
+ */
+public func readTextIfThere(_ url: URL) throws -> String {
+    let data: Data
+    do {
+        data = try Data(contentsOf: url)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        return ""
+    } catch {
+        throw OatcakeError("Couldn’t read \(url.lastPathComponent), so Oatcake stopped rather than write without it. \(error.localizedDescription)")
+    }
     // A stray byte from another editor doesn't make the whole file read as empty (and then get saved over).
     return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
 }

@@ -57,7 +57,8 @@ public func draftForSharing(_ config: Config, meeting rel: String, request: Stri
 /// asked: if it has been edited since, nothing is written.
 public func writeDraftForSharing(_ draft: String, config: Config, meeting rel: String, previous: String) throws {
     let meetings = Meetings(root: config.meetingsRoot)
-    guard try meetings.read(rel).draft == previous else {
+    // One that can't be read stops it, rather than passing for an empty one that's unchanged.
+    guard try meetings.readIfThere(rel, .draft) == previous else {
         throw OatcakeError("The draft for sharing was changed while a new one was being written.")
     }
     try meetings.write(rel, .draft, draft)

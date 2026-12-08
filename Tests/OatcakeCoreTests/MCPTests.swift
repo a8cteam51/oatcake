@@ -403,6 +403,28 @@ struct MCPTests {
         #expect(library.read("todo.md", in: library.root) == "- [ ] Read notes\n- [ ] Call the venue — Joe Bloggs\n")
     }
 
+    /// A meeting's file that's there and can't be read isn't taken for an empty one: an app's to-do,
+    /// tick or note fails, saying why, and the file is left byte for byte as it was.
+    @Test func addsNothingOverAFileThatCannotBeRead() throws {
+        let library = try Library()
+        defer { library.remove() }
+        let server = MCPServer(loadConfig: { library.config(writes: true, approved: try? MCPServer.RootIdentity.approve(library.root)) }, data: library.data)
+        let files = ["todo.md", "notes.md"].map { library.meeting.appendingPathComponent($0) }
+        let before = try files.map { try Data(contentsOf: $0) }
+        func permissions(_ mode: Int) throws { for file in files { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path) } }
+        try permissions(0o000)
+        defer { try? permissions(0o644) }
+        let lines = try session(server, [
+            call(1, "add_todo", #"{"path":"Projects/Launch","text":"Book the room"}"#),
+            call(2, "tick_todo", #"{"path":"Projects/Launch","text":"Send agenda","done":true}"#),
+            call(3, "add_note", #"{"path":"Projects/Launch","text":"Ask about the rota"}"#),
+        ])
+        #expect(try lines.allSatisfy(failed))
+        #expect(try text(lines[0]).contains("Couldn’t read todo.md, so Oatcake stopped rather than write without it.") && text(lines[2]).contains("Couldn’t read notes.md"))
+        try permissions(0o644)
+        #expect(try files.map { try Data(contentsOf: $0) } == before)
+    }
+
     /// Typing in the window that's still waiting to be saved when an app adds a note isn't written
     /// over the app's line: it goes beside it, as it does when anything else changed the file.
     @Test func typingWaitingInTheWindowGoesBeside() throws {
