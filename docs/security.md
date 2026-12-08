@@ -108,10 +108,29 @@
   hardened-runtime entitlement for Reminders of its own (Oatcake's for calendars is already in
   `Resources/Oatcake.entitlements`); what it needs before it will ask is the usage description in
   `Resources/Oatcake-Info.plist`.
+- **When a meeting is saved** (Settings › Storage, **Nothing** to start with) is the one place
+  Oatcake runs a program named in its settings: a script of yours, or one of your Shortcuts through
+  macOS's `shortcuts` command, given the meeting's folder once the meeting is ready (see
+  [Settings](settings.md#when-a-meeting-is-saved)). A script Oatcake runs can use Oatcake's
+  microphone and system-audio permissions, and its path is kept in `config.json`, which any
+  program running as you can change: something that rewrote that path could have its own script
+  run at the next save, with those permissions, which the rest of this page goes to some length to
+  keep from anything but the recorder. That's accepted as the cost of running a script of your own,
+  and Settings says so under the choice. `config.json` can only name a Shortcut you've already
+  made, for the `shortcuts` command to run. What either does with the meeting, such as sending it
+  somewhere, is your choice: Oatcake itself doesn't send the meeting anywhere, and there's no
+  webhook. A script runs in the meeting's folder, with the folder as its one argument, Oatcake's
+  environment without the calendar's private address (as its helpers get it), nothing on its input
+  and five minutes before it's stopped. What it prints goes into `after-save.log` in Oatcake's data
+  folder, which only your user account can read (mode 0600), and which meetings are still to run
+  into `after-save.json` beside it, so a synced copy of the Meetings folder on another Mac can't
+  run it again.
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
   transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
   to-dos to Reminders** (above). A model server of your own on your network, if you've set one,
-  is sent the transcript and your notes. What does go out, and why:
+  is sent the transcript and your notes, and a script or Shortcut you've set to run when a meeting
+  is saved (above) is given the meeting's folder, to do with as it's written to. What does go out,
+  and why:
   - **Models:** the speech models and the language model are downloaded once each, from Hugging
     Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
@@ -120,6 +139,8 @@
     most once an hour. A calendar added from this Mac isn't fetched over the network at all.
   - **Reminders:** with **Add my to-dos to Reminders** on, your own to-dos, as above. Oatcake
     doesn't send them anywhere itself: Reminders syncs them, usually through iCloud.
+  - **Your script or Shortcut:** whatever one you've set to run when a meeting is saved sends,
+    as you've written it to. Oatcake doesn't send the meeting anywhere itself.
   - **Gravatar:** **Show photos and profiles from Gravatar** (Settings › People) is on to start
     with. A copy updated from a version that had it off to start with has it switched on once,
     since those versions saved the switch as off whether or not anyone had touched it; turned off

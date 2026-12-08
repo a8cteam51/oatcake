@@ -181,17 +181,17 @@ private struct SavedMeeting {
 
         let path = try saveMeeting(config, rec, decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("voiceprints.json"),
                                    todoReminders: record)
-        #expect(tryJSON(TodoRemindersRecord.self, record)?.waiting.keys.sorted() == [id])
+        #expect(tryJSON(WaitingMeetings.self, record)?.waiting.keys.sorted() == [id])
         try writeSummary(SummaryDraft(summary: "## Deck\nJane sends it.\n", todo: "- [ ] Send the deck — Jane Doe\n"), config: config, meeting: path)
         let store = FakeReminders()
         #expect(sendTodosToReminders("- [ ] Send the deck — Jane Doe\n", meeting: path, config: config, store: store, file: record) == nil)
         #expect(store.titles == ["Send the deck"])
-        #expect(tryJSON(TodoRemindersRecord.self, record)?.waiting.isEmpty == true)
+        #expect(tryJSON(WaitingMeetings.self, record)?.waiting.isEmpty == true)
 
         // Saved again into the same meeting (its voices named later): not noted again.
         try saveMeeting(config, rec, decisions: [:], folder: "", into: path, voiceprints: tmp.appendingPathComponent("voiceprints.json"),
                         todoReminders: record)
-        #expect(tryJSON(TodoRemindersRecord.self, record)?.waiting.isEmpty == true)
+        #expect(tryJSON(WaitingMeetings.self, record)?.waiting.isEmpty == true)
     }
 
     /// A meeting whose to-dos still haven't been written 30 days after its save is forgotten, so the
@@ -205,7 +205,7 @@ private struct SavedMeeting {
         #expect(sendTodosToReminders("- [ ] Send the deck — Jane Doe\n", meeting: library.meeting, config: library.config, store: store,
                                      file: library.record, now: saved + todoRemindersWait + 1) == nil)
         #expect(store.added.isEmpty)
-        #expect(tryJSON(TodoRemindersRecord.self, library.record)?.waiting.isEmpty == true)
+        #expect(tryJSON(WaitingMeetings.self, library.record)?.waiting.isEmpty == true)
 
         try expectTodosForReminders(recording: library.recording, config: library.config, file: library.record, now: saved)
         #expect(sendTodosToReminders("- [ ] Send the deck — Jane Doe\n", meeting: library.meeting, config: library.config, store: store,

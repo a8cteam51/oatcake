@@ -101,6 +101,9 @@ final class Jobs {
 
     /// Where your to-dos go when Settings › To-dos has Add my to-dos to Reminders on.
     private let macReminders: MacReminders
+    /// The script or Shortcut set in Settings › Storage, run for one meeting after another in the order
+    /// they're ready, so two runs never write into its log, or into whatever it keeps, at once.
+    private var afterSaveRuns: Task<Void, Never>?
 
     init(downloads: ModelDownloads, reminders: MacReminders) {
         self.downloads = downloads
@@ -257,6 +260,9 @@ final class Jobs {
             if withSummary { writeSummary(path) }
             tidySavedRecordings()
             toast("“\(rec.title)” saved to \(folderPath(folder))")
+            // With no summary to come, it's ready now. After the note above, which would take the place
+            // of one saying the script couldn't run.
+            if !withSummary { runAfterSave(path) }
             refresh()
             // Watching it being processed: on to the meeting.
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: withSummary ? .summary : .transcript))) }
@@ -544,6 +550,9 @@ final class Jobs {
                     } else {
                         addToReminders(draft.todo, meeting: summaryJobs[job] ?? path)
                     }
+                    // Ready now, even with to-dos that couldn't be read: the summary is there, and Regenerate
+                    // to-dos may never be asked for.
+                    runAfterSave(summaryJobs[job] ?? path)
                 }
             } catch {
                 summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
@@ -565,6 +574,29 @@ final class Jobs {
     /// the switch may have been turned off, or another list chosen, while the model was writing.
     private func addToReminders(_ todo: String, meeting path: String) {
         if let problem = sendTodosToReminders(todo, meeting: path, config: config, store: macReminders.adding()) { toast(problem, isError: true) }
+    }
+
+    /// The meeting is ready for the script or Shortcut set in Settings › Storage: its summary and
+    /// to-dos have just been written for the first time, or it was saved with the transcript only. It
+    /// runs if the meeting was saved while one was set, once (afterSaveCommand), as Settings has it
+    /// now: in the background, after any that's still running and once a call's kept audio is in its
+    /// meeting. If it can't be run, or doesn't end well, that's said; the meeting is as it was either way.
+    private func runAfterSave(_ path: String) {
+        let command: AfterSaveCommand
+        do {
+            guard let ready = try afterSaveCommand(meeting: path, config: config) else { return }
+            command = ready
+        } catch {
+            return toast(error.localizedDescription, isError: true)
+        }
+        let before = afterSaveRuns
+        afterSaveRuns = Task {
+            await before?.value
+            // After the clear-up that follows each save, which writes a call's kept audio into its
+            // meeting as audio.m4a: a script reading the folder finds it there.
+            await withCheckedContinuation { done in tidying.async { done.resume() } }
+            if let problem = await OatcakeCore.runAfterSave(command, runner: AfterSaveProcess()) { toast(problem, isError: true) }
+        }
     }
 
     /// Draft for Sharing: the meeting's summary and to-dos written again for other people, with the

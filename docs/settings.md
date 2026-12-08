@@ -312,6 +312,58 @@ without the switch.
 - **Import from Granola** and **Import from Quill:** **Import…** picks an export (see
   [Importing](importing.md)). One import runs at a time.
 
+### When a meeting is saved
+
+**Run** (**Nothing** to start with) runs a script or a Shortcut of yours for each meeting saved
+from then on, for what Oatcake doesn't do itself: copying the meeting into your notes app, say, or
+sending it on. Oatcake itself doesn't send the meeting anywhere; what you run can, as your choice.
+
+- **A script:** **Choose…** picks the file: a program, or a script whose first line says what runs
+  it (`#!/bin/zsh`, `#!/usr/bin/env python3`), that's executable (`chmod +x` makes it so). It runs
+  in the meeting's folder and is given the folder's full path as its one argument (`$1`), so
+  `cat summary.md` and `"$1/summary.md"` both read the summary. It gets the environment Oatcake was
+  started with, as Oatcake's helpers do, whose `PATH` is usually macOS's short one for apps
+  (`/usr/bin:/bin:/usr/sbin:/sbin`): name other programs by their full path, or set `PATH` in the
+  script. Nothing is sent to its input. Settings says when the chosen file isn't there any more,
+  is a folder or isn't executable.
+- **A Shortcut:** chosen from the Shortcuts on this Mac, as `shortcuts list` gives them. Oatcake
+  runs `/usr/bin/shortcuts run "<name>" --input-path "<the meeting's folder>"`, so the Shortcut's
+  input is the meeting's folder: **Get Contents of Folder**, or **Get File from Folder** with
+  `summary.md`, reaches its files. A Shortcut chosen that has since been renamed or deleted is
+  said, and isn't swapped for another.
+
+The folder holds `transcript.md` and `meeting.json`, and `summary.md`, `todo.md`, `notes.md`,
+`chapters.md` and `audio.m4a` when it has them (see [Save](how-it-works.md#4-save)): a call saved
+without a summary has none, and one with no notes or nothing agreed has no `notes.md` or `todo.md`.
+
+- **When:** once for each meeting, when it's ready: as its summary and to-dos are first written
+  after the save, so they're there to read, or straight after the save for a call saved with
+  **Save the transcript only** (General › After a call), which has no summary to come. A
+  recording imported from a file is saved like a call, so it runs for those too. If the summary
+  couldn't be written, it waits until **Write summary** writes it. It doesn't run again when the
+  summary or to-dos are written again (**Write summary** on an emptied summary, **Regenerate**,
+  **Change Summary…**), when the voices of a meeting saved without checking who's who are named
+  later, or after a relaunch; nor for meetings saved before it was set, meetings imported from
+  Granola or Quill, or a meeting whose summary still hasn't been written 30 days after its save.
+  Which meetings are still to run is kept in `after-save.json` in Oatcake's data folder, not the
+  Meetings folder, which may be synced to another Mac that could run it again. What's set when the
+  meeting is ready is what runs: turned to **Nothing** meanwhile, nothing runs for that meeting,
+  even once it's set again. Meetings take turns, in the order they're ready; one still waiting its
+  turn when Oatcake quits doesn't run.
+- **How long, and what it printed:** it's stopped if it's still going after 5 minutes (asked to
+  stop, then made to 5 seconds later). What it prints, its errors too, goes in
+  `~/Library/Application Support/Oatcake/after-save.log`, between a line saying what ran, when and
+  for which meeting, and one saying how it ended. Only your user account can read the file, and it
+  starts afresh once it's over 1 MB.
+- **When it fails:** a script that isn't there any more or isn't executable, and a script or
+  Shortcut that can't be started, exits with anything but 0 or is stopped, is named in a note in
+  the window, with the last line it printed. The meeting itself is saved as usual, and it isn't
+  tried again.
+- **What a script can do:** a script Oatcake runs can use Oatcake's microphone and system-audio
+  permissions, and its path is kept in `config.json`, which any program running as you can
+  change. Settings says so under the choice: choose only a script you trust. See
+  [Security](security.md).
+
 ### Other apps (local MCP server)
 
 Turn on **Let other apps read my meetings** to let an app that supports the Model Context Protocol

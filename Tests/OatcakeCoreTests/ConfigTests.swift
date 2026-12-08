@@ -225,6 +225,9 @@ import Testing
         changed.todosEnabled = false
         changed.todosToReminders = true
         changed.remindersList = "list-1"
+        changed.afterSave = .shortcut
+        changed.afterSaveScript = "/tmp/export.sh"
+        changed.afterSaveShortcut = "Add to Notes"
         changed.mcpEnabled = true
         changed.mcpApprovedRoot = try MCPServer.RootIdentity.approve(dir)
         changed.mcpWritesEnabled = true
