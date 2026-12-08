@@ -131,7 +131,7 @@ private struct AfterSaveSection: View {
             switch config.afterSave {
             case .off: EmptyView()
             case .script:
-                Text("A script Oatcake runs can use Oatcake’s microphone and system-audio permissions, and its path is kept in Oatcake’s settings file, config.json, which any program running as you can change. Choose only a script you trust. Oatcake itself doesn’t send the meeting anywhere: what the script does with it, such as sending it on, is up to it.")
+                Text("A script Oatcake runs can use the permissions you’ve given Oatcake: the microphone and system audio, and your calendars, reminders and folders such as Documents once you’ve let Oatcake use them. Its path is kept in Oatcake’s settings file, config.json, which any program running as you can change. Choose only a script you trust. Oatcake itself doesn’t send the meeting anywhere: what the script does with it, such as sending it on, is up to it.")
                     .settingsHint()
             case .shortcut:
                 Text("Oatcake itself doesn’t send the meeting anywhere: what the Shortcut does with it, such as sending it on, is up to it.").settingsHint()

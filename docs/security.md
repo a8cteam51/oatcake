@@ -115,26 +115,30 @@
   Oatcake runs a program named in its settings: a script of yours, or one of your Shortcuts through
   macOS's `shortcuts` command, given the meeting's folder once the meeting is ready, and again
   once a part [carried on](how-it-works.md#carry-on-recording) into it is (see
-  [Settings](settings.md#when-a-meeting-is-saved)). A script Oatcake runs can use Oatcake's
-  microphone and system-audio permissions, and its path is kept in `config.json`, which any
-  program running as you can change: something that rewrote that path could have its own script
-  run at the next save, with those permissions, which the rest of this page goes to some length to
-  keep from anything but the recorder. That's accepted as the cost of running a script of your own,
-  and Settings says so under the choice. `config.json` can only name a Shortcut you've already
-  made, for the `shortcuts` command to run. What either does with the meeting, such as sending it
-  somewhere, is your choice: Oatcake itself doesn't send the meeting anywhere, and there's no
-  webhook. A script runs in the meeting's folder, with the folder as its one argument, Oatcake's
-  environment without the calendar's private address (as its helpers get it), nothing on its input
-  and five minutes before it's stopped. What it prints goes into `after-save.log` in Oatcake's data
-  folder, which only your user account can read (mode 0600), and which meetings are still to run
-  into `after-save.json` beside it, so a synced copy of the Meetings folder on another Mac can't
-  run it again.
+  [Settings](settings.md#when-a-meeting-is-saved)). macOS holds Oatcake responsible for a script
+  it runs, so the script can use every permission you've given Oatcake: the microphone and system
+  audio; every calendar on this Mac, to read and change, once you've added calendars from it; every
+  reminder, to read, change or delete, once **Add my to-dos to Reminders** is on; and folders
+  you've let Oatcake open, such as Documents. Its path is kept in `config.json`, which any program
+  running as you can change: something that rewrote that path could have its own script run at
+  the next save with all of those, the microphone and system audio among them, which the rest of
+  this page goes to some length to keep from anything but the recorder. That's accepted as the
+  cost of running a script of your own, and Settings says so under the choice. `config.json` can
+  only name a Shortcut you've already made, for the `shortcuts` command to run. What either does
+  with the meeting, such as sending it somewhere, is your choice: Oatcake itself doesn't send the
+  meeting anywhere, and there's no webhook. A script runs in the meeting's folder, with the folder
+  as its one argument, Oatcake's environment without the calendar's private address (as its helpers
+  get it), nothing on its input and five minutes before it's stopped. What it prints goes into
+  `after-save.log` in Oatcake's data folder, which only your user account can read (mode 0600), and
+  which meetings are still to run into `after-save.json` beside it, so a synced copy of the Meetings
+  folder on another Mac can't run it again.
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
   transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
   to-dos to Reminders** (above). A model server of your own on your network, if you've set one,
   is sent the transcript and your notes, and a script or Shortcut you've set to run when a meeting
-  is saved (above) is given the meeting's folder, to do with as it's written to. What does go out,
-  and why:
+  is saved (above) is given the meeting's folder, to do with as it's written to. An app you've let
+  read your meetings over MCP (Settings › Storage › Other apps, off to start with) can do as it
+  likes with what it reads, including sending it to an online model. What does go out, and why:
   - **Models:** the speech models and the language model are downloaded once each, from Hugging
     Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
