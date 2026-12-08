@@ -46,9 +46,18 @@ struct MCPAdditions {
                 try meetings.addNote(path, text)
                 return .success(["path": path, "note": text.trimmed])
             case "list_upcoming_calls":
-                return .success(["calls": upcoming().map { call in
-                    ["event": call.id, "title": call.title, "start": call.start, "end": call.end, "prep": PrepNotes.load(call.id, from: prepFile)]
-                }])
+                // Prep that can't be read doesn't hide the calls: they're listed without it, and why is said.
+                var prepProblem: String?
+                let calls = upcoming().map { call -> [String: Any] in
+                    var listed: [String: Any] = ["event": call.id, "title": call.title, "start": call.start, "end": call.end]
+                    do {
+                        listed["prep"] = try PrepNotes.load(call.id, from: prepFile)
+                    } catch {
+                        prepProblem = error.localizedDescription
+                    }
+                    return listed
+                }
+                return .success(prepProblem.map { ["calls": calls, "prepProblem": $0] } ?? ["calls": calls])
             case "add_prep_notes":
                 if let event = args["event"] as? String, recordedEvents().contains(event) {
                     return .failure(OatcakeError("That call has been recorded already, so prep added now wouldn’t reach its notes."))

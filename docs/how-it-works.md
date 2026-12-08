@@ -264,7 +264,10 @@ meeting in that folder that has any (ticking one updates its `todo.md`) and the 
 bottom, the prep notes, which open the call's notes. Type them one at a time into the field at the
 bottom of the screen, the one points are typed into during the call, or paste a list, which becomes
 a note per line. They're kept for that call until it's recorded (for about 30 days), so you can
-write them ahead and come back. The microphone menu at the end of that strip names the microphone
+write them ahead and come back. They're kept in `prep.json` in Oatcake's data folder; if that
+can't be read, Oatcake says so and leaves it as it is, rather than starting it afresh without the
+prep for every other call: none is added or taken away until it's fixed or moved aside, and a call
+is recorded without it. The microphone menu at the end of that strip names the microphone
 that will record, and a line above it says when the one chosen isn't connected or there's none.
 In a narrow window, or with bigger text, the screen is one column, with the buttons kept in view
 below it.
@@ -601,7 +604,8 @@ one voice, so it's an exact swap wherever the model wrote it that way), and leav
 (`notes.md`, and the summary's copy of them) and its title as they are. Name them while the summary is still being written and it's written again
 from the named transcript. **Keep these names…** keeps the names it has, once you've confirmed
 that its voice clips are deleted. If a call can't be saved by
-itself, it waits here as usual, and so does one with audio in which no speech was found (so it
+itself (the [Meetings folder](meetings-folder.md#where-it-is) isn't there, say), it waits here as
+usual, with a note saying why, and so does one with audio in which no speech was found (so it
 can be checked, and its audio isn't deleted). Quit while names are being suggested, and they're
 suggested again (and the call saved) when Oatcake next opens.
 

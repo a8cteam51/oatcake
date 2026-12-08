@@ -44,11 +44,13 @@ let todoRemindersWait: TimeInterval = 30 * 24 * 60 * 60
 
 /// Reads a record of waiting meetings, lets `change` change it, and writes it back if it did, holding
 /// the data folder's lock: a call can be saved off the main thread while another's to-dos are being sent.
+/// A record that's there and can't be read throws, and is left as it is: written back, it would lose
+/// every other meeting that was waiting.
 func changeWaiting<T>(_ file: URL, now: Date, _ change: (inout WaitingMeetings) -> T) throws -> T {
     let folder = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return try holdingFolderLock(folder) {
-        var record = tryJSON(WaitingMeetings.self, file) ?? WaitingMeetings()
+        var record = try readJSONIfThere(WaitingMeetings.self, file) ?? WaitingMeetings()
         let before = record.waiting
         record.waiting = record.waiting.filter { _, saved in parseISO(saved).map { now.timeIntervalSince($0) < todoRemindersWait } ?? false }
         let result = change(&record)
@@ -98,7 +100,9 @@ public func sendTodosToReminders(_ todo: String, meeting rel: String, part: Stri
     do {
         wasWaiting = try changeWaiting(file, now: now) { $0.waiting.removeValue(forKey: recording) != nil }
     } catch {
-        // Not sent: without the note crossed off, writing the to-dos again could send them twice.
+        // Not sent: without the note crossed off, writing the to-dos again could send them twice. Said
+        // only while they'd have gone: with the setting off, nothing was to be sent.
+        guard config.sendsTodosToReminders else { return nil }
         return failed(error.localizedDescription)
     }
     guard wasWaiting, config.sendsTodosToReminders, let list = config.remindersList else { return nil }

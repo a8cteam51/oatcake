@@ -251,6 +251,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         func recording(_ id: String, imported: Bool?) throws -> Recording {
             let dir = tmp.appendingPathComponent(id)

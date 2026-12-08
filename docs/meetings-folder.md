@@ -10,6 +10,16 @@ of each file, and what's safe to change. It's written to be handed to an agent a
 Settings › Storage › **Meetings folder** says where: `~/Documents/Meetings` to start with.
 **Choose…** picks another and moves nothing: meetings in the old folder stay there.
 
+Oatcake makes the folder the first time it runs, and when you choose one that isn't there yet.
+It never makes it again by itself. If it isn't there later (moved or renamed in Finder, deleted,
+or on a drive that isn't plugged in), the window says so, with **Choose folder…** and **Look
+again**, until it's back or another is chosen; it notices by itself when it comes back. Meanwhile
+calls are still recorded, and wait under **Who's who** rather than being saved; a call set to save
+by itself says why it couldn't. Nothing is imported into it, no folder is made in it, and the
+recordings' working folders aren't cleared away. Audio kept for a meeting that can't be found goes
+to the Trash only from a Meetings folder that holds meetings and was there when the call was saved:
+an empty one, or one made since in its place, says nothing of where that meeting went.
+
 Symbolic links are followed only inside the Meetings folder (see [Security](security.md)):
 
 - A folder in it that's a link to somewhere outside isn't listed, read or written through, even if

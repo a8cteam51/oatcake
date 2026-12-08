@@ -5,7 +5,11 @@ window, with a pane for each part of Oatcake; changes apply as you make them. Th
 `~/Library/Application Support/Oatcake/config.json`, apart from connected calendars' names, colours
 and private addresses (see [Calendars](#calendars)) and the voices on the [People](how-it-works.md#people) page, which
 are in `voiceprints.json` beside it. If `config.json` can't be read, Oatcake starts
-on its defaults, says so when it opens, and keeps the file beside it as `config.unreadable.json`. A
+on its defaults, says so when it opens, and keeps the file beside it as `config.unreadable.json`.
+The same goes for a setting in it that can't be read (a value of the wrong kind, or `null` where
+there has to be one): that one is on its default, the others are as they were, and Oatcake says
+which. A list keeps the items that can be read. A setting that isn't in the file is on its default
+and says nothing. A
 setting that works by notification says so when notifications are turned off for Oatcake in System
 Settings, with **Open notification settings**.
 
@@ -296,7 +300,9 @@ without the switch.
     meetings are still to send is kept in `todo-reminders.json` in Oatcake's data folder, not the
     Meetings folder, which may be synced to another Mac that could send them again. A meeting
     whose to-dos still haven't been written 30 days after it was saved is dropped from it, and its
-    to-dos don't go. Turning the switch off, or choosing another list, applies to to-dos written
+    to-dos don't go. If `todo-reminders.json` can't be read, it's left as it is rather than
+    started afresh: meetings saved meanwhile aren't noted in it, and to-dos written meanwhile
+    don't go, which is said. Turning the switch off, or choosing another list, applies to to-dos written
     from then on, even for a call whose summary was already being written.
   - **When it can't:** if Oatcake isn't allowed to use Reminders (refused when asked, or taken
     away later in System Settings › Privacy & Security › Reminders), or the chosen list has been
@@ -318,7 +324,9 @@ without the switch.
 ## Storage
 
 - **Meetings folder:** where meetings are saved; **Choose…** picks another. Choosing another folder
-  doesn't move anything: meetings already in the old one stay where they are.
+  doesn't move anything: meetings already in the old one stay where they are. If the folder isn't
+  there (moved or renamed in Finder, or on a drive that isn't plugged in), it says so here; see
+  [Where it is](meetings-folder.md#where-it-is).
 - **Keep call audio after saving** (off to start with): audio is deleted once a meeting is saved.
   When on, the call's audio (both sides, mixed) is saved in the meeting's folder as `audio.m4a`,
   and a part [carried on](how-it-works.md#carry-on-recording) later goes on its end.
@@ -373,7 +381,9 @@ when, and the format of each.
 - **When it fails:** a script that isn't there any more or isn't executable, and a script or
   Shortcut that can't be started, exits with anything but 0 or is stopped, is named in a note in
   the window, with the last line it printed. The meeting itself is saved as usual, and it isn't
-  tried again.
+  tried again. If `after-save.json` can't be read, it's left as it is rather than started afresh:
+  meetings saved meanwhile aren't noted in it, and one that's ready meanwhile says what's set
+  didn't run, and why.
 - **What a script can do:** a script Oatcake runs can use the permissions you've given Oatcake:
   the microphone and system audio, and your calendars, reminders and folders such as Documents
   once you've let Oatcake use them. Its path is kept in `config.json`, which any program running

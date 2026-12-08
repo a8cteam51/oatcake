@@ -167,7 +167,11 @@ struct NewRecordingView: View {
     private func setUp() {
         ready = true
         title = event?.title ?? ""
-        prep = PrepNotes.load(event?.id)
+        do {
+            prep = try PrepNotes.load(event?.id)
+        } catch {
+            model.toast(error.localizedDescription, isError: true)
+        }
         guard let event else {
             folder = model.folder.isEmpty ? topLevel : model.folder
             return
@@ -722,7 +726,7 @@ struct NewRecordingView: View {
 
     /// The prep as it's saved now, when it isn't what's shown: an app has added to it.
     private func reloadPrep() {
-        let saved = PrepNotes.load(event?.id)
+        guard let saved = try? PrepNotes.load(event?.id) else { return }
         if saved != prep { prep = saved }
     }
 
@@ -736,12 +740,16 @@ struct NewRecordingView: View {
                 // The name the pop-up showed. A top-level folder with this name already exists: use it.
                 if let existing = model.library.tree?.subfolders.first(where: { loose($0.name) == loose(folderName) }) {
                     target = existing.path
+                } else if model.library.meetings.isMissing {
+                    // Made with the meeting once it's saved: making it now would make the Meetings folder again, empty.
+                    target = folderName
                 } else {
                     target = try model.library.meetings.createFolder(in: "", named: folderName)
                 }
             }
-            // As saved at this moment, with anything an app has added since the screen last looked.
-            let notes = PrepNotes.load(event?.id) + prepLines(prepDraft)
+            // As saved at this moment, with anything an app has added since the screen last looked. Prep
+            // that can't be read is what the screen shows: the call isn't held up for it.
+            let notes = ((try? PrepNotes.load(event?.id)) ?? prep) + prepLines(prepDraft)
             let name = title.trimmed.isEmpty ? blankTitle : title.trimmed
             try model.recording.startRecording(title: name, folder: target,
                                      options: .init(eventId: event?.id, series: event?.seriesId, prep: notes,

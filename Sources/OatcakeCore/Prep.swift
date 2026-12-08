@@ -18,8 +18,9 @@ public enum PrepNotes {
     /// Prep for a call that never got recorded isn't kept for ever.
     static let keptFor: TimeInterval = 30 * 86_400
 
-    public static func load(_ event: String?, from file: URL = Paths.prep) -> [String] {
-        let entries = all(file)
+    /// An event's prep. Throws when prep.json is there and can't be read (readJSONIfThere).
+    public static func load(_ event: String?, from file: URL = Paths.prep) throws -> [String] {
+        let entries = try all(file)
         // Prep saved by an earlier version is under the event's whole id.
         return (entries[key(event)] ?? entries[event ?? ""])?.notes ?? []
     }
@@ -66,7 +67,8 @@ public enum PrepNotes {
     private static func change(_ event: String?, in file: URL, now: Date, _ edit: ([String]) -> [String]) throws -> [String] {
         try changing.withLock {
             try holdingFolderLock(file.deletingLastPathComponent()) {
-                let saved = all(file)
+                // A file that can't be read stops the change: written back, it would lose every other call's prep.
+                let saved = try all(file)
                 // Prep saved by an earlier version is under the event's whole id.
                 let before = (saved[key(event)] ?? saved[event ?? ""])?.notes ?? []
                 var entries = saved.filter { now.timeIntervalSince(parseISO($0.value.savedAt) ?? .distantPast) < keptFor }
@@ -84,7 +86,7 @@ public enum PrepNotes {
         }
     }
 
-    private static func all(_ file: URL) -> [String: Entry] { tryJSON([String: Entry].self, file) ?? [:] }
+    private static func all(_ file: URL) throws -> [String: Entry] { try readJSONIfThere([String: Entry].self, file) ?? [:] }
 }
 
 /**

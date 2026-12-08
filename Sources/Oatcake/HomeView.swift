@@ -35,9 +35,10 @@ struct HomeView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    /// Nothing recorded or imported yet: no meetings, and no recording on its way to being one.
+    /// Nothing recorded or imported yet: no meetings, and no recording on its way to being one. Not
+    /// while the Meetings folder isn't there: its meetings are wherever it went.
     private var isFirstLaunch: Bool {
-        guard let tree = model.library.tree else { return false }
+        guard let tree = model.library.tree, !model.library.isMissing else { return false }
         return tree.allMeetings.isEmpty && model.jobs.list.isEmpty && model.recording.live == nil && model.library.importingRecording == nil
     }
 
@@ -50,6 +51,8 @@ struct HomeView: View {
             // No title of its own: the toolbar says "Home" just above. And no Record a call of its
             // own: the sidebar's (or Return to the call) is beside it.
             VStack(alignment: .leading, spacing: 0) {
+                // Before anything else: what's below says there are no meetings, which isn't so.
+                if model.library.isMissing { MissingFolderMessage().padding(.bottom, 28) }
                 nextCalls(calls, empty: upcoming.isEmpty, next: upcoming.first(where: { $0.startDate > now }), now: now)
                 HomeColumns(spacing: 32, stackedSpacing: 28, narrowest: 280 * TextScale.clamped(textScale)) {
                     recentMeetings

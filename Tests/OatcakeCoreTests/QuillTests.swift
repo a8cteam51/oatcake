@@ -10,6 +10,7 @@ import Testing
         let work = fm.temporaryDirectory.appendingPathComponent("oatcake-quill-test-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: work) }
         let src = work.appendingPathComponent("backup"), root = work.appendingPathComponent("Meetings")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let a = "11111111-1111-1111-1111-111111111111", b = "22222222-2222-2222-2222-222222222222"
         let audioDir = src.appendingPathComponent("meetings/1767268800000-\(a)")
         try fm.createDirectory(at: audioDir, withIntermediateDirectories: true)
@@ -78,6 +79,7 @@ import Testing
         let work = fm.temporaryDirectory.appendingPathComponent("oatcake-quill-test-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: work) }
         let src = work.appendingPathComponent("backup"), root = work.appendingPathComponent("Meetings")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
         try fm.createDirectory(at: src, withIntermediateDirectories: true)
         let a = "aaaaaaaa-1111-1111-1111-111111111111", b = "bbbbbbbb-2222-2222-2222-222222222222", c = "cccccccc-3333-3333-3333-333333333333"
         // The second block has no text and the third isn't a block at all.

@@ -282,7 +282,12 @@ final class AppModel {
     @ObservationIgnored var openSettingsWindow: (() -> Void)?
 
     init() {
+        // No settings yet: a first run, which makes the Meetings folder, so a fresh install works with
+        // nothing to set up. After this it's made only when it's chosen in Settings: one that has gone
+        // missing is said, not made again empty (Meetings.isMissing).
+        let firstRun = !FileManager.default.fileExists(atPath: Paths.config.path)
         let (config, problem) = Config.loadWithProblem()
+        if firstRun { try? FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true) }
         self.config = config
         configProblem = problem
         library = Library(root: config.meetingsRoot)
@@ -441,12 +446,13 @@ final class AppModel {
         let changedOnDisk = library.takeChangedOnDisk()
         let previousItems = library.todoItems
         Task {
-            let (tree, pending, unchecked, todos, items) = await Task.detached {
+            let (missing, tree, pending, unchecked, todos, items) = await Task.detached {
+                let missing = meetings.isMissing
                 // The folder is walked once: the to-dos are read from the tree just built, and only
                 // the meetings whose to-dos changed have their due dates worked out again.
                 let tree = meetings.tree()
                 let todos = meetings.allTodos(in: tree)
-                return (tree == shown ? nil : tree, Recordings.waiting(except: live), Recordings.unchecked(),
+                return (missing, tree == shown ? nil : tree, Recordings.waiting(except: live), Recordings.unchecked(),
                         todos, allTodoItems(todos, reusing: previousItems))
             }.value
             refreshing = false
@@ -468,7 +474,7 @@ final class AppModel {
             var quiet = Transaction()
             quiet.disablesAnimations = true
             withTransaction(quiet) {
-                self.library.landed(tree, changedOnDisk: changedOnDisk)
+                self.library.landed(tree, changedOnDisk: changedOnDisk, missing: missing)
                 self.jobs.pending = pending
                 self.jobs.unchecked = unchecked
                 self.library.setTodos(todos, items: items)

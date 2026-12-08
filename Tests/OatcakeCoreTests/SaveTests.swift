@@ -23,6 +23,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         config.llm = LlmConfig(model: LlmConfig.ownServer) // no endpoint: the model can't be reached
         let rec = try #require(Recordings.get(id, recordings: tmp))
@@ -102,6 +103,33 @@ import Testing
         #expect(try Meetings(root: meetings.root).read(rel).todo == "")
     }
 
+    /// A call isn't saved into a Meetings folder that isn't there: that would make it again, empty,
+    /// where the meetings were. It isn't saved at all, and its recording waits as it was.
+    @Test func notSavedWhileTheMeetingsFolderIsMissing() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let dir = tmp.appendingPathComponent("rec")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = tmp.appendingPathComponent("Unplugged/Meetings").path
+        let analysis = Analysis(title: "Call", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z",
+                                lines: [Line(speaker: me, start: 1, end: 3, text: "Morning."), Line(speaker: "A", start: 4, end: 6, text: "Hi.")],
+                                speakers: [SpeakerInfo(id: "A", seconds: 1200, embedding: nil, suggestion: nil, quotes: [])],
+                                echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+        try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+        let rec = Recording(id: "2026-11-10T14-00-00-000Z", dir: dir, title: "Call", folder: "Team", startedAt: Date(), state: .processed)
+        let before = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+
+        let error = #expect(throws: OatcakeError.self) {
+            try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "Team", unchecked: true,
+                            voiceprints: tmp.appendingPathComponent("voiceprints.json"))
+        }
+        #expect(error?.message.hasPrefix("Your Meetings folder isn’t there") == true)
+        #expect(!FileManager.default.fileExists(atPath: tmp.appendingPathComponent("Unplugged").path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() == before)
+    }
+
     /// Two voices merged into one person in review give one fingerprint for the call, from the one
     /// that spoke most. With no name set in Settings, your own lines are saved as "Me".
     @Test func mergedVoicesAndNoNameOfYourOwn() throws {
@@ -112,6 +140,7 @@ import Testing
         var config = Config.defaults()
         config.myName = " "
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         // B is a stray forty seconds of A; it's listed first here so that the order they come in isn't what decides.
         let analysis = Analysis(title: "Call", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z",
@@ -138,6 +167,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "Jane Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         func recording(_ id: String, _ speakers: [SpeakerInfo], imported: Bool? = nil) throws -> Recording {
             let dir = tmp.appendingPathComponent(id)
@@ -196,6 +226,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: tmp) }
         var config = Config.defaults()
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         config.llm = LlmConfig(model: LlmConfig.ownServer) // no endpoint: the model can't be reached
         func recording(_ id: String, at startedAt: String, saying text: String) throws -> Recording {
@@ -228,6 +259,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = true
         let dir = tmp.appendingPathComponent("rec")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -258,6 +290,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         // Forty minutes of silence isn't made into an .m4a.
         config.keepAudio = false
         let dir = tmp.appendingPathComponent("rec")
@@ -321,6 +354,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = Recording(id: "2026-11-10T14-00-00-000Z", dir: recDir, title: "Catch-up", folder: "", startedAt: Date(), state: .processed)
 
         // A isn't on the call, and B is A again.
@@ -345,6 +379,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let speaker = { (id: String, seconds: Double, embedding: [Float]) in SpeakerInfo(id: id, seconds: seconds, embedding: embedding, suggestion: nil, quotes: []) }
         func recording(_ id: String, invite: [String: String]?) throws -> Recording {
             let dir = tmp.appendingPathComponent(id)
@@ -410,6 +445,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = Recording(id: "2026-11-10T14-00-00-000Z", dir: recDir, title: "Planning", folder: "", startedAt: Date(), state: .processed)
 
         // B is A again; C is several people; D isn't anyone; E was left unnamed.
@@ -460,6 +496,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
 
         // Recognised by voice: named. Guessed from the conversation, or not at all: a number.
@@ -534,6 +571,7 @@ import Testing
         try encodeJSON(analysis).write(to: recDir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
         var config = Config.defaults()
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
         let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true,
                                     voiceprints: tmp.appendingPathComponent("voiceprints.json"))
@@ -566,6 +604,7 @@ import Testing
         try encodeJSON(analysis).write(to: recDir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
         var config = Config.defaults()
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let voiceprints = tmp.appendingPathComponent("voiceprints.json")
         let rec = try #require(Recordings.get(id, recordings: recordings))
         let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, voiceprints: voiceprints)
@@ -602,6 +641,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
         let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, voiceprints: voiceprints)
         let meetings = Meetings(root: root)
@@ -644,6 +684,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
         let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, voiceprints: voiceprints)
         let meetings = Meetings(root: root)
@@ -664,6 +705,7 @@ import Testing
         let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings")
         var config = Config.defaults()
         config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         func savedUnchecked(_ id: String) throws -> (dir: URL, meeting: String) {
             let recDir = recordings.appendingPathComponent(id)
             try fm.createDirectory(at: recDir.appendingPathComponent("clips"), withIntermediateDirectories: true)
@@ -708,6 +750,7 @@ import Testing
         var config = Config.defaults()
         config.myName = "John Doe"
         config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         config.keepAudio = false
         config.llm = LlmConfig(model: LlmConfig.ownServer)
 

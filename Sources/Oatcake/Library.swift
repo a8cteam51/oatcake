@@ -41,24 +41,41 @@ final class Library {
     /// What the last import from Granola or Quill, or of a recording, did, in words, and whether it
     /// failed. Kept here rather than in Settings' row, so it's still there if Settings was closed while it ran.
     var importOutcomes: [String: (text: String, failed: Bool)] = [:]
+    /// The Meetings folder isn't there (moved or renamed in Finder, or on a drive that isn't plugged
+    /// in), as the last read found it: the window says so until it's back or another is chosen.
+    private(set) var isMissing = false
     private var watcher: FolderWatcher?
+    @ObservationIgnored private var drives: [NSObjectProtocol] = []
 
     init(root: URL) {
         meetings = Meetings(root: root)
     }
 
-    /// The Meetings folder is somewhere else from now on.
+    /// The Meetings folder is somewhere else from now on, chosen in Settings: made if it isn't there,
+    /// as on a first run. Otherwise it's never made by Oatcake (Meetings.isMissing).
     func open(_ root: URL) {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         meetings = Meetings(root: root)
         watchMeetings()
     }
 
-    // Keep the sidebar in step with Finder.
+    // Keep the sidebar in step with Finder, and with the folder itself being moved, renamed or put back.
     func watchMeetings() {
-        try? FileManager.default.createDirectory(at: meetings.root, withIntermediateDirectories: true)
         watcher = FolderWatcher(meetings.root) { [weak self] in
             self?.changedOnDisk = true
             self?.refresh()
+        }
+        // A drive plugged in or out can bring the folder back or take it away, which the folder's own
+        // watcher may not hear of.
+        guard drives.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        drives = [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.changedOnDisk = true
+                    self?.refresh()
+                }
+            }
         }
     }
 
@@ -68,12 +85,17 @@ final class Library {
         return changedOnDisk
     }
 
-    /// What a read of the Meetings folder found: the tree, when it isn't the one already shown, and
-    /// whether files changed since the read before. A read that found nothing new redraws nothing,
-    /// and open meetings aren't read again for it.
-    func landed(_ tree: TreeNode?, changedOnDisk: Bool) {
+    /// What a read of the Meetings folder found: the tree, when it isn't the one already shown,
+    /// whether files changed since the read before, and whether the folder is there at all. A read
+    /// that found nothing new redraws nothing, and open meetings aren't read again for it.
+    func landed(_ tree: TreeNode?, changedOnDisk: Bool, missing: Bool) {
         if let tree { self.tree = tree }
         if tree != nil || changedOnDisk { diskVersion += 1 }
+        // Gone, or back: watched afresh, so what changes inside the folder that's there now is heard.
+        if missing != isMissing {
+            isMissing = missing
+            watchMeetings()
+        }
     }
 
     /// False when it couldn't be renamed: the note at the bottom of the window says why.

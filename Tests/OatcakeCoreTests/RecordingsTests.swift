@@ -11,6 +11,8 @@ import Testing
         let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-tidy-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
         let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings")
+        // There before the calls were saved: a Meetings folder made since says nothing of where a meeting went.
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
         /// A tone, as the recorder writes a track: 16 kHz, 16-bit, one channel. Made here.
         func tone(_ seconds: Double, hz: Double) -> Data {
             let samples = (0..<Int(seconds * Double(sampleRate))).map { Int16(8000 * sin(2 * .pi * hz * Double($0) / Double(sampleRate))).littleEndian }
@@ -69,6 +71,43 @@ import Testing
         let audio = try AVAudioFile(forReading: two.appendingPathComponent("audio.m4a"))
         #expect(abs(Double(audio.length) / audio.fileFormat.sampleRate - 2.0) < 0.1)
         #expect(try fm.contentsOfDirectory(atPath: two.path).sorted() == ["audio.m4a", "meeting.json"])
+    }
+
+    /// A meeting that can't be found counts as gone only from a Meetings folder that holds meetings
+    /// and was there when the call was saved. One that's empty (emptied, or not synced yet), or was
+    /// made since (made again where one went missing), says nothing of where it went: the recording
+    /// stays, audio and all, whatever made that folder.
+    @Test func anEmptyOrNewMeetingsFolderIsNoProofAMeetingHasGone() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-tidy-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings")
+        let dir = recordings.appendingPathComponent("r1")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try #"{"title":"Call","startedAt":"2026-11-10T14:00:00.000Z"}"#.write(to: dir.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
+        try encodeJSON(["meeting": "2026-11-10 1400 Call"]).write(to: dir.appendingPathComponent("saved.json"), atomically: true, encoding: .utf8)
+        try Data([1, 2]).write(to: dir.appendingPathComponent("mic.pcm"))
+        // Saved an hour ago, into a Meetings folder that has gone since.
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: dir.appendingPathComponent("saved.json").path)
+        var trashed: [String] = []
+        func tidy() { Recordings.tidySaved(meetingsRoot: root, recordings: recordings) { trashed.append($0.lastPathComponent) } }
+
+        // Not there at all.
+        tidy()
+        // Made again, empty, where it was.
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        tidy()
+        // Made again, with another meeting in it.
+        let other = root.appendingPathComponent("2026-11-11 0900 Other")
+        try fm.createDirectory(at: other, withIntermediateDirectories: true)
+        try #"{"title":"Other","recording":"r2"}"#.write(to: other.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+        tidy()
+        #expect(trashed.isEmpty && fm.exists(dir.appendingPathComponent("mic.pcm")))
+
+        // The same folder, there since before the call was saved and holding meetings: the meeting has gone.
+        try fm.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.appendingPathComponent("saved.json").path)
+        tidy()
+        #expect(trashed == ["r1"])
     }
 
     /// A recordings folder for a test, and a recording's folder in it holding the files named.

@@ -25,7 +25,9 @@ import Testing
         #expect(knownIds(root, key: "granolaNote") == ["aaaaaaaa-1111-1111-1111-111111111111"])
     }
 
-    /// A note that can't be written (a title too long for a folder name) is passed over, and the ones after it still come in.
+    /// A note that can't be written (a title too long for a folder name) is passed over, and the ones
+    /// after it still come in. Nothing comes in while the Meetings folder isn't there: the first
+    /// meeting would make it again, empty.
     @Test func carriesOnPastANoteItCannotWrite() throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("oatcake-granola-test-\(UUID().uuidString)")
@@ -39,6 +41,9 @@ import Testing
             cccccccc-3333-3333-3333-333333333333,Retro,2026-01-03T12:00:00.000Z,Done.,,
 
             """.write(to: export, atomically: true, encoding: .utf8)
+        #expect(throws: OatcakeError.self) { try importGranola(export, into: root) }
+        #expect(!fm.fileExists(atPath: root.path))
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let first = try importGranola(export, into: root)
         #expect(first.imported == 2 && first.unreadable == 1)
         #expect(try fm.contentsOfDirectory(atPath: root.appendingPathComponent("Granola").path).count == 2)
@@ -54,6 +59,7 @@ import Testing
         let work = fm.temporaryDirectory.appendingPathComponent("oatcake-granola-test-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: work) }
         let exportFolder = work.appendingPathComponent("export"), root = work.appendingPathComponent("Meetings")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
         try fm.createDirectory(at: exportFolder, withIntermediateDirectories: true)
         let csv = exportFolder.appendingPathComponent("granola-export-000.csv")
         // With the byte-order mark a spreadsheet leaves at the start.

@@ -60,6 +60,10 @@ extension SettingsView {
                 Text("Meetings folder")
                 Text(shortPath(model.config.outputDir)).font(.system(.caption, design: .monospaced)).help(model.config.outputDir)
             }
+            if model.library.isMissing {
+                Text("This folder isn’t there. It may have been moved or renamed, or be on a drive that isn’t plugged in: put it back, or choose it again.")
+                    .settingsHint(.amber)
+            }
             Toggle(isOn: bind(\.keepAudio)) {
                 Text("Keep call audio after saving")
                 Text("When off, the audio is deleted once a meeting is saved. The transcript, notes and summary stay.")

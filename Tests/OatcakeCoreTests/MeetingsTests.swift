@@ -166,10 +166,32 @@ import Testing
         #expect(safeName(" ..Hidden") == "Hidden" && seriesFolder("...") == "Untitled")
     }
 
+    /// A Meetings folder that isn't there (moved or renamed in Finder, or on a drive that isn't plugged
+    /// in) isn't made again: not by reading it, nor by a call's folder being worked out, nor by a
+    /// folder being made in it, which says why it can't be. Once it's back, it's as before.
+    @Test func aMissingMeetingsFolderIsNotMadeAgain() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-missing-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let root = tmp.appendingPathComponent("Meetings")
+        let meetings = Meetings(root: root)
+        #expect(meetings.isMissing && meetings.tree().allMeetings.isEmpty)
+        // A recurring call's own folder is made with the meeting, once it can be saved.
+        #expect(try meetings.folderForEvent(title: "Weekly sync", recurring: true) == "Weekly sync")
+        let said = "Your Meetings folder isn’t there (\((root.path as NSString).abbreviatingWithTildeInPath)). It may have been moved or renamed, or be on a drive that isn’t plugged in: put it back, or choose it again in Settings › Storage."
+        #expect(throws: OatcakeError(said)) { try meetings.createFolder(in: "", named: "Team") }
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        #expect(!meetings.isMissing)
+        #expect(try meetings.createFolder(in: "", named: "Team") == "Team")
+        #expect(try meetings.folderForEvent(title: "Weekly sync", recurring: true) == "Weekly sync" && meetings.tree().find("Weekly sync") != nil)
+    }
+
     /// An event whose title starts with a dot doesn't get a folder nobody can see.
     @Test func noHiddenFolders() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-hidden-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let meetings = Meetings(root: root)
         let folder = try meetings.folderForEvent(title: ".Standup", recurring: true)
         #expect(folder == "Standup" && meetings.tree().find(folder) != nil)
@@ -236,6 +258,7 @@ import Testing
     @Test func fileOperations() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let meetings = Meetings(root: root)
         let team = try meetings.createFolder(in: "", named: "Team 51")
         let leads = try meetings.createFolder(in: team, named: "Leads sync")

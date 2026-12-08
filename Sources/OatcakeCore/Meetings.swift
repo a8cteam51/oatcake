@@ -149,6 +149,14 @@ public final class Meetings: @unchecked Sendable {
 
     public init(root: URL) { self.root = root }
 
+    /**
+     * The Meetings folder isn't there: moved or renamed in Finder, deleted, or on a drive that isn't
+     * plugged in. It's made only on a first run and when it's chosen in Settings, never again by
+     * itself: made again empty, it would look like a library with nothing in it, calls would be saved
+     * into it, and the meetings wherever it went would look gone (Recordings.tidySaved).
+     */
+    public var isMissing: Bool { !FileManager.default.isDirectory(root) }
+
     private func preview(_ file: URL) -> String {
         guard let modified = modificationDate(file) else { return "" }
         if let cached = lock.withLock({ previews[file.path] }), cached.0 == modified { return cached.1 }
@@ -171,9 +179,9 @@ public final class Meetings: @unchecked Sendable {
         return node
     }
 
+    /// The folders and meetings, as they are now. A Meetings folder that isn't there reads as empty, and isn't made (isMissing).
     public func tree() -> TreeNode {
         let fm = FileManager.default
-        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         var found = Set<String>()
         func walk(_ rel: String) -> TreeNode? {
             // A link that leads out of the Meetings folder isn't listed: nothing could be read through it.
@@ -548,7 +556,7 @@ public final class Meetings: @unchecked Sendable {
         let clean = try checkName(name)
         let target = try resolveInside(root, parent.isEmpty ? clean : parent + "/" + clean)
         try ensureFree(target)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try requireMeetingsFolder(root)
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
         return relativePath(target, to: root)
     }
@@ -586,8 +594,10 @@ public final class Meetings: @unchecked Sendable {
         if let match = matchingFolder(title, in: tree) { return match }
         if let earlier = latestMeeting(titled: title, series: series, in: tree) { return (earlier.path as NSString).deletingLastPathComponent }
         if !recurring { return "" }
-        // Named as Record a call's pop-up names it (newFolderName).
+        // Named as Record a call's pop-up names it (newFolderName). While the Meetings folder isn't
+        // there, it's made with the meeting once that's saved: making it now would make that again.
         let name = newFolderName(forCall: title)
+        if isMissing { return name }
         return FileManager.default.exists(try resolveInside(root, name)) ? name : try createFolder(in: "", named: name)
     }
 
@@ -606,6 +616,13 @@ public final class Meetings: @unchecked Sendable {
         if let own = fileInside(root, root.standardizedFileURL, "todo.md"), FileManager.default.exists(own) { out.insert(MeetingTodos(path: "", title: "To-dos", startedAt: nil, todo: readText(own)), at: 0) }
         return out
     }
+}
+
+/// Throws, saying so, when the Meetings folder isn't there (Meetings.isMissing): a meeting or folder
+/// saved into it would make it again, empty. A call waits under Who's who until it's back.
+public func requireMeetingsFolder(_ root: URL) throws {
+    guard Meetings(root: root).isMissing else { return }
+    throw OatcakeError("Your Meetings folder isn’t there (\((root.path as NSString).abbreviatingWithTildeInPath)). It may have been moved or renamed, or be on a drive that isn’t plugged in: put it back, or choose it again in Settings › Storage.")
 }
 
 public struct MeetingTodos: Equatable, Sendable {
