@@ -141,9 +141,9 @@ public enum Recordings {
     /// The Mac's input devices, read by the recorder (listing them needs no permission).
     public static func listInputs() async throws -> [InputDevice] {
         let binary = recorderBinary.path
-        return try await Task.detached {
-            try JSONDecoder().decode([InputDevice].self, from: Data(runCapturing(binary, ["--list-inputs"]).utf8))
-        }.value
+        return try await offTaskThreads {
+            Result { try JSONDecoder().decode([InputDevice].self, from: Data(runCapturing(binary, ["--list-inputs"]).utf8)) }
+        }.get()
     }
 
     /// The recorder re-reads mic.json every second, so this switches input mid-call.
@@ -240,14 +240,14 @@ public enum Recordings {
     /**
      * Starts a recording's recorder, through LaunchServices, so it runs as an app of its own and not
      * as Oatcake's child (macOS still counts the microphone and system audio it uses as Oatcake's).
-     * `open` can take a while, the first time especially, so it's waited for off the caller's thread.
+     * `open` can take a while, the first time especially, so it's waited for on a thread of its own.
      */
     public static func launchRecorder(_ rec: Recording, socket: String) async throws {
         let app = recorderApp.path
         do {
-            _ = try await Task.detached {
-                try runCapturing("/usr/bin/open", ["-n", "-g", app, "--args", "--out", rec.dir.path, RecorderGate.argument, socket])
-            }.value
+            _ = try await offTaskThreads {
+                Result { try runCapturing("/usr/bin/open", ["-n", "-g", app, "--args", "--out", rec.dir.path, RecorderGate.argument, socket]) }
+            }.get()
         } catch {
             door.forget(rec.dir)
             throw error
