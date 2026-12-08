@@ -51,6 +51,26 @@ public func weekdayName(_ date: Date, short: Bool = false, locale: Locale = .aut
     date.formatted(style(locale).weekday(short ? .abbreviated : .wide))
 }
 
+/**
+ * "today", "yesterday", "11 days ago", "5 weeks ago", "3 months ago", "2 years ago": how long ago a
+ * day was, counted in days on the calendar, so a day the clocks change on is still one day. Weeks
+ * from a fortnight, months from two months and years from two years, so a long gap reads at a
+ * glance rather than as hundreds of days. nil for a day still to come.
+ */
+public func howLongAgo(_ date: Date, now: Date = Date()) -> String? {
+    let from = gregorian.startOfDay(for: date), to = gregorian.startOfDay(for: now)
+    let days = gregorian.dateComponents([.day], from: from, to: to).day ?? 0
+    let months = gregorian.dateComponents([.month], from: from, to: to).month ?? 0
+    func ago(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s") ago" }
+    switch days {
+    case ..<0: return nil
+    case 0: return "today"
+    case 1: return "yesterday"
+    case ..<14: return ago(days, "day")
+    default: return months < 2 ? ago(days / 7, "week") : months < 24 ? ago(months, "month") : ago(months / 12, "year")
+    }
+}
+
 /// A length of time as whole seconds under a minute, and in whole minutes from then on: rounded down,
 /// so "silent for 2 minutes" is never said after 90 seconds.
 private func parts(_ seconds: Double) -> (hours: Int, minutes: Int, seconds: Int) {

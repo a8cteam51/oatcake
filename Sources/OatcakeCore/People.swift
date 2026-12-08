@@ -59,6 +59,30 @@ public func personPage(_ name: String, in tree: TreeNode?, items: [TodoItem], my
                       done: theirs.filter { $0.todo.done }.sorted(by: dueFirst))
 }
 
+/// Someone and how many of some meetings they took part in.
+public struct PersonCount: Equatable, Sendable {
+    public var name: String
+    public var meetings: Int
+}
+
+/**
+ * The people who took part in `meetings`, each with how many of them, the most first and A–Z among
+ * equals: Ask's pop-up and a folder's page rank them this way. A name is written as it's first met,
+ * so the meetings' order decides the spelling. `me` is left out: nearly every meeting is yours.
+ */
+public func peopleByMeetings(_ meetings: [TreeNode], besides me: String) -> [PersonCount] {
+    var people: [String: PersonCount] = [:]
+    for meeting in meetings {
+        // Once for a meeting, however often its meeting.json lists them.
+        var seen: Set<String> = [personKey(me), ""]
+        for name in meeting.participants where seen.insert(personKey(name)).inserted {
+            people[personKey(name), default: PersonCount(name: name.trimmed, meetings: 0)].meetings += 1
+        }
+    }
+    return people.values
+        .sorted { $0.meetings != $1.meetings ? $0.meetings > $1.meetings : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+}
+
 /// One person as the People page lists them.
 public struct PersonSummary: Identifiable, Equatable, Sendable {
     /// One row each: their name as people are told apart by it (personKey), or, for a second voice

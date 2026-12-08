@@ -1,8 +1,8 @@
 import OatcakeCore
 import SwiftUI
 
-/// Over Home and a meeting, at the toolbar's trailing end: opens Ask's column, as ⌘L does. While the
-/// column is open, the toggle over it closes it, so this isn't shown then.
+/// Over Home, a meeting and a folder's page, at the toolbar's trailing end: opens Ask's column, as
+/// ⌘L does. While the column is open, the toggle over it closes it, so this isn't shown then.
 struct AskButton: View {
     @Environment(AppModel.self) private var model
 
@@ -128,7 +128,7 @@ struct AskInspector: View {
             if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
             ToolbarItem(placement: .automatic) {
                 Button("New chat") {
-                    chat.newChat(meetingOpen: path != nil)
+                    chat.newChat(meetingOpen: path != nil, folder: model.folderPage)
                     focused = true
                 }
                 .disabled(chat.running != nil)
@@ -191,16 +191,22 @@ struct AskInspector: View {
         .fixedSize()
         // The words shown stay in what's read out, so it can be asked for by them.
         .accessibilityLabel("Ask looks through: \(scope.label)")
-        .help("What Ask reads to answer. New chat starts again on This meeting beside a meeting, or All meetings on Home.")
+        .help("What Ask reads to answer. New chat starts again on This meeting beside a meeting, the folder on its page, or All meetings on Home.")
     }
 
     // MARK: Conversation
 
     private var scale: CGFloat { TextScale.clamped(textScale) }
 
-    /// From Home, Ask finds calls by the words in the question, so these name the latest calls.
+    /// From Home, Ask finds calls by the words in the question, so these name the latest calls: the
+    /// folder's, and the folders' inside it, when Ask looks through one (as it starts to on a folder's
+    /// page). A call outside it couldn't be found.
     private var homeSuggestions: [String] {
-        let latest = newestIn(model.library.tree, 2).map(meetingTitle)
+        let latest = if case .folder(let path) = model.ask.scope, !path.isEmpty {
+            (model.library.tree?.find(path)?.allMeetings ?? []).sorted(by: newestFirst).prefix(2).map(meetingTitle)
+        } else {
+            newestIn(model.library.tree, 2).map(meetingTitle)
+        }
         guard let newest = latest.first else { return [] }
         var questions = ["What did we decide in “\(newest)”?", "Who said they’d follow up after “\(newest)”, and on what?"]
         if latest.count > 1 { questions.append("What’s still open from “\(latest[1])”?") }

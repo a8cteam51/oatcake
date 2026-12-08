@@ -8,9 +8,9 @@ import SwiftUI
     static var owner = TodosView.Owner.everyone
 }
 
-/// How many of a person's to-dos are open in the list on their page, as that list has them just
-/// now: one ticked there counts at once, before the app has read its file back. nil while the list
-/// isn't on screen. Their page's own count follows it.
+/// How many of a person's (or a folder's) to-dos are open in the list on their page, as that list
+/// has them just now: one ticked there counts at once, before the app has read its file back. nil
+/// while the list isn't on screen. The page's own count follows it.
 struct OpenTodosListed: PreferenceKey {
     static let defaultValue: Int? = nil
     static func reduce(value: inout Int?, nextValue: () -> Int?) { value = nextValue() ?? value }
@@ -24,10 +24,13 @@ struct TodosView: View {
     private let homePreview: Bool
     /// On a person's page: only the to-dos they own.
     private let person: String?
+    /// On a folder's page: the open to-dos from its meetings and those in the folders inside it.
+    private let folder: String?
 
-    init(homePreview: Bool = false, person: String? = nil) {
+    init(homePreview: Bool = false, person: String? = nil, folder: String? = nil) {
         self.homePreview = homePreview
         self.person = person
+        self.folder = folder
     }
 
     enum Status: CaseIterable, Hashable {
@@ -63,6 +66,9 @@ struct TodosView: View {
     /// that takes it away.
     @ViewState private var ticks: [String: UUID] = [:]
     private var justTicked: Set<String> { Set(ticks.keys) }
+    /// On a folder's page too narrow for an owner beside each task (Ask open in a small window), the
+    /// owner goes on the line under it, so the task keeps the row's width.
+    @ViewState private var ownerBelow = false
     @FocusState private var addFocused: Bool
     @AppStorage(TextScale.key) private var textScale = 1.0
 
@@ -80,6 +86,8 @@ struct TodosView: View {
                 preview(items, today: today, myName: myName)
             } else if let person {
                 owned(by: person, items, today: today, myName: myName)
+            } else if let folder {
+                fromFolder(folder, items, today: today, myName: myName)
             } else {
                 fullPage(items, today: today, myName: myName)
                     .focusedSceneValue(\.todoStatus, $status)
@@ -136,6 +144,22 @@ struct TodosView: View {
         }
         // One just ticked is still listed among the open ones for a moment, but it's done.
         .preference(key: OpenTodosListed.self, value: theirs.filter { !$0.todo.done }.count)
+    }
+
+    /// A folder's page: the open to-dos from its meetings and the folders inside it, due soonest
+    /// first, each with its owner, as they're from several people. One ticked here leaves once its
+    /// tick has been seen, as in Open: done ones aren't listed.
+    private func fromFolder(_ folder: String, _ items: [TodoItem], today: Date, myName: String) -> some View {
+        let inside = items.filter { isInFolder($0.meeting.path, folder) }
+        let list = inside.filter { !$0.todo.done || justTicked.contains($0.id) }.sorted(by: dueFirst)
+        let narrow = 400 * TextScale.clamped(textScale)
+        return VStack(alignment: .leading, spacing: 0) {
+            if list.isEmpty { Text("No open to-dos in this folder.").foregroundStyle(.secondary) }
+            ForEach(list) { item in row(item, today: today, myName: myName, showOwner: !ownerBelow, ownerInCaption: ownerBelow) }
+        }
+        // The rows take the width they're given, so this is the page's, whichever line the owner is on.
+        .onGeometryChange(for: Bool.self) { $0.size.width < narrow } action: { ownerBelow = $0 }
+        .preference(key: OpenTodosListed.self, value: inside.filter { !$0.todo.done }.count)
     }
 
     private func fullPage(_ items: [TodoItem], today: Date, myName: String) -> some View {
@@ -268,12 +292,12 @@ struct TodosView: View {
         return groups.values.sorted { $0.key < $1.key }
     }
 
-    @ViewBuilder private func row(_ item: TodoItem, today: Date, myName: String, showOwner: Bool) -> some View {
+    @ViewBuilder private func row(_ item: TodoItem, today: Date, myName: String, showOwner: Bool, ownerInCaption: Bool = false) -> some View {
         if editing == item.id {
             editRow(item)
         } else if item.meeting.path.isEmpty {
             // Your own list's to-dos are only here, so they're put right here.
-            todoRow(item, today: today, myName: myName, showOwner: showOwner)
+            todoRow(item, today: today, myName: myName, showOwner: showOwner, ownerInCaption: ownerInCaption)
                 .contextMenu {
                     Button("Edit") {
                         edited = typedForm(item.todo)
@@ -282,16 +306,23 @@ struct TodosView: View {
                     Button("Delete", role: .destructive) { change(item, to: nil) }
                 }
         } else {
-            todoRow(item, today: today, myName: myName, showOwner: showOwner)
+            todoRow(item, today: today, myName: myName, showOwner: showOwner, ownerInCaption: ownerInCaption)
         }
     }
 
-    private func todoRow(_ item: TodoItem, today: Date, myName: String, showOwner: Bool) -> some View {
+    /// `ownerInCaption` puts the owner on the line under the task instead of beside it (`showOwner`).
+    private func todoRow(_ item: TodoItem, today: Date, myName: String, showOwner: Bool, ownerInCaption: Bool = false) -> some View {
         let late = item.isOverdue(today: today)
         let folder = item.meeting.path.isEmpty ? "" : parentOf(item.meeting.path)
         let date = item.meeting.startedAt.map { compactDate($0) } ?? ""
         return TodoRow(todo: item.todo, tick: { tick(item) }) {
             HStack(spacing: 8) {
+                if ownerInCaption && !item.todo.owner.isEmpty {
+                    PersonLink(name: pageName(item.todo.owner, myName)) {
+                        Avatar(name: item.todo.owner, size: 14)
+                        Text(ownerLabel(item.todo.owner, myName)).lineLimit(1)
+                    }
+                }
                 if item.meeting.path.isEmpty {
                     Text("Your list").foregroundStyle(.secondary)
                 } else {

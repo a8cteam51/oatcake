@@ -64,7 +64,8 @@ your own, on your Mac or your network, instead.
 ## The window
 
 With a folder or **All meetings** chosen, or a meeting open, the window is laid out as Mail's is,
-in three columns: the sidebar, the meetings in that folder, and the meeting itself. The other
+in three columns: the sidebar, the meetings in that folder, and the meeting itself, or the folder's
+page until you open one. The other
 screens (Home, To-dos, People, Record a call, a call being recorded, Who's who, a person's page) have the
 rest of the window to themselves beside the sidebar, with their own name as the window's title.
 One toolbar runs
@@ -75,9 +76,9 @@ done at the right. What doesn't fit goes in the toolbar's » menu. The window ca
 window's buttons, hides the sidebar. With the meeting list showing in a window too narrow for the
 sidebar as well, the sidebar makes way, as in Mail, and comes back when the window is wider; show
 it to have it anyway. [Ask](#5-ask) opens as a column down the right of the window, the window's
-full height, with its own part of the toolbar. Beside a meeting in a window too narrow for the
-sidebar, the meeting list, the meeting and Ask (about 1,400 points with the columns at their
-usual widths), the meeting list folds away while Ask is open and comes back when it closes,
+full height, with its own part of the toolbar. Beside a meeting or a folder's page in a window too
+narrow for the sidebar, the meeting list, the meeting and Ask (about 1,400 points with the columns
+at their usual widths), the meeting list folds away while Ask is open and comes back when it closes,
 leaving the meeting where you were reading, with Find and a playing recording as they were (in
 **Edit**, a long file's box starts again at the top: where you were inside it isn't kept); in
 one too narrow even for the sidebar, Ask and the meeting (or Home, or a call's screen) beside it,
@@ -86,14 +87,26 @@ the sidebar makes way too.
 The sidebar has a recording in progress, Home, To-dos, People, Upcoming, Who's who, folders, and any
 meetings at the top level. A one-off call with no folder of its own is saved at the top level;
 drag it onto a folder to file it. **All meetings**, at the top of the Meetings section, lists every
-meeting, whatever folder it's in. A folder lists only its own meetings, and says so when they're all
-in the folders inside it; an empty folder offers **Record here** under the folder's name, beside the
-list. Drag the dividers to resize the sidebar and the meeting list; they keep those widths
+meeting, whatever folder it's in, and choosing it opens the newest. A folder lists only its own
+meetings, and says so when they're all in the folders inside it; an empty folder offers **Record
+here** under the folder's name, beside the list. Drag the dividers to resize the sidebar and the meeting list; they keep those widths
 when you switch screens. Settings (⌘, or the menu bar item) is its own window, in panes; changes
 apply as you make them (see [Settings](settings.md)). Dates and times are written the way your
 Mac's region writes them ("Thu 29 Oct" or "Thu, Oct 29"), on its 12- or 24-hour clock. A note
 at the bottom of the window says what just happened; one that says something went wrong stays
 until you click it.
+
+Each folder has a page, beside its meetings when you choose it in the sidebar. It counts the
+meetings in the folders inside it too, as Ask's folder choice does, so a client's folder with
+"Kick-off" and "Weekly" inside it is one client. A line at the top says how many meetings it has
+(and how many of those are in the folders inside it, as the sidebar and the list count only the
+folder's own), when the first was, and when the last was and how long ago. **People** has the
+twelve people in the most of its meetings, not you, each with how many and a click away from their
+page; a voice nobody named isn't one of them. **To-dos** has the open ones from its meetings, due
+soonest first, each with its owner, to tick as on the To-dos page (⌘Z ticks it back). **Ask** at the
+right of the toolbar asks about the folder. Pick a meeting in the list to open it, and ⌘[ goes back
+to the page: choosing the folder again does nothing while it's still the one chosen. The page is
+made from what the Meetings folder already says, so nothing is kept for it.
 
 Each person has a page: their avatar and name, how many meetings they were in and how many of their
 to-dos are open, then **Meetings**, newest first, each with its folder, its day and the first line
@@ -186,8 +199,8 @@ word in their title or folder come first, then the rest, each newest first. It s
 marked, and Escape or a click outside closes search. Search keeps its words and results: open it
 again and ↓ goes on to the next. ⌘F finds words on the tab you're reading, marked wherever they are;
 on the transcript, ⌘G and ⇧⌘G step through the lines with every word. After following a link (a
-to-do's, a citation in Ask or in a brief, a search result, a person's name), ⌘[ goes back to where you
-were and ⌘] forward again.
+to-do's, a citation in Ask or in a brief, a search result, a person's name), or opening a meeting
+beside a folder's page, ⌘[ goes back to where you were and ⌘] forward again.
 
 Words in quotes are found together and in that order: `"launch date"` finds "the launch date is
 Friday" but not "the date of the launch". Straight or curly quotes both work, and a quote left
@@ -882,7 +895,7 @@ say) by the time the part is saved, it's saved as a meeting of its own in that f
 
 ## 5. Ask
 
-Choose **Ask** at the right of the toolbar, on Home or a meeting, or press ⌘L: Ask opens in a column
+Choose **Ask** at the right of the toolbar, on Home, a meeting or a folder's page, or press ⌘L: Ask opens in a column
 down the right of the window, with the keyboard in its field at the bottom, and the page stays in
 view beside it. From Home, ask across saved meetings without opening one first ("when did Jane Doe
 first raise the launch date?"). Beside a meeting, Ask starts with that call alone, so you can ask
@@ -902,14 +915,15 @@ text: select any stretch of it, or all of it, and copy. Web links in an answer a
 not made clickable. Follow-ups continue the same conversation as you move between Home and meetings.
 Choose **New chat** to start over. **Stop** ends an answer early. The toggle at the top right of
 the column, ⌘L or Escape closes it; the conversation is still there when you open it again. It
-shows on Home, beside a meeting and on [a call's screen](#ask-during-a-call); drag its edge to
+shows on Home, beside a meeting or a folder's page and on [a call's screen](#ask-during-a-call); drag its edge to
 make it wider or narrower, and it keeps that width. The first question about a call takes
 longest, while the model reads it; follow-ups about the same call are quicker.
 
 **What Ask looks through.** The menu under Ask's title says which meetings a question may draw
 on: **This meeting** (only the meeting you have open), one folder (**Folder: Clients**), **All
 meetings** or one person (**Person: Jane Doe**). A conversation starts on **This meeting** beside
-a meeting and on **All meetings** from Home, and **New chat** starts again the same way. A folder
+a meeting, on the folder on a folder's page and on **All meetings** from Home, and **New chat**
+starts again the same way. A folder
 takes in the folders inside it. A person's meetings are the ones that list them as a participant,
 whatever the capitals. The meeting you have open is read first whichever you choose; from Home,
 only the folder's or the person's meetings are searched. The folder offered is the open meeting's,
@@ -924,7 +938,7 @@ meeting is answered from that meeting alone.
 [Settings › Summaries](settings.md#summaries). Pick one from the bookmark button on the Ask field
 at any time, from **Edit › Ask a Saved Question** (which opens Ask's column to show the answer), or
 from a new chat, where yours are listed by name above Oatcake's own suggestions. Picking one asks
-it straight away, about the meeting that's open, the call being recorded, or from Home.
+it straight away, about the meeting that's open, the call being recorded, or from Home or a folder's page.
 **Edit Saved Questions…** in the bookmark's menu opens Settings on them.
 
 ### Ask during a call
