@@ -7,12 +7,15 @@ struct MeetingListView: View {
     /// The meetings selected with ⌘- or ⇧-click. One selected meeting is the open one, so this only
     /// matters when there are several.
     @ViewState private var picked: Set<String> = []
+    /// The folder's meetings in order, sorted again only when the folder or a meeting in it changes:
+    /// the body runs again for each arrow key through the list, as it reads what's selected.
+    @ViewState private var sortedRows = LastResult<TreeNode?, [TreeNode]>()
 
     var body: some View {
         let folder = model.library.tree?.find(model.folder) ?? model.library.tree
         // The top level lists every meeting, each labelled with the folder it's in.
         let everything = folder?.path.isEmpty ?? true
-        let rows = listedIn(folder)
+        let rows = sortedRows(folder, listedIn)
         // What's listed, and how many, are named in the toolbar above the list, as Mail names a mailbox.
         let title = everything ? "All meetings" : baseName(folder!.path)
         let subtitle = folder == nil ? "" : "\(everything || parentOf(folder!.path).isEmpty ? "" : folderPath(parentOf(folder!.path)) + " · ")\(rows.count) meeting\(rows.count == 1 ? "" : "s")"
