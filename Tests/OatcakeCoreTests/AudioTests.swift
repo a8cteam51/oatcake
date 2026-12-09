@@ -1,4 +1,5 @@
 import AVFoundation
+import FluidAudio
 import Foundation
 @testable import OatcakeCore
 import Testing
@@ -143,5 +144,35 @@ import Testing
         // The samples come back as they went in (to within the rounding of a 16-bit sample).
         let back = wav[44...].withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
         #expect(back.count == 16_000 && zip(back, samples[8_000..<24_000]).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
+    }
+
+    /// Telling voices apart reads the mapped track a window at a time. FluidAudio's voice model only
+    /// ever asks a source for its length and for windows of it, so a mapped track that answers every
+    /// ask as the floats it used to be given would can't change the voices it finds.
+    @Test func voicesAreToldApartFromTheMappedTrack() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-audio-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        // Three seconds of made-up samples, all over the 16-bit range, the loudest of both signs included.
+        var samples = (0..<3 * sampleRate).map { Int16(truncatingIfNeeded: $0 * 7 - 32_768) }
+        (samples[1], samples[2]) = (.max, .min)
+        let track = tmp.appendingPathComponent("system.pcm")
+        try samples.withUnsafeBytes { Data($0) }.write(to: track)
+        let mapped = try PcmFile(track)
+        let floats = ArrayAudioSampleSource(samples: mapped.samples())
+        #expect(mapped.sampleCount == floats.sampleCount)
+
+        // The diarizer's ten-second windows a fifth of one apart (longer than this track), windows here
+        // and there, and asks that start before it, past its end, or for nothing.
+        let window = 10 * sampleRate
+        var asks = stride(from: 0, to: samples.count, by: window / 5).map { ($0, window) }
+        asks += [(0, samples.count), (0, 1), (12_345, 4_096), (samples.count - 1, 4_096), (samples.count, 10), (-500, 1_000), (100, 0), (100, -3)]
+        for (offset, count) in asks {
+            // What's past the window is there to show nothing is written beyond it.
+            var got = [Float](repeating: 9, count: max(0, count) + 100), want = got
+            try got.withUnsafeMutableBufferPointer { try mapped.copySamples(into: $0.baseAddress!, offset: offset, count: count) }
+            try want.withUnsafeMutableBufferPointer { try floats.copySamples(into: $0.baseAddress!, offset: offset, count: count) }
+            #expect(got.withUnsafeBytes { a in want.withUnsafeBytes { b in memcmp(a.baseAddress!, b.baseAddress!, a.count) } } == 0, "offset \(offset), count \(count)")
+        }
     }
 }
