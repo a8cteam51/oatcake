@@ -842,44 +842,23 @@ private struct RecordCallLayout: Layout {
 
 // MARK: - Microphones
 
-private let sameAsMac = ""
-
-/// "Same as Mac" (what's said of it names the microphone that is), each microphone, and the saved
-/// one if it's gone, marked "(not connected)" when asked.
-func micChoices(_ mic: MicChoice?, _ devices: [InputDevice], markMissing: Bool = true) -> [(value: String, label: String, missing: Bool)] {
-    var out: [(String, String, Bool)] = [(sameAsMac, "Same as Mac", false)]
-    out += devices.map { ($0.uid, $0.name, false) }
-    if let mic, !devices.contains(where: { $0.uid == mic.uid }) { out.append((mic.uid, markMissing ? "\(mic.name) (not connected)" : mic.name, true)) }
-    return out
-}
-
-/// What will record, for the hint under Settings' picker and the help on Record a call's.
-func micHint(_ mic: MicChoice?, _ devices: [InputDevice]) -> (text: String, color: Color) {
-    guard let current = devices.first(where: \.isDefault) ?? devices.first else {
-        return ("No microphone found. Connect one to record your side of the call.", .red)
+/// The colours what's said of the microphone is written in (the choices and what's said are the core's: Microphones.swift).
+extension MicTone {
+    var color: Color {
+        switch self {
+        case .plain: .secondary
+        case .warning: .amber
+        case .failure: .red
+        }
     }
-    if let mic, !devices.contains(where: { $0.uid == mic.uid }) {
-        return ("\(mic.name) isn’t connected, so Oatcake will use \(current.name).", .amber)
-    }
-    return ("Records from \(mic?.name ?? current.name).", .secondary)
 }
 
-/**
- * Before the call: the microphone that will record (the one chosen, or the Mac's own when "Same as
- * Mac" is chosen or the one chosen isn't connected), what to say of it (micHint), in what colour, and
- * whether that's a warning: the one chosen isn't connected, or there's none. Nothing is said until
- * the microphones have been looked for.
- */
-func upcomingMic(_ mic: MicChoice?, _ devices: [InputDevice]?) -> (name: String, text: String, color: Color, warn: Bool) {
-    guard let devices else { return (mic?.name ?? "Same as Mac", "", .secondary, false) }
-    let hint = micHint(mic, devices)
-    let using = devices.first { $0.uid == mic?.uid } ?? devices.first(where: \.isDefault) ?? devices.first
-    return (using?.name ?? mic?.name ?? "Same as Mac", hint.text, hint.color, using == nil || (mic != nil && using?.uid != mic?.uid))
+extension MicHint {
+    var color: Color { tone.color }
 }
 
-func chooseMic(_ value: String, _ devices: [InputDevice], current: MicChoice?) -> MicChoice? {
-    if value == sameAsMac { return nil }
-    return devices.first { $0.uid == value }.map { MicChoice(uid: $0.uid, name: $0.name) } ?? current
+extension UpcomingMic {
+    var color: Color { tone.color }
 }
 
 /// The microphone picker in Settings. (Record a call has the call screen's, in its strip: LiveMicPicker.)
