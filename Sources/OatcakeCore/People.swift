@@ -11,10 +11,11 @@ public func plainName(_ name: String) -> String {
     return plain.isEmpty ? name.trimmed : plain
 }
 
-/// A name as people are told apart by it: case, the space around it and a note in brackets after
-/// it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doe who owns a to-do in another.
-/// Nothing else is folded away: "John" and "John Smith" are two people until one of them is renamed.
-public func personKey(_ name: String) -> String { plainName(name).lowercased() }
+/// A name as people are told apart by it: case, accents, the space around it and a note in brackets
+/// after it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doé who owns a to-do in
+/// another. Nothing else is folded away: "John" and "John Smith" are two people until one of them is
+/// renamed. Only compared, never saved: a voice is saved under its name as written.
+public func personKey(_ name: String) -> String { foldedForSearch(plainName(name)) }
 
 /**
  * The labels a transcript gives lines that aren't one person's: "Several people" (a voice more than
