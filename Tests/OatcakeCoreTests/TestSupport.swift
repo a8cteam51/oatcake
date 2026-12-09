@@ -186,30 +186,42 @@ func wordCount(_ text: String) -> Int { text.split { !$0.isLetter && !$0.isNumbe
 /**
  * Runs `body` while another writer changes `file` as the MCP server, another process, would: it takes
  * the lock on the Meetings folder `root` through its own handle (holdingFolderLock), reads the file,
- * and 150 ms later writes back what `change` makes of what it read. A change in `body` that waits its
- * turn for the lock lands after that one and keeps it; one that doesn't writes over it, or is written
- * over by it. On GCD's threads: the writers block, and Swift's own threads mustn't.
+ * and writes back what `change` makes of what it read once `body` is over or has had half a second.
+ * A change in `body` that waits its turn for the lock is still waiting then, so it lands after the
+ * other writer's and keeps it. One that doesn't wait is over first, which fails the test whatever
+ * the files say. The half second only bounds how long a change that waits is kept waiting (well
+ * inside the two seconds after which holdingFolderLock goes ahead anyway), and it's counted from
+ * when `body` starts, so a busy machine that's slow to start it doesn't let a change that doesn't
+ * wait through.
+ * On GCD's threads: the writers block, and Swift's own threads mustn't.
  */
 func whileAnotherProcessChanges(_ file: URL, in root: URL, _ change: @escaping @Sendable (String) -> String,
+                                sourceLocation: SourceLocation = #_sourceLocation,
                                 _ body: @escaping @Sendable () throws -> Void) async throws {
-    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+    let (result, wentAhead) = await withCheckedContinuation { (done: CheckedContinuation<(Result<Void, any Error>, Bool), Never>) in
         DispatchQueue.global().async {
-            let holding = DispatchSemaphore(value: 0)
+            let holding = DispatchSemaphore(value: 0), started = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+            let wentAhead = Locked(false)
             let other = DispatchGroup()
             DispatchQueue.global().async(group: other) {
                 holdingFolderLock(root) {
                     let read = readText(file)
                     holding.signal()
-                    usleep(150_000)
+                    started.wait()
+                    wentAhead.value = finished.wait(timeout: .now() + 0.5) == .success
                     try? writeAtomic(file, change(read))
                 }
             }
             holding.wait()
+            started.signal()
             let result = Result { try body() }
+            finished.signal()
             other.wait()
-            done.resume(with: result)
+            done.resume(returning: (result, wentAhead.value))
         }
     }
+    #expect(!wentAhead, "It was done while another process held the lock on the Meetings folder.", sourceLocation: sourceLocation)
+    try result.get()
 }
 
 /// For whileAnotherProcessChanges: meeting.json with `change` made to it, its other keys kept.
@@ -219,6 +231,30 @@ func changingJSON(_ change: @escaping @Sendable (inout [String: Any]) -> Void) -
         change(&json)
         return String(decoding: (try? JSONSerialization.data(withJSONObject: json)) ?? Data(), as: UTF8.self)
     }
+}
+
+/// saveMeeting with the files it keeps besides the meeting (voiceprints.json, and the meetings waiting
+/// for Reminders or a script) in `data`, the test's own folder. Left to its defaults, they'd be the
+/// Mac's own data folder's.
+@discardableResult
+func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
+                 unchecked: Bool = false, into existing: String? = nil, data: URL) throws -> String {
+    try OatcakeCore.saveMeeting(config, rec, decisions: decisions, folder: folder, title: title, unchecked: unchecked, into: existing,
+                                voiceprints: data.appendingPathComponent("voiceprints.json"),
+                                todoReminders: data.appendingPathComponent("todo-reminders.json"),
+                                afterSave: data.appendingPathComponent("after-save.json"))
+}
+
+/// meeting.json's time for `wallClock` ("2026-11-09 10:00") in the Mac's own time zone, which the
+/// windows, Ask and the to-dos read a meeting's day in. A made-up meeting whose day is checked starts
+/// there: the same hour in UTC is another day in a zone ten or more hours away.
+func localISO(_ wallClock: String) -> String {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.calendar = gregorian
+    format.timeZone = gregorian.timeZone
+    format.dateFormat = "yyyy-MM-dd HH:mm"
+    return isoString(format.date(from: wallClock)!)
 }
 
 func with<T>(_ value: T, _ change: (inout T) -> Void) -> T {

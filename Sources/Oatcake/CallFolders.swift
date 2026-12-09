@@ -3,11 +3,8 @@
 
 import OatcakeCore
 
-/// The folder picker's two choices that aren't a folder's path.
-let topLevel = "\u{0}top"
-let newFolder = "\u{0}new"
-
-/// A suggested folder as the picker has it.
+/// A suggested folder as the picker has it (its choices that aren't a folder's path, topLevel and
+/// newFolder, are the core's: CallFolderChoice.swift).
 func pickerValue(_ folder: CallFolder) -> String {
     switch folder {
     case .topLevel: topLevel
@@ -16,12 +13,9 @@ func pickerValue(_ folder: CallFolder) -> String {
     }
 }
 
-/// The folder Record a call opens on for a call: the one it suggests, unless the brief kept for the
-/// call was written for another, chosen by hand (see folderForRecording).
+/// The folder Record a call opens on for a call, given the brief kept for it (the core's folderTaken).
 func folderTaken(suggested: String, brief: CallBrief?, tree: TreeNode?) -> String {
-    folderForRecording(suggested: suggested, brief: brief.map { (folder: $0.folder, suggested: $0.suggested) }) {
-        $0 == topLevel || $0 == newFolder || tree?.find($0)?.kind == .folder
-    }
+    folderTaken(suggested: suggested, brief: brief.map { (folder: $0.folder, suggested: $0.suggested) }, tree: tree)
 }
 
 /// A call's earlier meetings (their paths, newest first). A calendar call's are its series',

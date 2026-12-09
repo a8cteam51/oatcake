@@ -27,13 +27,49 @@ jobs:
         with:
           persist-credentials: false
 
+      # What the two caches below are kept under: the Swift that builds (its exact build, as
+      # swift --version says it), and the llama.cpp build Scripts/bundle.sh is pinned to. The Release
+      # workflow uses neither: a release is built from clean.
+      - name: Name the caches
+        id: cache-keys
+        run: |
+          tag="$(sed -n 's/^LLAMA_TAG=//p' Scripts/bundle.sh)"
+          sha="$(sed -n 's/^LLAMA_SHA256=//p' Scripts/bundle.sh)"
+          if [ -z "$tag" ] || [ -z "$sha" ]; then
+            echo "::error::Scripts/bundle.sh no longer sets LLAMA_TAG and LLAMA_SHA256 the way this step reads them."
+            exit 1
+          fi
+          echo "swift=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "llama=$tag-$(echo "$sha" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # SwiftPM's build folder: the dependencies as fetched and built (FluidAudio, and the archive it
+      # downloads), and the package's own build, which swift build brings up to date. A new Swift or a
+      # change to Package.resolved starts from nothing.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.swift }}-${{ hashFiles('Package.resolved') }}
+
+      # The llama.cpp archive Scripts/bundle.sh fetches, which it checks against its SHA-256 before
+      # using it. Restored after the build folder, so it's this one that counts.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/llama/llama-*-bin-macos-arm64.tar.gz
+          key: llama-${{ steps.cache-keys.outputs.llama }}
+
       - run: swift build
 
       # A test that hangs would hold the job for hours and say nothing. After five minutes this says
-      # where the tests are stuck, and fails.
+      # where the tests are stuck, and fails. Anything a test reaches through a default in Paths goes
+      # to a data folder of its own, not the runner's home.
+      # One test at a time: side by side on the runner's three cores, the tests that hold a thread
+      # (waiting on a tool, or comparing a whole made-up library) left none for the others, which
+      # stood still for up to half a minute, and those that go by the clock failed now and then.
       - name: Run the tests
+        env:
+          OATCAKE_DATA_DIR: ${{ runner.temp }}/oatcake-data
         run: |
-          swift test & tests=$!
+          swift test --no-parallel & tests=$!
           for _ in $(seq 1 60); do kill -0 "$tests" 2>/dev/null || break; sleep 5; done
           if kill -0 "$tests" 2>/dev/null; then
             echo "::error::The tests were still running after five minutes."

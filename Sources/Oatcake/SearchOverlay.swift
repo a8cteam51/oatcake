@@ -116,7 +116,9 @@ struct SearchOverlay: View {
                                 // A list scrolled by ↑ and ↓ moves rows under a pointer at rest: that doesn't pick one.
                                 guard case .active = phase, NSEvent.mouseLocation != pointer else { return }
                                 pointer = NSEvent.mouseLocation
-                                model.search.chosen = m.path
+                                // Only when it's another row: any change to the search, the same choice
+                                // or not, draws it again, words parsed and all.
+                                if model.search.chosen != m.path { model.search.chosen = m.path }
                             }
                     }
                 }

@@ -15,26 +15,10 @@ import Testing
         let file = root.appendingPathComponent("todo.md")
         try "- [ ] Renew the domain\n".write(to: file, atomically: true, encoding: .utf8)
         let meetings = Meetings(root: root)
-        // On GCD's threads: the writers block, and Swift's own threads mustn't.
-        let after = await withCheckedContinuation { (done: CheckedContinuation<String, Never>) in
-            DispatchQueue.global().async {
-                let holding = DispatchSemaphore(value: 0)
-                let other = DispatchGroup()
-                DispatchQueue.global().async(group: other) {
-                    holdingFolderLock(root) {
-                        let read = readText(file)
-                        holding.signal()
-                        usleep(150_000)
-                        try? writeAtomic(file, addTodo(read, "From the other process"))
-                    }
-                }
-                holding.wait()
-                try? meetings.addTodo("", "From the app")
-                other.wait()
-                done.resume(returning: readText(file))
-            }
+        try await whileAnotherProcessChanges(file, in: root, { addTodo($0, "From the other process") }) {
+            try meetings.addTodo("", "From the app")
         }
-        #expect(after == "- [ ] Renew the domain\n- [ ] From the other process\n- [ ] From the app\n")
+        #expect(readText(file) == "- [ ] Renew the domain\n- [ ] From the other process\n- [ ] From the app\n")
         // A folder that can't be locked (here, one that isn't there) leaves the change to go ahead.
         #expect(holdingFolderLock(root.appendingPathComponent("Not there")) { 42 } == 42)
     }
@@ -185,6 +169,61 @@ import Testing
         #expect(loose("John & Jane 1:1") == loose("John & Jane 1-1"))
         #expect(safeName("A/B:  C") == "A-B- C")
         #expect(safeName(" ..Hidden") == "Hidden" && seriesFolder("...") == "Untitled")
+    }
+
+    /**
+     * One rule makes every folder name Oatcake makes from a title: a meeting's (its date, then the
+     * title), a recurring call's and an imported series'. There were two, which disagreed
+     * on a "\", a run of spaces and dots at the start, and each kind of folder keeps the names it had:
+     * a call's or a series' folder is looked for by its name (an import puts the next meeting of the
+     * series in it), so those names are exactly as before. A meeting's folder is found by its
+     * recording, so only a new meeting's name changes, and only for a title with a "\" or a run of
+     * spaces (saveMeeting still finds one saved under the name before: earlierNamesStillFound).
+     * The names before the change are written out here, as they came from the two rules then.
+     */
+    @Test func oneRuleForFolderNames() {
+        var c = DateComponents()
+        (c.year, c.month, c.day, c.hour, c.minute) = (2026, 11, 5, 14, 0)
+        let date = gregorian.date(from: c)!
+        // A title, its series folder's name (a call's new folder has the same, but "Calls" for
+        // nothing), and its meeting folder's name after the date then and now.
+        let names: [(title: String, series: String, meetingThen: String, meetingNow: String)] = [
+            ("Weekly sync", "Weekly sync", "Weekly sync", "Weekly sync"),
+            ("John / Jane: 1:1", "John - Jane- 1-1", "John - Jane- 1-1", "John - Jane- 1-1"),
+            ("Trailing dots...", "Trailing dots...", "Trailing dots...", "Trailing dots..."),
+            ("  Leading and trailing spaces  ", "Leading and trailing spaces", "Leading and trailing spaces", "Leading and trailing spaces"),
+            ("Sync . ", "Sync .", "Sync .", "Sync ."),
+            ("Café planning", "Café planning", "Café planning", "Café planning"),
+            ("Cafe\u{301} planning", "Cafe\u{301} planning", "Cafe\u{301} planning", "Cafe\u{301} planning"),
+            ("Lǜsè, lǚxíng", "Lǜsè, lǚxíng", "Lǜsè, lǚxíng", "Lǜsè, lǚxíng"),
+            ("🎉 Launch 🎉", "🎉 Launch 🎉", "🎉 Launch 🎉", "🎉 Launch 🎉"),
+            ("/", "-", "-", "-"),
+            // Where the two rules disagreed. Dots at the start only hide a series' folder: a
+            // meeting's starts with its date, so keeps them.
+            (".NET sync", "NET sync", ".NET sync", ".NET sync"),
+            ("...", "Untitled", "...", "..."),
+            (" .Weekly:  sync ", "Weekly- sync", ".Weekly-  sync", ".Weekly- sync"),
+            (#"Q4 \ Q1 review"#, #"Q4 \ Q1 review"#, "Q4 - Q1 review", #"Q4 \ Q1 review"#),
+            (#"a/b\c:d"#, #"a-b\c-d"#, "a-b-c-d", #"a-b\c-d"#),
+            (#"\"#, #"\"#, "-", #"\"#),
+            ("Weekly  sync", "Weekly sync", "Weekly  sync", "Weekly sync"),
+            ("Weekly\tsync", "Weekly sync", "Weekly\tsync", "Weekly sync"),
+            ("Line\nbreak", "Line break", "Line\nbreak", "Line break"),
+            ("Non-breaking\u{A0}\u{A0}space", "Non-breaking space", "Non-breaking\u{A0}\u{A0}space", "Non-breaking space"),
+            ("🎉  🎉", "🎉 🎉", "🎉  🎉", "🎉 🎉"),
+            ("   ", "Untitled", "Call", "Call"),
+        ]
+        for name in names {
+            #expect(seriesFolder(name.title) == name.series, "\(name.title)")
+            #expect(newFolderName(forCall: name.title) == (name.series == "Untitled" ? "Calls" : name.series), "\(name.title)")
+            #expect(meetingFolderName(title: name.title, startedAt: date) == "2026-11-05 1400 " + name.meetingNow, "\(name.title)")
+            #expect(earlierMeetingFolderName(title: name.title, startedAt: date) == "2026-11-05 1400 " + name.meetingThen, "\(name.title)")
+        }
+        // A long title is cut as it was: the date is part of the meeting folder's name, so its title is cut sooner.
+        let long = String(repeating: "Ünïcödé planning with Jane Doe 👍🏽 ", count: 12).trimmed
+        #expect(seriesFolder(long) == String(repeating: "Ünïcödé planning with Jane Doe 👍🏽 ", count: 5) + "Ünïcödé planning with Jane Doe")
+        #expect(meetingFolderName(title: long, startedAt: date) == earlierMeetingFolderName(title: long, startedAt: date))
+        #expect(meetingFolderName(title: long, startedAt: date).hasSuffix("👍🏽 Ünïcödé plannin"))
     }
 
     /// A long title is cut to fit a folder's name wherever a folder is named after one: a meeting
@@ -366,6 +405,25 @@ import Testing
         // Your own list first, then the meetings that have one.
         #expect(fromTree.map(\.path) == ["", "Team/2026-11-09 1000 Weekly sync"] && fromTree.map(\.todo) == ["- [ ] Mine\n", "- [ ] One\n"])
         #expect(Set(meetings.allTodos().map(\.path)) == ["", "Team/2026-11-09 1000 Weekly sync", "2026-11-11 0900 Later"])
+    }
+
+    /// A meeting with no title in meeting.json, or a blank one, goes by its folder's name without the
+    /// date it starts with, wherever it's shown: the meeting list, the To-dos page, and what Ask, a
+    /// summary and Reminders are given. Ask has the date from `startedAt`, after the title.
+    @Test func anUntitledMeetingGoesByItsFolderName() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try meetings.write("Team/2026-11-05 1400 Planning", .todo, "- [ ] Book the room — Jane Doe\n")
+        try meetings.write("2026-11-06 0900 Retro", .todo, "- [ ] Send the notes — John Smith\n",
+                           meta: #"{"title":" ","startedAt":"2026-11-06T09:00:00.000Z"}"#)
+        try meetings.write("2026-11-07 1000 Launch", .todo, "- [ ] Ship it\n", meta: #"{"title":"Launch plan"}"#)
+        let library = Meetings(root: meetings.root)
+        let tree = library.tree()
+        #expect(tree.allMeetings.map(meetingTitle).sorted() == ["Launch plan", "Planning", "Retro"])
+        #expect(library.allTodos(in: tree).map(\.title).sorted() == ["Launch plan", "Planning", "Retro"])
+        let retro = try library.read("2026-11-06 0900 Retro").meta
+        #expect(titleOfMeeting("2026-11-06 0900 Retro", retro) == "Retro")
+        #expect(heading(2, "2026-11-06 0900 Retro", retro) == "[M2] Retro · Fri, Nov 6, 2026")
     }
 
     @Test func fileOperations() throws {

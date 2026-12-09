@@ -45,13 +45,14 @@ Meetings/
 - **A folder holding `meeting.json` is a meeting.** Any other folder is for organising, at any
   depth. Nothing inside a meeting's folder is looked through for meetings, so meetings don't nest.
 - **A meeting's folder is named** for the date and time it started, in the Mac's time zone, and
-  its title: `2026-11-05 1400 Weekly sync`. `/`, `:` and `\` in the title become `-`, and a
-  meeting with no title is `Call`. When another meeting has that name already, this one gets
-  ` (2)`, then ` (3)`. A title too long for a folder's name is cut short in the name, between
-  two characters, and kept whole in `meeting.json`. A name can have up to 255 bytes, counting the
+  its title: `2026-11-05 1400 Weekly sync`. `/` and `:` in the title become `-`, a run of spaces
+  becomes one, and a meeting with no title is `Call`. (Earlier versions made `\` a `-` too, and
+  kept runs of spaces.) When another meeting has that name already, this one gets ` (2)`, then
+  ` (3)`. A title too long for a folder's name is cut short in the name, between two characters,
+  and kept whole in `meeting.json`. A name can have up to 255 bytes, counting the
   date and ` (2)`, and up to 255 UTF-16 units once its accents are taken apart, which is what the
-  Mac's disk counts. Folders named after a calendar event or an imported series are cut the same
-  way.
+  Mac's disk counts. Folders named after a calendar event or an imported series are named the same
+  way, without the date and without any dots the title starts with, which would hide the folder.
 - **Rename…** changes `title` in `meeting.json` and the folder's name, which keeps its date. A
   folder whose name doesn't start with a date keeps it, and so does one whose new name is taken.
 - **Imports** go in `Granola/` and `Quill/`. Meetings in one export that share a title, like a
@@ -133,10 +134,10 @@ a summary template and has been tagged:
 
 | Key | Type | What it is | Set by | Yours to change? |
 | --- | --- | --- | --- | --- |
-| `title` | string | The meeting's title. A change made here doesn't rename its folder. | The save (the title in Who's who); **Rename…**; the importers | Yes |
+| `title` | string | The meeting's title. A change made here doesn't rename its folder. Without one, or with a blank one, the meeting goes by its folder's name without the date: `Weekly sync`. | The save (the title in Who's who); **Rename…**; the importers | Yes |
 | `startedAt` | string (time) | When the call started; for a meeting carried on, when its first part did. | The save; the importers | No |
 | `endedAt` | string (time) | When it ended; for a meeting carried on, when its last part did. | The save; **Carry On Recording**; the Quill importer | No |
-| `participants` | array of strings | Who was in it, by the names its transcript uses: on a call, you first, then the others in the order they first spoke, with a voice nobody named as `Voice 2` and so on, and never `Several people`. The People page and Ask go by it. | The save; **Check who's who…**; **Rename People…**; **Carry On Recording**; the Quill importer | Yes |
+| `participants` | array of strings | Who was in it, by the names its transcript uses: on a call, you first, then the others in the order they first spoke, with a voice nobody named as `Voice 2` and so on, and never `Several people` or `Call audio`. The People page and Ask go by it. | The save; **Check who's who…**; **Rename People…**; **Carry On Recording**; the Quill importer | Yes |
 | `recording` | string | The recording it was saved from, named for the time it started: `2026-11-05T14-00-02-682Z`. | The save | No |
 | `length` | number | Seconds recorded, for a call that was paused or carried on: its end less its start would count the time between. | The save, of a call that was paused; **Carry On Recording** | No |
 | `template` | string | The summary template its summaries are written with, by name. When it isn't there, they're written with the summary instructions in Settings › Summaries. | The save (the call's template); **Regenerate Summary** with a template | No |
@@ -224,6 +225,12 @@ no people, and what the keys give it is gone: it can't be carried on, its to-dos
 Reminders, and a script or Shortcut set for saved meetings doesn't run for it. JSON that doesn't
 parse also stops **Rename…**. `null` is the same as leaving a key out, and a key Oatcake doesn't
 know can have any value.
+
+Nothing is written over what can't be read. Saving into the meeting (naming its voices later, or
+a part carried on) stops and says which key it is, and the recording waits until it's put right.
+Which recordings the meeting was saved from is still read from `recording` and `carriedOn` when
+another key is the wrong type, so a part's audio still goes on the end of the meeting's; when one
+of those two can't be read, the recording's audio stays where it is, and Oatcake says so.
 
 ## Line formats
 

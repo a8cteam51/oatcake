@@ -427,7 +427,7 @@ import Testing
             try writeAtomic(dir.appendingPathComponent("analysis.json"), try encodeJSON(analysis))
             let recording = try #require(Recordings.get(id, recordings: recordings))
             #expect(recording.summaryTemplate == template)
-            return try saveMeeting(config, recording, decisions: [:], folder: "")
+            return try saveMeeting(config, recording, decisions: [:], folder: "", data: recordings)
         }
 
         let first = try saveCall("first", started: "2026-11-10T14:00:00Z", template: "Weekly update")

@@ -104,6 +104,37 @@ import Testing
         #expect(owns("John Doe (me)", todoOwnedBy: "John", myName: "John Doe"))
     }
 
+    /// Accents don't tell people apart: "Jane Doé" in one meeting is the "Jane Doe" in another, typed
+    /// without it. Their page and their row on the People page are one, named as the newest meeting
+    /// they were in writes it. Only names are compared this way; nothing saved is keyed on it.
+    @Test func accentsDoNotMatter() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        try folder.write("2026-11-19 1000 Pitch", .todo, "- [ ] Send the quote — jane doe\n",
+                         meta: #"{"title":"Pitch","startedAt":"2026-11-19T10:00:00.000Z","participants":["John Doe","Jane Doé"]}"#)
+        try folder.write("2026-11-12 0900 Catch-up", .todo, "- [ ] Share the notes — Jane Doe\n",
+                         meta: #"{"title":"Catch-up","startedAt":"2026-11-12T09:00:00.000Z","participants":["John Doe","Jane Doe"]}"#)
+        let meetings = Meetings(root: folder.root)
+        let tree = meetings.tree(), items = allTodoItems(meetings.allTodos(in: tree))
+        // An accent typed as one character or as a letter and a mark is the same.
+        #expect(personKey("Jane Doé") == personKey("JANE DOE") && personKey("Jane Doe\u{301} (Acme)") == personKey("jane doé"))
+        #expect(personKey("Jane Doé") != personKey("Jane Do"))
+
+        let page = personPage("Jane Doe", in: tree, items: items, myName: "John Doe")
+        #expect(page.meetings.map(\.path) == ["2026-11-19 1000 Pitch", "2026-11-12 0900 Catch-up"])
+        #expect(page.open.map(\.todo.text) == ["Send the quote", "Share the notes"] && page.name == "Jane Doé")
+        #expect(personPage("jane doé", in: tree, items: items, myName: "John Doe") == page)
+        #expect(owns("Jane Doé", todoOwnedBy: "Jane Doe", myName: "John Doe"))
+        // A voice saved under the other spelling is theirs too.
+        let voice = KnownVoice(name: "Jane Doe", calls: 1, lastSaved: nil, email: nil)
+        let listed = people(in: tree, voices: [voice], items: items, myName: "John Doe")
+        #expect(listed.map(\.name) == ["Jane Doé", "John Doe"] && listed.map(\.meetings) == [2, 2])
+        #expect(listed.first?.voice == voice && listed.first?.openTodos == 2)
+        // Ask about them takes in both meetings; a folder's page counts them once each.
+        #expect(AskScope.person("Jane Doe").narrowed(tree.allMeetings).count == 2)
+        #expect(peopleByMeetings(tree.allMeetings.sorted(by: newestFirst), besides: "John Doe") == [PersonCount(name: "Jane Doé", meetings: 2)])
+    }
+
     /// Your own page has the to-dos the To-dos page lists under Mine: your first name alone counts for you.
     @Test func yourOwnNameHasAPage() throws {
         let (folder, tree, items) = try library()
@@ -177,5 +208,22 @@ import Testing
         let items = [item("no date, older", older, due: nil), item("later", older, due: "2026-11-20T00:00:00.000Z"),
                      item("no date, newer", newer, due: nil), item("sooner", newer, due: "2026-11-10T00:00:00.000Z")]
         #expect(items.sorted(by: dueFirst).map(\.todo.text) == ["sooner", "later", "no date, newer", "no date, older"])
+    }
+
+    /// One list of the labels a transcript gives lines that aren't one person's, for everywhere that
+    /// asks: avatars, the People page, Who's who's names, voiceprints and a meeting's people.
+    @Test func labelsArentPeople() {
+        for label in ["Several people", "Call audio", "Voice 2", "Voice 12", "Microphone", "System audio", "Unknown", " ", ""] {
+            #expect(!isAPerson(label))
+        }
+        for name in ["Jane Doe", "Me", "Voice", "Voice two", "Call audio (Acme)", "John Smith (Unknown)"] { #expect(isAPerson(name)) }
+        // Among a meeting's people, a voice nobody named stays until it's named.
+        #expect(isAPerson("Voice 2", orUnnamedVoice: true) && !isAPerson("Call audio", orUnnamedVoice: true))
+
+        // Carry On Recording offers the people the meeting had: not you, and not a label. A call
+        // whose audio wasn't told apart into voices, saved by an earlier version, has "Call audio" among them.
+        let had = ["Jane Doe", "John Smith", "Call audio", "Voice 3", "Several people"]
+        #expect(carriedOnAttendees(had, myName: "Jane Doe ") == ["John Smith"])
+        #expect(carriedOnAttendees(["Me"] + had, myName: " ") == ["Jane Doe", "John Smith"])
     }
 }

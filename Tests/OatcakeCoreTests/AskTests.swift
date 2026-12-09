@@ -16,7 +16,7 @@ import Testing
         defer { meetings.remove() }
         let sync = "Team/2026-11-09 1000 Weekly sync", earlier = "Team/2026-11-02 1000 Weekly sync", review = "Design/2026-11-06 1400 Design review"
         try meetings.write(sync, .transcript, "**[00:00] John Doe:** Morning.\n\n**[12:34] Jane Doe:** I will book the café for the offsite.\n",
-                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-09T10:00:00.000Z","participants":["John Doe","Jane Doe"]}"#)
+                           meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-09 10:00"))","participants":["John Doe","Jane Doe"]}"#)
         try meetings.write(sync, .todo, "- [x] Book the café — Jane Doe\n")
         var config = Config.defaults()
         config.outputDir = meetings.root.path
@@ -34,9 +34,9 @@ import Testing
         #expect(only.user.hasSuffix("Question: Who is booking the café?"))
 
         // With other meetings: the model is asked first whether the question reaches them.
-        try meetings.write(earlier, .summary, "## Offsite\n- The offsite is in March.\n", meta: #"{"title":"Weekly sync","startedAt":"2026-11-02T10:00:00.000Z"}"#)
+        try meetings.write(earlier, .summary, "## Offsite\n- The offsite is in March.\n", meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-02 10:00"))"}"#)
         try meetings.write(earlier, .transcript, "**[03:10] Jane Doe:** The offsite budget is five thousand.\n\n**[04:00] John Doe:** Fine.\n")
-        try meetings.write(review, .summary, "## Colours\n- New tokens agreed.\n", meta: #"{"title":"Design review","startedAt":"2026-11-06T14:00:00.000Z"}"#)
+        try meetings.write(review, .summary, "## Colours\n- New tokens agreed.\n", meta: #"{"title":"Design review","startedAt":"\#(localISO("2026-11-06 14:00"))"}"#)
         let stays = try await StandIn.model { $0.json["response_format"] != nil ? #"{"beyond":false,"search":[]}"# : "Jane Doe [M1 12:34]." }
         config.llm = stays.config.llm
         config.llm.reasoning.ask = false
@@ -71,11 +71,11 @@ import Testing
         defer { meetings.remove() }
         let sync = "Team/2026-11-09 1000 Weekly sync", earlier = "Team/2026-11-02 1000 Weekly sync"
         try meetings.write(sync, .transcript, "**[12:34] Jane Doe:** I will book the café for the offsite.\n",
-                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-09T10:00:00.000Z","participants":["John Doe","Jane Doe"]}"#)
+                           meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-09 10:00"))","participants":["John Doe","Jane Doe"]}"#)
         try meetings.write(sync, .summary, "## Offsite\n- Jane Doe books the café. [12:34]\n\n## Your notes\n\n- Ask about the giraffe\n")
         try meetings.write(sync, .notes, "- Ask about the giraffe\n")
         try meetings.write(earlier, .summary, "## Offsite\n- The offsite is in March. [03:10]\n\n## Your notes\n\n- Zebra budget?\n",
-                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-02T10:00:00.000Z"}"#)
+                           meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-02 10:00"))"}"#)
         try meetings.write(earlier, .notes, "- Zebra budget?\n")
         try meetings.write(earlier, .transcript, "**[03:10] Jane Doe:** The offsite is in March.\n")
         let server = try await StandIn.model { $0.json["response_format"] != nil ? #"{"beyond":true,"search":["offsite"]}"# : "In March [M2 03:10]." }
@@ -100,7 +100,7 @@ import Testing
         let planning = "Team/2026-11-09 1000 Offsite planning"
         let unrelated = "Team/2026-11-10 1000 Design review"
         try meetings.write(planning, .transcript, "**[12:34] Jane Doe:** The café booking is confirmed.\n",
-                           meta: #"{"title":"Offsite planning","startedAt":"2026-11-09T10:00:00.000Z"}"#)
+                           meta: #"{"title":"Offsite planning","startedAt":"\#(localISO("2026-11-09 10:00"))"}"#)
         try meetings.write(unrelated, .summary, "New colours agreed.")
         let server = try await StandIn.model {
             $0.json["response_format"] != nil ? #"{"beyond":true,"search":["offsite"]}"#
@@ -134,12 +134,12 @@ import Testing
         let kickoff = "Clients/2026-11-09 1000 Kickoff", pricing = "Clients/Acme/2026-11-10 1000 Pricing"
         let archived = "Clients archive/2026-11-01 1000 Old pricing", sync = "Team/2026-11-11 1000 Weekly sync"
         try meetings.write(kickoff, .summary, "- Pricing comes later.\n",
-                           meta: #"{"title":"Kickoff","startedAt":"2026-11-09T10:00:00.000Z","participants":["John Doe","Jane Smith"]}"#)
+                           meta: #"{"title":"Kickoff","startedAt":"\#(localISO("2026-11-09 10:00"))","participants":["John Doe","Jane Smith"]}"#)
         try meetings.write(pricing, .transcript, "**[02:00] Jane Smith:** The pricing is nine thousand.\n",
-                           meta: #"{"title":"Pricing","startedAt":"2026-11-10T10:00:00.000Z","participants":["John Doe"," jane smith ","Joe Bloggs"]}"#)
+                           meta: #"{"title":"Pricing","startedAt":"\#(localISO("2026-11-10 10:00"))","participants":["John Doe"," jane smith ","Joe Bloggs"]}"#)
         try meetings.write(archived, .summary, "- The old pricing was five thousand.\n", meta: #"{"title":"Old pricing","participants":["John Doe","Richard Roe"]}"#)
         try meetings.write(sync, .transcript, "**[01:00] Richard Roe:** Pricing is on the agenda.\n",
-                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-11T10:00:00.000Z","participants":["John Doe","Richard Roe"]}"#)
+                           meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-11 10:00"))","participants":["John Doe","Richard Roe"]}"#)
         let lib = Meetings(root: meetings.root)
         let all = lib.tree().allMeetings
         func paths(_ scope: AskScope) -> Set<String> { Set(scope.narrowed(all).map(\.path)) }
@@ -198,9 +198,9 @@ import Testing
         defer { meetings.remove() }
         let sync = "Team/2026-11-09 1000 Weekly sync", earlier = "Team/2026-11-02 1000 Weekly sync"
         try meetings.write(sync, .transcript, "**[12:34] Jane Doe:** I will book the café for the offsite.\n",
-                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-09T10:00:00.000Z","participants":["John Doe","Jane Doe"]}"#)
+                           meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-09 10:00"))","participants":["John Doe","Jane Doe"]}"#)
         try meetings.write(earlier, .transcript, "**[03:10] Jane Doe:** The offsite budget is five thousand.\n",
-                           meta: #"{"title":"Weekly sync","startedAt":"2026-11-02T10:00:00.000Z","participants":["John Doe","Jane Doe"]}"#)
+                           meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-02 10:00"))","participants":["John Doe","Jane Doe"]}"#)
         let lib = Meetings(root: meetings.root)
         #expect(AskScope.thisMeeting.narrowed(lib.tree().allMeetings).isEmpty && AskScope.thisMeeting.label == "This meeting")
 
@@ -393,7 +393,7 @@ import Testing
                     : "**[\(clock(Double(i) * 90))] John Doe:** We went through item \(i) of the agenda from Nov \(day) and agreed to come back to it next time."
             }.joined(separator: "\n\n")
             try meetings.write(leaseMeeting(day), .transcript, transcript + "\n",
-                               meta: #"{"title":"Weekly sync","startedAt":"2026-11-0\#(day)T10:00:00.000Z","participants":["John Doe","Jane Smith","Joe Bloggs","Richard Roe"]}"#)
+                               meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-0\(day) 10:00"))","participants":["John Doe","Jane Smith","Joe Bloggs","Richard Roe"]}"#)
             try meetings.write(leaseMeeting(day), .summary, longSummary("Nov \(day)"))
             try meetings.write(leaseMeeting(day), .todo, leaseTodos(day) + "\n")
         }
