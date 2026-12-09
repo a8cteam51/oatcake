@@ -157,24 +157,25 @@ func zoneFromRules(_ zone: ICalComponent) -> TimeZone? {
     return TimeZone.knownTimeZoneIdentifiers.sorted().lazy.compactMap(TimeZone.init(identifier:)).first(where: keepsThoseHours)
 }
 
+/// What every date value is read with: made once rather than for each value (a feed has thousands),
+/// each value's zone going with its components.
+private let icalCalendar = Calendar(identifier: .gregorian)
+
 /// Parses one date or date-time value ("20261105", "20261105T140000", "20261105T140000Z").
 func parseICalTime(_ value: String, tzid: String?, valueType: String?, aliases: [String: TimeZone]) -> ICalTime? {
     let v = value.trimmed
-    var calendar = Calendar(identifier: .gregorian)
     let digits = v.filter(\.isNumber)
     if valueType?.uppercased() == "DATE" || (v.count == 8 && digits.count == 8) {
         // Whole days have no zone: they're days in whichever zone you're in.
-        calendar.timeZone = .current
         guard digits.count >= 8, let y = Int(digits.prefix(4)), let m = Int(digits.dropFirst(4).prefix(2)), let d = Int(digits.dropFirst(6).prefix(2)),
-              let date = calendar.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
+              let date = icalCalendar.date(from: DateComponents(timeZone: .current, year: y, month: m, day: d)) else { return nil }
         return ICalTime(date: date, isDate: true, zone: .current)
     }
     guard digits.count >= 14 else { return nil }
     let utc = v.hasSuffix("Z")
     let zone = utc ? TimeZone(identifier: "UTC")! : timeZone(tzid, aliases: aliases)
-    calendar.timeZone = zone
     let n = { (from: Int, len: Int) in Int(digits.dropFirst(from).prefix(len)) ?? 0 }
-    guard let date = calendar.date(from: DateComponents(year: n(0, 4), month: n(4, 2), day: n(6, 2), hour: n(8, 2), minute: n(10, 2), second: n(12, 2))) else { return nil }
+    guard let date = icalCalendar.date(from: DateComponents(timeZone: zone, year: n(0, 4), month: n(4, 2), day: n(6, 2), hour: n(8, 2), minute: n(10, 2), second: n(12, 2))) else { return nil }
     return ICalTime(date: date, isDate: false, zone: zone)
 }
 

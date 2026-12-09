@@ -35,6 +35,9 @@ final class StandIn: @unchecked Sendable {
         /// No answer at all: the connection is closed before anything is sent, as a server that has
         /// stopped leaves it.
         var hangsUp = false
+        /// The body sent a byte at a time, this many seconds apart, as a server that sends a little
+        /// now and then does.
+        var trickle: TimeInterval?
         /// A chat completion whose message is `content`.
         static func chat(_ content: String) -> Response {
             let json: [String: Any] = ["choices": [["message": ["role": "assistant", "content": content], "finish_reason": "stop"]]]
@@ -103,7 +106,17 @@ final class StandIn: @unchecked Sendable {
                     guard !response.hangsUp else { return connection.cancel() }
                     var head = "HTTP/1.1 \(response.status) OK\r\nContent-Length: \(response.body.count)\r\nConnection: close\r\n"
                     for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
-                    connection.send(content: Data((head + "\r\n").utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
+                    guard let pause = response.trickle else {
+                        return connection.send(content: Data((head + "\r\n").utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
+                    }
+                    @Sendable func send(_ rest: Data) {
+                        guard let byte = rest.first else { return connection.cancel() }
+                        connection.send(content: Data([byte]), completion: .contentProcessed { error in
+                            guard error == nil else { return connection.cancel() }
+                            DispatchQueue.global().asyncAfter(deadline: .now() + pause) { send(rest.dropFirst()) }
+                        })
+                    }
+                    connection.send(content: Data((head + "\r\n").utf8), completion: .contentProcessed { _ in send(response.body) })
                 } else if done || error != nil {
                     connection.cancel()
                 } else {

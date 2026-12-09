@@ -510,6 +510,19 @@ import Testing
         #expect(second.failures == 2)
     }
 
+    /// A server that sends a byte now and then holds a fetch only up to its time limit; then the fetch
+    /// fails as one that waited too long for a byte does, and counts towards the wait before the next.
+    @Test func fetchTimeLimit() async throws {
+        let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:slow\nDTSTART:20261110T100000Z\nSUMMARY:Slow call\nEND:VEVENT\nEND:VCALENDAR\n"
+        // About three seconds for the whole feed, and never more than a few hundredths of one between bytes.
+        let server = try await StandIn { _ in .init(body: Data(feed.utf8), trickle: 0.03) }
+        let slow = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache(updatedAt: "2026-11-10T08:00:00Z"), timeLimit: 1)
+        #expect(slow.error == "the calendar took too long to answer" && slow.failures == 1 && slow.updatedAt == "2026-11-10T08:00:00Z")
+        // Given long enough, the same feed is read.
+        let patient = await fetchCalendar(server.address + "/calendar.ics", previous: slow, timeLimit: 60)
+        #expect(patient.error == nil && patient.failures == nil && patient.updatedAt != slow.updatedAt)
+    }
+
     /// A feed is read up to a limit, so a server that sends without end doesn't fill the memory.
     @Test func feedSizeLimit() async throws {
         func bytes(_ count: Int) -> AsyncStream<UInt8> {
@@ -585,6 +598,91 @@ import Testing
         let days = events(feed("DTSTART;VALUE=DATE:20261020", "DTEND;VALUE=DATE:20261021", "RRULE:FREQ=DAILY;COUNT=20"), from: "2026-10-19T00:00:00Z")
         #expect(days.count == 20)
         #expect(days.allSatisfy { gregorian.date(byAdding: .day, value: 1, to: $0.startDate) == $0.endDate })
+    }
+
+    /// A daily, weekly, monthly or yearly rule with no COUNT starts near the window rather than at its
+    /// first date, and gives the same occurrences as walking it from there: each frequency, with and
+    /// without INTERVAL, COUNT, UNTIL and BY parts, started years back, at times and in zones whose
+    /// clocks change in one of the windows, with days taken out, dates added and occurrences changed.
+    /// (Hourly and finer rules started near the window already: walked from a first date years back,
+    /// they run out of periods before it. The two here began weeks before.)
+    @Test func startingNearTheWindowGivesTheSameOccurrences() throws {
+        let rules = [
+            "FREQ=DAILY", "FREQ=DAILY;INTERVAL=3", "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR", "FREQ=DAILY;INTERVAL=2;BYMONTH=3,10",
+            "FREQ=DAILY;COUNT=3000", "FREQ=DAILY;UNTIL=20200101T000000Z", "FREQ=DAILY;UNTIL=20261030",
+            "FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH", "FREQ=WEEKLY;INTERVAL=3;BYDAY=MO,WE,SU;WKST=SU", "FREQ=WEEKLY;INTERVAL=2;WKST=SU",
+            "FREQ=WEEKLY;COUNT=500", "FREQ=WEEKLY;BYDAY=SA,SU;UNTIL=20261028T000000Z", "FREQ=WEEKLY;UNTIL=20230601T000000Z", "FREQ=WEEKLY;BYMONTH=10",
+            "FREQ=MONTHLY", "FREQ=MONTHLY;INTERVAL=5", "FREQ=MONTHLY;BYMONTHDAY=15,-1", "FREQ=MONTHLY;BYMONTHDAY=31", "FREQ=MONTHLY;BYDAY=2TU",
+            "FREQ=MONTHLY;INTERVAL=7;BYDAY=-1FR", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "FREQ=MONTHLY;BYDAY=SA,SU;BYSETPOS=1,-1;COUNT=150",
+            "FREQ=MONTHLY;UNTIL=20190101T000000Z",
+            "FREQ=YEARLY", "FREQ=YEARLY;INTERVAL=3;BYMONTH=3,10", "FREQ=YEARLY;BYMONTH=3,10;BYDAY=-1SU", "FREQ=YEARLY;BYDAY=43TH",
+            "FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=25,26,27", "FREQ=YEARLY;BYMONTH=3;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "FREQ=YEARLY;COUNT=20",
+            "FREQ=YEARLY;UNTIL=20201231",
+        ]
+        // (zone parameter, suffix): New York, London and Sydney change their clocks in these windows; then UTC, and no zone.
+        let zones = [(";TZID=America/New_York", ""), (";TZID=Europe/London", ""), (";TZID=Australia/Sydney", ""), ("", "Z"), ("", "")]
+        var series = rules.enumerated().map { i, rule -> [String] in
+            let day = String(format: "%04d%02d%02d", 2014 + i * 5 % 12, 1 + i * 7 % 12, 1 + i * 11 % 28)
+            // Some at 01:30 and 02:30, the hours a clock change skips or repeats; every sixth all day.
+            let (zone, suffix) = zones[i % zones.count]
+            let start = i % 6 == 5 ? ["DTSTART;VALUE=DATE:\(day)", "DURATION:P1D"]
+                : ["DTSTART\(zone):\(day)T\(["09", "01", "02", "23"][i % 4])3000\(suffix)", "DURATION:PT45M"]
+            return ["UID:rule-\(i)", "SUMMARY:Planning \(i)"] + start + ["RRULE:\(rule)"]
+        }
+        series += [
+            // Thursdays at 10:00 in London since 2018: one taken out, a date added, one moved into the window
+            // from four weeks before it, one moved out of it, one moved in from after it, and one cancelled.
+            ["UID:changed", "SUMMARY:Weekly sync", "DTSTART;TZID=Europe/London:20180104T100000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY",
+             "EXDATE;TZID=Europe/London:20261029T100000", "RDATE;TZID=Europe/London:20261103T150000"],
+            ["UID:changed", "RECURRENCE-ID;TZID=Europe/London:20260924T100000", "SUMMARY:Weekly sync, moved in", "DTSTART;TZID=Europe/London:20261027T140000", "DURATION:PT1H"],
+            ["UID:changed", "RECURRENCE-ID;TZID=Europe/London:20261022T100000", "SUMMARY:Weekly sync, moved out", "DTSTART;TZID=Europe/London:20261211T100000", "DURATION:PT1H"],
+            ["UID:changed", "RECURRENCE-ID;TZID=Europe/London:20261210T100000", "SUMMARY:Weekly sync, brought forward", "DTSTART;TZID=Europe/London:20261030T090000", "DURATION:PT1H"],
+            ["UID:changed", "RECURRENCE-ID;TZID=Europe/London:20261105T100000", "SUMMARY:Weekly sync", "STATUS:CANCELLED", "DTSTART;TZID=Europe/London:20261105T100000", "DURATION:PT1H"],
+            // Every day at 9:00 in New York since 2019, ten days and two hours later from 2023 on.
+            ["UID:onwards", "SUMMARY:Standup", "DTSTART;TZID=America/New_York:20190501T090000", "DURATION:PT30M", "RRULE:FREQ=DAILY"],
+            ["UID:onwards", "RECURRENCE-ID;RANGE=THISANDFUTURE;TZID=America/New_York:20230101T090000", "SUMMARY:Standup, later",
+             "DTSTART;TZID=America/New_York:20230111T110000", "DURATION:PT1H"],
+            // Weekdays in Sydney since 2016, with a day taken out as a day and another as midnight.
+            ["UID:days-out", "SUMMARY:Check-in", "DTSTART;TZID=Australia/Sydney:20160104T083000", "DURATION:PT15M", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+             "EXDATE;VALUE=DATE:20261023", "EXDATE;TZID=Australia/Sydney:20261027T000000"],
+            // Counted from the first date: Thursdays from 2016 whose 525th is 22 October, and days from 2014 that ended in 2016.
+            ["UID:count-ends", "SUMMARY:Review", "DTSTART;TZID=Europe/London:20161006T160000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY;COUNT=525"],
+            ["UID:count-ended", "SUMMARY:Review", "DTSTART;TZID=America/New_York:20140102T160000", "DURATION:PT1H", "RRULE:FREQ=DAILY;COUNT=1000"],
+            ["UID:hourly", "SUMMARY:Rota", "DTSTART:20260901T000000Z", "DURATION:PT20M", "RRULE:FREQ=HOURLY;INTERVAL=5"],
+            ["UID:hourly-until", "SUMMARY:Rota", "DTSTART;TZID=Europe/London:20260915T013000", "DURATION:PT20M", "RRULE:FREQ=HOURLY;INTERVAL=7;UNTIL=20261025T000000Z"],
+        ]
+        let feed = parseICal((["BEGIN:VCALENDAR"] + series.flatMap { ["BEGIN:VEVENT"] + $0 + ["END:VEVENT"] } + ["END:VCALENDAR"]).joined(separator: "\n"))
+        // In the order they're listed in, which for events starting together depends on the order they were read in.
+        func sorted(_ events: [CalendarEvent]) -> [CalendarEvent] { events.sorted { ($0.start, $0.id, $0.end) < ($1.start, $1.id, $1.end) } }
+        var compared = 0
+        // The clocks change on 8 March and 1 November in New York, 29 March and 25 October in London,
+        // and 5 April and 4 October in Sydney.
+        for now in ["2026-03-06T12:00:00Z", "2026-03-27T12:00:00Z", "2026-10-02T12:00:00Z", "2026-10-22T12:00:00Z"] {
+            let window = calendarWindow(around: try #require(parseISO(now)))
+            let walked = sorted(parseCalendar(feed, from: window.start, to: window.end, fromFirstDate: true))
+            #expect(sorted(parseCalendar(feed, from: window.start, to: window.end)) == walked, "around \(now)")
+            compared += walked.count
+        }
+        #expect(compared > 400)
+
+        // Started near the window: a daily rule from ten years back gives the window's days and a couple
+        // more, rather than 3,650; one that ended years ago gives none.
+        let start = try #require(parseICalTime("20161208T093000", tzid: "Europe/London", valueType: nil, aliases: [:]))
+        let window = calendarWindow(around: try #require(parseISO("2026-12-08T12:00:00Z")))
+        let daily = try #require(RecurrenceRule("FREQ=DAILY", aliases: [:]))
+        #expect(daily.occurrences(start: start, from: window.start, until: window.end).count < 20)
+        #expect(daily.occurrences(start: start, until: window.end).count > 3600)
+        #expect(try #require(RecurrenceRule("FREQ=DAILY;UNTIL=20200101T000000Z", aliases: [:])).occurrences(start: start, from: window.start, until: window.end).isEmpty)
+        // A list longer than any rule needs is cut short: a Tuesday after a thousand Mondays isn't reached.
+        let long = try #require(RecurrenceRule("FREQ=WEEKLY;BYDAY=" + Array(repeating: "MO", count: 1000).joined(separator: ",") + ",TU", aliases: [:]))
+        #expect(long.byDay.count == 1000 && long.byDay.allSatisfy { $0 == (0, 2) })
+        // An hourly rota since 2022, with an hour of 2023 moved into the window: that one is added by
+        // itself. Walked from, its 34,000 hours would run out before the window, and the rota with them.
+        let rota = parseICal((["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:rota", "SUMMARY:Rota", "DTSTART:20220101T000000Z", "DURATION:PT20M", "RRULE:FREQ=HOURLY", "END:VEVENT",
+                               "BEGIN:VEVENT", "UID:rota", "RECURRENCE-ID:20230101T000000Z", "SUMMARY:Rota, moved in", "DTSTART:20261208T121500Z", "DURATION:PT20M", "END:VEVENT",
+                               "END:VCALENDAR"]).joined(separator: "\n"))
+        let found = parseCalendar(rota, from: window.start, to: window.end)
+        #expect(found.filter { $0.title == "Rota" }.count > 24 && found.filter { $0.title == "Rota, moved in" }.count == 1)
     }
 
     /// Reminders: each call once for each of its times, one reminder when several have come at once,
