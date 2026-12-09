@@ -60,7 +60,7 @@ extension MeetingView {
     var menuState: OpenMeeting {
         OpenMeeting(view: viewID, path: path, tab: tab, tabs: tabs, hasSummary: !(files?[.summary] ?? "").trimmed.isEmpty,
                     hasTranscript: !(files?[.transcript] ?? "").trimmed.isEmpty, canRenameSpeakers: canRenameSpeakers,
-                    template: meta.template, canFindNext: finding && tab == .transcript && !markdown, shareText: shareText)
+                    template: meta.template, canFindNext: finding && tab == .transcript && !markdown, share: MeetingShare(box: shareBox))
     }
 
     /// Summary, Transcript, My notes and Draft (for sharing), in the toolbar over the meeting.
@@ -79,12 +79,13 @@ extension MeetingView {
 
     /// What Copy and Share take: the tab you're on, as Markdown under the meeting's title and date.
     /// The summary goes without its "Your notes" section: your notes are yours, and have a tab of
-    /// their own to copy or share from. Asked for each time the meeting is drawn (the menus' state
-    /// carries it), which is each keystroke while it's edited: made again only when something it's
-    /// made from has changed.
-    private var shareText: String {
-        lastShareText(ShareSource(title: meetingTitle(node), metaLine: metaLine, tab: tab, todos: model.config.todosEnabled,
-                                  files: files ?? [:]), Self.shareText)
+    /// their own to copy or share from. Worked out when it's taken, not each time the meeting is
+    /// drawn, which is each keystroke while it's edited (MeetingShare).
+    private var shareText: String { Self.shareText(shareSource) }
+
+    /// Everything shareText is made from, as it is now. Kept in `shareBox` as it changes.
+    var shareSource: ShareSource {
+        ShareSource(title: meetingTitle(node), metaLine: metaLine, tab: tab, todos: model.config.todosEnabled, files: files ?? [:])
     }
 
     /// Everything shareText is made from.
@@ -97,7 +98,7 @@ extension MeetingView {
     }
 
     /// Static, so it can read nothing but what it's given.
-    private static func shareText(_ source: ShareSource) -> String {
+    nonisolated fileprivate static func shareText(_ source: ShareSource) -> String {
         let part = { (key: FileKey) in forReading(source.files[key] ?? "").trimmed }
         var parts = ["# \(source.title)", source.metaLine]
         switch source.tab {
@@ -113,10 +114,11 @@ extension MeetingView {
 
     func copy(_ what: String) {
         // Formatted for documents and mail, and the Markdown for anything that only takes plain text.
+        let text = shareText
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(clipboardHTML(shareText), forType: .html)
-        pasteboard.setString(shareText, forType: .string)
+        pasteboard.setString(clipboardHTML(text), forType: .html)
+        pasteboard.setString(text, forType: .string)
         // Said in a note: the menu it was chosen from has closed.
         model.toast("Copied the \(what)")
     }
@@ -127,5 +129,37 @@ extension MeetingView {
         guard !speakers.isEmpty else { return false }
         let ids = Set(meta.recordings)
         return !model.jobs.unchecked.contains { ids.contains($0.id) }
+    }
+}
+
+/// What a meeting's Copy and Share are made from, as its view last had it: the view puts it here as
+/// it changes (MeetingView.shareSource). Nothing watches it, so a keystroke that changes it draws
+/// nothing again. Sendable by its lock: Share can ask for the text off the main thread.
+final class ShareSourceBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: MeetingView.ShareSource?
+
+    var source: MeetingView.ShareSource? {
+        get { lock.withLock { kept } }
+        set { lock.withLock { kept = newValue } }
+    }
+
+    var text: String { source.map(MeetingView.shareText) ?? "" }
+}
+
+/**
+ * What Share takes from a meeting: its text, worked out as it's shared. The menus outside the meeting
+ * are handed this rather than the text itself, which changes with each keystroke in Edit: told the
+ * text, the Meeting menu and the menu bar's other commands that read the open meeting were made
+ * again for every letter typed.
+ */
+struct MeetingShare: Transferable, Equatable {
+    let box: ShareSourceBox
+
+    /// The same meeting's view, whatever its text is by now.
+    static func == (a: MeetingShare, b: MeetingShare) -> Bool { a.box === b.box }
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation { (share: MeetingShare) in share.box.text }
     }
 }

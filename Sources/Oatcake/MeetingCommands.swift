@@ -36,8 +36,8 @@ struct OpenMeeting: Equatable {
     var template: String?
     /// Find is open on the transcript, where it steps from one line to the next.
     var canFindNext: Bool
-    /// What Copy and Share take.
-    var shareText: String
+    /// What Share takes, worked out as it's shared.
+    var share: MeetingShare
 }
 
 extension MeetingTab {
@@ -135,7 +135,7 @@ struct MeetingMenuItems: View {
             .disabled(open == nil)
             .help("Copy the \(tab.contents(todos: todos)), formatted (as Markdown where only plain text can go)")
         if let open, let node {
-            ShareLink(item: open.shareText, subject: Text(meetingTitle(node))) { Label("Share", systemImage: "square.and.arrow.up") }
+            ShareLink(item: open.share, subject: Text(meetingTitle(node)), preview: SharePreview(meetingTitle(node))) { Label("Share", systemImage: "square.and.arrow.up") }
                 .help("Send the \(tab.contents(todos: todos)) with Mail, Messages or another app")
         } else {
             Button {} label: { Label("Share", systemImage: "square.and.arrow.up") }.disabled(true)

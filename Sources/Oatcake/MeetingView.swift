@@ -98,8 +98,8 @@ struct MeetingView: View {
     /// edited, not each time the view is redrawn.
     @ViewState private var transcriptLines: [TranscriptLine] = []
     @ViewState private var rows: [Row] = []
-    /// What Copy and Share take, kept until what it's made from changes (shareText).
-    @ViewState var lastShareText = LastResult<ShareSource, String>()
+    /// What Copy and Share are made from, for Share in the menus to take as it's shared (MeetingShare).
+    @ViewState var shareBox = ShareSourceBox()
     /// The speakers Rename speakers… offers: only in a transcript Oatcake wrote.
     @ViewState var speakers: [MeetingSpeaker] = []
     /// The call's topics and where each starts (chapters.md): none in a meeting that has no chapters.
@@ -224,6 +224,8 @@ struct MeetingView: View {
         // The menu bar's Meeting menu, Find and View's tabs, and the other menus with this meeting's commands.
         .onChange(of: model.meetingRequest) { if let request = model.meetingRequest { perform(request.command) } }
         .onChange(of: menuState, initial: true) { model.meetingShowing = menuState }
+        // Not in the menus' state: it changes with each keystroke in Edit, and they'd be made again for each.
+        .onChange(of: shareSource, initial: true) { shareBox.source = shareSource }
         .onDisappear {
             if model.meetingShowing?.view == viewID { model.meetingShowing = nil }
             flush()
