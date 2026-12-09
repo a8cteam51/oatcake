@@ -207,9 +207,6 @@ import Testing
         await server.stop()
     }
 
-    /// However Oatcake ends, the server goes with it: here a stand-in for Oatcake starts the watcher
-    /// as ModelServer does, holding the only other end of its pipe, and is stopped outright (as by
-    /// Force Quit or a crash, with no chance to tidy up).
     /// The log keeps what the servers before said when one is started, cut to its end when it's long,
     /// and what a server said is read from where its own words begin.
     @Test func theLogKeepsWhatWasSaidBefore() async throws {
@@ -250,6 +247,9 @@ import Testing
         await server.stop()
     }
 
+    /// However Oatcake ends, the server goes with it: here a stand-in for Oatcake starts the watcher
+    /// as ModelServer does, holding the only other end of its pipe, and is stopped outright (as by
+    /// Force Quit or a crash, with no chance to tidy up).
     @Test func theServerGoesWhenOatcakeDoes() async throws {
         let desk = try await Desk()
         let pidFile = desk.data.appendingPathComponent("model-server.pid")
