@@ -84,4 +84,15 @@ import Testing
         #expect(book.summaryErrors["Team/2026-11-05 1400 Budget review"] == "The model stopped before it finished.")
         #expect(book.reviewDrafts["rec-4"]?.folder == "Team")
     }
+
+    /// A summary or draft being written finds its meeting where it is now, and where it began once it's over.
+    @Test func aJobFindsItsMeetingWhereverItHasGone() {
+        let (book, summary, draft) = filled()
+        book.moved { remapped($0, from: "Team", to: "Clients/Team") }
+        #expect(book.meetingNow(summary, else: meeting) == "Clients/Team/2026-11-05 1400 Weekly sync")
+        #expect(book.meetingNow(draft, else: meeting) == "Clients/Team/2026-11-05 1400 Weekly sync")
+        book.summaryJobs.removeValue(forKey: summary)
+        #expect(book.meetingNow(summary, else: meeting) == meeting)
+        #expect(book.meetingNow(UUID(), else: meeting) == meeting)
+    }
 }

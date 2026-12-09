@@ -596,7 +596,7 @@ final class Jobs {
                 // What's there now: if it's changed by the time the model is done, it isn't replaced.
                 @MainActor func partNow() throws -> String? {
                     try part.map { part in
-                        let files = try Meetings(root: config.meetingsRoot).read(summaryJobs[job] ?? path)
+                        let files = try Meetings(root: config.meetingsRoot).read(book.meetingNow(job, else: path))
                         return part == .summary ? files.summary : files.todo
                     }
                 }
@@ -605,7 +605,7 @@ final class Jobs {
                 // own, so this one isn't of it. And for a part, whether there's a summary before it to
                 // carry on from: if not (it was never written, or has been emptied), the whole
                 // meeting's is written instead.
-                let (root, asked) = (config.meetingsRoot, summaryJobs[job] ?? path)
+                let (root, asked) = (config.meetingsRoot, book.meetingNow(job, else: path))
                 let (parts, nothingBefore) = await offTaskThreads {
                     let files = try? Meetings(root: root).read(asked)
                     return (max(1, files?.meta.recordings.count ?? 1), files.map { withoutYourNotes($0.summary).trimmed.isEmpty } ?? false)
@@ -613,7 +613,7 @@ final class Jobs {
                 var later = later
                 if later?.only == nil, nothingBefore {
                     later = nil
-                    carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
+                    carryingOn.removeValue(forKey: book.meetingNow(job, else: path))
                 }
                 try await downloads.ensureModel()
                 var draft: SummaryDraft?
@@ -625,48 +625,48 @@ final class Jobs {
                     // Where the meeting is now: it may have been renamed or moved while the model downloaded.
                     if let later {
                         // nil: nobody said anything in that part, so there's nothing to summarise.
-                        draft = try await draftCarriedOn(config, meeting: summaryJobs[job] ?? path, part: later.part, only: later.only)
+                        draft = try await draftCarriedOn(config, meeting: book.meetingNow(job, else: path), part: later.part, only: later.only)
                     } else if let request {
-                        let change = try await OatcakeCore.changeSummary(config, meeting: summaryJobs[job] ?? path, request: request)
+                        let change = try await OatcakeCore.changeSummary(config, meeting: book.meetingNow(job, else: path), request: request)
                         (draft, wholeTranscript) = (change.draft, change.wholeTranscript)
                     } else {
-                        draft = try await OatcakeCore.draftSummary(config, meeting: summaryJobs[job] ?? path, only: part, template: template, parts: parts)
+                        draft = try await OatcakeCore.draftSummary(config, meeting: book.meetingNow(job, else: path), only: part, template: template, parts: parts)
                     }
                 } while staleSummaries.contains(job)
                 if let later {
                     if let draft {
-                        try writeCarriedOn(draft, config: config, meeting: summaryJobs[job] ?? path, part: later.part, only: later.only)
+                        try writeCarriedOn(draft, config: config, meeting: book.meetingNow(job, else: path), part: later.part, only: later.only)
                         // Its to-dos are new ones: only they go to Reminders.
                         if later.only == nil {
                             if let problem = draft.todoProblem {
-                                todoProblems[summaryJobs[job] ?? path] = problem
+                                todoProblems[book.meetingNow(job, else: path)] = problem
                             } else {
-                                addToReminders(draft.todo, meeting: summaryJobs[job] ?? path, part: later.part)
+                                addToReminders(draft.todo, meeting: book.meetingNow(job, else: path), part: later.part)
                             }
                         }
                     }
                     // Written, or nobody said anything in it: it's no longer owed.
                     if later.only == nil { carriedOnSummaryDone(part: later.part) }
-                    carryingOn.removeValue(forKey: summaryJobs[job] ?? path)
+                    carryingOn.removeValue(forKey: book.meetingNow(job, else: path))
                     // A part's own summary, as against one written again: the part is ready.
-                    if later.only == nil { runAfterSave(summaryJobs[job] ?? path, part: later.part) }
+                    if later.only == nil { runAfterSave(book.meetingNow(job, else: path), part: later.part) }
                 } else if let draft, let part, let previous {
-                    try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: summaryJobs[job] ?? path, previous: previous,
+                    try OatcakeCore.writeRegenerated(part, draft, config: config, meeting: book.meetingNow(job, else: path), previous: previous,
                                                      template: template)
                     // A summary of the whole meeting in place of the parts' sections: none of the parts in it
                     // is owed one of its own now, but those waiting to have theirs written after it.
                     if part == .summary, request == nil {
-                        let meeting = summaryJobs[job] ?? path
+                        let meeting = book.meetingNow(job, else: path)
                         carriedOnSummariesDone(meeting: meeting, later: Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part)),
                                                meetingsRoot: config.meetingsRoot)
                     }
                     // The first to-dos this meeting has had, when the model's reply for them couldn't be read after its save.
-                    if part == .todos { addToReminders(draft.todo, meeting: summaryJobs[job] ?? path) }
-                    regenerating.removeValue(forKey: summaryJobs[job] ?? path)
-                    regeneratingWith.removeValue(forKey: summaryJobs[job] ?? path)
-                    if request != nil { summaryChanged(summaryJobs[job] ?? path, from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
+                    if part == .todos { addToReminders(draft.todo, meeting: book.meetingNow(job, else: path)) }
+                    regenerating.removeValue(forKey: book.meetingNow(job, else: path))
+                    regeneratingWith.removeValue(forKey: book.meetingNow(job, else: path))
+                    if request != nil { summaryChanged(book.meetingNow(job, else: path), from: previous, to: draft.summary, wholeTranscript: wholeTranscript) }
                 } else if let draft {
-                    let meeting = summaryJobs[job] ?? path
+                    let meeting = book.meetingNow(job, else: path)
                     let waitingParts = Set(carriedOnWaiting.filter { $0.path == meeting }.map(\.job.part))
                     try OatcakeCore.writeSummary(draft, config: config, meeting: meeting)
                     // It's of the parts carried on in it so far too, so none of them is owed one of its own
@@ -684,13 +684,13 @@ final class Jobs {
                     runAfterSave(meeting, later: waitingParts)
                 }
             } catch {
-                summaryErrors[summaryJobs[job] ?? path] = error.localizedDescription
+                summaryErrors[book.meetingNow(job, else: path)] = error.localizedDescription
             }
             // Cleared once the folder has been read again with what was written. The meeting's view then
             // reads the meeting itself, and keeps its summary and to-dos closed until that's in: until
             // then they'd show what was there before, to be typed over.
             await app.refreshed()
-            let meeting = summaryJobs[job] ?? path
+            let meeting = book.meetingNow(job, else: path)
             summarising.remove(meeting)
             summaryJobs.removeValue(forKey: job)
             if summaryAgain.remove(job) != nil {
@@ -780,13 +780,13 @@ final class Jobs {
                 // What's there now: if it's edited by the time the model is done, it isn't replaced.
                 let previous = try Meetings(root: config.meetingsRoot).read(path).draft
                 try await downloads.ensureModel()
-                let draft = try await OatcakeCore.draftForSharing(config, meeting: draftJobs[job] ?? path, request: request)
-                try OatcakeCore.writeDraftForSharing(draft, config: config, meeting: draftJobs[job] ?? path, previous: previous)
-                draftRequests.removeValue(forKey: draftJobs[job] ?? path)
+                let draft = try await OatcakeCore.draftForSharing(config, meeting: book.meetingNow(job, else: path), request: request)
+                try OatcakeCore.writeDraftForSharing(draft, config: config, meeting: book.meetingNow(job, else: path), previous: previous)
+                draftRequests.removeValue(forKey: book.meetingNow(job, else: path))
             } catch {
-                draftErrors[draftJobs[job] ?? path] = error.localizedDescription
+                draftErrors[book.meetingNow(job, else: path)] = error.localizedDescription
             }
-            drafting.remove(draftJobs[job] ?? path)
+            drafting.remove(book.meetingNow(job, else: path))
             draftJobs.removeValue(forKey: job)
             refresh()
         }

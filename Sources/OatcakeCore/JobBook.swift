@@ -119,4 +119,10 @@ public final class JobBook {
             return draft
         }
     }
+
+    /// Where the meeting a summary or draft being written (`job`) lives now, as it may have been
+    /// renamed or moved since the job began at `path`; `path` once the job is over.
+    public func meetingNow(_ job: UUID, else path: String) -> String {
+        summaryJobs[job] ?? draftJobs[job] ?? path
+    }
 }
