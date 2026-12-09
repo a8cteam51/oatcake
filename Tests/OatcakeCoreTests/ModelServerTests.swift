@@ -275,7 +275,8 @@ import Testing
         try oatcake.run()
         try await desk.until { notedPids(pidFile).count == 1 && notedPids(watcherPid).count == 1 }
         let (server, watcher) = (notedPids(pidFile)[0], notedPids(watcherPid)[0])
-        #expect(isRunning(server, program: "sleep"))
+        // The watcher notes the server's process ID as it starts it, a moment before that is /bin/sleep.
+        try await desk.until { isRunning(server, program: "sleep") }
         #expect(kill(oatcake.processIdentifier, SIGKILL) == 0)
         #expect(await hasGone(server))
         #expect(await hasGone(watcher))
