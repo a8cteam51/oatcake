@@ -269,8 +269,9 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         meta.calendarIDs = rec.calendarIDs
         meta.series = rec.series
         meta.length = length
-        // Naming its voices later: the meeting keeps the tags it was given meanwhile.
+        // Naming its voices later: the meeting keeps the tags it was given meanwhile, and those suggested.
         meta.tags = kept?.tags
+        meta.suggestedTags = kept?.suggestedTags
         // A file that was imported says so, as it can't be carried on: there's no call to record more of.
         meta.imported = rec.imported == true ? true : nil
         // The whole file, from what's known now: a key it had that Oatcake doesn't know goes. Under the
@@ -282,6 +283,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
                 if let nowTitle = now.meta.title?.trimmed, !nowTitle.isEmpty { meta.title = nowTitle }
                 meta.template = now.meta.template
                 meta.tags = now.meta.tags
+                meta.suggestedTags = now.meta.suggestedTags
             }
             try writeAtomic(out.appendingPathComponent("meeting.json"), try encodeJSON(meta) + "\n")
         }
@@ -444,6 +446,9 @@ public struct SummaryDraft: Sendable, Equatable {
     /// The call's chapters, checked against its transcript. None for a short call, when they weren't
     /// asked for (Regenerate to-dos), or when the model's reply for them couldn't be read.
     public var chapters: [Chapter] = []
+    /// Tags suggested for the meeting, checked as a typed tag is. None when they weren't asked for
+    /// (Settings › Summaries › Tags is off, Regenerate to-dos, a part carried on) or couldn't be read.
+    public var suggestedTags: [String] = []
     /// Whether your notes go under their own heading at the end of the summary when it's written
     /// (withYourNotes). Not after Change Summary…: its summary ends with the section it had already.
     public var addsYourNotes = true
@@ -506,6 +511,7 @@ public func writeSummary(_ draft: SummaryDraft, config: Config, meeting rel: Str
         }
     }
     writeChapters(draft.chapters, meetings: meetings, meeting: rel)
+    writeSuggestedTags(draft.suggestedTags, meetings: meetings, meeting: rel)
 }
 
 /// What Regenerate writes again: a meeting's summary, or its to-dos.
@@ -540,6 +546,7 @@ public func writeRegenerated(_ part: SummaryPart, _ draft: SummaryDraft, config:
         // The summary is written by now: a meeting.json that can't be read only means the choice isn't kept.
         if case .picked(let name) = template { try? meetings.setSummaryTemplate(rel, config.summaryTemplate(named: name)?.name) }
         writeChapters(draft.chapters, meetings: meetings, meeting: rel)
+        writeSuggestedTags(draft.suggestedTags, meetings: meetings, meeting: rel)
     case .todos:
         let written = try meetings.update(rel, .todo) { now in
             guard now == previous else { return nil }
@@ -575,8 +582,13 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     let emptied = try files.summary.trimmed.isEmpty && !files.todo.trimmed.isEmpty
         && FileManager.default.exists(resolveInside(meetings.root, rel).appendingPathComponent(MeetingFile.summary.rawValue))
     let part = part ?? (config.todosEnabled && !emptied ? nil : .summary)
+    // Tags are suggested with the summary, from the tags in use, unless tags are turned off (Settings ›
+    // Summaries). Not with Regenerate to-dos.
+    let tagged = keptTags(files.meta.tags)
+    let reuse = config.tagsEnabled && part != .todos ? tagsToReuse(meetings.tree(), leaving: tagged) : nil
     return try await summarise(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
-                               notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name))
+                               notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name),
+                               reusingTags: reuse, tagged: tagged)
 }
 
 /// A paragraph of the transcript runs for about this long at most before the next pause starts a new one.
@@ -684,10 +696,12 @@ let todosSchema = #"{"type":"object","properties":{"todos":{"type":"array","item
  * better than one long set of instructions, and the second question costs little because the model
  * has just read the same transcript. A call too long for the model to take in at once on this Mac
  * is done in parts, and the parts' notes are joined. `earlier`: the transcript is a later part of a
- * meeting that was carried on (draftCarriedOn), and this is the meeting before it.
+ * meeting that was carried on (draftCarriedOn), and this is the meeting before it. `reusingTags`:
+ * tags are suggested too, with these tags in use to reuse (tagsToReuse), and none the meeting is
+ * `tagged` with.
  */
 func summarise(_ config: Config, title: String, participants: [String], notes: [Note], transcript: String, only: SummaryPart?,
-               summaryTask: String, earlier: EarlierParts? = nil) async throws -> SummaryDraft {
+               summaryTask: String, earlier: EarlierParts? = nil, reusingTags: [String]? = nil, tagged: [String] = []) async throws -> SummaryDraft {
     // The notes stay the note-taker's own: Oatcake copies them in under "Your notes" when the summary
     // is written (withYourNotes). Here they only tell the model what mattered.
     // A line added after the call is said to be, so it isn't taken for prep; the key mentions it only when there is one.
@@ -711,14 +725,16 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     let timed = !parseTranscript(transcript).isEmpty
     let timedTask = timed ? summaryTask + "\n" + summaryTimesFormat : summaryTask
     let asksChapters = only != .todos && config.chaptersEnabled && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
+    let tagsAsked = only != .todos ? reusingTags.map { tagsTask(reusing: $0) } : nil
     let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
     let lead = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)"
     // Each request sends the system message, the prompt (`lead`, then the transcript or a part of it)
-    // and one task: the summary's, the to-dos' or the chapters'. So the room a request needs is its
-    // prompt's, the system message's and the longest task's, with room for the reply and 200 to spare
-    // (for the chat's own markup, and the words that say which part it is); and a part of the
+    // and one task: the summary's, the to-dos', the chapters' or the tags'. So the room a request needs
+    // is its prompt's, the system message's and the longest task's, with room for the reply and 200 to
+    // spare (for the chat's own markup, and the words that say which part it is); and a part of the
     // transcript has what's left of the window after the rest of that.
-    let tasks = [only == .todos ? nil : timedTask, only == .summary ? nil : todosTask, asksChapters ? chaptersTask(atMost: maxChapters) : nil].compactMap { $0 }
+    let tasks = [only == .todos ? nil : timedTask, only == .summary ? nil : todosTask, asksChapters ? chaptersTask(atMost: maxChapters) : nil,
+                 tagsAsked].compactMap { $0 }
     let overhead = LocalModels.tokens(in: notesSystem) + (tasks.map { LocalModels.tokens(in: $0) }.max() ?? 0) + room + 200
     let parts = splitTranscript(transcript, tokens: max(2_000, largestContext(config.llm) - LocalModels.tokens(in: lead + ":\n\n\n") - overhead))
 
@@ -732,6 +748,8 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     // Chapters is off. A call done in parts shares the meeting's chapters between them.
     var topics: [ChapterTopic] = []
     let topicsTask = asksChapters ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
+    // Tags to suggest are asked once: of a call done in parts, after its first part (Tags.swift).
+    var suggested: [String] = []
     for (i, part) in parts.enumerated() {
         let which = parts.count > 1 ? ", part \(i + 1) of \(parts.count)" : ""
         let prompt = "\(lead)\(which):\n\(part)\n\n"
@@ -754,6 +772,10 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
             }
             if let topicsTask {
                 topics += await askForChapters(model, [system, ChatMessage("user", prompt + topicsTask)], think: reasoning.summary, room: room)
+            }
+            if let tagsAsked, i == 0 {
+                suggested = await askForTags(model, [system, ChatMessage("user", prompt + tagsAsked)], think: reasoning.summary, room: room,
+                                             known: reusingTags ?? [], leaving: tagged)
             }
             return (summary, items)
         }
@@ -794,6 +816,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var draft = SummaryDraft(summary: summary.trimmed + "\n", todo: unique.isEmpty ? "" : unique.joined(separator: "\n") + "\n",
                              todoProblem: todosFailed.map(todosFailedMessage) ?? (todosUnread ? todosUnreadMessage : nil))
     draft.chapters = chapters(topics, in: transcript)
+    draft.suggestedTags = suggested
     draft.nothingNew = nothingNew
     return draft
 }

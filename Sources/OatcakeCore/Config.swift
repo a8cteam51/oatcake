@@ -285,6 +285,10 @@ public struct Config: Codable, Equatable, Sendable {
     /// above its transcript and along the player's slider. Off, none are asked for or shown;
     /// chapters.md files already saved are left as they are, so turning it on again brings them back.
     public var chaptersEnabled = true
+    /// Settings › Summaries › Tags: a meeting's tags are shown under its title, and tags are suggested
+    /// with its summary (Tags.swift). Off, none are shown or suggested; the tags and suggestions in
+    /// each meeting.json are left as they are, so turning it on again brings them back.
+    public var tagsEnabled = true
     /// Settings › To-dos › Add my to-dos to Reminders: the to-dos that are yours from each call saved
     /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.
     public var todosToReminders = false
@@ -440,6 +444,7 @@ public struct Config: Codable, Equatable, Sendable {
         afterCall = value(AfterCall.self, .afterCall) ?? base.afterCall
         todosEnabled = value(Bool.self, .todosEnabled) ?? base.todosEnabled
         chaptersEnabled = value(Bool.self, .chaptersEnabled) ?? true
+        tagsEnabled = value(Bool.self, .tagsEnabled) ?? true
         todosToReminders = value(Bool.self, .todosToReminders) ?? false
         remindersList = value(String.self, .remindersList, optional: true)
         afterSave = value(AfterSave.self, .afterSave) ?? .off
@@ -486,6 +491,7 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(afterCall, forKey: .afterCall)
         try c.encode(todosEnabled, forKey: .todosEnabled)
         try c.encode(chaptersEnabled, forKey: .chaptersEnabled)
+        try c.encode(tagsEnabled, forKey: .tagsEnabled)
         try c.encode(todosToReminders, forKey: .todosToReminders)
         try c.encodeIfPresent(remindersList, forKey: .remindersList)
         try c.encode(afterSave, forKey: .afterSave)
@@ -503,7 +509,7 @@ public struct Config: Codable, Equatable, Sendable {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
         case todosToReminders, remindersList, callStart
         case afterSave, afterSaveScript, afterSaveShortcut
-        case chaptersEnabled
+        case chaptersEnabled, tagsEnabled
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 

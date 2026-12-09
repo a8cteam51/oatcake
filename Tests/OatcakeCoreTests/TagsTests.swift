@@ -184,9 +184,9 @@ import Testing
     }
 
     /**
-     * A meeting keeps its tags whenever Oatcake writes its meeting.json again: Rename…, a summary
-     * template from Regenerate, Rename People…, a part carried on, and Check who's who… › Update
-     * meeting, which writes the whole file again from what Oatcake knows.
+     * A meeting keeps its tags, and the tags suggested for it, whenever Oatcake writes its meeting.json
+     * again: Rename…, a summary template from Regenerate, Rename People…, a part carried on, and Check
+     * who's who… › Update meeting, which writes the whole file again from what Oatcake knows.
      */
     @Test func tagsSurviveEveryRewrite() throws {
         let fm = FileManager.default
@@ -222,6 +222,7 @@ import Testing
         var rel = try save(first, ["A": .name("")], unchecked: true)
         try meetings.addTag(rel, "Renewal")
         try meetings.addTag(rel, "Acme")
+        try meetings.suggestTags(rel, ["Pricing"])
 
         rel = try meetings.retitle(rel, to: "Acme renewal call")
         #expect(try tags(rel) == ["Renewal", "Acme"])
@@ -231,6 +232,7 @@ import Testing
         _ = try save(try #require(Recordings.get(first.id, recordings: recordings)), ["A": .name("Jane Doe")], into: rel)
         var meta = try meetings.read(rel).meta
         #expect(meta.participants == ["John Doe", "Jane Doe"] && meta.tags == ["Renewal", "Acme"] && meta.template == "Stand-up")
+        #expect(meta.suggestedTags == ["Pricing"])
         try meetings.renameSpeakers(rel, ["Jane Doe": "Jane Smith"], me: config.myName, voiceprints: voiceprints)
         meta = try meetings.read(rel).meta
         #expect(meta.participants == ["John Doe", "Jane Smith"] && meta.tags == ["Renewal", "Acme"])
@@ -241,7 +243,7 @@ import Testing
                                    endedAt: "2026-11-09T10:50:00.000Z")
         #expect(try save(second, ["A": .name("Joe Bloggs")]) == rel)
         meta = try meetings.read(rel).meta
-        #expect(meta.carriedOn?.count == 1 && meta.tags == ["Renewal", "Acme"])
+        #expect(meta.carriedOn?.count == 1 && meta.tags == ["Renewal", "Acme"] && meta.suggestedTags == ["Pricing"])
         #expect(meetings.tree().find(rel)?.tags == ["Renewal", "Acme"])
     }
 
@@ -260,6 +262,294 @@ import Testing
             let tagged = try #require(listed.first { $0["title"] as? String == "Acme renewal" })
             #expect(tagged["tags"] as? [String] == ["Renewal", "Q3 review"] && tagged["startedAt"] as? String == "2026-11-09T10:00:00.000Z")
             #expect(listed.first { $0["title"] as? String == "Budget" }?["tags"] == nil)
+        }
+    }
+
+    // MARK: Suggested tags
+
+    /// A call of twenty minutes, in four paragraphs.
+    static let transcript = """
+        **[00:05] John Doe:** Morning. The renewal is up for March.
+
+        **[04:10] Jane Doe:** I will send the new price list on Friday.
+
+        **[12:30] John Doe:** Pricing stays as it is for a year.
+
+        **[20:05] Jane Doe:** Agreed.
+
+        """
+
+    /// Answers as a model would: the summary, then the to-dos, the chapters and the tags as JSON.
+    static func reply(_ request: StandIn.Request, tags: String) -> String {
+        let user = request.messages.user
+        if request.json["response_format"] == nil { return "## Renewal\n- Jane Doe will send the new price list on Friday.\n" }
+        if user.contains(#"{"tags":"#) { return tags }
+        return user.contains(#"{"chapters":"#) ? #"{"chapters":[]}"# : #"{"todos":[{"task":"send the new price list","owner":"Jane Doe","due":"Friday","at":"[04:10]"}]}"#
+    }
+
+    /// What the model suggests is text from a stranger: each tag is kept as a typed one is, spelt as the
+    /// library spells it and once whatever its capitals and accents, and dropped when it isn't one.
+    /// Three at most, and none the meeting has.
+    @Test func suggestionsAreCheckedAsTypedTagsAre() throws {
+        let known = ["Renewal", "Q3 review", "Café"]
+        #expect(suggestedTags(##"{"tags":["#renewal"," q3   REVIEW ","Onboarding"]}"##, known: known, leaving: []) == ["Renewal", "Q3 review", "Onboarding"])
+        #expect(suggestedTags(#"{"tags":["cafe","Café","CAFE","say \"hi\"","Acme\nrenewal"]}"#, known: known, leaving: []) == ["Café", "say hi", "Acme renewal"])
+        // Three at most, counted once what isn't kept has gone.
+        #expect(suggestedTags(#"{"tags":["renewal","Budget","budget","Hiring","Launch"]}"#, known: known, leaving: ["RENEWAL"]) == ["Budget", "Hiring", "Launch"])
+        // Not tags: nothing left of one, a word for nothing, a sentence, or a character that hides some of
+        // it or turns it round on screen.
+        let long = String(repeating: "a", count: longestSuggestedTag + 1), longest = String(repeating: "a", count: longestSuggestedTag)
+        let odd = ##"{"tags":["", "#", " ", "None", "n/a", "\##(long)", "re\u202Enewal", "zero\u200Bwidth", "bell\u0007", "\##(longest)"]}"##
+        #expect(suggestedTags(odd, known: known, leaving: []) == [longest])
+        // A reply that isn't the JSON asked for is told from one that suggests nothing.
+        for unread in ["Renewal, budget", #"{"tags":"renewal"}"#, #"{"tags":[1,2]}"#, #"{"todos":[]}"#, ""] {
+            #expect(suggestedTags(unread, known: known, leaving: []) == nil)
+        }
+        #expect(suggestedTags(#"{"tags":[]}"#, known: known, leaving: []) == [])
+        #expect((try JSONSerialization.jsonObject(with: Data(tagsSchema.utf8))) is [String: Any])
+    }
+
+    /// The model is given the library's tags to reuse, those most meetings have first (A to Z on a tie),
+    /// but the meeting's own and any it couldn't suggest back, and only so many.
+    @Test func tagsGivenToReuseMostUsedFirst() {
+        func meeting(_ path: String, _ tags: [String]) -> TreeNode { TreeNode(name: path, path: path, kind: .meeting, tags: tags) }
+        let tree = TreeNode(name: "Meetings", path: "", kind: .folder, children: [
+            meeting("a", ["renewal", "Acme"]), meeting("b", ["Renewal"]), meeting("c", ["Renewal", "launch"]),
+            meeting("d", ["launch", "budget"]), meeting("e", [String(repeating: "a", count: longestSuggestedTag + 1)]),
+        ])
+        #expect(tagsToReuse(tree, leaving: []) == ["Renewal", "launch", "Acme", "budget"])
+        #expect(tagsToReuse(tree, leaving: ["RENEWAL", "Budget"]) == ["launch", "Acme"])
+        #expect(tagsToReuse(TreeNode(name: "Meetings", path: "", kind: .folder), leaving: []).isEmpty)
+        let many = TreeNode(name: "Meetings", path: "", kind: .folder, children: (0..<40).map { meeting("m\($0)", ["Tag \($0)"] + ($0 < 3 ? ["Common"] : [])) })
+        let given = tagsToReuse(many, leaving: [])
+        #expect(given.count == tagsGivenToReuse && given.first == "Common" && Set(given).count == given.count)
+        // Given as a list a tag with a comma in it can't break, nor one that ends with a backslash.
+        #expect(tagsTask(reusing: ["Acme, Inc", "renewal"]).contains(#"["Acme, Inc", "renewal"]"#))
+        #expect(tagsTask(reusing: [#"R&D\"#, "Q3/Q4"]).contains(#"["R&D\\", "Q3/Q4"]"#))
+        #expect(!tagsTask(reusing: []).contains("already in use") && tagsTask(reusing: []).contains("at most 3"))
+    }
+
+    /// Suggestions are kept in meeting.json, with its other keys, until each is added or dismissed: adding
+    /// one tags the meeting with it (spelt as the library spells it) and takes it out of the suggestions,
+    /// in one change. None the meeting has is kept, and a dismissed one can be suggested again.
+    @Test func suggestionsKeptUntilAddedOrDismissed() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "2026-11-09 1000 Acme renewal"
+        try folder.write(rel, .summary, "Agreed.", meta: #"{"title":"Acme renewal","tags":["Renewal"],"myOwnKey":{"kept":true}}"#)
+        let meetings = Meetings(root: folder.root)
+        let file = folder.root.appendingPathComponent(rel).appendingPathComponent("meeting.json")
+        func stored() throws -> [String: Any] { try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]) }
+
+        try meetings.suggestTags(rel, ["renewal", "Budget", "Hiring"])
+        #expect(try meetings.read(rel).meta.suggestedTags == ["Budget", "Hiring"])
+        // A later summary's go after those still there, each once.
+        try meetings.suggestTags(rel, ["budget", "Launch"])
+        #expect(try meetings.read(rel).meta.suggestedTags == ["Budget", "Hiring", "Launch"])
+
+        let added = try meetings.addSuggestedTag(rel, "Hiring", spelledAs: ["hiring"])
+        #expect(added.tags == ["Renewal", "hiring"] && added.suggested == ["Budget", "Launch"])
+        let dismissed = try meetings.dismissSuggestedTag(rel, "BUDGET")
+        #expect(dismissed.tags == ["Renewal", "hiring"] && dismissed.suggested == ["Launch"])
+        var meta = try stored()
+        #expect(meta["tags"] as? [String] == ["Renewal", "hiring"] && meta["suggestedTags"] as? [String] == ["Launch"])
+        #expect((meta["myOwnKey"] as? [String: Bool])?["kept"] == true && meta["title"] as? String == "Acme renewal")
+        // Tagged by hand meanwhile: it isn't shown as a suggestion, and goes at the next change.
+        try meetings.addTag(rel, "launch")
+        try meetings.dismissSuggestedTag(rel, "Something else")
+        meta = try stored()
+        #expect(meta["suggestedTags"] == nil && meta["tags"] as? [String] == ["Renewal", "hiring", "launch"])
+        // Dismissing isn't remembered.
+        try meetings.suggestTags(rel, ["Budget"])
+        #expect(try meetings.read(rel).meta.suggestedTags == ["Budget"])
+
+        // A list of another type, from a hand edit, isn't written over; nor is a file that isn't JSON.
+        try #"{"title":"Acme renewal","suggestedTags":"Budget"}"#.write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: OatcakeError.self) { try meetings.suggestTags(rel, ["Launch"]) }
+        #expect(throws: OatcakeError.self) { try meetings.addSuggestedTag(rel, "Budget") }
+        #expect(readText(file) == #"{"title":"Acme renewal","suggestedTags":"Budget"}"#)
+        try "{".write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: OatcakeError.self) { try meetings.dismissSuggestedTag(rel, "Budget") }
+    }
+
+    /// The summary's suggestions are stored once the MCP server, another process, has finished its change
+    /// to the meeting (holdingFolderLock), and in meeting.json as that change left it.
+    @Test func suggestionsTakeTheFolderLock() async throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "2026-11-09 1000 Acme renewal"
+        try folder.write(rel, .summary, "Agreed.", meta: #"{"title":"Acme renewal","tags":["Renewal"]}"#)
+        let meetings = Meetings(root: folder.root)
+        let file = folder.root.appendingPathComponent(rel).appendingPathComponent("meeting.json")
+        let root = folder.root
+        let after = await withCheckedContinuation { (done: CheckedContinuation<MeetingMeta?, Never>) in
+            DispatchQueue.global().async {
+                let holding = DispatchSemaphore(value: 0)
+                let other = DispatchGroup()
+                DispatchQueue.global().async(group: other) {
+                    holdingFolderLock(root) {
+                        let read = readText(file)
+                        holding.signal()
+                        usleep(150_000)
+                        try? writeAtomic(file, read.replacingOccurrences(of: #"["Renewal"]"#, with: #"["Renewal","Budget"]"#))
+                    }
+                }
+                holding.wait()
+                writeSuggestedTags(["Budget", "Pricing"], meetings: meetings, meeting: rel)
+                other.wait()
+                done.resume(returning: tryJSON(MeetingMeta.self, file))
+            }
+        }
+        // The tag added over MCP stays, and isn't suggested.
+        #expect(after?.tags == ["Renewal", "Budget"] && after?.suggestedTags == ["Pricing"])
+    }
+
+    /**
+     * Writing a summary asks a fourth thing of the same transcript: tags, given the library's to reuse
+     * but the meeting's own. They're kept as suggestions, spelt as the library spells them, and the
+     * meeting's tags don't change. Regenerate Summary asks again and adds new ones after those still
+     * there; Regenerate To-dos doesn't ask.
+     */
+    @Test func summarySuggestsTags() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Clients/2026-11-09 1000 Acme renewal"
+        try meetings.write("2026-11-02 1000 Kick-off", .summary, "Agreed.", meta: #"{"title":"Kick-off","tags":["Renewal","Acme"]}"#)
+        try meetings.write("2026-11-03 1000 Follow-up", .summary, "Agreed.", meta: #"{"title":"Follow-up","tags":["renewal","Pricing"]}"#)
+        try meetings.write(rel, .transcript, Self.transcript, meta: #"{"title":"Acme renewal","participants":["John Doe","Jane Doe"],"tags":["Acme"]}"#)
+        let tags = Locked(#"{"tags":["RENEWAL","acme","Contracts"]}"#)
+        let server = try await StandIn.model { Self.reply($0, tags: tags.value) }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        config.tagsEnabled = true
+        let store = Meetings(root: meetings.root)
+        func asked() -> [StandIn.Request] { server.requests.filter { $0.messages.user.contains(#"{"tags":"#) } }
+
+        try await writeSummary(config, meeting: rel)
+        var files = try store.read(rel)
+        #expect(files.summary == "## Renewal\n- Jane Doe will send the new price list on Friday.\n")
+        #expect(files.todo == "- [ ] Send the new price list — Jane Doe — due Friday — [04:10]\n")
+        #expect(files.meta.suggestedTags == ["Renewal", "Contracts"] && files.meta.tags == ["Acme"])
+        // After the same transcript as the summary, held to the tags' shape, with the summary's reasoning
+        // switch; given the tags in use most used first, but the meeting's own.
+        #expect(server.requests.count == 4 && asked().count == 1)
+        let request = asked()[0], summary = server.requests[0]
+        let shared = try #require(summary.messages.user.range(of: "Agreed.\n\n")).upperBound
+        #expect(request.messages.user.hasPrefix(summary.messages.user[..<shared]) && request.messages.system == summary.messages.system)
+        #expect(request.messages.user.contains(#"["Renewal", "Pricing"]"#))
+        #expect(String(decoding: request.body, as: UTF8.self).contains(tagsSchema))
+
+        // Regenerate To-dos asks for none.
+        let todos = try await draftSummary(config, meeting: rel, only: .todos)
+        #expect(todos.suggestedTags.isEmpty && asked().count == 1)
+        // Regenerate Summary asks again: a new one goes after those still there.
+        try store.dismissSuggestedTag(rel, "Contracts")
+        tags.value = #"{"tags":["Renewal","Pricing"]}"#
+        let again = try await draftSummary(config, meeting: rel, only: .summary)
+        #expect(asked().count == 2 && again.suggestedTags == ["Renewal", "Pricing"])
+        try writeRegenerated(.summary, again, config: config, meeting: rel, previous: files.summary)
+        files = try store.read(rel)
+        #expect(files.meta.suggestedTags == ["Renewal", "Pricing"] && files.meta.tags == ["Acme"])
+    }
+
+    /// Tags turned off: none are asked for, and the tags and suggestions a meeting has are left as they are.
+    @Test func noSuggestionsWhenTagsAreOff() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Acme renewal"
+        let meta = #"{"participants":["John Doe","Jane Doe"],"suggestedTags":["Pricing"],"tags":["Acme"],"title":"Acme renewal"}"#
+        try meetings.write(rel, .transcript, Self.transcript, meta: meta)
+        let server = try await StandIn.model { Self.reply($0, tags: #"{"tags":["Contracts"]}"#) }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        config.tagsEnabled = false
+        try await writeSummary(config, meeting: rel)
+        #expect(server.requests.count == 3 && !server.requests.contains { $0.messages.user.contains(#"{"tags":"#) })
+        #expect(readText(meetings.root.appendingPathComponent(rel).appendingPathComponent("meeting.json")) == meta)
+    }
+
+    /// The summary and its to-dos never wait on or fail for the tags: a request for them that fails, or
+    /// a reply that isn't the JSON asked for, only means there are no suggestions.
+    @Test func summarySurvivesFailedTags() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Acme renewal"
+        try meetings.write(rel, .transcript, Self.transcript, meta: #"{"title":"Acme renewal","participants":["John Doe","Jane Doe"]}"#)
+        let store = Meetings(root: meetings.root)
+        let failing = try await StandIn { request in
+            request.messages.user.contains(#"{"tags":"#) ? StandIn.Response(status: 500, body: Data("out of memory".utf8)) : .chat(Self.reply(request, tags: ""))
+        }
+        var config = failing.config
+        config.outputDir = meetings.root.path
+        config.tagsEnabled = true
+        try await writeSummary(config, meeting: rel)
+        var files = try store.read(rel)
+        #expect(failing.requests.count == 4 && files.summary.hasPrefix("## Renewal") && files.todo.hasPrefix("- [ ] Send the new price list"))
+        #expect(files.meta.suggestedTags == nil)
+
+        // Replies that aren't the tags asked for: prose, other JSON, tags of the wrong type, nothing usable.
+        for unread in ["Sure! Renewal and pricing.", #"{"todos":[]}"#, #"{"tags":"renewal"}"#, #"{"tags":["none",""]}"#] {
+            for file in ["summary.md", "todo.md"] { try FileManager.default.removeItem(at: meetings.root.appendingPathComponent(rel).appendingPathComponent(file)) }
+            let server = try await StandIn.model { Self.reply($0, tags: unread) }
+            config.llm.own.baseUrl = server.address + "/v1"
+            try await writeSummary(config, meeting: rel)
+            files = try store.read(rel)
+            #expect(files.summary.hasPrefix("## Renewal") && files.todo.hasPrefix("- [ ] Send the new price list") && files.meta.suggestedTags == nil)
+        }
+    }
+
+    /**
+     * The tags' task is counted in the room a summary's requests need, as the others are (see
+     * SummaryTests.eachRequestCountedAsItIsSent). With a library whose tags make it the longest task, a
+     * call that just fits the room the other tasks leave is done in two parts, and no request asks
+     * for more than the window: counted without it, the call went in one request, and the tags'
+     * request was over the window by what their task is longer. They're asked for once, with the
+     * first part.
+     */
+    @Test func tagsTaskCountedInTheRoom() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        for i in 0..<tagsGivenToReuse {
+            try meetings.write("Earlier/2026-10-\(String(format: "%02d", i + 1)) 1000 Call \(i)", .summary, "Agreed.",
+                               meta: #"{"title":"Call \#(i)","tags":["A tag kept to reuse, as number \#(i + 10)"]}"#)
+        }
+        let server = try await StandIn.model { Self.reply($0, tags: #"{"tags":["Planning"]}"#) }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        config.tagsEnabled = true
+        let window = 16_384
+        config.llm.own.context = window
+        let task = tagsTask(reusing: tagsToReuse(Meetings(root: meetings.root).tree(), leaving: []))
+        let others = [config.summaryTask + "\n" + summaryTimesFormat, config.todosTask, chaptersTask(atMost: maxChapters)].map { LocalModels.tokens(in: $0) }
+        #expect(others.allSatisfy { $0 + 150 < LocalModels.tokens(in: task) })
+
+        // The system message, as a short call's summary is asked with it.
+        try meetings.write("2026-11-08 1000 Catch-up", .transcript, "**[00:05] Jane Doe:** Morning.\n", meta: #"{"title":"Catch-up"}"#)
+        _ = try await draftSummary(config, meeting: "2026-11-08 1000 Catch-up")
+        let system = try #require(server.requests.first).messages.system
+        // The room for the transcript with every task but the tags': long turns, then short ones, fill
+        // it to within a few tokens.
+        let lead = "Meeting: Planning\nParticipants: Jane Doe\n\nTranscript ([mm:ss] is the time into the call)"
+        let room = window - LocalModels.tokens(in: lead + ":\n\n\n") - (LocalModels.tokens(in: system) + others.max()! + replyTokens + 200)
+        var turns: [String] = []
+        func fits(_ more: String) -> Bool { splitTranscript((turns + [more]).joined(separator: "\n\n"), tokens: room).count == 1 }
+        func turn(_ said: String) -> String { "**[\(clock(Double(turns.count) * 30))] Jane Doe:** \(said)" }
+        while fits(turn(String(repeating: "We went through the plan for the quarter. ", count: 40))) {
+            turns.append(turn(String(repeating: "We went through the plan for the quarter. ", count: 40)))
+        }
+        while fits(turn("Agreed.")) { turns.append(turn("Agreed.")) }
+        let rel = "2026-11-09 1000 Planning"
+        try meetings.write(rel, .transcript, turns.joined(separator: "\n\n") + "\n", meta: #"{"title":"Planning","participants":["Jane Doe"]}"#)
+        let before = server.requests.count
+
+        let draft = try await draftSummary(config, meeting: rel)
+        let sent = server.requests[before...]
+        #expect(sent.contains { $0.messages.user.contains(", part 2 of 2:") } && draft.suggestedTags == ["Planning"])
+        #expect(sent.filter { $0.messages.user.contains(#"{"tags":"#) }.map { $0.messages.user.contains(", part 1 of 2:") } == [true])
+        for request in sent {
+            let (system, user) = request.messages
+            let reply = try #require(request.json["max_tokens"] as? Int)
+            #expect(LocalModels.tokens(in: system) + LocalModels.tokens(in: user) + reply + 200 <= window)
         }
     }
 }

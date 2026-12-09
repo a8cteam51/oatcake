@@ -90,6 +90,8 @@ public struct MeetingMeta: Codable, Equatable, Sendable {
     /// What it's tagged ("renewal"), in the order they were added, as normalisedTag keeps them. Added
     /// and taken off in the meeting's header (Meetings.addTag, removeTag).
     public var tags: [String]?
+    /// Tags the model suggested with a summary, until each is added or dismissed (Tags.swift).
+    public var suggestedTags: [String]?
     public init() {}
 }
 

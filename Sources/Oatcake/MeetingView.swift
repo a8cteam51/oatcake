@@ -562,8 +562,9 @@ struct MeetingView: View {
                         }
                         .padding(.top, 6)
                     }
-                    MeetingTags(path: path, tags: keptTags(meta.tags)) { tags in
+                    MeetingTags(path: path, tags: keptTags(meta.tags), suggested: keptTags(meta.suggestedTags)) { tags, suggested in
                         meta.tags = tags.isEmpty ? nil : tags
+                        meta.suggestedTags = suggested.isEmpty ? nil : suggested
                         // A read still on its way has meeting.json as it was before.
                         loads += 1
                     }

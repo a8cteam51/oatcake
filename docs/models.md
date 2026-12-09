@@ -53,8 +53,8 @@ said.
 
 ## Language model
 
-Summaries, chapters, to-dos, drafts for sharing, briefs, name suggestions and Ask's answers come
-from one model, run on this Mac:
+Summaries, chapters, to-dos, suggested tags, drafts for sharing, briefs, name suggestions and Ask's
+answers come from one model, run on this Mac:
 Alibaba's Qwen or Google's Gemma. Each one's description in Settings › Models says, in a few
 words, how it did in the tests below.
 
@@ -172,7 +172,11 @@ words, how it did in the tests below.
   come before its time (time first, it makes a to-do of every few minutes of the call). A call
   of ten minutes or more gets a third request after the same transcript, which the server is
   still holding: its chapters, as JSON with each title before its time, asked with the summary's
-  reasoning switch (unless Settings › Summaries › Chapters is off). The
+  reasoning switch (unless Settings › Summaries › Chapters is off). A summary of a whole meeting,
+  short or long, then gets one more after the same transcript: up to three tags to suggest, as
+  JSON, given the 30 tags your meetings have most to reuse, with the summary's reasoning switch
+  (unless Settings › Summaries › Tags is off); a call done in parts asks it once, with its first
+  part. The
   summary's instructions are yours to change (Settings › Summaries), and so is what counts as a
   to-do (Settings › To-dos).
 - **How much it reads at once.** As little as the job needs (but at least 32,768 tokens for a

@@ -249,6 +249,13 @@ without the switch.
   none are asked for when a summary is written, regenerated or carried on, and a meeting's chapters
   aren't shown; each meeting's `chapters.md` is left as it is, so turning it back on brings them
   back. Collect to-dos has no say in chapters.
+- **Tags** (on to start with): a meeting's [tags](how-it-works.md#tags), under its title, and with
+  each summary written or regenerated, up to three tags the model suggests for the meeting, for you
+  to add or dismiss. The suggestions go by the summary's reasoning switch. Turned off, no meeting
+  shows its Tags row and none are suggested; the tags and suggestions in each meeting's
+  `meeting.json` are left as they are, so turning it back on brings them back. `tag:` typed in
+  search still finds the meetings tagged, and [other apps](#other-apps-local-mcp-server) are still
+  given each meeting's tags.
 - **Summary templates:** other summary instructions, each with a name, for the meetings that need a
   different summary (a one-to-one you lead, one with your own lead, a team meeting). **Add
   template** starts one as a copy of the summary instructions; change its name and instructions in

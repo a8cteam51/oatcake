@@ -55,10 +55,12 @@
   server of your own has to be at a local address, and a redirect from it isn't followed (see
   [Language model](models.md#language-model)).
 - What's said on a call ends up in front of the model, so its replies are treated as text from a
-  stranger: a suggested name is only offered if it was said in the call, to-dos, chapters and
-  Ask's first step are held to a fixed shape, a chapter's time is kept only as the time of a line
-  in the transcript, a time on a point in a summary is kept only if a line of the transcript
-  starts at it (and dropped otherwise, never moved), and links are handled as above.
+  stranger: a suggested name is only offered if it was said in the call, to-dos, chapters,
+  suggested tags and Ask's first step are held to a fixed shape, a chapter's time is kept only as
+  the time of a line in the transcript, a time on a point in a summary is kept only if a line of
+  the transcript starts at it (and dropped otherwise, never moved), a suggested tag is checked as
+  a typed one is (and dropped if it's over 40 characters or has a control or format character in
+  it) and only tags a meeting when you click it, and links are handled as above.
 - Letting other apps add to your meetings over MCP is a switch of its own, off to start with,
   and only on while they may read them too. What's said on a call reaches the app's model when it
   reads a meeting, so a sentence in a transcript could steer that model into writing to your notes
