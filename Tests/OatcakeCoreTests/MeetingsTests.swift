@@ -609,4 +609,63 @@ import Testing
         try FileManager.default.removeItem(at: file)
         #expect(meetings.tree().find(rel)?.kind == .folder)
     }
+
+    /**
+     * On a disk that keeps a file's modified time to the second (an external drive, a network share),
+     * a second change within that second leaves the time as it was. What's kept of a meeting's files
+     * between reads is still read again: here each change, by another program, in place or written
+     * whole and renamed into place as Oatcake and the MCP server write, is given the first one's time.
+     */
+    @Test func aSecondChangeInTheSameSecondIsSeen() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(rel, .summary, "The budget was agreed.\n", meta: #"{"title":"Weekly sync"}"#)
+        try folder.write(rel, .transcript, "**[00:01] Jane Doe:** The zebra crossing.\n")
+        try folder.write(rel, .todo, "- [ ] Send the deck — Jane Doe\n")
+        let dir = folder.root.appendingPathComponent(rel)
+        let second = timespec(tv_sec: 1_793_000_000, tv_nsec: 0)
+        func sameSecond(_ name: String) {
+            var times = [second, second]
+            #expect(utimensat(AT_FDCWD, dir.appendingPathComponent(name).path, &times, 0) == 0)
+        }
+        // In place: the same file, another size.
+        func inPlace(_ name: String, _ text: String) throws {
+            let handle = try FileHandle(forWritingTo: dir.appendingPathComponent(name))
+            try handle.truncate(atOffset: 0)
+            try handle.write(contentsOf: Data(text.utf8))
+            try handle.close()
+            sameSecond(name)
+        }
+        // Written whole and renamed into place: another file, the same size.
+        func replaced(_ name: String, _ text: String) throws {
+            try writeAtomic(dir.appendingPathComponent(name), text)
+            sameSecond(name)
+        }
+        for name in ["summary.md", "transcript.md", "todo.md", "meeting.json"] { sameSecond(name) }
+        let meetings = Meetings(root: folder.root)
+        let all = { (tree: TreeNode) in tree.allMeetings.map { (path: $0.path, label: $0.title ?? $0.name) } }
+        let todos = { meetings.allTodos().first { $0.path == rel }?.todo }
+        var tree = meetings.tree()
+        #expect(tree.find(rel)?.preview == "The budget was agreed." && tree.find(rel)?.title == "Weekly sync")
+        #expect(meetings.search("zebra", in: all(tree)).count == 1 && todos() == "- [ ] Send the deck — Jane Doe\n")
+
+        try inPlace("summary.md", "The pricing was agreed.\n")
+        try inPlace("meeting.json", #"{"title":"Weekly sync with Jane"}"#)
+        try inPlace("transcript.md", "**[00:01] Jane Doe:** The yak shaving.\n")
+        try inPlace("todo.md", "- [x] Send the deck to Acme — Jane Doe\n")
+        tree = meetings.tree()
+        #expect(tree.find(rel)?.preview == "The pricing was agreed." && tree.find(rel)?.title == "Weekly sync with Jane")
+        #expect(meetings.search("zebra", in: all(tree)).isEmpty && meetings.search("yak", in: all(tree)).count == 1)
+        #expect(todos() == "- [x] Send the deck to Acme — Jane Doe\n")
+
+        try replaced("summary.md", "The pricing was halted.\n")
+        try replaced("meeting.json", #"{"title":"Weekly sync with John"}"#)
+        try replaced("transcript.md", "**[00:01] Jane Doe:** The gnu shaving.\n")
+        try replaced("todo.md", "- [ ] Send the deck to Acme — Jane Doe\n")
+        tree = meetings.tree()
+        #expect(tree.find(rel)?.preview == "The pricing was halted." && tree.find(rel)?.title == "Weekly sync with John")
+        #expect(meetings.search("yak", in: all(tree)).isEmpty && meetings.search("gnu", in: all(tree)).count == 1)
+        #expect(todos() == "- [ ] Send the deck to Acme — Jane Doe\n")
+    }
 }

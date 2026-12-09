@@ -124,12 +124,30 @@ public enum MeetingFile: String, CaseIterable, Sendable {
 /// The most folded text search keeps between searches. A bigger library has the rest read again each time.
 private let searchCacheLimit = 64 << 20
 
-/// When a file was last changed; nil when there's nothing there. Asked of every meeting each time the
-/// tree is read, so without FileManager's dictionary of attributes.
-private func modificationDate(_ file: URL) -> Date? {
-    var info = stat()
-    guard stat(file.path, &info) == 0 else { return nil }
-    return Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+/**
+ * A file as what's kept of it between reads knows it: when it was last changed, its size, and which
+ * file it is. The time alone isn't enough on a disk that keeps it to the second or two (an external
+ * drive, a network share), where a second change within the same second leaves it as it was. Most
+ * changes alter the size too, and a file written whole and renamed into place, as Oatcake and its
+ * MCP server write, is another file (inode).
+ */
+struct FileStamp: Equatable {
+    let seconds: Int, nanoseconds: Int, size: Int64, inode: UInt64
+
+    init(_ info: stat) {
+        seconds = info.st_mtimespec.tv_sec
+        nanoseconds = info.st_mtimespec.tv_nsec
+        size = info.st_size
+        inode = info.st_ino
+    }
+
+    /// The file as it is now; nil when there's nothing there. Asked of every meeting each time the
+    /// tree is read, so without FileManager's dictionary of attributes.
+    init?(_ file: URL) {
+        var info = stat()
+        guard stat(file.path, &info) == 0 else { return nil }
+        self.init(info)
+    }
 }
 
 // Sendable by its lock: `root` never changes, and the caches below are only touched inside `lock`.
@@ -139,12 +157,12 @@ public final class Meetings: @unchecked Sendable {
     /// Previews, and what each meeting.json says, are re-read only when their file changes, since the
     /// tree is rebuilt on every change in the Meetings folder (Oatcake's own saves included). Dates
     /// in particular are slow to parse.
-    private var previews: [String: (Date, String)] = [:]
-    private var metas: [String: (Date, TreeNode)] = [:]
+    private var previews: [String: (FileStamp, String)] = [:]
+    private var metas: [String: (FileStamp, TreeNode)] = [:]
     /// Each file's text for search, with case and accents folded away, kept the same way: only the
     /// folded copy, as the text as written is needed only for a meeting that's found. Up to
     /// `searchCacheLimit` bytes of it, counted in `textBytes`.
-    private var texts: [String: (modified: Date, folded: String)] = [:]
+    private var texts: [String: (stamp: FileStamp, folded: String)] = [:]
     private var textBytes = 0
 
     public init(root: URL) { self.root = root }
@@ -158,18 +176,18 @@ public final class Meetings: @unchecked Sendable {
     public var isMissing: Bool { !FileManager.default.isDirectory(root) }
 
     private func preview(_ file: URL) -> String {
-        guard let modified = modificationDate(file) else { return "" }
-        if let cached = lock.withLock({ previews[file.path] }), cached.0 == modified { return cached.1 }
+        guard let stamp = FileStamp(file) else { return "" }
+        if let cached = lock.withLock({ previews[file.path] }), cached.0 == stamp { return cached.1 }
         // Not kept when it can't be read: being let read again needn't change its modified time.
         guard let content = try? readTextIfThere(file) else { return "" }
         let text = String(previewOf(content).prefix(240))
-        lock.withLock { previews[file.path] = (modified, text) }
+        lock.withLock { previews[file.path] = (stamp, text) }
         return text
     }
 
     /// A meeting's node as meeting.json describes it, without its name, path or preview.
-    private func meetingNode(_ file: URL, modified: Date) -> TreeNode {
-        if let cached = lock.withLock({ metas[file.path] }), cached.0 == modified { return cached.1 }
+    private func meetingNode(_ file: URL, stamp: FileStamp) -> TreeNode {
+        if let cached = lock.withLock({ metas[file.path] }), cached.0 == stamp { return cached.1 }
         // A hand-edited meeting.json shouldn't hide the meeting. One that can't be read at all isn't
         // kept, as being let read again needn't change its modified time.
         let data = try? Data(contentsOf: file)
@@ -179,7 +197,7 @@ public final class Meetings: @unchecked Sendable {
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
                             recording: meta?.source == nil && meta?.imported != true ? meta?.recording : nil,
                             participants: meta?.participants ?? [], tags: keptTags(meta?.tags))
-        if data != nil { lock.withLock { metas[file.path] = (modified, node) } }
+        if data != nil { lock.withLock { metas[file.path] = (stamp, node) } }
         return node
     }
 
@@ -192,9 +210,9 @@ public final class Meetings: @unchecked Sendable {
             guard let full = try? resolveInside(root, rel) else { return nil }
             let name = rel.isEmpty ? root.lastPathComponent : (rel as NSString).lastPathComponent
             // A meeting.json or summary.md that's a link out of the Meetings folder is as good as not there.
-            if !rel.isEmpty, let metaFile = fileInside(root, full, "meeting.json"), let modified = modificationDate(metaFile) {
+            if !rel.isEmpty, let metaFile = fileInside(root, full, "meeting.json"), let stamp = FileStamp(metaFile) {
                 found.insert(full.path)
-                var node = meetingNode(metaFile, modified: modified)
+                var node = meetingNode(metaFile, stamp: stamp)
                 node.name = name
                 node.path = rel
                 node.preview = fileInside(root, full, "summary.md").map { preview($0) } ?? ""
@@ -249,11 +267,11 @@ public final class Meetings: @unchecked Sendable {
     }
 
     private func searchable(_ file: URL) -> String {
-        guard let modified = modificationDate(file) else {
+        guard let stamp = FileStamp(file) else {
             lock.withLock { if let gone = texts.removeValue(forKey: file.path) { textBytes -= gone.folded.utf8.count } }
             return ""
         }
-        if let cached = lock.withLock({ texts[file.path] }), cached.modified == modified { return cached.folded }
+        if let cached = lock.withLock({ texts[file.path] }), cached.stamp == stamp { return cached.folded }
         // Not kept when it can't be read: being let read again needn't change its modified time.
         guard let content = try? readTextIfThere(file) else { return "" }
         var folded = foldedForSearch(content)
@@ -263,7 +281,7 @@ public final class Meetings: @unchecked Sendable {
             let before = texts.removeValue(forKey: file.path)?.folded.utf8.count ?? 0
             textBytes -= before
             if textBytes + folded.utf8.count <= searchCacheLimit {
-                texts[file.path] = (modified, folded)
+                texts[file.path] = (stamp, folded)
                 textBytes += folded.utf8.count
             }
         }
