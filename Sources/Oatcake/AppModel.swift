@@ -969,72 +969,40 @@ final class AppModel {
     /// recorded, but isn't being analysed until that read finds it).
     var hasWorkInFlight: Bool { refreshing || busyReason != nil || downloads.isDownloading }
 
+    /**
+     * Everything Oatcake is in the middle of, or would lose by quitting, in the order it's said:
+     * quitting asks about all of it (quitQuestion), and closing the last window and an update wait
+     * for the first of it that ends by itself (busyReason, whyUpdateWaits). WorkUnderWay words it.
+     */
+    private var workUnderWay: [WorkUnderWay] {
+        var work: [WorkUnderWay] = []
+        if recording.isRecording { work.append(.recording(recording.live?.title)) }
+        if jobs.saving > 0 { work.append(.saving) }
+        if jobs.isAnalysingAny { work.append(.transcribing) }
+        if !jobs.summarising.isEmpty { work.append(.summarising(ofAMeeting: jobs.isWritingMeetingSummary)) }
+        // Kept, and taken up again at the next launch (Jobs.takeUpWhatWasLeft), one that couldn't be
+        // written too: so only a note on quitting.
+        if jobs.hasPartsOwed { work.append(.partsOwed) }
+        if jobs.tidyingRuns > 0 { work.append(.tidying) }
+        if jobs.afterSaveQueued > 0 { work.append(.afterSave) }
+        if !jobs.drafting.isEmpty { work.append(.drafting) }
+        if ask.running != nil { work.append(.answering) }
+        if briefs.isWriting { work.append(.writingBrief) }
+        if let importing = library.importing { work.append(.importing(from: importing)) }
+        if let importing = library.importingRecording { work.append(.importingRecording(title: importing.title)) }
+        // Typed, and kept nowhere that outlasts Oatcake.
+        if let title = notesOfCallNotRecorded { work.append(.unrecordedNotes(title: title)) }
+        if edits.hasFailed(in: library.meetings) { work.append(.failedEdits) }
+        // Not while an update is under way: it said so before it started, and its quit isn't asked again.
+        if updater.installing == nil, jobs.hasNamesTyped { work.append(.namesTyped) }
+        return work
+    }
+
     /// What quitting now would interrupt or lose, as a question to ask first; nil when it would do
     /// neither. Edits waiting to be saved are written before this is asked (saveEdits), so only those
     /// that couldn't be are counted. (The updater's own quit never gets here with one: it checks
     /// `whyUpdateWaits`, which covers the rest, just before it quits.)
-    var quitQuestion: (title: String, text: String, ok: String)? {
-        if let live = recording.live, recording.recorderFailure == nil {
-            return ("Stop recording and quit?",
-                    "Oatcake is recording “\(live.title)”. Quitting stops recording. What’s been recorded so far is transcribed the next time you open Oatcake.",
-                    "Stop recording and quit")
-        }
-        var doing: [String] = []
-        var after: [String] = []
-        if jobs.saving > 0 { doing.append("saving a meeting") }
-        if jobs.isAnalysingAny {
-            doing.append("transcribing a call")
-            after.append("Transcribing starts again the next time you open Oatcake.")
-        }
-        if !jobs.summarising.isEmpty {
-            doing.append("writing a summary")
-            if jobs.isWritingMeetingSummary { after.append("A summary that isn’t finished can be written later, with Write summary in its meeting.") }
-        }
-        // A part's isn't: Write summary only shows on a meeting with no summary. It's kept, and taken up
-        // again at the next launch (Jobs.takeUpWhatWasLeft), one that couldn't be written too: so that
-        // one is no reason to ask by itself, or to hold up an update.
-        if jobs.hasPartsOwed {
-            after.append("A part carried on whose summary isn’t written yet has its summary and to-dos written the next time you open Oatcake.")
-        }
-        if jobs.tidyingRuns > 0 {
-            doing.append("putting a saved call’s audio into its meeting")
-            after.append("Audio that isn’t in its meeting yet goes in the next time you open Oatcake.")
-        }
-        if jobs.afterSaveQueued > 0 {
-            doing.append("running your script or Shortcut for a saved meeting")
-            after.append("One that hasn’t started yet runs the next time you open Oatcake.")
-        }
-        if !jobs.drafting.isEmpty {
-            doing.append("writing a draft for sharing")
-            after.append("A draft that isn’t finished can be written later, with Draft for Sharing… in its meeting.")
-        }
-        if ask.running != nil {
-            doing.append("answering a question")
-            after.append("You can ask it again the next time you open Oatcake.")
-        }
-        if briefs.isWriting {
-            doing.append("writing a brief for a call")
-            after.append("A brief that isn’t finished can be written again on Record a call.")
-        }
-        if let importing = library.importing {
-            doing.append("importing from \(importing)")
-            after.append("Importing again carries on with the meetings that didn’t come in.")
-        }
-        if let importing = library.importingRecording {
-            doing.append("importing “\(importing.title)”")
-            after.append("A file that isn’t fully imported is left out. Import it again the next time you open Oatcake.")
-        }
-        // Typed, and kept nowhere that outlasts Oatcake.
-        var lost: [String] = []
-        if let title = notesOfCallNotRecorded { lost.append("the notes you’ve typed for “\(title)”, a call that wasn’t recorded") }
-        if edits.hasFailed(in: library.meetings) { lost.append("edits that couldn’t be saved") }
-        // Not while an update is under way: it said so before it started, and its quit isn't asked again.
-        if updater.installing == nil, jobs.hasNamesTyped { lost.append("the names you’ve typed in Who’s who") }
-        guard !doing.isEmpty || !lost.isEmpty else { return nil }
-        func listed(_ items: [String]) -> String { items.count > 1 ? items.dropLast().joined(separator: ", ") + " and " + items.last! : items[0] }
-        let text = [doing.isEmpty ? nil : "Oatcake is \(listed(doing)).", lost.isEmpty ? nil : "Quitting loses \(listed(lost))."].compactMap { $0 } + after
-        return ("Quit Oatcake?", text.joined(separator: " "), "Quit")
-    }
+    var quitQuestion: (title: String, text: String, ok: String)? { workUnderWay.quitQuestion }
 
     /// The title of the call on the live screen that couldn't be recorded, when notes have been typed
     /// for it: quitting deletes it, notes and all, as Close does.
@@ -1044,21 +1012,8 @@ final class AppModel {
         return live.title
     }
 
-    /// Why an update has to wait, if it does.
-    var busyReason: String? {
-        if recording.isRecording { return "Oatcake is recording a call. Install the update after you stop." }
-        if jobs.saving > 0 { return "Oatcake is saving a meeting. Try again in a moment." }
-        if jobs.tidyingRuns > 0 { return "Oatcake is putting a saved call’s audio into its meeting. Try again in a moment." }
-        if jobs.afterSaveQueued > 0 { return "Oatcake is running your script or Shortcut for a saved meeting. Install the update when it’s done." }
-        if jobs.isAnalysingAny { return "Oatcake is transcribing a call. Install the update when it’s done." }
-        if !jobs.summarising.isEmpty { return "Oatcake is writing a summary. Try again in a moment." }
-        if !jobs.drafting.isEmpty { return "Oatcake is writing a draft for sharing. Try again in a moment." }
-        if ask.running != nil { return "Oatcake is answering a question. Try again in a moment." }
-        if briefs.isWriting { return "Oatcake is writing a brief for a call. Try again in a moment." }
-        if library.importing != nil { return "Oatcake is importing meetings. Install the update when it’s done." }
-        if library.importingRecording != nil { return "Oatcake is importing a recording. Install the update when it’s done." }
-        return nil
-    }
+    /// Why an update has to wait, if it does, and what closing the last window waits for.
+    var busyReason: String? { workUnderWay.busyReason }
 
     /// The updater asks this as it starts and again just before it quits. Edits waiting to be saved are
     /// written first. Any that can't be, and notes typed for a call that wasn't recorded, would be lost,
@@ -1066,10 +1021,6 @@ final class AppModel {
     /// window doesn't wait for them (quitting asks instead).
     private func whyUpdateWaits() -> String? {
         saveEdits()
-        if edits.hasFailed(in: library.meetings) { return "Oatcake couldn’t save some edits to a meeting. Choose Try again in the meeting, then install the update." }
-        if let title = notesOfCallNotRecorded {
-            return "Installing the update would delete the notes you’ve typed for “\(title)”, a call that wasn’t recorded. Copy them somewhere else and close the call first."
-        }
-        return busyReason
+        return workUnderWay.whyUpdateWaits
     }
 }
