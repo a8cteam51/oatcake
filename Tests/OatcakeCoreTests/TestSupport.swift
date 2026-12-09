@@ -219,6 +219,18 @@ func changingJSON(_ change: @escaping @Sendable (inout [String: Any]) -> Void) -
     }
 }
 
+/// meeting.json's time for `wallClock` ("2026-11-09 10:00") in the Mac's own time zone, which the
+/// windows, Ask and the to-dos read a meeting's day in. A made-up meeting whose day is checked starts
+/// there: the same hour in UTC is another day in a zone ten or more hours away.
+func localISO(_ wallClock: String) -> String {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.calendar = gregorian
+    format.timeZone = gregorian.timeZone
+    format.dateFormat = "yyyy-MM-dd HH:mm"
+    return isoString(format.date(from: wallClock)!)
+}
+
 func with<T>(_ value: T, _ change: (inout T) -> Void) -> T {
     var copy = value
     change(&copy)
