@@ -866,6 +866,11 @@ listed from the meetings: a tag goes when its last meeting drops it. The
 [MCP server](settings.md#other-apps-local-mcp-server) gives each meeting's tags with its path and
 title.
 
+With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a meeting has no Tags row
+under its title. The tags in each `meeting.json` are left as they are, so turning it on again
+brings them back; `tag:` typed in search still finds the meetings tagged, and the MCP server still
+gives each meeting's tags.
+
 ### Rename People
 
 **Rename People…** in a meeting's **⋯** menu puts a wrong name right after the meeting is saved,

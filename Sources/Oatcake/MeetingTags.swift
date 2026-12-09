@@ -4,7 +4,7 @@ import SwiftUI
 /**
  * A meeting's tags, under who it was with in its header: a chip for each, which searches for the
  * meetings with that tag (`tag:`), and a field that adds one, completed from the tags in use. A
- * chip's × takes it off.
+ * chip's × takes it off. Nothing at all with tags turned off (Settings › Summaries › Tags).
  */
 struct MeetingTags: View {
     @Environment(AppModel.self) private var model
@@ -15,13 +15,15 @@ struct MeetingTags: View {
     @ViewState private var typed = ""
 
     var body: some View {
-        FlowLayout(spacing: 6) {
-            Text("Tags").foregroundStyle(.secondary).frame(minHeight: 24)
-            ForEach(tags, id: \.self) { tag in chip(tag) }
-            field
+        if model.config.tagsEnabled {
+            FlowLayout(spacing: 6) {
+                Text("Tags").foregroundStyle(.secondary).frame(minHeight: 24)
+                ForEach(tags, id: \.self) { tag in chip(tag) }
+                field
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Tags")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tags")
     }
 
     private func chip(_ tag: String) -> some View {

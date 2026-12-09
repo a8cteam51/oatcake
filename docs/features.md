@@ -203,8 +203,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   in Finder, Move to Trash and Undo to put back. A meeting dragged out of Oatcake is its folder, or
   its summary as text. [Organising meetings](how-it-works.md#organising-meetings)
 - Tags on a meeting, for a kind of call that's in several folders: added under its title, completed
-  from the tags you use, and each one a click from its other meetings.
-  [Tags](how-it-works.md#tags)
+  from the tags you use, and each one a click from its other meetings. They can be turned off.
+  [Tags](how-it-works.md#tags), [Summaries](settings.md#summaries)
 - Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
   person (`with:`) or a tag (`tag:`) if you like, with its words and results kept for the next look,
   and find on the tab you're reading. [The window](how-it-works.md#the-window)

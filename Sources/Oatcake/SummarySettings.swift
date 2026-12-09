@@ -34,6 +34,10 @@ extension SettingsView {
                 Text("Chapters")
                 Text("Each summary comes with the call’s main topics and the time each starts, above the transcript and along the player. Turned off, none are asked for or shown; saved ones stay in each meeting’s chapters.md.")
             }
+            Toggle(isOn: bind(\.tagsEnabled)) {
+                Text("Tags")
+                Text("Each meeting can be tagged under its title, to find it with others like it. Turned off, tags are hidden; saved ones stay in each meeting’s meeting.json.")
+            }
         } header: {
             Text("Summary")
         } footer: {
