@@ -71,7 +71,10 @@ import Testing
     /// The line between two parts of a transcript is nobody's: every reader of a transcript passes
     /// over it as a line someone said, and the parts are found again by it.
     @Test func carriedOnLineIsNobodys() throws {
-        let start = try date("2026-11-10T14:00:00.000Z"), later = start.addingTimeInterval(70 * 60)
+        // 14:00 in the Mac's own time zone, which the line reads the day in: 14:00 UTC and 70 minutes
+        // later fall on different days nine hours east of UTC (in Tokyo, say).
+        let start = try #require(gregorian.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 14)))
+        let later = start.addingTimeInterval(70 * 60)
         let uk = Locale(identifier: "en_GB")
         #expect(carriedOnWords(later, meetingStartedAt: start, locale: uk) == "Carried on at \(timeOfDay(later, locale: uk))")
         let nextDay = later.addingTimeInterval(86_400)
@@ -184,16 +187,17 @@ import Testing
         #expect(files.meta.participants == ["John Doe", "Jane Smith", "Voice 2", "Jane Doe", "Richard Roe"])
         #expect(files.notes == "- [10:10] Deck late\n- [35:06] Pricing agreed\n")
 
-        // A third part, the next day: on from where the second ended, its voices on from the parts
-        // before it, and the line says which day.
-        let third = try place.recording("2026-11-11T09-00-00-000Z", from: "2026-11-11T09:00:00.000Z", to: "2026-11-11T09:05:00.000Z",
+        // A third part, two days later: on from where the second ended, its voices on from the parts
+        // before it, and the line says which day. More than a day after the meeting started, so it's
+        // another day in every time zone: the line reads the day in the Mac's own.
+        let third = try place.recording("2026-11-12T09-00-00-000Z", from: "2026-11-12T09:00:00.000Z", to: "2026-11-12T09:05:00.000Z",
                                         lines: [Line(speaker: "E", start: 2, end: 4, text: "One more thing.")], speakers: [speaker("E", 30)],
                                         carriesOn: CarryOn(meeting: rel, recording: first.id))
         try place.save(config, third, ["E": .name("")])
         files = try library.read(moved)
-        let nextDay = carriedOnWords(try date("2026-11-11T09:00:00.000Z"), meetingStartedAt: try date("2026-11-10T14:00:00.000Z"))
-        #expect(nextDay.hasSuffix(" on \(longDay(try date("2026-11-11T09:00:00.000Z")))"))
-        #expect(files.transcript.hasSuffix("**[35:09] Richard Roe:** Agreed.\n\n*\(nextDay).*\n\n**[45:02] Voice 3:** One more thing.\n"))
+        let anotherDay = carriedOnWords(try date("2026-11-12T09:00:00.000Z"), meetingStartedAt: try date("2026-11-10T14:00:00.000Z"))
+        #expect(anotherDay.hasSuffix(" on \(longDay(try date("2026-11-12T09:00:00.000Z")))"))
+        #expect(files.transcript.hasSuffix("**[35:09] Richard Roe:** Agreed.\n\n*\(anotherDay).*\n\n**[45:02] Voice 3:** One more thing.\n"))
         #expect(files.meta.carriedOn?.map(\.at) == [2100, 2700] && files.meta.length == 3000 && files.meta.recordings.count == 3)
     }
 
