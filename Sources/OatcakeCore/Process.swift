@@ -61,8 +61,14 @@ public func runCapturing(_ executable: String, _ arguments: [String], timeout: T
  */
 func stopWithWhatItStarted(_ process: Process) {
     let group = process.processIdentifier
-    kill(-group, SIGTERM)
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5) { kill(-group, SIGKILL) }
+    // Never 0 or 1 as a group: a signal to group 0 goes to Oatcake's own group, and to -1 to every
+    // process there is. A process that was never started has no number yet.
+    guard group > 1 else { return }
+    // No such group (it isn't the leader of one after all): the process alone, as before.
+    if kill(-group, SIGTERM) != 0 { process.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+        if kill(-group, SIGKILL) != 0, process.isRunning { kill(group, SIGKILL) }
+    }
 }
 
 /// What comes down a pipe, collected as it comes on Foundation's queues rather than read on a thread
