@@ -7,9 +7,6 @@ import Foundation
 import OatcakeCore
 import SwiftUI
 
-/// A link that jumps to a transcript time.
-let stampScheme = "oatcake-stamp"
-
 struct MarkdownBlock {
     enum Kind {
         case heading(Int)
@@ -23,13 +20,6 @@ struct MarkdownBlock {
     }
     var kind: Kind
     var text: AttributedString
-}
-
-/// Turns [12:34] into a link to that moment (not inside an existing link's text).
-func linkStamps(_ markdown: String) -> String {
-    markdown.replacingOccurrences(of: #"\[(\d{1,2}:\d\d(?::\d\d)?)\](?!\()"#, with: "[$1](\(stampScheme):$1)", options: .regularExpression)
-        // Two times side by side ("[01:02][01:22]") keep a space between them.
-        .replacingOccurrences(of: #"(\(\#(stampScheme):[^)]*\))(?=\[)"#, with: "$1 ", options: .regularExpression)
 }
 
 func markdownBlocks(_ markdown: String) -> [MarkdownBlock] {
@@ -119,51 +109,4 @@ private func kind(of intent: PresentationIntent?) -> MarkdownBlock.Kind {
         return .listItem(marker: ordered == true ? "\(ordinal)." : depth % 2 == 0 ? "•" : "◦", depth: depth)
     }
     return kind
-}
-
-// MARK: - Links in meeting text
-
-/// A link target that's a meeting folder (relative to the Meetings folder), or nil for anything else.
-func meetingPath(from url: URL) -> String? {
-    guard url.scheme == nil else { return nil }
-    var rel = url.absoluteString.components(separatedBy: "#")[0]
-    rel = rel.removingPercentEncoding ?? rel
-    rel = rel.replacingOccurrences(of: #"^\./"#, with: "", options: .regularExpression)
-        .replacingOccurrences(of: #"/+$"#, with: "", options: .regularExpression)
-    if rel.range(of: #"\.(md|json)$"#, options: [.regularExpression, .caseInsensitive]) != nil {
-        rel = rel.split(separator: "/").dropLast().joined(separator: "/")
-    }
-    return rel.isEmpty ? nil : rel
-}
-
-/// The time a link to a meeting carries ("…#12:34"): where in its transcript to open it.
-func meetingStamp(from url: URL) -> String? {
-    guard let stamp = url.fragment, stamp.range(of: #"^\d{1,2}:\d\d(:\d\d)?$"#, options: .regularExpression) != nil else { return nil }
-    return stamp
-}
-
-/**
- * Ask's answers come from a model that has read whatever was said on your calls, so a web link in
- * one is shown as plain text rather than made clickable. Links to meetings open in Oatcake. One the
- * model wrote itself reads "Leads sync · Oct 29", like dates elsewhere, whatever its text was; the
- * ones Oatcake made from the model's citations (they carry a time) keep theirs.
- */
-func answerMarkdown(_ markdown: String) -> String {
-    let regex = try! NSRegularExpression(pattern: #"\[((?:[^\]\\]|\\.)*)\]\(([^)\s]*)\)"#)
-    var out = markdown
-    for match in regex.matches(in: markdown, range: NSRange(markdown.startIndex..., in: markdown)).reversed() {
-        guard let whole = Range(match.range, in: markdown), let textRange = Range(match.range(at: 1), in: markdown),
-              let hrefRange = Range(match.range(at: 2), in: markdown) else { continue }
-        let text = String(markdown[textRange]), href = String(markdown[hrefRange])
-        let replacement: String
-        if href.range(of: #"^[a-z][a-z0-9+.-]*:"#, options: [.regularExpression, .caseInsensitive]) != nil {
-            replacement = text == href ? text : "\(text) (\(href))"
-        } else if let url = URL(string: href), meetingStamp(from: url) == nil, let rel = meetingPath(from: url), let label = meetingLinkText(rel) {
-            replacement = "[\(label)](\(href))"
-        } else {
-            continue
-        }
-        out.replaceSubrange(Range(NSRange(whole, in: markdown), in: out)!, with: replacement)
-    }
-    return out
 }
