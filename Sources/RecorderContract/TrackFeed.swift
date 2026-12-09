@@ -249,6 +249,9 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     private var trail = BufferTrail()
     private var lastGeneration: Int?
     private var misfitsSeen = 0
+    /// Seconds of silence owed to the track for what was skipped or dropped before chunks that gave no
+    /// samples (the converter failed, say): filled before the next that does.
+    private var owed = (skipped: 0.0, dropped: 0.0)
 
     /// 4 MiB holds more than 20 seconds of a 48 kHz mono capture in 32-bit floats, more than 5 of an
     /// eight-channel one: what's taken a few times a second needs only a sliver of it, and the rest is
@@ -294,13 +297,14 @@ public final class TrackFeed<Format>: @unchecked Sendable {
         while ring.take({ chunk, audio in
             guard let start = lock.withLock({ starts.indices.contains(chunk.generation) ? starts[chunk.generation] : nil }) else { return }
             let rate = start.producer.sampleRate
-            var dropped = Double(chunk.droppedBefore) / rate
+            let dropped = Double(chunk.droppedBefore) / rate
             var skipped = 0.0
             if chunk.generation != lastGeneration {
                 // A capture started again: lined up by the clock, which covers anything lost meanwhile.
                 writer.markGap()
                 trail = BufferTrail()
                 lastGeneration = chunk.generation
+                owed = (0, 0)
             } else if chunk.misfitBefore {
                 writer.markGap()
             }
@@ -315,11 +319,13 @@ public final class TrackFeed<Format>: @unchecked Sendable {
                 break
             }
             let arrived = now.date(of: chunk.arrived)
+            owed.skipped += skipped
+            owed.dropped += dropped
             convert(chunk, start.format, audio) { samples in
-                writer.append(samples, at: arrived, skipped: skipped, dropped: dropped)
-                // Filled once, before the first samples this chunk gives.
-                skipped = 0
-                dropped = 0
+                writer.append(samples, at: arrived, skipped: owed.skipped, dropped: owed.dropped)
+                // Filled once, before the first samples this chunk gives. A chunk that gives none
+                // leaves it owed to the next that does.
+                owed = (0, 0)
             }
         }) {}
         let misfits = lock.withLock { starts.reduce(0) { $0 + $1.producer.misfitCount } }

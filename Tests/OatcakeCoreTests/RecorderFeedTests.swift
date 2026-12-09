@@ -320,6 +320,24 @@ import Testing
         #expect(feed.writer.elapsed == 0.8)
     }
 
+    /// A chunk that gives no samples (its conversion failed) doesn't take the silence owed before it
+    /// with it: what was skipped ahead of it is filled before the next chunk that does give some.
+    @Test func silenceOwedOutlastsAChunkThatGivesNothing() {
+        let (feed, file, zero) = self.feed()
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        capture.put(1, frame: 0)
+        _ = drain(feed, zero, at: 0.15)
+        // A tenth of a second skipped, then a buffer the converter makes nothing of.
+        capture.put(2, frame: 3_200)
+        _ = feed.drain(at: HostMoment(ticks: zero.0 + ticks(0.35), date: zero.1.addingTimeInterval(0.35))) { _, _, _, _ in }
+        #expect(file.samples.count == 1_600 && feed.writer.skipped == 0)
+        // The next one is written, after the silence for the tenth that was skipped.
+        capture.put(3, frame: 4_800)
+        _ = drain(feed, zero, at: 0.45)
+        #expect(feed.writer.skipped == 0.1)
+        #expect(file.samples.count == 4_800 && file.samples[1_600..<3_200].allSatisfy { $0 == 0 } && file.samples[3_200...].allSatisfy { $0 == 3 })
+    }
+
     /// A new start of the capture is lined up by the clock, as a change of source always has been;
     /// buffers that didn't fit are too. Stamps that go back say the format should be looked at, as
     /// do buffers left out, once each.
