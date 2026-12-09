@@ -62,11 +62,14 @@ jobs:
       # A test that hangs would hold the job for hours and say nothing. After five minutes this says
       # where the tests are stuck, and fails. Anything a test reaches through a default in Paths goes
       # to a data folder of its own, not the runner's home.
+      # One test at a time: side by side on the runner's three cores, the tests that hold a thread
+      # (waiting on a tool, or comparing a whole made-up library) left none for the others, which
+      # stood still for up to half a minute, and those that go by the clock failed now and then.
       - name: Run the tests
         env:
           OATCAKE_DATA_DIR: ${{ runner.temp }}/oatcake-data
         run: |
-          swift test & tests=$!
+          swift test --no-parallel & tests=$!
           for _ in $(seq 1 60); do kill -0 "$tests" 2>/dev/null || break; sleep 5; done
           if kill -0 "$tests" 2>/dev/null; then
             echo "::error::The tests were still running after five minutes."
