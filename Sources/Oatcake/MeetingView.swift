@@ -100,6 +100,9 @@ struct MeetingView: View {
     @ViewState private var rows: [Row] = []
     /// What Copy and Share are made from, for Share in the menus to take as it's shared (MeetingShare).
     @ViewState var shareBox = ShareSourceBox()
+    /// The path macOS tells a change to this meeting by (Meetings.toldAs), found as it's read: until
+    /// then, the whole Meetings folder.
+    @ViewState private var toldAs = ""
     /// The speakers Rename speakers… offers: only in a transcript Oatcake wrote.
     @ViewState var speakers: [MeetingSpeaker] = []
     /// The call's topics and where each starts (chapters.md): none in a meeting that has no chapters.
@@ -215,7 +218,8 @@ struct MeetingView: View {
             load()
         }
         .onChange(of: reading) { keepPlace { $0.reading = reading } }
-        .onChange(of: model.library.diskVersion) { load() }
+        // Read again for a change to this meeting, not for one anywhere in the Meetings folder.
+        .onChange(of: model.library.change) { old, new in if new.touches([toldAs], since: old) { load() } }
         .onChange(of: model.jobs.summarising.contains(path)) { was, now in
             guard was, !now else { return }
             readingSummary = true
@@ -286,6 +290,8 @@ struct MeetingView: View {
                     return (m, meetings.recordingAudio(path), Self.parsed(m.transcript, myName: myName))
                 }
             }.value
+            guard asked == loads else { return }
+            toldAs = await offTaskThreads { meetings.toldAs(path) }
             guard asked == loads else { return }
             // The newest read: if the summary has just been written, it began after that.
             readingSummary = false

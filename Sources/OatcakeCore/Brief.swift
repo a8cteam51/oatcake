@@ -9,7 +9,7 @@ import Foundation
 /// A brief is written from the latest three meetings that have a summary, looked for among the
 /// latest eight: as far back as Record a call looks for open to-dos.
 private let briefMeetings = 3
-private let briefLooksBack = 8
+let briefLooksBack = 8
 
 /**
  * A call's earlier meetings, newest first: its own series' and no other's, wherever the call is

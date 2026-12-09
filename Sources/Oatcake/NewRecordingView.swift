@@ -48,6 +48,10 @@ struct NewRecordingView: View {
     @ViewState private var sortedCandidates = LastResult<TreeNode?, [TreeNode]>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
     @ViewState private var briefSources: [String] = []
+    /// The meetings briefSources was read from, by the paths changes to them are told by
+    /// (Meetings.toldAs), and the changes in the Meetings folder it's looked for again for.
+    @ViewState private var briefRead: [String] = []
+    @ViewState private var briefChanges = 0
     @ViewState private var ready = false
     /// Whether the chosen model can start without a download, once that's known. Found in a task, not
     /// the body: the first look at Ollama's copy reads all of it.
@@ -118,7 +122,7 @@ struct NewRecordingView: View {
             // prep.json is in the data folder, which the Meetings folder's watch doesn't reach. The same
             // kind of watch, for as long as the screen is open: prep an app adds shows without reopening it.
             // Only prep.json's changes are told: a model downloading or a call recording writes in that folder all the time.
-            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent(), only: Paths.prep.lastPathComponent) { reloadPrep() }
+            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent(), only: Paths.prep.lastPathComponent) { _ in reloadPrep() }
             reloadPrep()
         }
         .task(id: modelKey) {
@@ -128,6 +132,7 @@ struct NewRecordingView: View {
         }
         .task(id: candidateKey) { await loadPrevious() }
         .task(id: briefKey) { await loadBriefSources() }
+        .onChange(of: model.library.change) { old, new in if new.touchesBrief(read: briefRead, since: old) { briefChanges += 1 } }
         .onChange(of: folder) { if ready { forgetBriefForAnotherFolder() } }
         // VoiceOver hears nothing of a brief arriving unless it's told.
         .onChange(of: brief?.writing) { was, writing in
@@ -639,8 +644,9 @@ struct NewRecordingView: View {
     }
 
     /// Looked for again when the folder changes (a call with no event is briefed from the folder
-    /// chosen), and when anything in the Meetings folder does: a summary may have been written since.
-    private var briefKey: String { "\(folder)\n\(model.library.diskVersion)" }
+    /// chosen), and when a change in the Meetings folder touches what it was looked for in: a summary
+    /// may have been written since.
+    private var briefKey: String { "\(folder)\n\(briefChanges)" }
 
     /// Looked at again when another model is chosen, and when a model's file arrives or goes.
     private var modelKey: String { "\(model.downloads.chosenModel?.id ?? "")\n\(model.downloads.modelsVersion)" }
@@ -649,12 +655,17 @@ struct NewRecordingView: View {
     /// main thread.
     private func loadBriefSources() async {
         guard let tree = model.library.tree else { return }
-        let meetings = model.library.meetings, folder = folder, event = event
-        let found = await offTaskThreads {
-            OatcakeCore.briefSources(meetings, earlier: earlierMeetingPaths(in: tree, folder: folder, event: event))
+        let meetings = model.library.meetings, folder = folder, event = event, start = model.library.change
+        let (found, read) = await offTaskThreads {
+            let earlier = earlierMeetingPaths(in: tree, folder: folder, event: event)
+            return (OatcakeCore.briefSources(meetings, earlier: earlier), briefReads(earlier).map(meetings.toldAs))
         }
         // Another folder was chosen meanwhile: its own read is on its way.
-        if !Task.isCancelled { briefSources = found }
+        guard !Task.isCancelled else { return }
+        briefSources = found
+        briefRead = read
+        // Changed while it was looked for, after the tree it was looked for in was read.
+        if model.library.change.touchesBrief(read: read, since: start) { briefChanges += 1 }
     }
 
     /// From the meetings as they are when it's asked for, not as they were when the section was drawn.

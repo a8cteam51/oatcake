@@ -79,8 +79,9 @@ struct AskInspector: View {
             model.openMeeting(rel, jump: stamp.map { Jump(tab: .transcript, stamp: $0) })
             return .handled
         })
-        // Counted again when your name changes too: you're the one left out of the list.
-        .task(id: "\(model.library.diskVersion) \(model.config.myName) \(path == nil)") {
+        // Counted again when the meetings the tree shows change (who was in them), and when your name
+        // does: you're the one left out of the list. Not for a change only to a meeting's files.
+        .task(id: HomePeopleKey(tree: model.library.tree, me: model.config.myName, home: path == nil)) {
             if path == nil { homePeople = askPeople(model.library.tree?.allMeetings ?? [], besides: model.config.myName) }
         }
         .onAppear { takeKeyboard() }
@@ -376,6 +377,13 @@ struct AskInspector: View {
         if onCall { return model.askAboutCall(question) }
         model.ask.send(question, meeting: path, config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }
+}
+
+/// What the people Ask suggests at Home are counted from.
+private struct HomePeopleKey: Equatable {
+    var tree: TreeNode?
+    var me: String
+    var home: Bool
 }
 
 /// Send, filled once a question is typed. A view of its own, so that only it reads what's typed: the

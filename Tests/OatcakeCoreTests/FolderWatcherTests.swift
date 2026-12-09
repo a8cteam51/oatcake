@@ -5,7 +5,16 @@ import Testing
 
 /// The folder watcher, with what macOS itself reports (FSEvents), in a folder made for each test.
 @MainActor struct FolderWatcherTests {
-    private final class Told { var count = 0 }
+    /// How many times the watcher has told of a change, and what it said changed since `count` was last set to 0.
+    private final class Told {
+        var count = 0 { didSet { if count == 0 { changed = [] } } }
+        var changed: Set<String>? = []
+
+        func tell(_ paths: Set<String>?) {
+            count += 1
+            changed = changed.flatMap { changed in paths.map { changed.union($0) } }
+        }
+    }
 
     /// A folder with a meeting in it, settled: what made it isn't reported to a watcher started after
     /// (macOS reports a change a few milliseconds after it, or at most a quarter of a second, on a busy Mac later).
@@ -34,14 +43,14 @@ import Testing
         try handle.close()
     }
 
-    /// A change to a file is told, however it's made; one only to hidden files (an atomic write's
-    /// temporary file left behind, Finder's .DS_Store) isn't.
+    /// A change to a file is told, however it's made, by its path in the folder; one only to hidden
+    /// files (an atomic write's temporary file left behind, Finder's .DS_Store) isn't.
     @Test func hiddenFilesAloneAreNotTold() async throws {
         let dir = try await folder()
         defer { try? FileManager.default.removeItem(at: dir) }
         let meeting = dir.appendingPathComponent("Team/2026-11-09 1000 Weekly sync")
         let told = Told()
-        let watcher = FolderWatcher(dir) { told.count += 1 }
+        let watcher = FolderWatcher(dir) { told.tell($0) }
         #expect(try await !tells(told) {
             try Data([0]).write(to: dir.appendingPathComponent(".DS_Store"))
             try Data([0]).write(to: meeting.appendingPathComponent(".DS_Store"))
@@ -50,12 +59,21 @@ import Testing
             try FileManager.default.removeItem(at: temporary)
         })
         let summary = meeting.appendingPathComponent("summary.md")
+        // The temporary folder is reached through a link (/var is /private/var), as macOS doesn't name it.
+        let inFolder = "Team/2026-11-09 1000 Weekly sync/summary.md"
         #expect(try await tells(told) { try writeAtomic(summary, "The budget was agreed.\n") })
+        #expect(told.changed?.contains(inFolder) == true && told.changed?.contains { $0.contains("/.") } == false)
         #expect(try await tells(told) { try inPlace(summary, "The pricing was agreed.\n") })
+        #expect(told.changed?.contains(inFolder) == true)
         #expect(try await tells(told) { try FileManager.default.removeItem(at: summary) })
+        #expect(told.changed?.contains(inFolder) == true)
         #expect(try await tells(told) {
             try FileManager.default.moveItem(at: meeting, to: dir.appendingPathComponent("Team/2026-11-10 1000 Weekly sync"))
         })
+        // Its old name and its new one, which macOS may tell of one after the other.
+        let both: Set<String> = ["Team/2026-11-09 1000 Weekly sync", "Team/2026-11-10 1000 Weekly sync"]
+        for _ in 0..<100 where told.changed?.isSuperset(of: both) == false { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(told.changed?.isSuperset(of: both) == true)
         _ = watcher
     }
 
@@ -68,13 +86,14 @@ import Testing
         try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
         let told = Told()
         // The temporary folder is reached through a link (/var is /private/var), as macOS doesn't name it.
-        let watcher = FolderWatcher(dir, only: "prep.json") { told.count += 1 }
+        let watcher = FolderWatcher(dir, only: "prep.json") { told.tell($0) }
         #expect(try await !tells(told) {
             try Data(count: 1 << 16).write(to: models.appendingPathComponent("model.gguf.part"))
             try writeAtomic(dir.appendingPathComponent("calendars.json"), "[]")
             try Data([0]).write(to: dir.appendingPathComponent("prep.json.bak"))
         })
         #expect(try await tells(told) { try writeAtomic(prep, "{}") })
+        #expect(told.changed == ["prep.json"])
         #expect(try await tells(told) { try inPlace(prep, #"{"a":"b"}"#) })
         #expect(try await tells(told) { try FileManager.default.removeItem(at: prep) })
         _ = watcher
@@ -93,5 +112,19 @@ import Testing
         #expect(!FolderWatcher.tells("/Meetings/Team/.summary.md.tmp", changed))
         #expect(FolderWatcher.tells("/Data/prep.json", changed, only: "/Data/prep.json"))
         #expect(!FolderWatcher.tells("/Data/Models/prep.json", changed, only: "/Data/prep.json"))
+    }
+
+    /// What's told is said by its path in the folder; anything may have changed when it's somewhere
+    /// else, or when macOS can't name what changed.
+    @Test func whatChangedIsSaidByItsPathInTheFolder() {
+        let changed = FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
+        #expect(FolderWatcher.changed("/Meetings/Team/2026-11-09 1000 Weekly sync/summary.md", changed, in: "/Meetings")
+                == "Team/2026-11-09 1000 Weekly sync/summary.md")
+        #expect(FolderWatcher.changed("/Meetings/Team/", FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed), in: "/Meetings") == "Team")
+        #expect(FolderWatcher.changed("/Meetings", changed, in: "/Meetings") == "")
+        #expect(FolderWatcher.changed("/Meetings 2/Team/summary.md", changed, in: "/Meetings") == nil)
+        #expect(FolderWatcher.changed("/Other/summary.md", changed, in: "/Meetings") == nil)
+        #expect(FolderWatcher.changed("/Meetings/Team", FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs), in: "/Meetings") == nil)
+        #expect(FolderWatcher.changed("/Meetings", FSEventStreamEventFlags(kFSEventStreamEventFlagRootChanged), in: "/Meetings") == nil)
     }
 }

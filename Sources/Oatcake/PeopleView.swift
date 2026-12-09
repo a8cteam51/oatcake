@@ -83,11 +83,11 @@ struct PeopleView: View {
         }
         // Read off the main thread, and again when a meeting is saved: that's when a voice is learnt.
         // A read overtaken by a newer one (its task cancelled) isn't shown: it can finish after it.
-        .task(id: model.library.diskVersion) {
+        .task(id: model.library.change.version) {
             let read = await Task.detached { knownVoices() }.value
             if !Task.isCancelled { voices = read }
         }
-        .onChange(of: Source(disk: model.library.diskVersion, voices: voices, me: model.config.myName, todos: todos), initial: true) {
+        .onChange(of: Source(disk: model.library.change.version, voices: voices, me: model.config.myName, todos: todos), initial: true) {
             // A label like "Voice 2" is someone different in each meeting, so it isn't a person here.
             everyone = people(in: model.library.tree, voices: voices ?? [], items: model.library.todoItems, myName: model.config.myName, todos: todos)
                 .filter { isAPerson($0.name) }

@@ -72,8 +72,9 @@ struct SearchOverlay: View {
         .onExitCommand { close() }
         .onChange(of: search) { model.search.chosen = nil }
         .onChange(of: search, initial: true) { showResults() }
-        // Searched again when the words change, and when a meeting does.
-        .task(id: "\(model.library.diskVersion) \(search)") { await searchText(search) }
+        // Searched again when the words change, and when anything in the Meetings folder does: it
+        // looks through every meeting.
+        .task(id: "\(model.library.change.version) \(search)") { await searchText(search) }
     }
 
     private var field: some View {
