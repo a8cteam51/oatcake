@@ -545,9 +545,9 @@ struct NewRecordingView: View {
         previous = nil
         ticked = []
         let meetings = model.library.meetings, paths = candidates.map(\.path)
-        let found = await Task.detached {
+        let found = await offTaskThreads {
             paths.lazy.compactMap { path in (try? meetings.readTodo(path)).flatMap { parseTodos($0).isEmpty ? nil : (path, $0) } }.first
-        }.value
+        }
         // Another folder was chosen meanwhile: its own read is on its way.
         guard !Task.isCancelled, let found, let m = candidates.first(where: { $0.path == found.0 }) else { return }
         previous = (found.0, meetingDate(m), found.1)

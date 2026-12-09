@@ -76,10 +76,12 @@ public func importRecording(_ file: URL, folder: String = "", recordings: URL = 
         // import would hold up whatever else was waiting for one (with as many imports as threads,
         // everything).
         let source = Unchecked((asset: asset, tracks: tracks))
-        let bytes = try await onItsOwnThread {
-            try writeCallAudio(of: source.value.asset, tracks: source.value.tracks, to: dir, name: name, seconds: seconds,
-                               unreadable: unreadable, silent: silent, progress: progress)
-        }
+        let bytes = try await offTaskThreads {
+            Result {
+                try writeCallAudio(of: source.value.asset, tracks: source.value.tracks, to: dir, name: name, seconds: seconds,
+                                   unreadable: unreadable, silent: silent, progress: progress)
+            }
+        }.get()
 
         // Analysis reads both tracks, and takes one that's missing for damage, not for silence.
         guard fm.createFile(atPath: dir.appendingPathComponent(RecorderFile.micTrack).path, contents: nil) else {
@@ -119,13 +121,6 @@ public func importRecording(_ file: URL, folder: String = "", recordings: URL = 
 private struct Unchecked<Value>: @unchecked Sendable {
     let value: Value
     init(_ value: Value) { self.value = value }
-}
-
-/// Runs work that blocks (a read that waits) away from the threads Swift's tasks share.
-private func onItsOwnThread<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-    try await withCheckedThrowingContinuation { continuation in
-        DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
-    }
 }
 
 /// Writes the sound of `tracks` into `dir` as the call audio: mono, 16 kHz, 16-bit, a piece at a

@@ -388,10 +388,10 @@ final class AppModel {
         // launch if it couldn't be done.
         if !UserDefaults.standard.bool(forKey: "earlierPermissionsWithdrawn"), let id = Bundle.main.bundleIdentifier {
             let bundle = Bundle.main.bundleURL
-            Task.detached {
+            Task { await offTaskThreads {
                 guard let requirement = try? Update.designatedRequirement(bundle), requirement.contains("CFBundleShortVersionString") else { return }
                 if Recordings.withdrawEarlierPermissions(of: id) { UserDefaults.standard.set(true, forKey: "earlierPermissionsWithdrawn") }
-            }
+            } }
         }
         // A language model left running by a copy of Oatcake that didn't get to stop it.
         ModelServer.stopLeftover()
@@ -470,7 +470,7 @@ final class AppModel {
         // them again when they're turned on).
         let todosOn = config.todosEnabled
         Task {
-            let (missing, tree, pending, unchecked, todos, items) = await Task.detached {
+            let (missing, tree, pending, unchecked, todos, items) = await offTaskThreads {
                 let missing = meetings.isMissing
                 // The folder is walked once: the to-dos are read from the tree just built, and only
                 // the meetings whose to-dos changed have their due dates worked out again.
@@ -478,7 +478,7 @@ final class AppModel {
                 let todos = todosOn ? meetings.allTodos(in: tree) : []
                 return (missing, tree == shown ? nil : tree, Recordings.waiting(except: live), Recordings.unchecked(),
                         todos, allTodoItems(todos, reusing: previousItems))
-            }.value
+            }
             refreshing = false
             defer {
                 for continuation in waiting { continuation.resume() }

@@ -674,7 +674,7 @@ final class RecordingController {
         guard config.callStart != .off || live != nil, !checkingCall else { return }
         // Off the main thread: it asks Core Audio about every process on the Mac.
         checkingCall = true
-        let apps = await Task.detached { CallDetector.appsOnCall() }.value
+        let apps = await offTaskThreads { CallDetector.appsOnCall() }
         checkingCall = false
         callOnMic = !apps.isEmpty
         let now = Date()

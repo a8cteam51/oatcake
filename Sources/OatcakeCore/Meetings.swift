@@ -340,9 +340,11 @@ public final class Meetings: @unchecked Sendable {
      * The query's filters aren't applied here: they need more than a path and a label, so the meetings
      * given are those that pass them (SearchQuery.admits). With `todos` false (to-dos turned off in
      * Settings), todo.md isn't looked in. A search whose task is cancelled (the words have changed, or
-     * Ask was stopped) stops looking at the next meeting.
+     * Ask was stopped) stops looking at the next meeting: `stopped` says so, which on a thread of its
+     * own is offTaskThreads(stoppable:) telling it.
      */
-    public func search(_ query: String, in meetings: [(path: String, label: String)], todos: Bool = true) -> [SearchHit] {
+    public func search(_ query: String, in meetings: [(path: String, label: String)], todos: Bool = true,
+                       stopped: () -> Bool = { Task.isCancelled }) -> [SearchHit] {
         let words = SearchQuery(query).terms.map(foldedForSearch)
         guard !words.isEmpty else { return [] }
         let order: [MeetingFile] = todos ? [.summary, .todo, .notes, .transcript] : [.summary, .notes, .transcript]
@@ -351,7 +353,7 @@ public final class Meetings: @unchecked Sendable {
         var byLabel: [SearchHit] = [], byText: [SearchHit] = []
         for meeting in meetings {
             // Words typed since: what's found from here on would be thrown away.
-            guard !Task.isCancelled else { break }
+            guard !stopped() else { break }
             guard let dir = try? resolveInside(root, meeting.path) else { continue }
             let label = foldedForSearch(meeting.label)
             let wanted = words.filter { !label.contains($0) }

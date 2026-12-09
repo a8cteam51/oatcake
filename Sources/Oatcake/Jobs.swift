@@ -289,7 +289,7 @@ final class Jobs {
         saving += 1
         defer { saving -= 1 }
         // Off the main thread: a meeting that has been moved is looked for through the whole Meetings folder.
-        guard let path = await Task.detached(operation: { Recordings.meetingPath(rec, meetingsRoot: config.meetingsRoot) }).value else {
+        guard let path = await offTaskThreads({ Recordings.meetingPath(rec, meetingsRoot: config.meetingsRoot) }) else {
             throw OatcakeError("The meeting saved from this call couldn’t be found. It may have been deleted.")
         }
         // Also before the save: a summary finished while the meeting is written would keep the old names.
