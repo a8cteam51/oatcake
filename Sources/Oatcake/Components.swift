@@ -320,6 +320,22 @@ extension ToolbarContent {
     @ToolbarContentBuilder func withoutCapsule() -> some ToolbarContent {
         if #available(macOS 26, *) { sharedBackgroundVisibility(.hidden) } else { self }
     }
+
+    /// When a window is too narrow for its toolbar, which items go into the » menu first (`first`)
+    /// and which stay to the last. Before macOS 26.1 the ones at the trailing end go first, whatever
+    /// they are.
+    @ToolbarContentBuilder func leavesToolbar(first: Bool) -> some ToolbarContent {
+        if #available(macOS 26.1, *) { visibilityPriority(first ? .low : .high) } else { self }
+    }
+}
+
+extension View {
+    /// Without the screen's title in the toolbar, for a screen that draws its own there (macOS 26:
+    /// while the system's title is in the toolbar, the screen's items are packed at the trailing end,
+    /// flexible space or not). Before 26 the title stays, and items are at the trailing end as they were.
+    @ViewBuilder func toolbarTitleDrawnByScreen() -> some View {
+        if #available(macOS 26, *) { toolbar(removing: .title) } else { self }
+    }
 }
 
 /// The red dot of a recording in progress. It's steady: its pulse went wrong in the toolbar, leaving

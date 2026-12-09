@@ -59,7 +59,7 @@ struct LiveView: View {
         // The toolbar draws the title itself, as Who's who's does: while a screen's title is in the
         // toolbar, macOS 26 packs the screen's own items at the trailing end, flexible space or not (as
         // To-dos' are). The call still names the window (the Window menu, Mission Control).
-        .toolbar(removing: .title)
+        .toolbarTitleDrawnByScreen()
         // A time clicked in an answer from Ask is shown in the transcript, which comes back if it was hidden.
         .onChange(of: model.ask.activeCitation) { _, cited in
             if let cited, callRecording(inPath: cited.path) == rec.id, model.config.liveTranscript, !showTranscript { showTranscript = true }
@@ -124,16 +124,25 @@ struct LiveView: View {
     /// The call's title with its folder under it, the recording's state and what can be done to it at
     /// the leading end; Ask at the trailing end.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .automatic) {
-            let folder = pathAbove(rec.folder ?? "", rec.title)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(rec.title).fontWeight(.semibold)
-                if !folder.isEmpty { Text(folder).font(.subheadline).foregroundStyle(.secondary) }
+        if #available(macOS 26, *) {
+            // No wider than this, with the rest of a long title cut: a toolbar item doesn't give way to
+            // the ones after it as the system's title does, and a long title pushed all of them, Stop
+            // included, into the » menu. In a window too narrow even so, the title is the first to go
+            // (the sidebar still names the call) and Pause and Stop the last.
+            ToolbarItem(placement: .automatic) {
+                let folder = pathAbove(rec.folder ?? "", rec.title)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(rec.title).fontWeight(.semibold)
+                    if !folder.isEmpty { Text(folder).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: 300, alignment: .leading)
+                .help(rec.title)
+                .toolbarStatusPadding()
             }
-            .lineLimit(1)
-            .toolbarStatusPadding()
+            .withoutCapsule()
+            .leavesToolbar(first: true)
         }
-        .withoutCapsule()
         ToolbarItem(placement: .automatic) {
             HStack(spacing: 8) {
                 if started && model.recording.paused {
@@ -181,6 +190,7 @@ struct LiveView: View {
                 .disabled(asked != nil)
                 .help(paused ? "Carry on recording" : "Pause recording: nothing is recorded or transcribed until you resume")
             }
+            .leavesToolbar(first: false)
         }
         ToolbarItem(placement: .automatic) {
             // Nothing has been recorded until audio arrives, so until then it's Cancel, not Stop. A
@@ -198,6 +208,7 @@ struct LiveView: View {
                     .help("Stop recording (⇧⌘R)")
             }
         }
+        .leavesToolbar(first: false)
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         // At the toolbar's trailing end, as on Home and a meeting. Not while Ask is open: its toggle closes it.
         if model.canAsk && !model.askShown {
