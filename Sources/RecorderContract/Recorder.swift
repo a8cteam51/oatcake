@@ -89,11 +89,13 @@ public final class TrackWriter: @unchecked Sendable {
     private var _pauses: [Int] = []
     /// When the recording was last resumed, until the first buffer that ends after it has been taken.
     private var resumedAt: Date?
+    private var skippedSamples = 0
 
     public init(output: TrackOutput) { self.output = output }
 
-    /// `now` is when the buffer arrived, which is when its last sample was heard.
-    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date()) {
+    /// `now` is when the buffer arrived, which is when its last sample was heard. `skipped` is how much
+    /// audio should have come just before it and never did (BufferTrail): that's filled with silence.
+    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date(), skipped: Double = 0) {
         lock.lock()
         defer { lock.unlock() }
         // A buffer that was already on its way when the recording finished, or after the disk filled.
@@ -127,9 +129,19 @@ public final class TrackWriter: @unchecked Sendable {
         do {
             if let first = _firstBufferAt {
                 let expected = Int(heard.timeIntervalSince(first) * Double(recorderSampleRate)) - count
-                if gapPending, expected > samplesWritten {
-                    try output.write(Data(count: (expected - samplesWritten) * 2))
-                    samplesWritten = expected
+                if gapPending {
+                    // Lined up afresh by the clock, which covers whatever was skipped as well.
+                    if expected > samplesWritten {
+                        try output.write(Data(count: (expected - samplesWritten) * 2))
+                        samplesWritten = expected
+                    }
+                } else if skipped > 0 {
+                    // Exactly as long as what didn't come, by the device's own count: not by when the
+                    // buffers happened to arrive, which wavers by more than a short skip lasts.
+                    let missing = Int((skipped * Double(recorderSampleRate)).rounded())
+                    try output.write(Data(count: missing * 2))
+                    samplesWritten += missing
+                    skippedSamples += missing
                 }
             } else {
                 _firstBufferAt = heard
@@ -157,6 +169,8 @@ public final class TrackWriter: @unchecked Sendable {
     public var lastBufferAt: Date? { lock.withLock { _lastBufferAt } }
     /// Seconds of audio written so far.
     public var elapsed: Double { lock.withLock { Double(samplesWritten) / Double(recorderSampleRate) } }
+    /// Seconds of silence written for audio the Mac skipped while the track was recording.
+    public var skipped: Double { lock.withLock { Double(skippedSamples) / Double(recorderSampleRate) } }
 
     /// The source is changing: pad with silence before the next buffer.
     public func markGap() { lock.withLock { gapPending = true } }
@@ -247,6 +261,90 @@ public enum CaptureCheck {
         guard running else { return true }
         let lastSign = max(startedAt.addingTimeInterval(3), lastBuffer ?? .distantPast)
         return changed || now.timeIntervalSince(lastSign) > 2
+    }
+}
+
+// MARK: - Cycles the Mac skips
+
+/// The Mac's host clock (mach_absolute_time), which Core Audio stamps buffers with, in seconds.
+public enum HostClock {
+    private static let timebase: (numer: UInt32, denom: UInt32) = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return (info.numer, info.denom)
+    }()
+
+    public static func seconds(_ ticks: UInt64) -> Double { Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9 }
+}
+
+/// When a buffer was captured, as Core Audio stamps it: by the device's count of frames and by the
+/// Mac's host clock, each nil when the stamp doesn't have it.
+public struct BufferTime: Equatable, Sendable {
+    /// The device's count at the buffer's first frame.
+    public var sampleTime: Double?
+    /// The same moment by the host clock, in seconds (HostClock).
+    public var hostTime: Double?
+    public var frames: Int
+    /// The rate the buffer is read at: its format's.
+    public var sampleRate: Double
+
+    public init(sampleTime: Double?, hostTime: Double?, frames: Int, sampleRate: Double) {
+        self.sampleTime = sampleTime
+        self.hostTime = hostTime
+        self.frames = frames
+        self.sampleRate = sampleRate
+    }
+}
+
+/// What came between one buffer and the next.
+public enum BufferGap: Equatable, Sendable {
+    /// Nothing: the next follows straight on.
+    case none
+    /// This many seconds of audio never arrived: cycles the Mac skipped, busy with something else.
+    case missing(Double)
+    /// The two can't be put end to end: the device's count went back or started again, or the rate
+    /// changed. Nothing is filled: a capture that's started again is lined up by the clock instead
+    /// (TrackWriter.markGap).
+    case restarted
+}
+
+/**
+ * Follows a capture's buffers by Core Audio's stamps, to find a cycle the Mac skipped (an overload,
+ * while the disk or memory was busy). The device goes on counting frames through a skipped cycle,
+ * so the next buffer starts later in its count than the last one ended; without filling that in,
+ * the track would come up short and fall out of step with the other one until the next pause or
+ * change of device.
+ */
+public struct BufferTrail: Sendable {
+    private var last: BufferTime?
+
+    public init() {}
+
+    /// What's missing before `next`, which becomes the last.
+    public mutating func follow(_ next: BufferTime) -> BufferGap {
+        defer { last = next }
+        return last.map { BufferTrail.gap(after: $0, to: next) } ?? .none
+    }
+
+    public static func gap(after last: BufferTime, to next: BufferTime) -> BufferGap {
+        guard last.sampleRate == next.sampleRate else { return .restarted }
+        let rate = next.sampleRate
+        guard rate > 0, let from = last.sampleTime, let to = next.sampleTime else { return .none }
+        let late = to - (from + Double(last.frames))
+        let bySamples = (to - from) / rate
+        // Whether the host clock agrees with the device's count about how long it was from one buffer
+        // to the next. A quarter either way, and never less than 2 ms, is room for stamps that waver;
+        // a device that has started counting again from elsewhere, or now runs at a third of the rate
+        // it's read at (a headset gone over to its call mode), is far outside it.
+        let clocksAgree = { () -> Bool? in
+            guard let start = last.hostTime, let end = next.hostTime else { return nil }
+            return abs((end - start) - bySamples) <= max(0.002, bySamples / 4)
+        }()
+        // A skipped cycle is a whole buffer: less than half of one either way is the stamps wavering.
+        if abs(late) < max(1, Double(last.frames) / 2) { return clocksAgree == false ? .restarted : .none }
+        // Back, or on by an amount the host clock doesn't bear out (or can't be asked about): counting afresh.
+        guard late > 0, clocksAgree == true else { return .restarted }
+        return .missing(late / rate)
     }
 }
 

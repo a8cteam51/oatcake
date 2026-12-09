@@ -52,7 +52,8 @@ final class Track {
         writer = TrackWriter(output: try TrackFile(path: path))
     }
 
-    func append(_ source: AVAudioPCMBuffer) {
+    /// `skipped`: seconds of audio that should have come just before `source` and didn't (BufferTrail).
+    func append(_ source: AVAudioPCMBuffer, skipped: Double = 0) {
         if converter == nil || converter!.inputFormat != source.format {
             converter = AVAudioConverter(from: source.format, to: targetFormat)
             converter?.downmix = true  // multi-mic arrays: mix every channel into the mono track
@@ -76,7 +77,24 @@ final class Track {
         }
         guard error == nil, status == .haveData || status == .inputRanDry,
               let samples = output.int16ChannelData?[0] else { return }
-        writer.append(UnsafeBufferPointer(start: samples, count: Int(output.frameLength)))
+        writer.append(UnsafeBufferPointer(start: samples, count: Int(output.frameLength)), skipped: skipped)
+    }
+}
+
+extension BufferTime {
+    /// A buffer's place by the stamp Core Audio gives an IO block for its input.
+    init(_ stamp: AudioTimeStamp, frames: AVAudioFrameCount, format: AVAudioFormat) {
+        self.init(sampleTime: stamp.mFlags.contains(.sampleTimeValid) ? stamp.mSampleTime : nil,
+                  hostTime: stamp.mFlags.contains(.hostTimeValid) ? HostClock.seconds(stamp.mHostTime) : nil,
+                  frames: Int(frames), sampleRate: format.sampleRate)
+    }
+}
+
+extension BufferGap {
+    /// Seconds to fill before the buffer.
+    var missing: Double {
+        if case .missing(let seconds) = self { return seconds }
+        return 0
     }
 }
 
@@ -155,11 +173,13 @@ final class SystemAudioCapture {
         guard let format = tapFormat() else { throw RecorderError("couldn’t read the tap’s format") }
 
         let track = self.track
-        try OatcakeRecorder.check(AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, queue) { _, input, _, _, _ in
+        var trail = BufferTrail()
+        try OatcakeRecorder.check(AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, queue) { _, input, inputTime, _, _ in
             guard let buffer = AVAudioPCMBuffer(
                 pcmFormat: format, bufferListNoCopy: UnsafeMutablePointer(mutating: input), deallocator: nil)
             else { return }
-            track.append(buffer)
+            let gap = trail.follow(BufferTime(inputTime.pointee, frames: buffer.frameLength, format: format))
+            track.append(buffer, skipped: gap.missing)
         }, "create IO proc")
 
         try OatcakeRecorder.check(AudioDeviceStart(deviceID, procID), "start aggregate device")
@@ -284,13 +304,15 @@ final class MicCapture {
         guard let target, let format = inputFormat(target.id) else { return }  // the next check tries again
         let track = self.track
         var proc: AudioDeviceIOProcID?
-        let created = AudioDeviceCreateIOProcIDWithBlock(&proc, target.id, queue) { _, input, _, _, _ in
+        var trail = BufferTrail()
+        let created = AudioDeviceCreateIOProcIDWithBlock(&proc, target.id, queue) { _, input, inputTime, _, _ in
             // One buffer per input stream; record the first.
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             guard let first = buffers.first, first.mDataByteSize > 0 else { return }
             var list = AudioBufferList(mNumberBuffers: 1, mBuffers: first)
             guard let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: &list, deallocator: nil) else { return }
-            track.append(buffer)
+            let gap = trail.follow(BufferTime(inputTime.pointee, frames: buffer.frameLength, format: format))
+            track.append(buffer, skipped: gap.missing)
         }
         guard created == noErr, let proc else { return }
         track.writer.markGap()
@@ -567,6 +589,12 @@ let iso = ISO8601DateFormatter()
     return pauses.isEmpty ? nil : pauses
 }
 
+/// How much of a track the Mac skipped, if any.
+@MainActor func skipped(_ track: Track) -> Double? {
+    let skipped = track.writer.skipped
+    return skipped > 0 ? skipped : nil
+}
+
 /// The offsets and pauses go in every status too, so a recorder that's killed or crashes still leaves them.
 @MainActor func writeStatus() {
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
@@ -574,7 +602,8 @@ let iso = ISO8601DateFormatter()
                              micLevel: Double(micTrack.writer.takePeak()), systemLevel: Double(systemTrack.writer.takePeak()),
                              micDevice: mic.device.map { MicChoice(uid: $0.uid, name: $0.name) },
                              micOffset: start.micOffset, systemOffset: start.systemOffset, startedAt: start.startedAt.map { iso.string(from: $0) },
-                             paused: clock.isPaused ? true : nil, micPauses: pauses(micTrack), systemPauses: pauses(systemTrack)), to: statusPath)
+                             paused: clock.isPaused ? true : nil, micPauses: pauses(micTrack), systemPauses: pauses(systemTrack),
+                             micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack)), to: statusPath)
 }
 
 var watch = RecorderWatch()
@@ -633,7 +662,8 @@ pauseTimer.resume()
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
     writeJSON(RecorderMeta(startedAt: iso.string(from: start.startedAt ?? launchedAt), endedAt: iso.string(from: Date()),
                            micOffset: start.micOffset ?? 0, systemOffset: start.systemOffset ?? 0,
-                           micPauses: pauses(micTrack), systemPauses: pauses(systemTrack)),
+                           micPauses: pauses(micTrack), systemPauses: pauses(systemTrack),
+                           micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack)),
               to: "\(outDir)/\(RecorderFile.meta)")
     mic.stop()
     system.stop()

@@ -248,6 +248,91 @@ import Testing
         #expect(CaptureCheck.needsRestart(running: true, changed: false, startedAt: start, lastBuffer: at(60), now: at(360)))
     }
 
+    /// A cycle the Mac skipped is found by the device's count of frames running on past the last
+    /// buffer, with the host clock agreeing; stamps that waver aren't a skip, and a count that goes back,
+    /// starts again elsewhere or runs at another rate is a restart, which isn't filled.
+    @Test func skippedCyclesAreFound() {
+        let rate = 48_000.0
+        /// A 512-frame buffer `at` frames into the device's count, stamped by the host clock to match
+        /// (from 1,000 s), give or take `waver` seconds.
+        func buffer(_ at: Double, waver: Double = 0, rate: Double = rate, frames: Int = 512) -> BufferTime {
+            BufferTime(sampleTime: at, hostTime: 1_000 + at / 48_000 + waver, frames: frames, sampleRate: rate)
+        }
+        func gap(_ a: BufferTime, _ b: BufferTime) -> BufferGap { BufferTrail.gap(after: a, to: b) }
+
+        // One after another.
+        #expect(gap(buffer(0), buffer(512)) == .none)
+        #expect(gap(buffer(1_000_000), buffer(1_000_512)) == .none)
+        // Stamps that waver by a few frames and a millisecond: not a skip.
+        #expect(gap(buffer(0), buffer(515, waver: 0.001)) == .none)
+        #expect(gap(buffer(0, waver: 0.001), buffer(509)) == .none)
+        #expect(gap(buffer(0.25), buffer(512.75)) == .none)
+        // One cycle skipped, then ten: exactly that long is missing.
+        #expect(gap(buffer(0), buffer(1_024)) == .missing(512 / rate))
+        #expect(gap(buffer(0), buffer(512 * 11)) == .missing(5_120 / rate))
+        // Half a second, while the disk was busy.
+        #expect(gap(buffer(0), buffer(512 + 24_000)) == .missing(0.5))
+        // The count going back (the device started again) is a restart, not a skip.
+        #expect(gap(buffer(48_000), buffer(0)) == .restarted)
+        #expect(gap(buffer(48_000), buffer(47_000)) == .restarted)
+        // On by a second by the device's count, but only 11 ms by the host clock: it's counting afresh from elsewhere.
+        #expect(gap(buffer(0), BufferTime(sampleTime: 48_512, hostTime: 1_000 + 512 / rate, frames: 512, sampleRate: rate)) == .restarted)
+        // The rate it's read at changed between the two: they can't be put end to end.
+        #expect(gap(buffer(0), buffer(512, rate: 16_000)) == .restarted)
+        // The device went over to a third of the rate without the format saying so (a headset gone
+        // over to its call mode): the count follows on, but the host clock took three times as long.
+        #expect(gap(buffer(0), BufferTime(sampleTime: 512, hostTime: 1_000 + 3 * 512 / rate, frames: 512, sampleRate: rate)) == .restarted)
+        // A stamp without the device's count says nothing; one without the host clock can't confirm a skip.
+        #expect(gap(BufferTime(sampleTime: nil, hostTime: 1_000, frames: 512, sampleRate: rate), buffer(1_024)) == .none)
+        #expect(gap(buffer(0), BufferTime(sampleTime: 1_024, hostTime: nil, frames: 512, sampleRate: rate)) == .restarted)
+        #expect(gap(buffer(0), BufferTime(sampleTime: 512, hostTime: nil, frames: 512, sampleRate: rate)) == .none)
+
+        // Followed buffer by buffer: the first has nothing before it.
+        var trail = BufferTrail()
+        #expect(trail.follow(buffer(0)) == .none)
+        #expect(trail.follow(buffer(512)) == .none)
+        #expect(trail.follow(buffer(2_048)) == .missing(1_024 / rate))
+        #expect(trail.follow(buffer(2_560)) == .none)
+    }
+
+    /// What a skipped cycle missed is filled with silence, exactly as long, so the track stays in time
+    /// and the stretch is counted; not before the track's first audio, not while paused, and not
+    /// again where the track is being lined up by the clock anyway.
+    @Test func skippedCyclesAreFilled() {
+        let file = Memory()
+        let track = TrackWriter(output: file)
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        func samples(_ value: Int16, _ count: Int = 1_600) -> [Int16] { [Int16](repeating: value, count: count) }
+        func add(_ value: Int16, at time: Double, skipped: Double = 0) {
+            samples(value).withUnsafeBufferPointer { track.append($0, at: at(time), skipped: skipped) }
+        }
+
+        // Nothing comes before the first buffer, whatever it says.
+        add(1, at: 0.125, skipped: 2)
+        #expect(file.samples.count == 1_600 && track.skipped == 0)
+        // A tenth of a second skipped: 1,600 samples of silence, then the buffer.
+        add(2, at: 0.25, skipped: 0.1)
+        #expect(file.samples.count == 4_800 && file.samples[1_600..<3_200].allSatisfy { $0 == 0 } && file.samples[3_200...].allSatisfy { $0 == 2 })
+        #expect(track.skipped == 0.1)
+        // By the device's count, not by when the buffer happened to arrive.
+        add(3, at: 0.375, skipped: 0.05)
+        #expect(file.samples.count == 7_200 && track.skipped == 0.15)
+
+        // A change of source lines the track up by the clock (this buffer ends 0.875 s after the
+        // first did), which takes in what was skipped: it isn't filled twice.
+        track.markGap()
+        add(4, at: 1, skipped: 0.5)
+        #expect(file.samples.count == 14_000 && track.skipped == 0.15)
+
+        // Paused: nothing kept, nothing filled. After Resume the track is lined up by the clock too.
+        track.pause(at: at(1))
+        add(9, at: 1.125, skipped: 0.5)
+        track.resume(at: at(2))
+        add(5, at: 2.125, skipped: 0.5)
+        #expect(file.samples.count == 16_000 && !file.samples.contains(9) && track.skipped == 0.15)
+    }
+
     /// pause.json, mic.json and owner.pid are read again only when they've changed, however they're
     /// written; what a look gives is what reading the file every time would.
     @Test func filesAreReadOnlyWhenChanged() throws {
