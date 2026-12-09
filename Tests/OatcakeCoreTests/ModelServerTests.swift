@@ -148,7 +148,7 @@ import Testing
         let starts = Locked(0)
         let unlucky = desk.server { model, context in
             starts.value += 1
-            return starts.value == 1 ? URL(fileURLWithPath: "/no/such/program") : nil
+            return starts.value == 1 ? (URL(fileURLWithPath: "/no/such/program"), []) : nil
         }
         await #expect(throws: (any Error).self) { try await desk.ask(unlucky, "C", ["C"]) }
         try await desk.ask(unlucky, "D", ["D"])
@@ -179,6 +179,38 @@ import Testing
         #expect(desk.mostAtOnce == 1)
         await server.stop()
     }
+
+    /// Started again for another window, or after it was stopped, the server that was running has
+    /// gone before the next is started, so two models are never in memory at once: here each takes
+    /// a third of a second to stop once it's asked to.
+    @Test func theOldServerHasGoneBeforeTheNextStarts() async throws {
+        let desk = try await Desk()
+        let pids = desk.data.appendingPathComponent("pids")
+        defer {
+            stopStarted(pids)
+            desk.tidy()
+        }
+        let slow = "echo $$ >> '\(pids.path)'; trap 'sleep 0.3; exit 0' TERM; while :; do sleep 0.05; done"
+        // As each is started, whether those before it are still there.
+        let stillThere = Locked<[Bool]>([])
+        let server = desk.server { _, _ in
+            stillThere.value += notedPids(pids).map { kill($0, 0) == 0 }
+            return (URL(fileURLWithPath: "/bin/sh"), ["-c", slow])
+        }
+        try await desk.ask(server, "A", ["A"])
+        try await desk.until { notedPids(pids).count == 1 }
+        try await desk.ask(server, "B", ["B"], context: 16_384)
+        try await desk.until { notedPids(pids).count == 2 }
+        await server.stop()
+        try await desk.ask(server, "C", ["C"])
+        #expect(stillThere.value == [false, false, false])
+        await server.stop()
+    }
+}
+
+/// The process IDs a test's stand-ins noted in `file`, one a line.
+func notedPids(_ file: URL) -> [pid_t] {
+    ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline).compactMap { pid_t(String($0)) }
 }
 
 /// A model like Qwen3 4B, for a server whose program is a stand-in: windows up to 32,768 aren't stretched.
@@ -234,11 +266,12 @@ final class Desk: @unchecked Sendable {
 
     /// A model server whose program is `/bin/sleep`, left running until it's stopped (or for two
     /// minutes, should a test fail before it stops it), answering here. `starting` is told each time
-    /// it's started, and may give another program to start instead.
-    func server(starting: @escaping @Sendable (LocalModel, Int) -> URL? = { _, _ in nil }) -> ModelServer {
+    /// it's started, and may give another program to start instead, with its arguments.
+    func server(starting: @escaping @Sendable (LocalModel, Int) -> (URL, [String])? = { _, _ in nil }) -> ModelServer {
         let chat = LocalChat(baseUrl: standIn.address + "/v1", model: "stand-in")
         return ModelServer(data: data, standIn: { model, context in
-            (starting(model, context) ?? URL(fileURLWithPath: "/bin/sleep"), ["120"], chat)
+            let (program, arguments) = starting(model, context) ?? (URL(fileURLWithPath: "/bin/sleep"), ["120"])
+            return (program, arguments, chat)
         })
     }
 

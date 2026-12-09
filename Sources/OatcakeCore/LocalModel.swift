@@ -628,6 +628,9 @@ public actor ModelServer {
     private var holder: ModelJob?
     /// The jobs waiting their turn, in the order they'll have it.
     private var queue: [(id: UUID, job: ModelJob, turn: CheckedContinuation<Void, Error>)] = []
+    /// Servers asked to stop that may not have gone yet, by process group, with when they'll have
+    /// been made to: the next isn't started until they have, so two models are never in memory at once.
+    private var stopping: [(group: pid_t, by: Date)] = []
     private var lastUsed = Date()
 
     /// llama.cpp's server: inside Oatcake.app, or (for a development copy that has none) in the folder OATCAKE_LLAMA_DIR names.
@@ -734,6 +737,8 @@ public actor ModelServer {
     private func start(_ model: LocalModel, context: Int) async throws -> LocalChat {
         stop()
         Self.stopLeftover(in: data)
+        await untilStoppedHaveGone()
+        try Task.checkCancellation()
         if let standIn {
             let stand = standIn(model, context)
             try launch(stand.program, stand.arguments, environment: ShellEnvironment.childEnvironment())
@@ -832,12 +837,31 @@ public actor ModelServer {
         return arguments
     }
 
-    /// Stops the server now, whatever it's doing: at quit, and when its model is removed.
+    /// Stops the server now, whatever it's doing: at quit, when its model is removed, after a while
+    /// with nothing to do, and before it's started again. It's asked to stop, with anything it
+    /// started, and made to a little later (stopWithWhatItStarted); the next isn't started until it has gone.
     public func stop() {
-        process?.terminate()
+        if let process {
+            stopWithWhatItStarted(process)
+            stopping.append((process.processIdentifier, Date().addingTimeInterval(madeToStopAfter + 2)))
+        }
         process = nil
         running = nil
         try? FileManager.default.removeItem(at: pidFile)
+    }
+
+    /// Returns once the servers asked to stop have gone: nothing is left of each one's process group.
+    /// Or once each has had the time stopWithWhatItStarted gives it, and a moment for its outright
+    /// stop to take: something the system can't stop even then isn't waited for for ever. Sooner
+    /// if the task waiting is cancelled.
+    private func untilStoppedHaveGone() async {
+        while let first = stopping.first {
+            if !groupIsRunning(first.group) || Date() > first.by {
+                stopping.removeFirst()
+                continue
+            }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
     }
 
     /// Frees the model's memory when nothing has used it for a while.

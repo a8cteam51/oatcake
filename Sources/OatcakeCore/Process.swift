@@ -66,10 +66,18 @@ func stopWithWhatItStarted(_ process: Process) {
     guard group > 1 else { return }
     // No such group (it isn't the leader of one after all): the process alone, as before.
     if kill(-group, SIGTERM) != 0 { process.terminate() }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+    DispatchQueue.global().asyncAfter(deadline: .now() + madeToStopAfter) {
         if kill(-group, SIGKILL) != 0, process.isRunning { kill(group, SIGKILL) }
     }
 }
+
+/// How long stopWithWhatItStarted gives what it asks to stop before it makes it.
+let madeToStopAfter: TimeInterval = 5
+
+/// Whether anything is left of the process group of a process Oatcake started (stopWithWhatItStarted
+/// says why that's the process and what it started). Asked with signal 0, which delivers nothing;
+/// never of group 0 or 1.
+func groupIsRunning(_ group: pid_t) -> Bool { group > 1 && (kill(-group, 0) == 0 || errno == EPERM) }
 
 /// What comes down a pipe, collected as it comes on Foundation's queues rather than read on a thread
 /// that waits for it.

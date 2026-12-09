@@ -133,7 +133,8 @@ words, how it did in the tests below.
   [Security](security.md)). Oatcake starts it when there's something to write, on 127.0.0.1 at a port
   picked for the occasion, with a key made up each time so that a web page or another account on
   the Mac can't use it, and stops it after ten minutes with nothing to do, which gives its memory
-  back. Its prompt cache is off: llama.cpp would otherwise keep copies of earlier prompts in memory,
+  back. Started again with a bigger window, the new one waits until the old has gone (it's made to
+  if it hasn't five seconds after it was asked), so two models are never in memory at once. Its prompt cache is off: llama.cpp would otherwise keep copies of earlier prompts in memory,
   up to 8 GB, which isn't in the room a model is given (on two hour-long calls in a row it took 2.7
   GB more with Qwen3.5 4B, 4.7 with Gemma 4 12B and 7.2 with Qwen3 8B). The prompt it's holding is
   still reused, so the to-dos after a summary don't read the transcript again.
