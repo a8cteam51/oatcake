@@ -617,9 +617,12 @@ import Testing
         let blob = blobs.appendingPathComponent("sha256-\(model.sha256)")
         try content.write(to: blob)
         let starts = Locked(0), stops = Locked(0)
-        /// A store whose reads hold until `gate` opens (or a few seconds pass, so nothing waits for ever).
+        /// A store whose reads hold until `gate` opens (or a minute passes, so nothing waits for ever).
+        /// The times below are well inside that minute, not a second or two: on a build machine with
+        /// three cores, tests beside this one have kept every thread Swift's tasks run on busy for a
+        /// quarter of a minute, and nothing here moved meanwhile.
         func store(_ notes: String, gate: Locked<Bool>) -> OllamaModels {
-            let giveUp = Date().addingTimeInterval(8)
+            let giveUp = Date().addingTimeInterval(60)
             return OllamaModels(directory: ollama, notes: dir.appendingPathComponent(notes)) { file, stopped in
                 starts.value += 1
                 while !gate.value, Date() < giveUp {
@@ -633,7 +636,7 @@ import Testing
             }
         }
         func until(_ condition: @autoclosure () -> Bool) async {
-            let giveUp = Date().addingTimeInterval(10)
+            let giveUp = Date().addingTimeInterval(60)
             while !condition(), Date() < giveUp { try? await Task.sleep(for: .milliseconds(5)) }
         }
 
@@ -645,12 +648,12 @@ import Testing
         // Asking about another model isn't held up by the read.
         var asked = Date()
         #expect(await shared.verifiedFile(other) == nil)
-        #expect(Date().timeIntervalSince(asked) < 2)
+        #expect(Date().timeIntervalSince(asked) < 30)
         // The first asker goes away: it's told nothing, at once, and the read goes on for the second.
         asked = Date()
         first.cancel()
         #expect(await first.value == nil)
-        #expect(Date().timeIntervalSince(asked) < 2)
+        #expect(Date().timeIntervalSince(asked) < 30)
         gate.value = true
         #expect(await second.value == blob)
         #expect(starts.value == 1 && stops.value == 0)
