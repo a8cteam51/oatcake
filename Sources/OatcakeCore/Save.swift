@@ -196,8 +196,9 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     var participants: [String] = []
     // You recorded a call, so you were on it. A file that was imported may be of anyone: you're in it
     // when one of its voices was named, or merged, as you. A meeting in parts has everyone in any of them.
+    // Not a label such as "Call audio", but a voice nobody named is kept, so it can be named later.
     let speakers = inParts ? meetingSpeakers(transcript).map(\.name) : paragraphs.map(\.speaker)
-    for name in (rec.imported == true ? [] : [myName]) + speakers where name != "Several people" && !participants.contains(name) {
+    for name in (rec.imported == true ? [] : [myName]) + speakers where isAPerson(name, orUnnamedVoice: true) && !participants.contains(name) {
         participants.append(name)
     }
 

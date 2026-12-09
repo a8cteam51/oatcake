@@ -185,6 +185,36 @@ import Testing
         #expect(files.transcript.hasPrefix("**[00:01] Me:** Morning.") && files.meta.participants == ["Me", "Jane Doe"])
     }
 
+    /// A call whose audio wasn't told apart into voices (the voice model heard no speech in it) has
+    /// its lines saved under "Call audio": a label, not someone who was there, so it isn't among the
+    /// meeting's people. A voice nobody named is, as "Voice 1", until it's named.
+    @Test func callAudioIsntSomeoneWhoWasThere() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var config = Config.defaults()
+        config.myName = "Jane Doe"
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        config.keepAudio = true
+        func recording(_ id: String, _ speakers: [SpeakerInfo]) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Planning", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z",
+                                    lines: [Line(speaker: me, start: 1, end: 3, text: "Morning."), Line(speaker: "A", start: 4, end: 6, text: "Hello.")],
+                                    speakers: speakers, echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Planning", folder: "", startedAt: Date(), state: .processed)
+        }
+        let meetings = Meetings(root: config.meetingsRoot)
+        let unsplit = try saveMeeting(config, try recording("2026-11-10T14-00-00-000Z", []), decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("v.json"))
+        let files = try meetings.read(unsplit)
+        #expect(files.transcript.contains("**[00:04] Call audio:** Hello."))
+        #expect(files.meta.participants == ["Jane Doe"])
+        let unnamed = try saveMeeting(config, try recording("2026-11-11T14-00-00-000Z", [SpeakerInfo(id: "A", seconds: 2, embedding: nil, suggestion: nil, quotes: [])]),
+                                      decisions: ["A": .name("")], folder: "", voiceprints: tmp.appendingPathComponent("v.json"))
+        #expect(try meetings.read(unnamed).meta.participants == ["Jane Doe", "Voice 1"])
+    }
+
     /// Your own voice merged into you from a microphone several people were on, or from a file, is
     /// kept under your name, so Oatcake knows you next time; one merged into you from a call's audio
     /// isn't, and with no name in Settings there's nothing to keep it by. Fingerprints are made up.

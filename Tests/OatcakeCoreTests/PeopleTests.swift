@@ -178,4 +178,21 @@ import Testing
                      item("no date, newer", newer, due: nil), item("sooner", newer, due: "2026-11-10T00:00:00.000Z")]
         #expect(items.sorted(by: dueFirst).map(\.todo.text) == ["sooner", "later", "no date, newer", "no date, older"])
     }
+
+    /// One list of the labels a transcript gives lines that aren't one person's, for everywhere that
+    /// asks: avatars, the People page, Who's who's names, voiceprints and a meeting's people.
+    @Test func labelsArentPeople() {
+        for label in ["Several people", "Call audio", "Voice 2", "Voice 12", "Microphone", "System audio", "Unknown", " ", ""] {
+            #expect(!isAPerson(label))
+        }
+        for name in ["Jane Doe", "Me", "Voice", "Voice two", "Call audio (Acme)", "John Smith (Unknown)"] { #expect(isAPerson(name)) }
+        // Among a meeting's people, a voice nobody named stays until it's named.
+        #expect(isAPerson("Voice 2", orUnnamedVoice: true) && !isAPerson("Call audio", orUnnamedVoice: true))
+
+        // Carry On Recording offers the people the meeting had: not you, and not a label. A call
+        // whose audio wasn't told apart into voices, saved by an earlier version, has "Call audio" among them.
+        let had = ["Jane Doe", "John Smith", "Call audio", "Voice 3", "Several people"]
+        #expect(carriedOnAttendees(had, myName: "Jane Doe ") == ["John Smith"])
+        #expect(carriedOnAttendees(["Me"] + had, myName: " ") == ["Jane Doe", "John Smith"])
+    }
 }

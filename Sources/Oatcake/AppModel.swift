@@ -717,10 +717,8 @@ final class AppModel {
     func carryOn(_ node: TreeNode) {
         guard let id = node.recording, recording.live == nil else { return }
         let before = here
-        let me = config.myName.trimmed.isEmpty ? "Me" : config.myName.trimmed
-        // The people in it so far are offered as names in Who's who, as an invite's are: not you, and
-        // not a voice nobody named.
-        let people = node.participants.filter { $0 != me && $0 != "Several people" && $0.range(of: #"^Voice \d+$"#, options: .regularExpression) == nil }
+        // The people in it so far are offered as names in Who's who, as an invite's are.
+        let people = carriedOnAttendees(node.participants, myName: config.myName)
         do {
             try recording.startRecording(title: meetingTitle(node), folder: parentOf(node.path),
                                          options: .init(series: node.series, attendees: people, summaryTemplate: node.summaryTemplate,
