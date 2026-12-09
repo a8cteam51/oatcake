@@ -340,9 +340,9 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
     var given: [LiveName] = []
     var shown: [String: String] = [:]
     report(LiveEvent(stage: .listening))
-    // Samples of each track already dealt with. The call audio first, so a line of yours that only
+    // What's left of each track to deal with. The call audio first, so a line of yours that only
     // echoes it is recognised as an echo straight away.
-    var done: [(track: LiveTranscriptLine.Track, file: String, samples: Int)] = [(.system, "system.pcm", 0), (.mic, "mic.pcm", 0)]
+    var done: [(track: LiveTranscriptLine.Track, file: String, tail: TrackTail)] = [(.system, "system.pcm", TrackTail()), (.mic, "mic.pcm", TrackTail())]
     // Where each track was paused, as last read: a status caught missing doesn't lose them.
     var paused: (mic: [Double], system: [Double]) = ([], [])
     let oatcake = getppid()
@@ -356,14 +356,15 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
             // Read before the audio is, so that audio from after a pause is never read without the pause
             // being known: the recorder says where it paused before it writes anything more.
             paused = Recordings.pauses(in: dir) ?? paused
-            let pause = nextPause(after: done[i].samples, in: done[i].track == .mic ? paused.mic : paused.system)
-            let reach = min(liveStretch, pause.map { $0 - done[i].samples } ?? liveStretch)
-            let fresh = readPcm(dir.appendingPathComponent(done[i].file), fromSample: done[i].samples, count: reach)
+            let pause = nextPause(after: done[i].tail.start, in: done[i].track == .mic ? paused.mic : paused.system)
+            let reach = min(liveStretch, pause.map { $0 - done[i].tail.start } ?? liveStretch)
+            done[i].tail.read(dir.appendingPathComponent(done[i].file), upTo: reach)
+            let fresh = done[i].tail.samples
             // Everything up to a pause is in hand: it's finished, like the end of the recording.
-            let atPause = pause.map { done[i].samples + fresh.count == $0 } ?? false
+            let atPause = pause.map { done[i].tail.start + fresh.count == $0 } ?? false
             if atPause, fresh.count < sampleRate / 2 {
                 // Too little to hold a word: stepped over, so the next look starts after the pause.
-                done[i].samples += fresh.count
+                done[i].tail.drop(fresh.count)
                 behind = true
                 continue
             }
@@ -371,8 +372,8 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
             let more = fresh.count == liveStretch
             behind = behind || more || atPause
             // Once the recorder has finished, what's left is all there will be: its last words included.
-            let (utterances, consumed) = try await transcriber.transcribeFinished(fresh, last: atPause || (finished && !more))
-            let offset = Double(done[i].samples) / Double(sampleRate)
+            let (utterances, consumed) = try await transcriber.transcribeFinished(&done[i].tail, last: atPause || (finished && !more))
+            let offset = Double(done[i].tail.start) / Double(sampleRate)
             let new = utterances.map { LiveTranscriptLine(track: done[i].track, start: $0.start + offset, end: $0.end + offset, text: $0.text) }
             if let fingerprints, done[i].track == .system, !utterances.isEmpty,
                let prints = try? await fingerprints.embedSpans(audioSource: ArrayAudioSampleSource(samples: fresh), spans: utterances.map { $0.start..<$0.end }),
@@ -380,7 +381,7 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
                 voices += zip(new, prints).map { LiveVoice(line: $0.id, embedding: $1, known: known) }
             }
             lines += new
-            done[i].samples += consumed
+            done[i].tail.drop(consumed)
         }
         // Names follow your choices even without fingerprints (the voice models wouldn't load, or a
         // line couldn't be fingerprinted): a name you give or take back is shown on its line either way.
