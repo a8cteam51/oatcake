@@ -33,6 +33,10 @@ public func meetingStamp(from url: URL) -> String? {
     return stamp
 }
 
+/// A Markdown link: its text (an escaped "]" and all) and its target, which has no space or ")".
+/// Made once: Ask's answers are drawn again with each change to the window around them.
+private let markdownLink = try! NSRegularExpression(pattern: #"\[((?:[^\]\\]|\\.)*)\]\(([^)\s]*)\)"#)
+
 /**
  * Ask's answers come from a model that has read whatever was said on your calls, so a web link in
  * one is shown as plain text rather than made clickable. Links to meetings open in Oatcake. One the
@@ -41,9 +45,8 @@ public func meetingStamp(from url: URL) -> String? {
  * are for that date (meetingLinkText).
  */
 public func answerMarkdown(_ markdown: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
-    let regex = try! NSRegularExpression(pattern: #"\[((?:[^\]\\]|\\.)*)\]\(([^)\s]*)\)"#)
     var out = markdown
-    for match in regex.matches(in: markdown, range: NSRange(markdown.startIndex..., in: markdown)).reversed() {
+    for match in markdownLink.matches(in: markdown, range: NSRange(markdown.startIndex..., in: markdown)).reversed() {
         guard let whole = Range(match.range, in: markdown), let textRange = Range(match.range(at: 1), in: markdown),
               let hrefRange = Range(match.range(at: 2), in: markdown) else { continue }
         let text = String(markdown[textRange]), href = String(markdown[hrefRange])
