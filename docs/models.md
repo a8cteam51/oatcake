@@ -112,7 +112,8 @@ words, how it did in the tests below.
   SHA-256 when it has downloaded, and again before the model is started whenever its size or
   modification date has changed since it last passed; one that doesn't match is thrown away and
   downloaded again the next time it's needed (for Qwen4, only that file). A download that's interrupted carries on from where
-  it stopped. Settings › Models shows download progress and lets you download or remove Oatcake's copy.
+  it stopped, and one whose connection drops part-way is tried again by itself, up to three times;
+  one that came down whole but didn't match isn't, and Settings › Models says so. Settings › Models shows download progress and lets you download or remove Oatcake's copy.
 - **Reusing an Ollama model.** If Oatcake doesn't have its own copy, it checks Ollama's model folder
   (`~/.ollama/models`, or `OLLAMA_MODELS` if set for Oatcake). It uses the file in place only if its
   SHA-256 matches the exact GGUF Oatcake would download. A matching model name is not enough: a

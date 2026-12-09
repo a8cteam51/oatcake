@@ -295,7 +295,7 @@ import Testing
 
         // From nothing, and a file that isn't the one expected is thrown away.
         try FileManager.default.removeItem(at: file)
-        await #expect(throws: OatcakeError.self) { try await ModelDownload.fetch(model(sha256: String(repeating: "0", count: 64)), to: file) { _ in } }
+        await #expect(throws: ModelDownloadMismatch(title: "Test model")) { try await ModelDownload.fetch(model(sha256: String(repeating: "0", count: 64)), to: file) { _ in } }
         #expect(!FileManager.default.fileExists(atPath: file.path) && !FileManager.default.fileExists(atPath: part.path))
         #expect(server.requests.last?.headers["range"] == nil)
 
@@ -307,6 +307,45 @@ import Testing
         }
         await #expect(throws: CancellationError.self) { try await stopped.value }
         #expect(server.requests.count == asked)
+    }
+
+    /// A download whose connection drops part-way is tried again by itself, and carries on; one that
+    /// came down whole but isn't the file expected isn't, and says so. Each attempt here is a
+    /// stand-in for a transfer, saying how far it got as ModelDownload does: a thousand times at
+    /// most, so the last it says of a file that came down whole can be just short of the end.
+    @Test func onlyADroppedDownloadIsTriedAgain() async throws {
+        let attempts = Locked(0)
+        let alongTo = { (end: Double, reached: (Double) -> Void) in
+            for step in stride(from: 0.0004, through: end, by: 0.001) { reached(min(0.999, step)) }
+        }
+        await #expect(throws: ModelDownloadMismatch(title: "Test model")) {
+            try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { reached in
+                attempts.value += 1
+                alongTo(0.9984, reached)
+                throw ModelDownloadMismatch(title: "Test model")
+            }
+        }
+        #expect(attempts.value == 1)
+
+        // Dropped part-way, then whole.
+        attempts.value = 0
+        try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { reached in
+            attempts.value += 1
+            alongTo(attempts.value == 1 ? 0.4 : 1, reached)
+            if attempts.value == 1 { throw OatcakeError("The download of Test model stopped early. It carries on from where it got to when you try again.") }
+        }
+        #expect(attempts.value == 2)
+
+        // Dropped every time: tried as often as there are waits, then it says why.
+        attempts.value = 0
+        await #expect(throws: OatcakeError.self) {
+            try await ModelDownload.tryingAgain(after: [.zero, .zero]) { reached in
+                attempts.value += 1
+                alongTo(0.4, reached)
+                throw OatcakeError("The download of Test model stopped early.")
+            }
+        }
+        #expect(attempts.value == 3)
     }
 
     /// A model in several files is fetched file by file, each checked against its own SHA-256, with
