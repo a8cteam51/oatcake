@@ -1,4 +1,5 @@
 import AVFoundation
+import FluidAudio
 import Foundation
 @testable import OatcakeCore
 import Testing
@@ -383,11 +384,34 @@ import Testing
     /// A line of the live transcript goes between the helper and the app without its id, which follows
     /// from its track and start.
     @Test func liveLineCoding() throws {
-        let line = LiveTranscriptLine(track: .system, start: 12.4, end: 15, text: "Morning.", speaker: "Jane Doe")
+        let line = LiveTranscriptLine(track: .system, start: 12.4, end: 15, text: "Morning.", speaker: "Jane Doe", offset: 1.5)
         let json = try encodeJSON(LiveEvent(line: line))
         #expect(!json.contains("\"id\""))
         let back = try JSONDecoder().decode(LiveEvent.self, from: Data(json.utf8)).line
-        #expect(back == line && back?.id == "system 12.4")
+        #expect(back == line && back?.id == "system 12.4" && back?.offset == 1.5)
+    }
+
+    /// The live transcript places each track's lines where the analysis will: after the point in the
+    /// recording where that track starts, as the recorder says in meta.json once it has finished,
+    /// and in its status while it's recording, from the moment the track has its first sample.
+    @Test func liveTracksStartWhereTheRecorderSays() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-starts-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(trackStarts(in: dir) == nil)
+        // The call audio has started; the microphone (a Bluetooth headset, say) hasn't yet.
+        try encodeJSON(RecorderStatus(state: .recording, systemOffset: 0)).write(to: dir.appendingPathComponent(RecorderFile.status), atomically: true, encoding: .utf8)
+        var starts = try #require(trackStarts(in: dir))
+        #expect(starts.mic == nil && starts.system == 0)
+        try encodeJSON(RecorderStatus(state: .recording, micOffset: 2.5, systemOffset: 0)).write(to: dir.appendingPathComponent(RecorderFile.status), atomically: true, encoding: .utf8)
+        starts = try #require(trackStarts(in: dir))
+        #expect(starts.mic == 2.5 && starts.system == 0)
+        // Finished: the last status says nothing of them, and meta.json does.
+        try encodeJSON(RecorderStatus(state: .stopped)).write(to: dir.appendingPathComponent(RecorderFile.status), atomically: true, encoding: .utf8)
+        try encodeJSON(RecorderMeta(startedAt: "2026-12-09T10:00:00Z", endedAt: "2026-12-09T10:30:00Z", micOffset: 2.5, systemOffset: 0))
+            .write(to: dir.appendingPathComponent(RecorderFile.meta), atomically: true, encoding: .utf8)
+        starts = try #require(trackStarts(in: dir))
+        #expect(starts.mic == 2.5 && starts.system == 0)
     }
 
     /// The live transcript shows speech once it's finished. A sentence still going at the end of the
@@ -409,6 +433,155 @@ import Testing
         // Speech from the very start: nothing before it to keep, so nothing is counted as dealt with.
         #expect(finishedSpeech([(start: 0.1, end: 1.9)], samples: 2 * second, last: false) == (0, 0))
     }
+
+    /// The live transcript reads only what the recorder has written since its last look, and while
+    /// someone is still talking, voice detection only hears what's new. After every look, the audio
+    /// in hand, what voice detection made of it and how much is dealt with are what reading the
+    /// unfinished end of the track again and detecting from its start gave, as the helper did before
+    /// (`detectedAfresh`, kept here). The track is made up and written a little at a time, now and then
+    /// half a sample short; the voice detector is made up too, and carries what it heard from one
+    /// chunk to the next as Silero does.
+    @Test func liveTrackIsHeardOnce() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-tail-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("system.pcm")
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        let second = sampleRate
+        var seed: UInt64 = 11
+        func random(_ n: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % n
+        }
+        // A minute of talking and quiet in turns, some talking long enough to be cut at 14 s.
+        var track: [Int16] = []
+        while track.count < 60 * second {
+            let talking = random(2) == 0
+            let length = talking ? second / 2 + random(16 * second) : second / 4 + random(3 * second)
+            let loud = 2_000 + random(8_000)
+            track += (0..<length).map { n in Int16(talking ? (n % 40 < 20 ? loud : -loud) + n * 7 % 401 : n * 13 % 64 - 32) }
+        }
+        let bytes = track.withUnsafeBufferPointer { Data(buffer: $0) }
+        // The helper reads at most this much in one go (liveStretch, shorter here), and starts 30 s in.
+        let stretch = 20 * second
+        var written = 30 * second * 2
+        let output = try FileHandle(forWritingTo: file)
+        defer { try? output.close() }
+        try output.write(contentsOf: bytes[..<written])
+
+        var tail = TrackTail()
+        var start = 0
+        var heardNow = 0, heardAfresh = 0
+        var looks = 0
+        while looks < 1_000 {
+            looks += 1
+            let finished = written == bytes.count
+            // Paused 40 s in: read up to there and no further, as the recorder says so before writing past it.
+            let pause = nextPause(after: start, in: [40])
+            let reach = min(stretch, pause.map { $0 - start } ?? stretch)
+            // Before: everything not dealt with, read again and heard from its start.
+            let fresh = readPcm(file, fromSample: start, count: reach)
+            let afresh = detectedAfresh(fresh) { heardAfresh += 1 }
+            tail.read(file, upTo: reach)
+            let heard = try await tail.detected { chunk, before in
+                heardNow += 1
+                return madeUpVoiceDetector(chunk, before)
+            }
+            guard tail.start == start, tail.samples == fresh, heard.map(\.probability) == afresh.map(\.probability) else {
+                Issue.record("Differs at look \(looks): start \(tail.start) or \(start), \(tail.samples.count) samples or \(fresh.count)")
+                return
+            }
+            // What the helper does with it, the same for both.
+            let atPause = pause.map { start + fresh.count == $0 } ?? false
+            var behind = false
+            if atPause, fresh.count < second / 2 {
+                tail.drop(fresh.count)
+                start += fresh.count
+                behind = true
+            } else if fresh.count >= second / 2 {
+                let more = fresh.count == stretch
+                behind = more || atPause
+                let consumed = finishedSpeech(madeUpStretches(heard, samples: fresh.count), samples: fresh.count, last: atPause || (finished && !more)).consumed
+                tail.drop(consumed)
+                start += consumed
+            }
+            if finished && !behind { break }
+            // About a second and a half between looks.
+            if !behind {
+                written = min(bytes.count, written + 3 * second + random(3) - 1)
+                try output.write(contentsOf: bytes[Int(try output.offset())..<written])
+            }
+        }
+        #expect(start == track.count)
+        // Fewer chunks heard: while someone's talking only the last chunk is heard again, as it fills.
+        #expect(heardNow < heardAfresh)
+
+        // What's in hand isn't read again (the recorder never changes what it has written): here the
+        // file's first two seconds are rubbed out after the first was read, and only the second reads as silence.
+        var again = TrackTail()
+        again.read(file, upTo: second)
+        try output.seek(toOffset: 0)
+        try output.write(contentsOf: Data(count: 4 * second))
+        again.read(file, upTo: 2 * second)
+        #expect(Array(again.samples[..<second]) == track[..<second].map { Float($0) / 32768 })
+        #expect(again.samples.count == 2 * second && again.samples[second...].allSatisfy { $0 == 0 })
+    }
+}
+
+/// A made-up voice detector, working as Silero does as far as this test goes: it hears a chunk of
+/// 4,096 samples with the 64 before it (a short last chunk padded with its last sample), and what
+/// it heard carries on to the next chunk, so the same chunk is heard differently after other audio.
+/// Never quite sure, so that anything it heard differently shows in what it says.
+private func madeUpVoiceDetector(_ chunk: [Float], _ before: VadResult?) -> VadResult {
+    let state = before?.outputState ?? VadState(hiddenState: [0], cellState: [], context: [Float](repeating: 0, count: 64))
+    let padded = chunk + [Float](repeating: chunk.last ?? 0, count: max(0, VadManager.chunkSize - chunk.count))
+    // Every seventh sample is plenty to go on, and keeps the test quick.
+    let heard = state.context + padded
+    let loudness = stride(from: 0, to: heard.count, by: 7).reduce(Float(0)) { $0 + abs(heard[$1]) } / Float(heard.count / 7)
+    let level = 0.5 * state.hiddenState[0] + loudness
+    let probability = level / (level + 0.05)
+    return VadResult(probability: probability, isVoiceActive: probability >= 0.5, processingTime: 0,
+                     outputState: VadState(hiddenState: [level], cellState: [], context: Array(padded.suffix(64))))
+}
+
+/// How the live helper ran voice detection before: on everything not yet dealt with, from its start.
+private func detectedAfresh(_ samples: [Float], counting: () -> Void) -> [VadResult] {
+    var results: [VadResult] = []
+    for from in stride(from: 0, to: samples.count, by: VadManager.chunkSize) {
+        counting()
+        results.append(madeUpVoiceDetector(Array(samples[from..<min(from + VadManager.chunkSize, samples.count)]), results.last))
+    }
+    return results
+}
+
+/// Stretches of speech in what the made-up detector heard, in seconds, a stand-in for FluidAudio's
+/// (which needs the model loaded): runs of chunks heard as speech, quiet for under 0.4 s inside one,
+/// cut at 14 s, with 0.1 s either side. One still going runs to the end of the audio.
+private func madeUpStretches(_ heard: [VadResult], samples: Int) -> [(start: Double, end: Double)] {
+    let size = VadManager.chunkSize
+    var found: [(start: Int, end: Int)] = []
+    var from: Int?, quiet: Int?
+    for (i, result) in heard.enumerated() {
+        let at = i * size
+        if result.probability >= 0.5 {
+            quiet = nil
+            if let started = from, at - started >= 14 * sampleRate {
+                found.append((started, at))
+                from = at
+            }
+            from = from ?? at
+        } else if let started = from {
+            quiet = quiet ?? at
+            if let since = quiet, at + size - since >= sampleRate * 4 / 10 {
+                found.append((started, since))
+                from = nil
+                quiet = nil
+            }
+        }
+    }
+    if let started = from { found.append((started, samples)) }
+    let pad = sampleRate / 10
+    return found.map { (Double(max(0, $0.start - pad)) / Double(sampleRate), Double(min(samples, $0.end + pad)) / Double(sampleRate)) }
 }
 
 /// The live transcript as shown once `lines` have arrived, in that order.

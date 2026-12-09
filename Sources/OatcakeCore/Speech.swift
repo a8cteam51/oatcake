@@ -285,18 +285,85 @@ final class Transcriber {
     }
 
     /**
-     * For audio still being recorded: decodes the stretches of speech that have finished (a pause
-     * follows them) and says how many of the samples are dealt with. Speech still going at the end
-     * is left for the next call, when more of it has arrived.
+     * For audio still being recorded: decodes the stretches of speech in `tail` that have finished (a
+     * pause follows them) and says how many of its samples are dealt with. Speech still going at the
+     * end is left for the next call, when more of it has arrived. Voice detection carries on from
+     * where it got to in `tail`, which comes out as running it on the whole tail would.
      */
-    func transcribeFinished(_ samples: [Float], last: Bool = false) async throws -> (utterances: [Utterance], consumed: Int) {
-        let segments = try await vad.segmentSpeech(samples, config: segmentation)
+    func transcribeFinished(_ tail: inout TrackTail, last: Bool = false) async throws -> (utterances: [Utterance], consumed: Int) {
+        let vad = vad
+        // The streaming call runs the model on one chunk from the state given, as segmentSpeech does
+        // for each chunk in turn. Segmenting reads only the probability; the state goes on to the next chunk.
+        let heard = try await tail.detected { chunk, before in
+            let result = try await vad.processStreamingChunk(chunk, state: VadStreamState(modelState: before?.outputState ?? .initial()))
+            return VadResult(probability: result.probability, isVoiceActive: result.probability >= VadConfig.default.defaultThreshold,
+                             processingTime: 0, outputState: result.state.modelState)
+        }
+        let samples = tail.samples
+        let segments = await vad.segmentSpeech(from: heard, totalSamples: samples.count, config: segmentation)
         let (finished, consumed) = finishedSpeech(segments.map { ($0.startTime, $0.endTime) }, samples: samples.count, last: last)
         var utterances: [Utterance] = []
         for segment in segments.prefix(finished) {
             if let utterance = try await decode(samples, from: segment.startTime, to: segment.endTime) { utterances.append(utterance) }
         }
         return (utterances, consumed)
+    }
+}
+
+/**
+ * The end of a track still being recorded that the live transcript hasn't finished with: the track's
+ * samples from the first not yet dealt with, as far as they've been read, and what voice detection
+ * made of them. Each look reads only what the recorder has written since the last; what it wrote
+ * before never changes.
+ *
+ * Silero hears a chunk of 4,096 samples at a time, with what it heard of the chunks before, so going
+ * through the tail from its start again would hear the chunks it has already heard just as before.
+ * While someone is still talking the tail starts at the same sample look after look, so only the new
+ * chunks are heard, and the last again as it fills. Once the start moves on (something was dealt
+ * with), detection starts again from there, as it always has: carried on instead, it would hear the
+ * same audio differently, and the lines would change. So in silence, where each look leaves the last
+ * second for the next, that second is still heard twice.
+ */
+struct TrackTail {
+    /// The track's samples before this one are dealt with.
+    private(set) var start = 0
+    /// The track's samples from `start`, as far as they've been read.
+    private(set) var samples: [Float] = []
+    /// What voice detection made of each whole chunk of `samples`, in order.
+    private var heard: [VadResult] = []
+
+    /// Has the first `count` samples from `start` in hand (as many as there are yet), reading only
+    /// those it hasn't read before.
+    mutating func read(_ file: URL, upTo count: Int) {
+        // Never more than asked for, though the recorder says where it paused before writing past it.
+        if samples.count > count {
+            samples.removeLast(samples.count - count)
+            heard.removeLast(heard.count - min(heard.count, count / VadManager.chunkSize))
+        }
+        guard samples.count < count else { return }
+        samples += readPcm(file, fromSample: start + samples.count, count: count - samples.count)
+    }
+
+    /// What voice detection makes of each chunk of `samples`, going through them from the first:
+    /// `hear` hears one chunk, after the result for the chunk before it (nil for the first).
+    mutating func detected(_ hear: ([Float], VadResult?) async throws -> VadResult) async rethrows -> [VadResult] {
+        let size = VadManager.chunkSize
+        var results = heard
+        for from in stride(from: heard.count * size, to: samples.count, by: size) {
+            let result = try await hear(Array(samples[from..<min(from + size, samples.count)]), results.last)
+            results.append(result)
+            // A chunk still filling is heard again next time, with more in it.
+            if from + size <= samples.count { heard.append(result) }
+        }
+        return results
+    }
+
+    /// The first `count` samples are dealt with: the tail starts after them, and so does voice detection.
+    mutating func drop(_ count: Int) {
+        guard count > 0 else { return }
+        start += count
+        samples.removeFirst(min(count, samples.count))
+        heard = []
     }
 }
 

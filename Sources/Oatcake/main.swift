@@ -36,6 +36,9 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
     let post: @Sendable (LiveEvent) -> Void = { event in
         if let data = try? JSONEncoder().encode(event) { output.write(data + Data("\n".utf8)) }
     }
+    // Oatcake quitting (or crashing) ends this too, as it does the analysis: whether it's downloading
+    // or loading the speech models, which can take minutes, or listening.
+    let parentCheck = whenParentChanges { exit(0) }
     Task {
         do {
             try await transcribeLive(dir, report: post)
@@ -45,7 +48,7 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
             exit(1)
         }
     }
-    dispatchMain()
+    withExtendedLifetime(parentCheck) { dispatchMain() }
 } else if CommandLine.arguments.contains(HelperMode.mcp) {
     // No window, no Dock icon: it answers the app that started it until that app closes its end.
     exit(MCPServer.run())
