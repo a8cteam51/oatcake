@@ -13,6 +13,8 @@ struct CallBrief {
     var text: String?
     var error: String?
     var writing = true
+    /// Waiting for the language model, which works for one job at a time (ModelServer).
+    var waitingForModel = false
 }
 
 /// The briefs written on Record a call, for as long as the app is open: one being written carries on
@@ -38,7 +40,10 @@ final class CallBriefs {
             do {
                 // The first brief may find the model still on its way.
                 try await downloads.ensureModel()
-                let text = try await callBrief(config, from: earlier, meetings: meetings)
+                let asking = ModelJob(doing: "writing a brief") { wait in
+                    Task { @MainActor in if self.briefs[key]?.id == brief.id { self.briefs[key]?.waitingForModel = wait != .over } }
+                }
+                let text = try await ModelJob.$current.withValue(asking) { try await callBrief(config, from: earlier, meetings: meetings) }
                 finish(key, brief.id) { $0.text = text }
             } catch {
                 let message = error.localizedDescription

@@ -151,7 +151,7 @@ public func askDuringCall(_ config: Config, call: CallSoFar, question: String, h
     let room = replyRoom(config.llm)
     let fixed = LocalModels.tokens(in: system.content + tail) + room + 300
     let text = callText(config, call, question: question, tokens: max(1_000, largestContext(config.llm) - fixed))
-    return try await withModel(config.llm, tokens: max(callWindow, LocalModels.tokens(in: text) + fixed), loading: loading) { model, _ in
+    return try await withModel(config.llm, tokens: max(callWindow, LocalModels.tokens(in: text) + fixed), job: askJob(onStep), loading: loading) { model, _ in
         onStep("Writing the answer")
         let answer = try await model.complete([system, ChatMessage("user", "\(text)\n\n\(tail)")], think: config.llm.reasoning.ask, maxTokens: room)
         let names = [config.myName] + call.attendees + (call.lines ?? []).compactMap(\.speaker)

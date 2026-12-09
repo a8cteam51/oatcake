@@ -276,7 +276,7 @@ private struct NextCall: View {
                     HStack(alignment: .top, spacing: 8) {
                         ProgressView().controlSize(.small)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Writing the brief…")
+                            Text(brief.waitingForModel ? "Waiting for the language model…" : "Writing the brief…")
                             if let status = model.downloads.modelDownloadStatus {
                                 Text("\(status). The brief is written as soon as it’s here.").foregroundStyle(.secondary)
                             }

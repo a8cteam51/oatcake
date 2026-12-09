@@ -717,8 +717,9 @@ import Testing
             _ = try await server.lease(model, context: LocalModels.context(forTokens: 100))
             LocalModels.removePartialDownload(model, in: dir)
             #expect(!LocalModels.hasPartialDownload(model, in: dir))
-            let result = try await checkModel(LlmConfig(model: model.id), server: server)
+            // Given back before the check, which waits its turn for the model.
             await server.release()
+            let result = try await checkModel(LlmConfig(model: model.id), server: server)
             await server.stop()
             guard case .replied(let reply) = result else {
                 Issue.record("Expected a real reply from the reused model")

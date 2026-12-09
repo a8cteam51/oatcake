@@ -723,7 +723,8 @@ struct MeetingView: View {
         let again = carried.only == .summary
         if model.jobs.summarising.contains(path) {
             Notice(tone: .blue) {
-                Text(again ? "Writing this part of the summary again…" : "Writing the summary of the call after it carried on…").fontWeight(.semibold)
+                Text(model.jobs.summaryWaitsForModel(path) ? "Waiting for the language model…"
+                     : again ? "Writing this part of the summary again…" : "Writing the summary of the call after it carried on…").fontWeight(.semibold)
                 Text(again ? "The summary stays as it is until the new part is ready."
                      : model.downloads.modelDownloadStatus.map { "\($0). It goes below the summary that’s here as soon as the model is." }
                         ?? "It goes below the summary that’s here, under its own heading.")

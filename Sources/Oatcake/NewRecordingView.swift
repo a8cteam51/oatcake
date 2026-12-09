@@ -654,7 +654,7 @@ struct NewRecordingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let brief, brief.writing {
                     Notice(tone: .blue, font: font(13)) {
-                        Text("Writing the brief…").fontWeight(.semibold)
+                        Text(brief.waitingForModel ? "Waiting for the language model…" : "Writing the brief…").fontWeight(.semibold)
                         if let status = model.downloads.modelDownloadStatus {
                             Text("\(status). The brief is written as soon as it’s here.")
                         } else if brief.text != nil {

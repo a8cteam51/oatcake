@@ -14,6 +14,8 @@ struct JobProgress: Equatable {
     var failure: AnalysisFailure?
     /// Waiting for another recording's analysis to finish: they're done one at a time.
     var waiting = false
+    /// Its names are waiting for the language model, which works for one job at a time (ModelServer).
+    var waitingForModel = false
 }
 
 @MainActor @Observable
@@ -62,6 +64,20 @@ final class Jobs {
     /// Summaries being written of a transcript that has since had its voices named (a meeting saved
     /// without checking who's who): what the model is writing has the old names, so it's asked again.
     private var staleSummaries = Set<UUID>()
+    /// Summaries and drafts being written (summaryJobs' and draftJobs' keys) that are waiting their
+    /// turn for the language model, which works for one job at a time (ModelServer): they say so.
+    private var waitingForModel = Set<UUID>()
+    func summaryWaitsForModel(_ path: String) -> Bool { summaryJobs.contains { $0.value == path && waitingForModel.contains($0.key) } }
+    func draftWaitsForModel(_ path: String) -> Bool { draftJobs.contains { $0.value == path && waitingForModel.contains($0.key) } }
+
+    /// One of those jobs as the model's queue sees it, doing `doing`: it notes while it waits.
+    private func modelJob(_ job: UUID, _ doing: String) -> ModelJob {
+        ModelJob(doing: doing) { wait in
+            Task { @MainActor in
+                if wait == .over { self.waitingForModel.remove(job) } else { self.waitingForModel.insert(job) }
+            }
+        }
+    }
     /// Jobs regenerating a meeting's to-dos that are followed by its summary: a voice was left out meanwhile.
     private var summaryAgain = Set<UUID>()
     /// Names typed (or anything else set) in Who's who that haven't been saved.
@@ -211,7 +227,10 @@ final class Jobs {
             if let chosenModel = downloads.chosenModel, !(await LocalModels.isReady(chosenModel)) { downloads.downloadModel(chosenModel) }
             if config.afterCall != .saveTranscript {
                 progress[id] = JobProgress(stage: .suggestingNames)
-                await suggestNames(rec.dir, config: config)
+                let asking = ModelJob(doing: "suggesting names for the voices in “\(rec.title)”") { wait in
+                    Task { @MainActor in self.progress[id]?.waitingForModel = wait != .over }
+                }
+                await ModelJob.$current.withValue(asking) { await suggestNames(rec.dir, config: config) }
             }
         }
         // Settings › General › After a call: saved now, rather than waiting under Needs review. Still
@@ -618,19 +637,29 @@ final class Jobs {
                 try await downloads.ensureModel()
                 var draft: SummaryDraft?
                 var wholeTranscript = true
+                let title = meetingTitle(nil, folder: (path as NSString).lastPathComponent)
+                let asking = modelJob(job, request != nil ? "changing the summary of “\(title)”"
+                                      : part == .todos ? "writing the to-dos of “\(title)”" : "writing the summary of “\(title)”")
                 repeat {
                     // The meeting's voices were named meanwhile: the transcript is read again with its new
                     // names, and what's there now is what they were just put into.
                     if staleSummaries.remove(job) != nil, later == nil { previous = try partNow() }
                     // Where the meeting is now: it may have been renamed or moved while the model downloaded.
+                    let meeting = book.meetingNow(job, else: path)
                     if let later {
                         // nil: nobody said anything in that part, so there's nothing to summarise.
-                        draft = try await draftCarriedOn(config, meeting: book.meetingNow(job, else: path), part: later.part, only: later.only)
+                        draft = try await ModelJob.$current.withValue(asking) {
+                            try await draftCarriedOn(config, meeting: meeting, part: later.part, only: later.only)
+                        }
                     } else if let request {
-                        let change = try await OatcakeCore.changeSummary(config, meeting: book.meetingNow(job, else: path), request: request)
+                        let change = try await ModelJob.$current.withValue(asking) {
+                            try await OatcakeCore.changeSummary(config, meeting: meeting, request: request)
+                        }
                         (draft, wholeTranscript) = (change.draft, change.wholeTranscript)
                     } else {
-                        draft = try await OatcakeCore.draftSummary(config, meeting: book.meetingNow(job, else: path), only: part, template: template, parts: parts)
+                        draft = try await ModelJob.$current.withValue(asking) {
+                            try await OatcakeCore.draftSummary(config, meeting: meeting, only: part, template: template, parts: parts)
+                        }
                     }
                 } while staleSummaries.contains(job)
                 if let later {
@@ -693,6 +722,7 @@ final class Jobs {
             let meeting = book.meetingNow(job, else: path)
             summarising.remove(meeting)
             summaryJobs.removeValue(forKey: job)
+            waitingForModel.remove(job)
             if summaryAgain.remove(job) != nil {
                 writeSummary(meeting, only: .summary)
             } else if carryingOn[meeting] == nil, let next = carriedOnWaiting.firstIndex(where: { $0.path == meeting }) {
@@ -780,7 +810,11 @@ final class Jobs {
                 // What's there now: if it's edited by the time the model is done, it isn't replaced.
                 let previous = try Meetings(root: config.meetingsRoot).read(path).draft
                 try await downloads.ensureModel()
-                let draft = try await OatcakeCore.draftForSharing(config, meeting: book.meetingNow(job, else: path), request: request)
+                let meeting = book.meetingNow(job, else: path)
+                let asking = modelJob(job, "writing the draft for sharing of “\(meetingTitle(nil, folder: (meeting as NSString).lastPathComponent))”")
+                let draft = try await ModelJob.$current.withValue(asking) {
+                    try await OatcakeCore.draftForSharing(config, meeting: meeting, request: request)
+                }
                 try OatcakeCore.writeDraftForSharing(draft, config: config, meeting: book.meetingNow(job, else: path), previous: previous)
                 draftRequests.removeValue(forKey: book.meetingNow(job, else: path))
             } catch {
@@ -788,6 +822,7 @@ final class Jobs {
             }
             drafting.remove(book.meetingNow(job, else: path))
             draftJobs.removeValue(forKey: job)
+            waitingForModel.remove(job)
             refresh()
         }
     }

@@ -117,7 +117,7 @@ extension MeetingView {
     @ViewBuilder private var summaryLater: some View {
         if model.jobs.summarising.contains(path) {
             Notice(tone: .blue) {
-                Text("Writing the summary…").fontWeight(.semibold)
+                Text(model.jobs.summaryWaitsForModel(path) ? "Waiting for the language model…" : "Writing the summary…").fontWeight(.semibold)
                 Text(model.downloads.modelDownloadStatus.map { "\($0). The summary is written as soon as it’s here; the transcript and your notes are already saved." }
                      ?? "The transcript and your notes are already saved.")
             }
