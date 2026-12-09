@@ -667,7 +667,7 @@ let writerQueue = DispatchQueue(label: "oatcake-recorder.writer", qos: .userInit
 
 /// On the writer queue: takes what's waiting in each track, and has the main queue look at a capture's
 /// format when its buffers suggest it changed.
-func drain(_ tracks: [Track]) {
+@Sendable func drain(_ tracks: [Track]) {
     let now = HostMoment.now
     for track in tracks where track.drain(at: now) {
         DispatchQueue.main.async { MainActor.assumeIsolated { formatInDoubt(track) } }
