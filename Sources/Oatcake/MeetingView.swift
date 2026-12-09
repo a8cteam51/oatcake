@@ -278,12 +278,12 @@ struct MeetingView: View {
         let asked = loads
         let meetings = model.library.meetings, path = path, myName = model.config.myName
         Task {
-            let read = await Task.detached { () -> Result<(MeetingFiles, URL?, ParsedTranscript), Error> in
+            let read = await offTaskThreads { () -> Result<(MeetingFiles, URL?, ParsedTranscript), Error> in
                 Result {
                     let m = try meetings.read(path)
                     return (m, meetings.recordingAudio(path), Self.parsed(m.transcript, myName: myName))
                 }
-            }.value
+            }
             guard asked == loads else { return }
             // The newest read: if the summary has just been written, it began after that.
             readingSummary = false

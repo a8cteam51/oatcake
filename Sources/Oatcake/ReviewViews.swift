@@ -223,7 +223,7 @@ struct ReviewView: View {
             if saved { model.jobs.reviewDrafts.removeValue(forKey: rec.id) }
         }
         // The voiceprints file is read off the main thread.
-        .task { people = await Task.detached { knownPeople() }.value }
+        .task { people = await offTaskThreads { knownPeople() } }
         // So is the meeting it carries on, which may have to be looked for through the Meetings folder.
         .task {
             guard rec.carriesOn != nil else { return }
