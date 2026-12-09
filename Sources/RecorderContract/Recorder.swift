@@ -262,6 +262,18 @@ public enum CaptureCheck {
         let lastSign = max(startedAt.addingTimeInterval(3), lastBuffer ?? .distantPast)
         return changed || now.timeIntervalSince(lastSign) > 2
     }
+
+    /**
+     * Whether a capture is checked straight away, between its once-a-second checks, when Core Audio
+     * says its format has changed or a buffer doesn't fit the format it was started with. Not when
+     * that last started it again less than a second ago: a device that changed format every time it
+     * was started (a headset that went back and forth between its modes) would otherwise keep the
+     * capture starting over and over, so from the second time it waits for the once-a-second check.
+     */
+    public static func looksAtOnce(lastRestart: Date, now: Date) -> Bool {
+        // A clock put back counts as long enough ago, not as never.
+        !(0..<1).contains(now.timeIntervalSince(lastRestart))
+    }
 }
 
 // MARK: - Cycles the Mac skips
@@ -304,7 +316,7 @@ public enum BufferGap: Equatable, Sendable {
     case missing(Double)
     /// The two can't be put end to end: the device's count went back or started again, or the rate
     /// changed. Nothing is filled: a capture that's started again is lined up by the clock instead
-    /// (TrackWriter.markGap).
+    /// (TrackWriter.markGap). It may be the device's format changing, so that's looked at straight away.
     case restarted
 }
 

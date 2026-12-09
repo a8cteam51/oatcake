@@ -248,6 +248,19 @@ import Testing
         #expect(CaptureCheck.needsRestart(running: true, changed: false, startedAt: start, lastBuffer: at(60), now: at(360)))
     }
 
+    /// A change of format that Core Audio reports (or a buffer that doesn't fit) is looked at straight
+    /// away, but a capture that's just been started again for one waits for its once-a-second check,
+    /// so a device that changes each time it's started can't keep it starting over.
+    @Test func formatChangesAreLookedAtOnce() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        #expect(CaptureCheck.looksAtOnce(lastRestart: .distantPast, now: start))
+        #expect(!CaptureCheck.looksAtOnce(lastRestart: start, now: at(0.2)))
+        #expect(!CaptureCheck.looksAtOnce(lastRestart: start, now: at(0.99)))
+        #expect(CaptureCheck.looksAtOnce(lastRestart: start, now: at(1)))
+        #expect(CaptureCheck.looksAtOnce(lastRestart: start, now: at(-5)))
+    }
+
     /// A cycle the Mac skipped is found by the device's count of frames running on past the last
     /// buffer, with the host clock agreeing; stamps that waver aren't a skip, and a count that goes back,
     /// starts again elsewhere or runs at another rate is a restart, which isn't filled.

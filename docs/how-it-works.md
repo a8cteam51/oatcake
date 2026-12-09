@@ -344,7 +344,10 @@ or in Settings › General: "Same as Mac" follows System Settings › Sound; a c
 then the Mac's input until it's back. Changing mic mid-call carries on recording, with the switch
 filled with silence so your track stays lined up with the call. The call audio is watched the same
 way: if it stops arriving (the Mac slept with its lid closed) or its format changes (headphones
-connected), it's started again, with the gap filled with silence. When the Mac is too busy for a
+connected), it's started again, with the gap filled with silence. A change of format on the same
+device, for either track (a Bluetooth headset going over to its call mode, a new sample rate), is
+acted on the moment macOS reports it, and audio that doesn't fit the format a track was started
+with is left out as silence rather than recorded garbled. When the Mac is too busy for a
 moment to take the audio (it skips a cycle of the sound hardware while the disk is hard at work,
 say), what it missed is filled with silence too, exactly as long, so neither track falls behind the
 other.
