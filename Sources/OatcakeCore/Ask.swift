@@ -394,20 +394,20 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
     let phrases = phrases.map(\.trimmed).filter { !$0.isEmpty }.prefix(4)
     let folderOf = { (path: String) in (path as NSString).deletingLastPathComponent }
     let listed = others.map { (path: $0.path, label: "\($0.title ?? $0.name) \(folderOf($0.path))") }
-    var matched: [String: [String]] = [:]
-    for phrase in phrases {
-        for hit in meetings.search(phrase, in: listed, todos: todos) { matched[hit.path, default: []].append(phrase) }
-    }
-    let folder = rel.map(folderOf) ?? ""
-    let inFolder = { (path: String) in !folder.isEmpty && folderOf(path) == folder }
-    let candidates = others.filter { matched[$0.path] != nil || inFolder($0.path) }
-    guard !candidates.isEmpty else { return [] }
     var words: [String] = []
     for word in phrases.flatMap({ foldedForSearch($0).split(whereSeparator: \.isWhitespace).map(String.init) }) where !words.contains(word) {
         words.append(word)
     }
+    let folder = rel.map(folderOf) ?? ""
+    let inFolder = { (path: String) in !folder.isEmpty && folderOf(path) == folder }
+    // Nothing to look for (no phrase, or filters alone) and no folder's meetings to give: nothing is read.
+    guard phrases.contains(where: { !SearchQuery($0).terms.isEmpty }) || others.contains(where: { inFolder($0.path) }) else { return [] }
+    // Every phrase is looked for, and the words counted, in one pass over the meetings.
+    let (matched, counts) = meetings.matches(of: Array(phrases), counting: words, in: listed, todos: todos)
+    let candidates = others.filter { matched[$0.path] != nil || inFolder($0.path) }
+    guard !candidates.isEmpty else { return [] }
     // Scored against every meeting Ask may look through, so a word's rarity is the library's.
-    var score = matchScores(meetings.wordCounts(words, in: listed, todos: todos))
+    var score = matchScores(counts)
     for node in candidates where inFolder(node.path) { score[node.path, default: 0] *= 1.3 }
     // On the same score, a meeting the search found comes before one that's only in the folder: a
     // word search finds inside another ("plan" in "explain") counts nothing here, so both can be 0.
@@ -446,7 +446,7 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
  * How well each meeting matches a search's words, by BM25: a word counts for more the fewer
  * meetings have it, each further time a meeting says it counts for less than the last, and a long
  * meeting needs to say it more often than a short one. `counts` has, for each meeting, how many
- * times it has each word and how long it is (Meetings.wordCounts). Every meeting in it is scored,
+ * times it has each word and how long it is (Meetings.matches). Every meeting in it is scored,
  * those with none of the words as 0.
  */
 func matchScores(_ counts: [String: (counts: [Int], length: Int)]) -> [String: Double] {

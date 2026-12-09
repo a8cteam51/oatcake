@@ -315,7 +315,7 @@ public final class Meetings: @unchecked Sendable {
         // Not kept when it can't be read: being let read again needn't change its modified time.
         guard let content = try? readTextIfThere(file) else { return "" }
         var folded = foldedForSearch(content)
-        // Kept as UTF-8 in one piece, so counting words in it (wordCounts) doesn't copy it each time.
+        // Kept as UTF-8 in one piece, so counting words in it (matches) doesn't copy it each time.
         folded.makeContiguousUTF8()
         lock.withLock {
             let before = texts.removeValue(forKey: file.path)?.folded.utf8.count ?? 0
@@ -394,22 +394,33 @@ public final class Meetings: @unchecked Sendable {
     }
 
     /**
-     * For ranking what a search finds (Ask's otherMeetings): how many times each of `words` starts a
-     * word in each meeting, in its `label` and in the files `search` reads, and how many bytes those
-     * files have. Words are folded as search folds them. A meeting whose folder has gone is left out.
+     * What Ask's otherMeetings needs from the meetings, from one read of each one's files rather than
+     * a search for each phrase and another read to count words. `found` has, for each meeting, those
+     * of `phrases` it has as `search` finds them (every term of one, in its `label` or the files search
+     * reads), in the order given. `counts`, for ranking what's found, has how many times each of
+     * `words` starts a word in it, in its label and those files, and how many bytes the files have.
+     * Words are folded as search folds them. A meeting whose folder has gone is left out. No line is
+     * looked for, as a search's hit does: Ask wants only the meetings.
      */
-    func wordCounts(_ words: [String], in meetings: [(path: String, label: String)], todos: Bool = true) -> [String: (counts: [Int], length: Int)] {
+    func matches(of phrases: [String], counting words: [String], in meetings: [(path: String, label: String)],
+                 todos: Bool = true) -> (found: [String: [String]], counts: [String: (counts: [Int], length: Int)]) {
+        let terms = phrases.map { SearchQuery($0).terms.map(foldedForSearch) }
         let words = words.map(foldedForSearch)
         let order: [MeetingFile] = todos ? [.summary, .todo, .notes, .transcript] : [.summary, .notes, .transcript]
+        var found: [String: [String]] = [:]
         var counts: [String: (counts: [Int], length: Int)] = [:]
         for meeting in meetings {
             guard !Task.isCancelled, let dir = try? resolveInside(root, meeting.path) else { continue }
             let files = order.map { fileInside(root, dir, $0.rawValue).map { searchable($0) } ?? "" }
             let label = foldedForSearch(meeting.label)
+            // A phrase with nothing to look for (a filter alone) finds nothing, as in search.
+            for (phrase, terms) in zip(phrases, terms) where !terms.isEmpty && terms.allSatisfy({ term in label.contains(term) || files.contains { $0.contains(term) } }) {
+                found[meeting.path, default: []].append(phrase)
+            }
             counts[meeting.path] = (words.map { word in files.reduce(wordStarts(word, in: label)) { $0 + wordStarts(word, in: $1) } },
                                     files.reduce(0) { $0 + $1.utf8.count })
         }
-        return counts
+        return (found, counts)
     }
 
     /// One change to a meeting's files at a time, whichever `Meetings` makes it: a file that's read,
