@@ -2,11 +2,19 @@ import Foundation
 import Darwin
 
 /// The MCP view exposes only the saved meeting documents, never recordings or app settings.
-final class MeetingMCP: Sendable {
+// Sendable by its lock: the rest never changes, and `folded` and `foldedBytes` are only touched inside `lock`.
+final class MeetingMCP: @unchecked Sendable {
     private let fd: Int32
     private let configuredPath: String
     let identity: MCPServer.RootIdentity
     private static let files = ["summary", "transcript", "notes", "todo"]
+    private let lock = NSLock()
+    /// Each meeting document as search_meetings looks through it, folded, by its path in the folder:
+    /// read again only when its file changes (FileStamp), as the window's search keeps them, rather than
+    /// every file being read and folded for every search. Kept for as long as the server runs, which is
+    /// as long as the app that started it keeps it, and up to searchCacheLimit bytes, counted in `foldedBytes`.
+    private var folded: [String: (stamp: FileStamp, text: String)] = [:]
+    private var foldedBytes = 0
     /// What `list_todos` says with Collect to-dos off, rather than an empty list that reads as "none to do".
     static let todosOff = "To-dos are turned off in Oatcake’s Settings › To-dos (“Collect to-dos”)."
 
@@ -54,6 +62,8 @@ final class MeetingMCP: Sendable {
         let words = (args["query"] as? String ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
         guard ["browse_meetings", "search_meetings", "list_todos"].contains(name), name != "search_meetings" || !words.isEmpty else { return nil }
         var folders: [String] = [], meetings: [[String: Any]] = [], todos: [[String: Any]] = []
+        // The meetings found this time: what's kept for any other has gone (renamed, moved, deleted).
+        var seen = Set<String>()
         func appendTodos(_ dir: Int32, _ path: String, _ title: String) {
             for item in parseTodos(string(dir, "todo.md") ?? "") {
                 todos.append(["path": path, "title": title, "text": item.text, "done": item.done,
@@ -84,9 +94,15 @@ final class MeetingMCP: Sendable {
                     let title = decoded?.title ?? namePart
                     if name == "list_todos" { appendTodos(child, next, title); continue }
                     if name == "search_meetings" {
-                        let haystack = ([next, title] + Array(documents(child, todos: collected).values)).joined(separator: "\n")
-                            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-                        guard words.allSatisfy({ haystack.contains($0) }) else { continue }
+                        seen.insert(next)
+                        // Each word is in the path, the title or a document: none has a space or a line
+                        // break in it, so none is found across two, as none was when they were joined.
+                        let head = [next, title].joined(separator: "\n").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                        let missing = words.filter { !head.contains($0) }
+                        if !missing.isEmpty {
+                            let texts = searchable(child, next, todos: collected)
+                            guard missing.allSatisfy({ word in texts.contains { $0.contains(word) } }) else { continue }
+                        }
                     }
                     var result: [String: Any] = ["path": next, "title": title]
                     result["startedAt"] = decoded?.startedAt
@@ -102,6 +118,12 @@ final class MeetingMCP: Sendable {
         }
         if name == "list_todos" { appendTodos(fd, "", "To-dos") }
         walk(fd, "", 0)
+        if name == "search_meetings" {
+            lock.withLock {
+                folded = folded.filter { seen.contains(($0.key as NSString).deletingLastPathComponent) }
+                foldedBytes = folded.values.reduce(0) { $0 + $1.text.utf8.count }
+            }
+        }
         switch name {
         case "list_todos": return ["todos": todos]
         case "search_meetings": return ["meetings": meetings]
@@ -133,6 +155,34 @@ final class MeetingMCP: Sendable {
         Dictionary(uniqueKeysWithValues: Self.files.filter { todos || $0 != "todo" }.compactMap { name in
             string(dir, name + ".md").map { (name, name == "summary" ? withoutYourNotes($0) : $0) }
         })
+    }
+
+    /// A meeting's documents (those `documents` gives) as search_meetings looks through them: folded,
+    /// and kept until their file changes. `path` is the meeting's.
+    private func searchable(_ dir: Int32, _ path: String, todos: Bool) -> [String] {
+        Self.files.filter { todos || $0 != "todo" }.compactMap { name in
+            let key = path + "/" + name
+            // As `file` reads it: a file of its own, not a link or anything else.
+            var info = stat()
+            guard fstatat(dir, name + ".md", &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG else {
+                lock.withLock { foldedBytes -= folded.removeValue(forKey: key)?.text.utf8.count ?? 0 }
+                return nil
+            }
+            let stamp = FileStamp(info)
+            if let kept = lock.withLock({ folded[key] }), kept.stamp == stamp { return kept.text }
+            // Not kept when it can't be read: being let read again needn't change it.
+            guard let text = string(dir, name + ".md") else { return nil }
+            var searched = (name == "summary" ? withoutYourNotes(text) : text).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            searched.makeContiguousUTF8()
+            lock.withLock {
+                foldedBytes -= folded.removeValue(forKey: key)?.text.utf8.count ?? 0
+                if foldedBytes + searched.utf8.count <= searchCacheLimit {
+                    folded[key] = (stamp, searched)
+                    foldedBytes += searched.utf8.count
+                }
+            }
+            return searched
+        }
     }
 
     private func string(_ dir: Int32, _ name: String) -> String? {

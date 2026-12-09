@@ -156,8 +156,9 @@ public enum MeetingFile: String, CaseIterable, Sendable {
  * rest read again each time. What's kept is what was read first rather than what was used last:
  * every search reads the meetings in the same order, so dropping the one used longest ago would
  * drop each just before it's needed, and keep nothing.
+ * The MCP server's search keeps up to as much again, in its own process.
  */
-private let searchCacheLimit = 256 << 20
+let searchCacheLimit = 256 << 20
 
 /**
  * A file as what's kept of it between reads knows it: when it was last changed, its size, and which
