@@ -11,24 +11,29 @@ import Foundation
 public struct LiveTranscriptLine: Codable, Equatable, Identifiable, Sendable {
     public enum Track: String, Codable, Sendable { case mic, system }
     public let track: Track
-    /// Seconds into the track, which is the time into the call to within a moment.
+    /// Seconds into the call, as the saved transcript has them: the time in the track, after `offset`.
     public let start: Double
     public var end: Double
     public var text: String
     /// Who said a line from the call side, when it's known: nil until then.
     public var speaker: String?
+    /// Seconds into the recording at which the line's track starts (meta.json's micOffset or
+    /// systemOffset): a microphone can start a moment after the call audio, or minutes after when
+    /// there was none until one was plugged in. Less this, `start` and `end` are the time in the track.
+    public let offset: Double
     /// "mic 12.4". Kept rather than worked out when asked: the live screen asks for every line's
     /// each time it's drawn. Not written out: it follows from the track and start.
     public let id: String
 
-    private enum CodingKeys: String, CodingKey { case track, start, end, text, speaker }
+    private enum CodingKeys: String, CodingKey { case track, start, end, text, speaker, offset }
 
-    public init(track: Track, start: Double, end: Double, text: String, speaker: String? = nil) {
+    public init(track: Track, start: Double, end: Double, text: String, speaker: String? = nil, offset: Double = 0) {
         self.track = track
         self.start = start
         self.end = end
         self.text = text
         self.speaker = speaker
+        self.offset = offset
         id = "\(track.rawValue) \(start)"
     }
 
@@ -36,7 +41,7 @@ public struct LiveTranscriptLine: Codable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(track: try c.decode(Track.self, forKey: .track), start: try c.decode(Double.self, forKey: .start),
                   end: try c.decode(Double.self, forKey: .end), text: try c.decode(String.self, forKey: .text),
-                  speaker: try c.decodeIfPresent(String.self, forKey: .speaker))
+                  speaker: try c.decodeIfPresent(String.self, forKey: .speaker), offset: try c.decodeIfPresent(Double.self, forKey: .offset) ?? 0)
     }
 }
 
@@ -78,15 +83,15 @@ public struct LiveEvent: Codable, Equatable, Sendable {
 public struct LiveName: Codable, Equatable, Sendable {
     /// The line's id (LiveTranscriptLine.id).
     public var line: String
-    /// Seconds into the call audio.
+    /// Seconds into the call audio (the track, not the recording), as Who's who's voices are.
     public var start: Double
     public var end: Double
     public var name: String
 
     public init(line: LiveTranscriptLine, name: String) {
         self.line = line.id
-        start = line.start
-        end = line.end
+        start = line.start - line.offset
+        end = line.end - line.offset
         self.name = name
     }
 }
@@ -98,9 +103,10 @@ public struct LiveName: Codable, Equatable, Sendable {
  */
 public func liveName(for line: LiveTranscriptLine, in given: [LiveName]) -> LiveName? {
     if let same = given.last(where: { $0.line == line.id }) { return same }
-    func overlap(_ name: LiveName) -> Double { min(name.end, line.end) - max(name.start, line.start) }
+    let start = line.start - line.offset, end = line.end - line.offset
+    func overlap(_ name: LiveName) -> Double { min(name.end, end) - max(name.start, start) }
     return given
-        .filter { line.track == .system && overlap($0) > 0 && overlap($0) >= 0.5 * min($0.end - $0.start, line.end - line.start) }
+        .filter { line.track == .system && overlap($0) > 0 && overlap($0) >= 0.5 * min($0.end - $0.start, end - start) }
         .max { overlap($0) < overlap($1) }
 }
 
@@ -382,6 +388,17 @@ func nextPause(after sample: Int, in pauses: [Double]) -> Int? {
 }
 
 /**
+ * Seconds into the recording at which each track starts: what the analysis adds to a track's times
+ * to place the saved transcript's lines, from meta.json. While the call goes on the recorder says
+ * the same in its status, once a track has its first sample (nil until then). Nil when neither file
+ * can be read.
+ */
+func trackStarts(in dir: URL) -> (mic: Double?, system: Double?)? {
+    if let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)) { return (meta.micOffset, meta.systemOffset) }
+    return tryJSON(RecorderStatus.self, dir.appendingPathComponent(RecorderFile.status)).map { ($0.micOffset, $0.systemOffset) }
+}
+
+/**
  * Transcribes a recording while it's being made, reporting each line as it's finished. Returns once
  * the recorder has finished (meta.json is there) and everything it wrote has been transcribed, the
  * recording has been thrown away, or Oatcake itself has gone.
@@ -401,17 +418,23 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
     // What's left of each track to deal with. The call audio first, so a line of yours that only
     // echoes it is recognised as an echo straight away.
     var done: [(track: LiveTranscriptLine.Track, file: String, tail: TrackTail)] = [(.system, "system.pcm", TrackTail()), (.mic, "mic.pcm", TrackTail())]
-    // Where each track was paused, as last read: a status caught missing doesn't lose them.
+    // Where each track was paused, and where it starts in the recording, as last read: a status
+    // caught missing doesn't lose them.
     var paused: (mic: [Double], system: [Double]) = ([], [])
+    var starts: (mic: Double?, system: Double?) = (nil, nil)
     let oatcake = getppid()
     while true {
         guard FileManager.default.exists(dir), getppid() == oatcake else { return }
         let finished = FileManager.default.exists(dir.appendingPathComponent("meta.json"))
+        if let said = trackStarts(in: dir) { starts = (said.mic ?? starts.mic, said.system ?? starts.system) }
         var lines: [LiveTranscriptLine] = []
         var voices: [LiveVoice] = []
         // A whole stretch read: there's more of the track after it, so it's gone on to straight away.
         var behind = false
         for i in done.indices {
+            // A track's lines go after where it starts in the recording, as the saved transcript's do.
+            // The recorder says so within a second of the track's first sample: until then it waits.
+            guard let trackStart = done[i].track == .mic ? starts.mic : starts.system else { continue }
             // Read before the audio is, so that audio from after a pause is never read without the pause
             // being known: the recorder says where it paused before it writes anything more.
             paused = Recordings.pauses(in: dir) ?? paused
@@ -432,8 +455,10 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
             behind = behind || more || atPause
             // Once the recorder has finished, what's left is all there will be: its last words included.
             let (utterances, consumed) = try await transcriber.transcribeFinished(&done[i].tail, last: atPause || (finished && !more))
-            let offset = Double(done[i].tail.start) / Double(sampleRate)
-            let new = utterances.map { LiveTranscriptLine(track: done[i].track, start: $0.start + offset, end: $0.end + offset, text: $0.text) }
+            let from = trackStart + Double(done[i].tail.start) / Double(sampleRate)
+            let new = utterances.map {
+                LiveTranscriptLine(track: done[i].track, start: $0.start + from, end: $0.end + from, text: $0.text, offset: trackStart)
+            }
             if let fingerprints, done[i].track == .system, !utterances.isEmpty,
                let prints = try? await fingerprints.embedSpans(audioSource: ArrayAudioSampleSource(samples: fresh), spans: utterances.map { $0.start..<$0.end }),
                prints.count == new.count {

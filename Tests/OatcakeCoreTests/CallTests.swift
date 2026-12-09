@@ -384,11 +384,34 @@ import Testing
     /// A line of the live transcript goes between the helper and the app without its id, which follows
     /// from its track and start.
     @Test func liveLineCoding() throws {
-        let line = LiveTranscriptLine(track: .system, start: 12.4, end: 15, text: "Morning.", speaker: "Jane Doe")
+        let line = LiveTranscriptLine(track: .system, start: 12.4, end: 15, text: "Morning.", speaker: "Jane Doe", offset: 1.5)
         let json = try encodeJSON(LiveEvent(line: line))
         #expect(!json.contains("\"id\""))
         let back = try JSONDecoder().decode(LiveEvent.self, from: Data(json.utf8)).line
-        #expect(back == line && back?.id == "system 12.4")
+        #expect(back == line && back?.id == "system 12.4" && back?.offset == 1.5)
+    }
+
+    /// The live transcript places each track's lines where the analysis will: after the point in the
+    /// recording where that track starts, as the recorder says in meta.json once it has finished,
+    /// and in its status while it's recording, from the moment the track has its first sample.
+    @Test func liveTracksStartWhereTheRecorderSays() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-starts-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(trackStarts(in: dir) == nil)
+        // The call audio has started; the microphone (a Bluetooth headset, say) hasn't yet.
+        try encodeJSON(RecorderStatus(state: .recording, systemOffset: 0)).write(to: dir.appendingPathComponent(RecorderFile.status), atomically: true, encoding: .utf8)
+        var starts = try #require(trackStarts(in: dir))
+        #expect(starts.mic == nil && starts.system == 0)
+        try encodeJSON(RecorderStatus(state: .recording, micOffset: 2.5, systemOffset: 0)).write(to: dir.appendingPathComponent(RecorderFile.status), atomically: true, encoding: .utf8)
+        starts = try #require(trackStarts(in: dir))
+        #expect(starts.mic == 2.5 && starts.system == 0)
+        // Finished: the last status says nothing of them, and meta.json does.
+        try encodeJSON(RecorderStatus(state: .stopped)).write(to: dir.appendingPathComponent(RecorderFile.status), atomically: true, encoding: .utf8)
+        try encodeJSON(RecorderMeta(startedAt: "2026-12-09T10:00:00Z", endedAt: "2026-12-09T10:30:00Z", micOffset: 2.5, systemOffset: 0))
+            .write(to: dir.appendingPathComponent(RecorderFile.meta), atomically: true, encoding: .utf8)
+        starts = try #require(trackStarts(in: dir))
+        #expect(starts.mic == 2.5 && starts.system == 0)
     }
 
     /// The live transcript shows speech once it's finished. A sentence still going at the end of the

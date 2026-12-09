@@ -73,6 +73,20 @@ import Testing
         #expect(liveName(for: LiveTranscriptLine(track: .mic, start: 11, end: 16, text: "Yes."), in: given) == nil)
     }
 
+    /// A line from call audio that started after the microphone is placed that much later in the call,
+    /// as the saved transcript places it; the name you give it is kept by its time in the call audio,
+    /// which Who's who goes by, and still finds the line when the transcript has started again.
+    @Test func namesKeepTheCallAudiosTime() {
+        // The call audio started 6 s into the recording; this was said 11 to 16 s into it.
+        let line = LiveTranscriptLine(track: .system, start: 17, end: 22, text: "The build went out.", offset: 6)
+        let given = LiveName(line: line, name: "Jane Smith")
+        #expect(given.line == "system 17.0" && given.start == 11 && given.end == 16)
+        let turns = [Turn(start: 0, end: 16, speaker: "S1"), Turn(start: 16, end: 30, speaker: "S2")]
+        #expect(liveNameSuggestions([given], turns: turns, letters: ["S1": "A", "S2": "B"]) == ["A": Suggestion(name: "Jane Smith", how: .live, detail: "")])
+        #expect(liveName(for: LiveTranscriptLine(track: .system, start: 16.8, end: 22.1, text: "The build went out.", offset: 6), in: [given])?.name == "Jane Smith")
+        #expect(liveName(for: LiveTranscriptLine(track: .system, start: 21.5, end: 25, text: "Great.", offset: 6), in: [given]) == nil)
+    }
+
     /// During the call, a line that arrives is named on its own, after the lines before it, and the
     /// whole call is named again only when what you've named changes. After every look, the names on
     /// the new lines and those that change on earlier ones are what naming the whole call again gave,
@@ -145,7 +159,7 @@ import Testing
         #expect(LiveNames.load(dir) == [LiveName(line: line, name: "Jane Doe")])
         #expect(LiveNames.load(dir).first?.line == "system 12.5")
         let old = try JSONDecoder().decode(LiveTranscriptLine.self, from: Data(#"{"track":"system","start":1,"end":2,"text":"Hi."}"#.utf8))
-        #expect(old.speaker == nil)
+        #expect(old.speaker == nil && old.offset == 0)
     }
 }
 
