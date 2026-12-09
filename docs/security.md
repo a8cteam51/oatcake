@@ -128,10 +128,10 @@
   with the meeting, such as sending it somewhere, is your choice: Oatcake itself doesn't send the
   meeting anywhere, and there's no webhook. A script runs in the meeting's folder, with the folder
   as its one argument, Oatcake's environment without the calendar's private address (as its helpers
-  get it), nothing on its input and five minutes before it's stopped. What it prints goes into
-  `after-save.log` in Oatcake's data folder, which only your user account can read (mode 0600), and
-  which meetings are still to run into `after-save.json` beside it, so a synced copy of the Meetings
-  folder on another Mac can't run it again.
+  get it), nothing on its input and five minutes before it's stopped, with what it started. What it
+  prints goes into `after-save.log` in Oatcake's data folder, which only your user account can read
+  (mode 0600), and which meetings are still to run into `after-save.json` beside it, so a synced copy
+  of the Meetings folder on another Mac can't run it again.
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
   transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
   to-dos to Reminders** (above). A model server of your own on your network, if you've set one,

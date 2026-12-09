@@ -303,13 +303,11 @@ public struct AfterSaveProcess: AfterSaveRunner {
                 continuation.resume(throwing: error)
                 return
             }
-            let limit = DispatchQueue(label: "oatcake.after-save-time-limit")
-            limit.asyncAfter(deadline: .now() + timeout) {
+            DispatchQueue(label: "oatcake.after-save-time-limit").asyncAfter(deadline: .now() + timeout) {
                 guard process.isRunning else { return }
                 timedOut.value = true
-                process.terminate()
-                // One that doesn't stop when it's asked to is stopped outright.
-                limit.asyncAfter(deadline: .now() + 5) { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+                // With what it started, which would otherwise go on with Oatcake's permissions.
+                stopWithWhatItStarted(process)
             }
         }
     }
