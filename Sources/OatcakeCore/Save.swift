@@ -102,23 +102,26 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     if let existing {
         outRel = existing
         out = try resolveInside(config.meetingsRoot, existing)
-        guard let index = savedRecordings(out, in: config.meetingsRoot)?.firstIndex(of: rec.id) else {
+        let read = try readMeetingJSON(out, in: config.meetingsRoot)
+        try requireReadable(read?.unreadable ?? [])
+        guard let read, let index = read.meta.recordings.firstIndex(of: rec.id) else {
             throw OatcakeError("The meeting saved from this call couldn’t be found.")
         }
         part = index
-        kept = fileInside(config.meetingsRoot, out, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) }
+        kept = read.meta
         if let keptTitle = kept?.title?.trimmed, !keptTitle.isEmpty { title = keptTitle }
         template = kept?.template
     } else if let carried = rec.carriesOn,
               let found = Recordings.meetingPath(of: carried.recording, near: carried.meeting, meetingsRoot: config.meetingsRoot),
               case let dir = try resolveInside(config.meetingsRoot, found),
-              let recordings = savedRecordings(dir, in: config.meetingsRoot),
-              let meta = fileInside(config.meetingsRoot, dir, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) {
+              let read = try readMeetingJSON(dir, in: config.meetingsRoot) {
+        try requireReadable(read.unreadable)
+        let meta = read.meta
         outRel = found
         out = dir
         kept = meta
         // Saved again after a failure part-way: into its own place, not added a second time.
-        part = recordings.firstIndex(of: rec.id) ?? recordings.count
+        part = meta.recordings.firstIndex(of: rec.id) ?? meta.recordings.count
         if let keptTitle = meta.title?.trimmed, !keptTitle.isEmpty { title = keptTitle }
         template = meta.template
     } else {
@@ -252,7 +255,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
         // length it was saved with stays.
         let length = recordingPauses(rec.dir).isEmpty ? nil
-            : recordedLength(rec.dir) ?? tryJSON(MeetingMeta.self, out.appendingPathComponent("meeting.json"))?.length
+            : recordedLength(rec.dir) ?? (try? readMeetingJSON(out, in: config.meetingsRoot))?.meta.length
         var meta = MeetingMeta()
         meta.title = title
         meta.startedAt = analysis.startedAt
@@ -271,10 +274,11 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // locks every change to meeting.json takes, and with the title, template and tags it has then:
         // one given since it was read above, while this was saved, isn't written over.
         try meetings.changingFiles {
-            if kept != nil, let now = fileInside(config.meetingsRoot, out, "meeting.json").flatMap({ tryJSON(MeetingMeta.self, $0) }) {
-                if let nowTitle = now.title?.trimmed, !nowTitle.isEmpty { meta.title = nowTitle }
-                meta.template = now.template
-                meta.tags = now.tags
+            if kept != nil, let now = try readMeetingJSON(out, in: config.meetingsRoot) {
+                try requireReadable(now.unreadable)
+                if let nowTitle = now.meta.title?.trimmed, !nowTitle.isEmpty { meta.title = nowTitle }
+                meta.template = now.meta.template
+                meta.tags = now.meta.tags
             }
             try writeAtomic(out.appendingPathComponent("meeting.json"), try encodeJSON(meta) + "\n")
         }
@@ -377,17 +381,52 @@ func withoutTodos(of owners: Set<String>, in markdown: String) -> String {
 }
 
 /// The recording a meeting folder was saved from: nil when there's no meeting there, "" for a
-/// meeting that names none (a Granola import, or a meeting.json that can't be read).
+/// meeting that names none (a Granola import, or a meeting.json that can't say).
 private func savedRecording(_ meeting: URL, in root: URL) -> String? {
-    guard let data = fileInside(root, meeting, "meeting.json").flatMap({ try? Data(contentsOf: $0) }) else { return nil }
-    return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["recording"] as? String ?? ""
+    do {
+        return try readMeetingJSON(meeting, in: root).map { $0.meta.recording ?? "" }
+    } catch {
+        return ""
+    }
 }
 
-/// Every recording a meeting folder was saved from, its first part's and those it was carried on
-/// with, in order: nil when there's no meeting there, none for one that names none.
-private func savedRecordings(_ meeting: URL, in root: URL) -> [String]? {
-    guard let file = fileInside(root, meeting, "meeting.json"), FileManager.default.exists(file) else { return nil }
-    return tryJSON(MeetingMeta.self, file)?.recordings ?? []
+/**
+ * What a meeting's meeting.json says, as far as it can be read: nil when there's none there (or it's
+ * a link out of the Meetings folder, which counts as not there). A key whose value isn't as Oatcake
+ * writes it (a string where a list goes, say: changed by hand, or by another tool) is left out of
+ * `meta` and named in `unreadable`, rather than the whole file counting as empty; a key Oatcake
+ * doesn't know can be anything. One that's there and can't be read, or isn't a JSON object, throws
+ * meetingJSONUnreadable, as Meetings.changeMeetingJSON does, which writes back every key it reads,
+ * whether this can read it or not. Every look at a meeting.json for the recordings it was saved from
+ * goes through here.
+ */
+func readMeetingJSON(_ meeting: URL, in root: URL) throws -> (meta: MeetingMeta, unreadable: [String])? {
+    guard let file = fileInside(root, meeting, "meeting.json") else { return nil }
+    let data: Data
+    do {
+        data = try Data(contentsOf: file)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        return nil
+    } catch {
+        throw meetingJSONUnreadable
+    }
+    if let meta = try? JSONDecoder().decode(MeetingMeta.self, from: data) { return (meta, []) }
+    guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw meetingJSONUnreadable }
+    func decoded(_ keys: [String: Any]) -> MeetingMeta? {
+        (try? JSONSerialization.data(withJSONObject: keys)).flatMap { try? JSONDecoder().decode(MeetingMeta.self, from: $0) }
+    }
+    let unreadable = json.keys.filter { key in decoded([key: json[key]!]) == nil }.sorted()
+    return (decoded(json.filter { !unreadable.contains($0.key) }) ?? MeetingMeta(), unreadable)
+}
+
+/// Saving into a meeting that's there stops, before anything is written, when its meeting.json has a
+/// key that can't be read (readMeetingJSON): written again from what could be, it would lose it, and
+/// a part carried on could go in the wrong place.
+private func requireReadable(_ unreadable: [String]) throws {
+    guard !unreadable.isEmpty else { return }
+    let them = unreadable.count == 1 ? "it" : "them"
+    throw OatcakeError("This meeting’s \(unreadable.map { "“\($0)”" }.joined(separator: ", ")) in meeting.json can’t be read, so nothing was "
+        + "saved into it. Put \(them) right, or take \(them) out, and save again.")
 }
 
 /// A summary and its to-dos, as the model wrote them.

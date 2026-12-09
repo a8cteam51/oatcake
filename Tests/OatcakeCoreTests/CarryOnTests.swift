@@ -582,6 +582,53 @@ import Testing
         #expect(abs(try duration(audio) - 4) < 0.2 && silence < 0.01 && three > 0.2)
     }
 
+    /// A meeting.json that's JSON, with a key that isn't as Oatcake writes it (changed by hand, or by
+    /// another tool): what can be read of it is read, and what can't isn't written over. Its parts are
+    /// still found, so a part's audio goes on the end of the meeting's; naming its voices later, or
+    /// carrying it on, stops and says so, rather than writing the file again without the key or
+    /// saving the part as a meeting of its own.
+    @Test func aKeyThatCantBeReadIsKept() throws {
+        let place = Place()
+        defer { place.remove() }
+        var config = place.config
+        config.keepAudio = true
+        let first = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:00:02.000Z",
+                                        lines: [Line(speaker: me, start: 0, end: 1, text: "One.")], tone: (2, 440, 0.25))
+        let rel = try place.save(config, first)
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        let file = place.meetings.appendingPathComponent(rel).appendingPathComponent("meeting.json")
+        let audio = place.meetings.appendingPathComponent(rel).appendingPathComponent("audio.m4a")
+        func breakIt() throws {
+            var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            json["tags"] = "launch, pricing"
+            try JSONSerialization.data(withJSONObject: json).write(to: file)
+        }
+
+        // A part carried on, saved, and the file changed before its audio is kept with the meeting's.
+        let second = try place.recording("2026-11-10T14-10-00-000Z", from: "2026-11-10T14:10:00.000Z", to: "2026-11-10T14:10:01.000Z",
+                                         lines: [Line(speaker: "A", start: 0, end: 1, text: "Two.")], speakers: [speaker("A", 60)],
+                                         carriesOn: CarryOn(meeting: rel, recording: first.id), tone: (1, 880, 0.5))
+        try place.save(config, second, ["A": .name("")], unchecked: true)
+        try breakIt()
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        #expect(abs(try duration(audio) - 3) < 0.2)
+        let broken = try Data(contentsOf: file)
+        let transcript = try Meetings(root: place.meetings).read(rel).transcript
+
+        // Its voices named later.
+        let named = try #require(Recordings.get(second.id, recordings: place.recordings))
+        #expect { try place.save(config, named, ["A": .name("Jane Smith")], into: rel) } throws: { error in
+            error.localizedDescription.contains("“tags” in meeting.json can’t be read")
+        }
+        // More of it carried on.
+        let third = try place.recording("2026-11-10T14-20-00-000Z", from: "2026-11-10T14:20:00.000Z", to: "2026-11-10T14:20:01.000Z",
+                                        lines: [Line(speaker: me, start: 0, end: 1, text: "Three.")],
+                                        carriesOn: CarryOn(meeting: rel, recording: first.id))
+        #expect(throws: (any Error).self) { try place.save(config, third) }
+        #expect(try Data(contentsOf: file) == broken && Meetings(root: place.meetings).read(rel).transcript == transcript)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: place.meetings.appendingPathComponent("Team").path).count == 1)
+    }
+
     /// Only a call Oatcake recorded can be carried on: an import (from a file, or from Granola) has no
     /// call to record more of, and from now on a file's meeting says it was imported.
     @Test func onlyACallRecordedCanBeCarriedOn() throws {

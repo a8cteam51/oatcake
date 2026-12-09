@@ -225,6 +225,12 @@ Reminders, and a script or Shortcut set for saved meetings doesn't run for it. J
 parse also stops **Rename…**. `null` is the same as leaving a key out, and a key Oatcake doesn't
 know can have any value.
 
+Nothing is written over what can't be read. Saving into the meeting (naming its voices later, or
+a part carried on) stops and says which key it is, and the recording waits until it's put right.
+Which recordings the meeting was saved from is still read from `recording` and `carriedOn` when
+another key is the wrong type, so a part's audio still goes on the end of the meeting's; when one
+of those two can't be read, the recording's audio stays where it is, and Oatcake says so.
+
 ## Line formats
 
 Oatcake writes the forms below, and reads every form it has written before. A line in none of

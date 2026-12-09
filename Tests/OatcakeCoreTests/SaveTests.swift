@@ -310,6 +310,28 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: config.outputDir).count == 2)
     }
 
+    /// meeting.json read as far as it can be: a key of the wrong type is left out and named, and the
+    /// others are read, rather than the whole file counting as empty. A key Oatcake doesn't know can be
+    /// anything. A file that isn't a JSON object can't be read at all; no file is no meeting.
+    @Test func meetingJSONIsReadAsFarAsItCanBe() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try meetings.write("Weekly sync", .summary, "", meta: """
+            {"title":"Weekly sync","recording":"call-a","participants":"John Doe, Jane Doe","length":"35 minutes",
+             "carriedOn":[{"recording":"call-b","startedAt":"2026-11-10T15:10:00.000Z","at":2100}],"tags":null,"made by":{"tool":1}}
+            """)
+        let read = try #require(try readMeetingJSON(meetings.root.appendingPathComponent("Weekly sync"), in: meetings.root))
+        #expect(read.unreadable == ["length", "participants"])
+        #expect(read.meta.title == "Weekly sync" && read.meta.recordings == ["call-a", "call-b"] && read.meta.participants == nil && read.meta.tags == nil)
+        try meetings.write("Fine", .summary, "", meta: #"{"title":"Fine","participants":["Jane Doe"]}"#)
+        #expect(try readMeetingJSON(meetings.root.appendingPathComponent("Fine"), in: meetings.root)?.unreadable == [])
+        for text in ["[\"Weekly sync\"]", "{\"title\": ", ""] {
+            try meetings.write("Broken", .summary, "", meta: text)
+            #expect(throws: meetingJSONUnreadable) { try readMeetingJSON(meetings.root.appendingPathComponent("Broken"), in: meetings.root) }
+        }
+        #expect(try readMeetingJSON(meetings.root.appendingPathComponent("Nothing here"), in: meetings.root) == nil)
+    }
+
     /// A meeting's folder was named by a rule of its own before (it made a "\" a "-" and kept runs of
     /// spaces). A save that failed part-way then, and is tried again now, goes back into the meeting
     /// its first try wrote rather than making a second one; another call's meeting under that name
