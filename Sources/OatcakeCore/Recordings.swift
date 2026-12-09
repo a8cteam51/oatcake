@@ -521,12 +521,19 @@ public enum Recordings {
             }
             if hasTracks {
                 let audio = meeting.appendingPathComponent("audio.m4a")
-                let meta = fileInside(meetingsRoot, meeting, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) }
-                let index = meta?.recordings.firstIndex(of: id) ?? 0
-                if index > 0, let parts = meta?.recordings, let part = meta?.carriedOn?[index - 1] {
+                // Which of the meeting's parts it is. One whose meeting.json can't say stays to be tried
+                // again once that's put right, rather than its audio being taken for the first part's.
+                let read = try? readMeetingJSON(meeting, in: meetingsRoot)
+                guard let meta = read?.meta, read?.unreadable.contains(where: { partsKeys.contains($0) }) == false else {
+                    let title = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json"))?.title ?? id
+                    problems.append("The call audio of “\(title)” couldn’t be kept with its meeting: its meeting.json can’t be read.")
+                    continue
+                }
+                let index = meta.recordings.firstIndex(of: id) ?? 0
+                if index > 0, let part = meta.carriedOn?[index - 1] {
                     // A part carried on: its audio goes on the end of the meeting's, not until the audio
                     // of the parts before it is there (one that couldn't be kept is tried again first).
-                    let ahead = parts.prefix(index).contains { other in
+                    let ahead = meta.recordings.prefix(index).contains { other in
                         audioTracks.contains { size(recordings.appendingPathComponent(other).appendingPathComponent($0)) > 0 }
                     }
                     if ahead { continue }
@@ -557,16 +564,25 @@ public enum Recordings {
         return problems
     }
 
+    /// The keys of meeting.json that say which recordings a meeting was saved from (MeetingMeta.recordings).
+    private static let partsKeys = ["recording", "carriedOn"]
+
     /// The meeting folder a saved recording went to: where saved.json says, or wherever it has been
     /// moved or renamed to since (its meeting.json names the recording, as its first part or a later one).
     private static func savedMeeting(_ id: String, _ rel: String?, under root: URL) -> URL? {
-        func isIt(_ dir: URL) -> Bool {
-            guard let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }),
-                  let meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
-            let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
-            return meta["recording"] as? String == id || later.contains(id)
+        /// `unsure`: what to say of a meeting.json that's there and can't say which recordings it was
+        /// saved from (readMeetingJSON).
+        func isIt(_ dir: URL, unsure: Bool = false) -> Bool {
+            do {
+                guard let read = try readMeetingJSON(dir, in: root) else { return false }
+                return read.unreadable.contains { partsKeys.contains($0) } ? unsure : read.meta.recordings.contains(id)
+            } catch {
+                return unsure
+            }
         }
-        if let rel, let dir = try? resolveInside(root, rel), isIt(dir) { return dir }
+        // Where saved.json says it went, when the meeting there can't say: taken for it, so its audio is
+        // kept for it rather than taken for lost (tidySaved).
+        if let rel, let dir = try? resolveInside(root, rel), isIt(dir, unsure: true) { return dir }
         let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
         while let url = walker?.nextObject() as? URL {
             if url.lastPathComponent == "meeting.json", isIt(url.deletingLastPathComponent()) { return url.deletingLastPathComponent() }

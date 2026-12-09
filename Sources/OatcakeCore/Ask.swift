@@ -348,8 +348,8 @@ func questionWords(_ question: String) -> [String] {
 /**
  * A transcript as it's given to the model: whole when it fits in `tokens`. When it doesn't, the
  * paragraphs that share a word with the question, each with the one before and after it, in order;
- * or, when none do, its start (or its end, with `latest`: a call still going, where what was said
- * last is what's most often asked about).
+ * or, when none do, its start. With `latest` (a call still going, where what was said last is what's
+ * most often asked about), the latest of those paragraphs that there's room for, or its end.
  */
 func transcriptFor(_ transcript: String, question: String, tokens: Int, latest: Bool = false) -> (text: String, whole: Bool) {
     if LocalModels.tokens(in: transcript) <= tokens { return (transcript.trimmed, true) }
@@ -360,15 +360,14 @@ func transcriptFor(_ transcript: String, question: String, tokens: Int, latest: 
         let folded = foldedForSearch(paragraph)
         if words.contains(where: folded.contains) { wanted.formUnion([i - 1, i, i + 1]) }
     }
-    let fromEnd = latest && wanted.isEmpty
     var kept: [String] = []
     var used = 0
-    for (i, paragraph) in (fromEnd ? Array(paragraphs.enumerated().reversed()) : Array(paragraphs.enumerated())) where wanted.isEmpty || wanted.contains(i) {
+    for (i, paragraph) in (latest ? Array(paragraphs.enumerated().reversed()) : Array(paragraphs.enumerated())) where wanted.isEmpty || wanted.contains(i) {
         used += LocalModels.tokens(in: paragraph) + 1
         if used > tokens, !kept.isEmpty { break }
         kept.append(paragraph)
     }
-    return ((fromEnd ? kept.reversed() : kept).joined(separator: "\n\n"), false)
+    return ((latest ? kept.reversed() : kept).joined(separator: "\n\n"), false)
 }
 
 func historyBlock(_ history: [AskExchange]) -> String {
@@ -393,7 +392,7 @@ func historyBlock(_ history: [AskExchange]) -> String {
 func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true) -> [(path: String, text: String)] {
     let phrases = phrases.map(\.trimmed).filter { !$0.isEmpty }.prefix(4)
     let folderOf = { (path: String) in (path as NSString).deletingLastPathComponent }
-    let listed = others.map { (path: $0.path, label: "\($0.title ?? $0.name) \(folderOf($0.path))") }
+    let listed = others.map { (path: $0.path, label: "\(meetingTitle($0)) \(folderOf($0.path))") }
     var words: [String] = []
     for word in phrases.flatMap({ foldedForSearch($0).split(whereSeparator: \.isWhitespace).map(String.init) }) where !words.contains(word) {
         words.append(word)

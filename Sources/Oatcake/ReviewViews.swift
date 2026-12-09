@@ -104,50 +104,52 @@ struct ProcessingView: View {
     }
 }
 
-/// Plays the review screen's clips, one at a time.
+/// Plays the review screen's clips, one at a time, with the player a meeting's recording has
+/// (RecordingPlayback). Playing one stops the one playing; the one playing, clicked again, stops, and
+/// starts from its beginning the next time.
 @MainActor @Observable
-final class ClipPlayer: NSObject, AVAudioPlayerDelegate {
-    var playing: String?
-    var fraction = 0.0
-    private var player: AVAudioPlayer?
+final class ClipPlayer {
+    private let playback = RecordingPlayback()
+    private var file: String?
     private var timer: Timer?
 
-    func toggle(_ file: String) {
-        player?.stop()
-        timer?.invalidate()
-        if playing == file {
-            playing = nil
-            return
-        }
-        guard let p = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: file)) else { return }
-        p.delegate = self
-        player = p
-        playing = file
-        fraction = 0
-        p.play()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-            Task { @MainActor in
-                guard let p = self.player, p.duration > 0 else { return }
-                self.fraction = p.currentTime / p.duration
+    /// The clip playing now.
+    var playing: String? { playback.isPlaying ? file : nil }
+    /// How much of it has played.
+    var fraction: Double { playback.duration > 0 ? playback.elapsed / playback.duration : 0 }
+
+    /// Plays `file`, or stops it when it's the one playing. Returns why it can't be played, to be said.
+    func toggle(_ file: String) -> String? {
+        let wasPlaying = playing == file
+        stop()
+        guard !wasPlaying else { return nil }
+        self.file = file
+        playback.toggle(URL(fileURLWithPath: file))
+        if let failure = playback.failure {
+            self.file = nil
+            return switch failure {
+            case .missingFile: "Couldn’t play this clip: its audio file isn’t there any more."
+            case .accessDenied: "Couldn’t play this clip: Oatcake isn’t allowed to read its audio file."
+            case .unreadableFile: "Couldn’t play this clip: its audio file couldn’t be read."
+            case .playbackFailed: "Couldn’t play this clip."
             }
         }
+        // Where it's got to, ten times a second, until it stops.
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.playback.refreshPosition()
+                if !self.playback.isPlaying { self.timer?.invalidate() }
+            }
+        }
+        return nil
     }
 
     func stop() {
-        player?.stop()
         timer?.invalidate()
-        playing = nil
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        let identity = ObjectIdentifier(player)
-        Task { @MainActor in
-            // Only the clip playing now: one that finished just as another was started mustn't stop
-            // the new one's progress, as RecordingPlayback checks too.
-            guard let player = self.player, ObjectIdentifier(player) == identity else { return }
-            self.timer?.invalidate()
-            self.playing = nil
-        }
+        timer = nil
+        playback.stop()
+        file = nil
     }
 }
 
@@ -589,7 +591,9 @@ struct ReviewView: View {
             ForEach(quotes, id: \.clip) { q in
                 let on = player.playing == q.clip
                 VStack(alignment: .leading, spacing: 4) {
-                    Button { player.toggle(q.clip) } label: {
+                    Button {
+                        if let problem = player.toggle(q.clip) { model.toast(problem, isError: true) }
+                    } label: {
                         HStack(spacing: 5) {
                             Image(systemName: on ? "pause.fill" : "play.fill").font(.system(size: 9))
                             Text(clock(q.start)).monospacedDigit()

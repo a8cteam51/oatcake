@@ -44,6 +44,8 @@ struct NewRecordingView: View {
     @ViewState private var severalOnMic = false
     @ViewState private var previous: (path: String, date: Date?, todo: String)?
     @ViewState private var ticked = Set<Int>()
+    /// The folder's newest meetings (candidates), kept until the folder or a meeting in it changes.
+    @ViewState private var sortedCandidates = LastResult<TreeNode?, [TreeNode]>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
     @ViewState private var briefSources: [String] = []
     @ViewState private var ready = false
@@ -184,8 +186,12 @@ struct NewRecordingView: View {
     }
 
     /// The new folder the folder pop-up offers, by the name it's made with: the event's, or the title
-    /// as typed for a call with no event. None for an event that has a folder.
-    private var newFolderOffer: String? { newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: title) }
+    /// as typed for a call with no event. None for an event that has a folder. The title is read only
+    /// for a call with no event, the only one newFolderChoice uses it for: read here, in the body, a
+    /// letter typed draws the whole screen again.
+    private var newFolderOffer: String? {
+        newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: event == nil ? title : "")
+    }
 
     private var folderName: String {
         folder == newFolder ? newFolderOffer ?? "" : folder == topLevel ? "" : baseName(folder)
@@ -448,26 +454,40 @@ struct NewRecordingView: View {
             CallStrip(mic: .upcoming($devices), compactMic: compact) {
                 // "Prep" where the call's time will be.
                 StripField { Chip(text: "Prep", style: .pending) } words: {
-                    // Grows to take a pasted list, which then becomes a note per line.
-                    // The placeholder is drawn here rather than by the field, which would wrap it over
-                    // several lines where it's narrow: on one line, cut short, as the call screen's is.
-                    TextField("", text: $prepDraft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(font(14))
-                        .lineLimit(1...8)
-                        .overlay(alignment: .topLeading) {
-                            if prepDraft.isEmpty {
-                                Text(prepPlaceholder).font(font(14)).foregroundStyle(Color(nsColor: .placeholderTextColor))
-                                    .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
-                            }
-                        }
-                        .focused($focus, equals: .prep)
-                        .accessibilityLabel("New prep note")
-                        .accessibilityHint(prepPlaceholder)
-                        .onSubmit { addPrep(prepDraft) }
-                        .onChange(of: prepDraft) { if prepDraft.contains(where: \.isNewline) { addPrep(prepDraft) } }
+                    PrepField(text: $prepDraft, focus: $focus, font: font(14), placeholder: prepPlaceholder) { addPrep($0) }
                 }
             }
+        }
+    }
+
+    /// The prep field in the strip. A view of its own, so that only it reads what's typed: the rest of
+    /// the screen isn't drawn again for each letter.
+    private struct PrepField: View {
+        @Binding var text: String
+        @FocusState.Binding var focus: Field?
+        let font: Font
+        let placeholder: String
+        let add: (String) -> Void
+
+        var body: some View {
+            // Grows to take a pasted list, which then becomes a note per line.
+            // The placeholder is drawn here rather than by the field, which would wrap it over
+            // several lines where it's narrow: on one line, cut short, as the call screen's is.
+            TextField("", text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(font)
+                .lineLimit(1...8)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text(placeholder).font(font).foregroundStyle(Color(nsColor: .placeholderTextColor))
+                            .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .focused($focus, equals: .prep)
+                .accessibilityLabel("New prep note")
+                .accessibilityHint(placeholder)
+                .onSubmit { add(text) }
+                .onChange(of: text) { if text.contains(where: \.isNewline) { add(text) } }
         }
     }
 
@@ -509,9 +529,11 @@ struct NewRecordingView: View {
 
     private var showsTodos: Bool { model.config.todosEnabled && !openTodos.isEmpty }
 
-    /// The top level isn't a series, so there's nothing to carry over from "last time".
+    /// The top level isn't a series, so there's nothing to carry over from "last time". Sorted again
+    /// only when the folder or a meeting in it changes: the body asks for these (candidateKey) each
+    /// time it runs, which for a call with no event is at each letter of its title.
     private var candidates: [TreeNode] {
-        folder == newFolder || folder == topLevel ? [] : Array(listedIn(model.library.tree?.find(folder)).prefix(8))
+        folder == newFolder || folder == topLevel ? [] : sortedCandidates(model.library.tree?.find(folder)) { Array(listedIn($0).prefix(8)) }
     }
     /// Re-read only when the folder or its meetings change: ticking a to-do rewrites todo.md, which
     /// refreshes the tree, and that mustn't reset the list (a mis-tick stays visible to undo).
@@ -843,44 +865,23 @@ private struct RecordCallLayout: Layout {
 
 // MARK: - Microphones
 
-private let sameAsMac = ""
-
-/// "Same as Mac" (what's said of it names the microphone that is), each microphone, and the saved
-/// one if it's gone, marked "(not connected)" when asked.
-func micChoices(_ mic: MicChoice?, _ devices: [InputDevice], markMissing: Bool = true) -> [(value: String, label: String, missing: Bool)] {
-    var out: [(String, String, Bool)] = [(sameAsMac, "Same as Mac", false)]
-    out += devices.map { ($0.uid, $0.name, false) }
-    if let mic, !devices.contains(where: { $0.uid == mic.uid }) { out.append((mic.uid, markMissing ? "\(mic.name) (not connected)" : mic.name, true)) }
-    return out
-}
-
-/// What will record, for the hint under Settings' picker and the help on Record a call's.
-func micHint(_ mic: MicChoice?, _ devices: [InputDevice]) -> (text: String, color: Color) {
-    guard let current = devices.first(where: \.isDefault) ?? devices.first else {
-        return ("No microphone found. Connect one to record your side of the call.", .red)
+/// The colours what's said of the microphone is written in (the choices and what's said are the core's: Microphones.swift).
+extension MicTone {
+    var color: Color {
+        switch self {
+        case .plain: .secondary
+        case .warning: .amber
+        case .failure: .red
+        }
     }
-    if let mic, !devices.contains(where: { $0.uid == mic.uid }) {
-        return ("\(mic.name) isn’t connected, so Oatcake will use \(current.name).", .amber)
-    }
-    return ("Records from \(mic?.name ?? current.name).", .secondary)
 }
 
-/**
- * Before the call: the microphone that will record (the one chosen, or the Mac's own when "Same as
- * Mac" is chosen or the one chosen isn't connected), what to say of it (micHint), in what colour, and
- * whether that's a warning: the one chosen isn't connected, or there's none. Nothing is said until
- * the microphones have been looked for.
- */
-func upcomingMic(_ mic: MicChoice?, _ devices: [InputDevice]?) -> (name: String, text: String, color: Color, warn: Bool) {
-    guard let devices else { return (mic?.name ?? "Same as Mac", "", .secondary, false) }
-    let hint = micHint(mic, devices)
-    let using = devices.first { $0.uid == mic?.uid } ?? devices.first(where: \.isDefault) ?? devices.first
-    return (using?.name ?? mic?.name ?? "Same as Mac", hint.text, hint.color, using == nil || (mic != nil && using?.uid != mic?.uid))
+extension MicHint {
+    var color: Color { tone.color }
 }
 
-func chooseMic(_ value: String, _ devices: [InputDevice], current: MicChoice?) -> MicChoice? {
-    if value == sameAsMac { return nil }
-    return devices.first { $0.uid == value }.map { MicChoice(uid: $0.uid, name: $0.name) } ?? current
+extension UpcomingMic {
+    var color: Color { tone.color }
 }
 
 /// The microphone picker in Settings. (Record a call has the call screen's, in its strip: LiveMicPicker.)

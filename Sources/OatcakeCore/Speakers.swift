@@ -257,11 +257,10 @@ private func respelling(_ a: String, _ b: String) -> Bool {
     return !x.isEmpty && !y.isEmpty && (x.hasPrefix(y) || y.hasPrefix(x))
 }
 
-/// A name to recognise a voice by: not "Voice 2", "Several people", "Call audio" or you.
+/// A name to recognise a voice by: a person (isAPerson), and not you, by your name or by "Me".
 private func worthRemembering(_ name: String, me: String) -> Bool {
     let clean = name.trimmed
-    return !clean.isEmpty && clean != me.trimmed && !["Me", "Several people", "Call audio"].contains(clean)
-        && clean.range(of: #"^Voice \d+$"#, options: .regularExpression) == nil
+    return isAPerson(clean) && clean != me.trimmed && clean != "Me"
 }
 
 /// Forgets a person's voice: Oatcake no longer recognises them or suggests their name. Their email

@@ -601,7 +601,7 @@ public final class Meetings: @unchecked Sendable {
         try changeMeetingJSON(rel) { $0["title"] = clean }
         let name = (rel as NSString).lastPathComponent
         guard let date = name.range(of: folderDate, options: .regularExpression) else { return rel }
-        return (try? rename(rel, to: fittingName(String(name[date]) + folderSafe(clean)))) ?? rel
+        return (try? rename(rel, to: safeName(String(name[date]) + clean))) ?? rel
     }
 
     /// Keeps the summary template a meeting was regenerated with, in meeting.json (its other keys are
@@ -703,7 +703,7 @@ public final class Meetings: @unchecked Sendable {
         for meeting in tree.allMeetings {
             guard let dir = try? resolveInside(root, meeting.path), let file = fileInside(root, dir, "todo.md"),
                   let stamp = FileStamp(file) else { continue }
-            out.append(MeetingTodos(path: meeting.path, title: meeting.title ?? meeting.name, startedAt: meeting.startedAt, todo: todoText(file, stamp)))
+            out.append(MeetingTodos(path: meeting.path, title: meetingTitle(meeting), startedAt: meeting.startedAt, todo: todoText(file, stamp)))
         }
         // To-dos added on the To-dos page itself live in the Meetings folder's own todo.md.
         if let own = fileInside(root, root.standardizedFileURL, "todo.md"), FileManager.default.exists(own) { out.insert(MeetingTodos(path: "", title: "To-dos", startedAt: nil, todo: readText(own)), at: 0) }
@@ -771,8 +771,7 @@ public func latestMeeting(titled title: String, series: String? = nil, in tree: 
     if let series, let same = latest(tree.allMeetings.filter { sameSeries($0.series, series) }) { return same }
     let key = loose(title)
     guard !key.isEmpty else { return nil }
-    let named = { (m: TreeNode) in m.title ?? withoutFolderDate(m.name) }
-    return latest(tree.allMeetings.filter { loose(named($0)) == key && (series == nil || $0.series == nil) })
+    return latest(tree.allMeetings.filter { loose(meetingTitle($0)) == key && (series == nil || $0.series == nil) })
 }
 
 /// The summary template a call with this title starts with: the one its series' latest saved meeting
@@ -784,17 +783,27 @@ public func suggestedSummaryTemplate(for title: String, series: String? = nil, i
     return config.summaryTemplate(named: earlier.summaryTemplate)?.name
 }
 
-/// A meeting's folder name: "2026-11-05 1400 Weekly sync", in local time.
+/// A meeting's folder name: "2026-11-05 1400 Weekly sync", in local time, made as every folder
+/// named after a title is (safeName).
 public func meetingFolderName(title: String, startedAt: Date) -> String {
-    let c = gregorian.dateComponents([.year, .month, .day, .hour, .minute], from: startedAt)
-    let stamp = String(format: "%04d-%02d-%02d %02d%02d", c.year!, c.month!, c.day!, c.hour!, c.minute!)
-    let clean = folderSafe(title)
-    return fittingName("\(stamp) \(clean.isEmpty ? "Call" : clean)")
+    let clean = title.trimmed
+    return safeName("\(folderStamp(startedAt)) \(clean.isEmpty ? "Call" : clean)")
 }
 
-/// A title as it can appear in a folder name: no "/", ":" or "\".
-func folderSafe(_ title: String) -> String {
-    title.replacingOccurrences(of: #"[/:\\]"#, with: "-", options: .regularExpression).trimmed
+/**
+ * The name versions before this one gave a meeting's folder, by a rule of its own: it made a "\" a
+ * "-" and kept runs of spaces, where safeName keeps the one and joins the other. Only for a save
+ * tried again after a failure, which goes back into the folder its first try made (saveMeeting).
+ */
+func earlierMeetingFolderName(title: String, startedAt: Date) -> String {
+    let clean = title.replacingOccurrences(of: #"[/:\\]"#, with: "-", options: .regularExpression).trimmed
+    return fittingName("\(folderStamp(startedAt)) \(clean.isEmpty ? "Call" : clean)")
+}
+
+/// "2026-11-05 1400", in local time: what a meeting's folder name starts with.
+private func folderStamp(_ date: Date) -> String {
+    let c = gregorian.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+    return String(format: "%04d-%02d-%02d %02d%02d", c.year!, c.month!, c.day!, c.hour!, c.minute!)
 }
 
 /**
@@ -816,18 +825,34 @@ func fittingName(_ name: String, then suffix: String = "") -> String {
     return name + suffix
 }
 
-/// A folder name made from free text such as an event title: no "/" or ":", no dots to start with,
-/// which would make a hidden folder (or "." and "..") that the app never shows, and no longer than
-/// a folder's name can be (fittingName).
+/**
+ * A folder name made from free text: the one rule for every folder Oatcake names after a title, a
+ * meeting's (with its date in front), a recurring call's and an imported series'. No "/" or ":"
+ * (each becomes "-"), a run of spaces, tabs or line breaks as one space, no dots to start with,
+ * which would make a hidden folder (or "." and "..") that the app never shows, and no longer than a
+ * folder's name can be (fittingName). A call's and a series' folders are looked for by this name,
+ * so it mustn't change for a title it has made a folder for: see oneRuleForFolderNames.
+ */
 public func safeName(_ name: String) -> String {
     fittingName(name.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
         .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         .replacingOccurrences(of: #"^[.\s]+"#, with: "", options: .regularExpression).trimmed)
 }
 
-/// A meeting's title: the one in meeting.json, or its folder's name without the date it starts with.
+/// The title a meeting goes by wherever it's shown or named: the one in meeting.json, or, when that
+/// has none or a blank one, its folder's name without the date it starts with ("Planning" for
+/// "2026-11-05 1400 Planning").
+public func meetingTitle(_ title: String?, folder name: String) -> String {
+    if let title, !title.trimmed.isEmpty { return title }
+    return withoutFolderDate(name)
+}
+
+/// The title a meeting in the tree goes by (meetingTitle(_:folder:)).
+public func meetingTitle(_ node: TreeNode) -> String { meetingTitle(node.title, folder: node.name) }
+
+/// The title a meeting goes by (meetingTitle(_:folder:)), from its path and its meeting.json.
 func titleOfMeeting(_ rel: String, _ meta: MeetingMeta) -> String {
-    meta.title ?? withoutFolderDate((rel as NSString).lastPathComponent)
+    meetingTitle(meta.title, folder: (rel as NSString).lastPathComponent)
 }
 
 /// The date and time a meeting's folder name starts with: "2026-11-05 1400 ".

@@ -42,29 +42,16 @@ final class ModelDownloads {
             try Task.checkCancellation()
             if shared != nil { return }
             modelDownloads[model.id] = 0
-            // A connection that drops part-way is tried again by itself, a little later each time: the
-            // file carries on from where it stopped. Not after Stop, and not when the download never
-            // got going (no room on the disk, a refusal from the server) or failed after it was whole.
-            var waits = [5, 15, 45]
-            while true {
-                let reached = Furthest()
-                do {
-                    try await ModelDownload.fetch(model) { fraction in
-                        reached.note(fraction)
-                        Task { @MainActor in
-                            if self.modelDownloadTasks[model.id] != nil { self.modelDownloads[model.id] = fraction }
-                        }
+            // A connection that drops part-way is tried again by itself (fetchTryingAgain).
+            do {
+                try await ModelDownload.fetchTryingAgain(model) { fraction in
+                    Task { @MainActor in
+                        if self.modelDownloadTasks[model.id] != nil { self.modelDownloads[model.id] = fraction }
                     }
-                    return
-                } catch {
-                    if isCancellation(error) { throw error }
-                    let dropped = reached.value >= 0 && reached.value < 0.999
-                    guard dropped, !waits.isEmpty else {
-                        modelDownloadErrors[model.id] = error.localizedDescription
-                        throw error
-                    }
-                    try await Task.sleep(for: .seconds(waits.removeFirst()))
                 }
+            } catch {
+                if !isCancellation(error) { modelDownloadErrors[model.id] = error.localizedDescription }
+                throw error
             }
         }
         modelDownloadTasks[model.id] = task
@@ -118,12 +105,4 @@ final class ModelDownloads {
 
     /// Whether any model is on its way down.
     var isDownloading: Bool { !modelDownloadTasks.isEmpty }
-}
-
-/// How far a download attempt got, noted from whichever thread reports it.
-private final class Furthest: @unchecked Sendable {
-    private let lock = NSLock()
-    private var fraction = -1.0
-    var value: Double { lock.withLock { fraction } }
-    func note(_ f: Double) { lock.withLock { fraction = max(fraction, f) } }
 }

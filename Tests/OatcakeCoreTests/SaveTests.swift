@@ -29,7 +29,7 @@ import Testing
         let rec = try #require(Recordings.get(id, recordings: tmp))
         #expect(rec.calendarIDs == sourceIDs && rec.series == "sample-series")
 
-        let saved = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "")
+        let saved = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "", data: tmp)
         let out = root.appendingPathComponent(saved)
         #expect(FileManager.default.fileExists(atPath: out.appendingPathComponent("transcript.md").path))
         #expect(FileManager.default.fileExists(atPath: out.appendingPathComponent("meeting.json").path))
@@ -150,8 +150,7 @@ import Testing
         let before = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
 
         let error = #expect(throws: OatcakeError.self) {
-            try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "Team", unchecked: true,
-                            voiceprints: tmp.appendingPathComponent("voiceprints.json"))
+            try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "Team", unchecked: true, data: tmp)
         }
         #expect(error?.message.hasPrefix("Your Meetings folder isn’t there") == true)
         #expect(!FileManager.default.fileExists(atPath: tmp.appendingPathComponent("Unplugged").path))
@@ -179,10 +178,40 @@ import Testing
         try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
         let rec = Recording(id: "2026-11-10T14-00-00-000Z", dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
 
-        let path = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe"), "B": .merge(into: "A")], folder: "", voiceprints: prints)
+        let path = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe"), "B": .merge(into: "A")], folder: "", data: tmp)
         #expect(Voiceprints.load(prints).people["Jane Doe"]?.samples.map(\.embedding) == [[1, 0]])
         let files = try Meetings(root: config.meetingsRoot).read(path)
         #expect(files.transcript.hasPrefix("**[00:01] Me:** Morning.") && files.meta.participants == ["Me", "Jane Doe"])
+    }
+
+    /// A call whose audio wasn't told apart into voices (the voice model heard no speech in it) has
+    /// its lines saved under "Call audio": a label, not someone who was there, so it isn't among the
+    /// meeting's people. A voice nobody named is, as "Voice 1", until it's named.
+    @Test func callAudioIsntSomeoneWhoWasThere() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var config = Config.defaults()
+        config.myName = "Jane Doe"
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        config.keepAudio = true
+        func recording(_ id: String, _ speakers: [SpeakerInfo]) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Planning", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z",
+                                    lines: [Line(speaker: me, start: 1, end: 3, text: "Morning."), Line(speaker: "A", start: 4, end: 6, text: "Hello.")],
+                                    speakers: speakers, echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Planning", folder: "", startedAt: Date(), state: .processed)
+        }
+        let meetings = Meetings(root: config.meetingsRoot)
+        let unsplit = try saveMeeting(config, try recording("2026-11-10T14-00-00-000Z", []), decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("v.json"))
+        let files = try meetings.read(unsplit)
+        #expect(files.transcript.contains("**[00:04] Call audio:** Hello."))
+        #expect(files.meta.participants == ["Jane Doe"])
+        let unnamed = try saveMeeting(config, try recording("2026-11-11T14-00-00-000Z", [SpeakerInfo(id: "A", seconds: 2, embedding: nil, suggestion: nil, quotes: [])]),
+                                      decisions: ["A": .name("")], folder: "", voiceprints: tmp.appendingPathComponent("v.json"))
+        #expect(try meetings.read(unnamed).meta.participants == ["Jane Doe", "Voice 1"])
     }
 
     /// Your own voice merged into you from a microphone several people were on, or from a file, is
@@ -214,25 +243,25 @@ import Testing
         // A meeting in a room with a call: A on the call, C and D on the microphone, C being you.
         let room = try recording("2026-11-10T14-00-00-000Z", [voice("A", 600, [1, 0, 0]), voice("C", 300, [0, 1, 0], microphone: true),
                                                              voice("D", 200, [0, 0, 1], microphone: true)])
-        let path = try saveMeeting(config, room, decisions: ["A": .name("John Smith"), "C": .merge(into: me), "D": .name("Joe Bloggs")], folder: "", voiceprints: prints)
+        let path = try saveMeeting(config, room, decisions: ["A": .name("John Smith"), "C": .merge(into: me), "D": .name("Joe Bloggs")], folder: "", data: tmp)
         #expect(yours() == [[0, 1, 0]] && Set(Voiceprints.load(prints).people.keys) == ["Jane Doe", "John Smith", "Joe Bloggs"])
         let files = try Meetings(root: config.meetingsRoot).read(path)
         #expect(files.transcript.contains("**[00:10] Jane Doe:** Line 2.") && files.meta.participants == ["Jane Doe", "John Smith", "Joe Bloggs"])
 
         // A voice from the call's audio merged into you is left alone.
         let call = try recording("2026-11-11T14-00-00-000Z", [voice("A", 600, [0.6, 0.8, 0]), voice("B", 300, [1, 0, 0])])
-        try saveMeeting(config, call, decisions: ["A": .merge(into: me), "B": .name("John Smith")], folder: "", voiceprints: prints)
+        try saveMeeting(config, call, decisions: ["A": .merge(into: me), "B": .name("John Smith")], folder: "", data: tmp)
         #expect(yours() == [[0, 1, 0]])
 
         // A file's voice merged into you is yours, and so is one merged into a voice that was.
         let file = try recording("2026-11-12T14-00-00-000Z", [voice("A", 100, [0, 0.8, 0.6]), voice("B", 40, [0, 0.6, 0.8])], imported: true)
-        try saveMeeting(config, file, decisions: ["A": .merge(into: "B"), "B": .merge(into: me)], folder: "", voiceprints: prints)
+        try saveMeeting(config, file, decisions: ["A": .merge(into: "B"), "B": .merge(into: me)], folder: "", data: tmp)
         #expect(yours() == [[0, 1, 0], [0, 0.8, 0.6]])
 
         // With no name of your own there's nothing to keep it under.
         config.myName = " "
         let nameless = try recording("2026-11-13T14-00-00-000Z", [voice("C", 300, [0, 1, 0], microphone: true)])
-        try saveMeeting(config, nameless, decisions: ["C": .merge(into: me)], folder: "", voiceprints: prints)
+        try saveMeeting(config, nameless, decisions: ["C": .merge(into: me)], folder: "", data: tmp)
         #expect(yours().count == 2 && Voiceprints.load(prints).people["Me"] == nil)
     }
 
@@ -268,16 +297,80 @@ import Testing
         let transcript = { (path: String) in readText(config.meetingsRoot.appendingPathComponent(path).appendingPathComponent("transcript.md")) }
 
         let first = try saveMeeting(config, try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z", saying: "First call."),
-                                    decisions: [:], folder: "")
+                                    decisions: [:], folder: "", data: tmp)
         let later = try recording("2026-11-10T14-00-45-000Z", at: "2026-11-10T14:00:45.000Z", saying: "Second call.")
-        let second = try saveMeeting(config, later, decisions: [:], folder: "")
+        let second = try saveMeeting(config, later, decisions: [:], folder: "", data: tmp)
         #expect(second == first + " (2)")
         #expect(transcript(first).contains("First call."))
         #expect(transcript(second).contains("Second call."))
 
-        let again = try saveMeeting(config, later, decisions: [:], folder: "")
+        let again = try saveMeeting(config, later, decisions: [:], folder: "", data: tmp)
         #expect(again == second)
         #expect(try FileManager.default.contentsOfDirectory(atPath: config.outputDir).count == 2)
+    }
+
+    /// meeting.json read as far as it can be: a key of the wrong type is left out and named, and the
+    /// others are read, rather than the whole file counting as empty. A key Oatcake doesn't know can be
+    /// anything. A file that isn't a JSON object can't be read at all; no file is no meeting.
+    @Test func meetingJSONIsReadAsFarAsItCanBe() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try meetings.write("Weekly sync", .summary, "", meta: """
+            {"title":"Weekly sync","recording":"call-a","participants":"John Doe, Jane Doe","length":"35 minutes",
+             "carriedOn":[{"recording":"call-b","startedAt":"2026-11-10T15:10:00.000Z","at":2100}],"tags":null,"made by":{"tool":1}}
+            """)
+        let read = try #require(try readMeetingJSON(meetings.root.appendingPathComponent("Weekly sync"), in: meetings.root))
+        #expect(read.unreadable == ["length", "participants"])
+        #expect(read.meta.title == "Weekly sync" && read.meta.recordings == ["call-a", "call-b"] && read.meta.participants == nil && read.meta.tags == nil)
+        try meetings.write("Fine", .summary, "", meta: #"{"title":"Fine","participants":["Jane Doe"]}"#)
+        #expect(try readMeetingJSON(meetings.root.appendingPathComponent("Fine"), in: meetings.root)?.unreadable == [])
+        for text in ["[\"Weekly sync\"]", "{\"title\": ", ""] {
+            try meetings.write("Broken", .summary, "", meta: text)
+            #expect(throws: meetingJSONUnreadable) { try readMeetingJSON(meetings.root.appendingPathComponent("Broken"), in: meetings.root) }
+        }
+        #expect(try readMeetingJSON(meetings.root.appendingPathComponent("Nothing here"), in: meetings.root) == nil)
+    }
+
+    /// A meeting's folder was named by a rule of its own before (it made a "\" a "-" and kept runs of
+    /// spaces). A save that failed part-way then, and is tried again now, goes back into the meeting
+    /// its first try wrote rather than making a second one; another call's meeting under that name
+    /// is left alone.
+    @Test func earlierNamesStillFound() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var config = Config.defaults()
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot.appendingPathComponent("Team"), withIntermediateDirectories: true)
+        func recording(_ id: String, at startedAt: String) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Call", startedAt: startedAt, endedAt: startedAt, lines: [Line(speaker: me, start: 1, end: 3, text: "Morning all.")],
+                                    speakers: [], echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
+        }
+        let title = #"Q4 \ Q1  review"#
+        let started = try #require(parseISO("2026-11-10T14:00:10.000Z"))
+        let (now, then) = (meetingFolderName(title: title, startedAt: started), earlierMeetingFolderName(title: title, startedAt: started))
+        #expect(now != then)
+        let fm = FileManager.default
+        // Saved under the name before (as that version would have), then saved again.
+        let rec = try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z")
+        let first = try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title)
+        try fm.moveItem(at: config.meetingsRoot.appendingPathComponent(first), to: config.meetingsRoot.appendingPathComponent("Team/" + then))
+        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title) == "Team/" + then)
+        #expect(try fm.contentsOfDirectory(atPath: config.meetingsRoot.appendingPathComponent("Team").path) == [then])
+        // Another call with the same title in the same minute has a meeting of its own.
+        let other = try recording("2026-11-10T14-00-50-000Z", at: "2026-11-10T14:00:50.000Z")
+        #expect(try saveMeeting(config, other, decisions: [:], folder: "Team", title: title) == "Team/" + now)
+        // A first try that failed before it wrote meeting.json left only the transcript under the name
+        // before: the save tried again goes into that folder, not into a second one beside it.
+        try fm.createDirectory(at: config.meetingsRoot.appendingPathComponent("Clients"), withIntermediateDirectories: true)
+        let partWritten = config.meetingsRoot.appendingPathComponent("Clients/" + then)
+        try fm.createDirectory(at: partWritten, withIntermediateDirectories: true)
+        try "**[00:01] John Doe:** Morning all.\n".write(to: partWritten.appendingPathComponent("transcript.md"), atomically: true, encoding: .utf8)
+        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Clients", title: title) == "Clients/" + then)
+        #expect(try fm.contentsOfDirectory(atPath: config.meetingsRoot.appendingPathComponent("Clients").path) == [then])
     }
 
     /// A title too long for a folder's name with the date in front (see fittingName) is saved: its
@@ -298,8 +391,8 @@ import Testing
             return Recording(id: id, dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
         }
         let title = String(repeating: "Quarterly planning with Jane Smith and Jane Doe at the café 👍🏽 ", count: 5).trimmed
-        let first = try saveMeeting(config, try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z"), decisions: [:], folder: "Team", title: title)
-        let second = try saveMeeting(config, try recording("2026-11-10T14-00-45-000Z", at: "2026-11-10T14:00:45.000Z"), decisions: [:], folder: "Team", title: title)
+        let first = try saveMeeting(config, try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z"), decisions: [:], folder: "Team", title: title, data: tmp)
+        let second = try saveMeeting(config, try recording("2026-11-10T14-00-45-000Z", at: "2026-11-10T14:00:45.000Z"), decisions: [:], folder: "Team", title: title, data: tmp)
         let names = [first, second].map { ($0 as NSString).lastPathComponent }
         #expect(names.allSatisfy { $0.utf8.count <= 255 && $0.utf8.count > 245 } && names[1].hasSuffix(" (2)"))
         #expect(title.hasPrefix(withoutFolderDate(names[0])) && title.hasPrefix(String(withoutFolderDate(names[1]).dropLast(4))))
@@ -326,7 +419,7 @@ import Testing
         try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
         let rec = Recording(id: "2026-11-10T14-00-00-000Z", dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
 
-        let path = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "Clients/Acme", title: "  Acme kickoff ")
+        let path = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "Clients/Acme", title: "  Acme kickoff ", data: tmp)
         #expect(path.hasPrefix("Clients/Acme/") && path.hasSuffix(" Acme kickoff"))
         let files = try Meetings(root: config.meetingsRoot).read(path)
         #expect(files.meta.title == "Acme kickoff")
@@ -366,7 +459,7 @@ import Testing
         try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
         let rec = Recording(id: "2026-11-10T14-00-00-000Z", dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
 
-        let path = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "")
+        let path = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe")], folder: "", data: tmp)
         let files = try Meetings(root: config.meetingsRoot).read(path)
         // The pause splits the first two lines; the last two, after it, are one paragraph as before.
         #expect(parseTranscript(files.transcript).map(\.text) == ["So the launch moves to", "Thursday, then. Agreed."])
@@ -375,7 +468,7 @@ import Testing
         // Not paused: no length is written, and the clock's is used.
         try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T15:00:00.000Z", micOffset: 2, systemOffset: 1))
             .write(to: dir.appendingPathComponent(RecorderFile.meta), atomically: true, encoding: .utf8)
-        let again = try saveMeeting(config, with(rec) { $0.id = "2026-11-10T14-00-00-001Z" }, decisions: ["A": .name("Jane Doe")], folder: "")
+        let again = try saveMeeting(config, with(rec) { $0.id = "2026-11-10T14-00-00-001Z" }, decisions: ["A": .name("Jane Doe")], folder: "", data: tmp)
         let unpaused = try Meetings(root: config.meetingsRoot).read(again)
         #expect(unpaused.meta.length == nil)
         #expect(parseTranscript(unpaused.transcript).map(\.text) == ["So the launch moves to Thursday, then. Agreed."])
@@ -413,7 +506,7 @@ import Testing
 
         // A isn't on the call, and B is A again.
         let saved = try saveMeeting(config, rec, decisions: ["A": .ignore, "B": .merge(into: "A"), "C": .name("Jane Doe")],
-                                    folder: "", voiceprints: voiceprints)
+                                    folder: "", data: tmp)
         let out = root.appendingPathComponent(saved)
         let transcript = readText(out.appendingPathComponent("transcript.md"))
         #expect(!transcript.contains("Table for two.") && !transcript.contains("By the window."))
@@ -457,10 +550,10 @@ import Testing
 
         // Saved without checking who's who: nobody is remembered, and no address is kept.
         let first = try recording("2026-11-10T14-00-00-000Z", invite: invite)
-        try saveMeeting(config, first, decisions: decisions, folder: "", unchecked: true, voiceprints: voiceprints)
+        try saveMeeting(config, first, decisions: decisions, folder: "", unchecked: true, data: tmp)
         #expect(emails().isEmpty)
 
-        let saved = try saveMeeting(config, first, decisions: decisions, folder: "", voiceprints: voiceprints)
+        let saved = try saveMeeting(config, first, decisions: decisions, folder: "", data: tmp)
         #expect(emails() == ["jane doe": "Jane.Doe@example.com", "Joe Bloggs": nil, "Jane Smith": nil, "John Doe": nil])
         // Nothing of an address is in the meeting.
         let out = root.appendingPathComponent(saved)
@@ -469,14 +562,14 @@ import Testing
         }
 
         // A later call with no invite, or one that doesn't list them, leaves the address alone.
-        try saveMeeting(config, try recording("2026-11-11T14-00-00-000Z", invite: nil), decisions: decisions, folder: "", voiceprints: voiceprints)
-        try saveMeeting(config, try recording("2026-11-12T14-00-00-000Z", invite: ["Jane Smith": ""]), decisions: decisions, folder: "", voiceprints: voiceprints)
+        try saveMeeting(config, try recording("2026-11-11T14-00-00-000Z", invite: nil), decisions: decisions, folder: "", data: tmp)
+        try saveMeeting(config, try recording("2026-11-12T14-00-00-000Z", invite: ["Jane Smith": ""]), decisions: decisions, folder: "", data: tmp)
         #expect(emails()["jane doe"] == "Jane.Doe@example.com" && emails()["Jane Smith"] == .some(nil))
         // One that has another address for them: the newer one replaces it, once it has been checked.
         let later = try recording("2026-11-13T14-00-00-000Z", invite: ["Jane Doe": "jane@example.org", "Jane Smith": "jane.smith@example.com"])
-        try saveMeeting(config, later, decisions: decisions, folder: "", unchecked: true, voiceprints: voiceprints)
+        try saveMeeting(config, later, decisions: decisions, folder: "", unchecked: true, data: tmp)
         #expect(emails()["jane doe"] == "Jane.Doe@example.com")
-        try saveMeeting(config, later, decisions: decisions, folder: "", voiceprints: voiceprints)
+        try saveMeeting(config, later, decisions: decisions, folder: "", data: tmp)
         #expect(emails() == ["jane doe": "jane@example.org", "Joe Bloggs": nil, "Jane Smith": "jane.smith@example.com", "John Doe": nil])
     }
 
@@ -504,7 +597,7 @@ import Testing
 
         // B is A again; C is several people; D isn't anyone; E was left unnamed.
         let saved = try saveMeeting(config, rec, decisions: ["A": .name("Jane Doe"), "B": .merge(into: "A"), "C": .mixed, "D": .ignore, "E": .name(" ")],
-                                    folder: "Team", voiceprints: voiceprints)
+                                    folder: "Team", data: tmp)
         let out = root.appendingPathComponent(saved)
         let transcript = readText(out.appendingPathComponent("transcript.md"))
         #expect(transcript.contains("**[00:10] Jane Doe:** Yes.") && transcript.contains("**[00:20] Jane Doe:** Still me."))
@@ -567,7 +660,7 @@ import Testing
         named.speakers[1].suggestion = suggested("John Smith", .live)
         #expect(suggestedDecisions(named)["B"] == .name("John Smith"))
         let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "Team", title: rec.title,
-                                    unchecked: true, voiceprints: voiceprints)
+                                    unchecked: true, data: tmp)
         let meetings = Meetings(root: root)
         #expect(try meetings.read(saved).transcript.contains("**[00:10] Jane Doe:** Yes.\n\n**[00:20] Voice 2:** Agreed.\n\n**[00:30] Voice 3:** Me too."))
         #expect(Recordings.savedInfo(recDir)?.names == ["A": "Jane Doe", "B": "Voice 2", "C": "Voice 3"])
@@ -591,7 +684,7 @@ import Testing
         let rec2 = try #require(Recordings.get(id, recordings: recordings))
         #expect(Recordings.meetingPath(rec2, meetingsRoot: root) == moved)
         let updated = try saveMeeting(config, rec2, decisions: ["A": .name("Jane Doe"), "B": .name("Jane Smith"), "C": .merge(into: "A")],
-                                      folder: "", into: moved, voiceprints: voiceprints)
+                                      folder: "", into: moved, data: tmp)
         #expect(updated == moved)
         let files = try meetings.read(moved)
         #expect(files.transcript.contains("**[00:20] Jane Smith:** Agreed.\n\n**[00:30] Jane Doe:** Me too."))
@@ -627,8 +720,7 @@ import Testing
         config.outputDir = root.path
         try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
-        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true,
-                                    voiceprints: tmp.appendingPathComponent("voiceprints.json"))
+        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, data: tmp)
         try Recordings.markChecked(rec)
         #expect(Recordings.unchecked(recordings: recordings).isEmpty)
         #expect(Recordings.savedInfo(recDir) == SavedInfo(meeting: saved))
@@ -659,14 +751,13 @@ import Testing
         var config = Config.defaults()
         config.outputDir = root.path
         try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
-        let voiceprints = tmp.appendingPathComponent("voiceprints.json")
         let rec = try #require(Recordings.get(id, recordings: recordings))
-        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, voiceprints: voiceprints)
+        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, data: tmp)
         let meetings = Meetings(root: root)
         try meetings.write(saved, .summary, "Jane Doe opened. Jane Smith agreed.\n")
 
         try saveMeeting(config, try #require(Recordings.get(id, recordings: recordings)),
-                        decisions: ["A": .name("Jane Doe"), "B": .name("John Smith"), "C": .name("Jane Smith")], folder: "", into: saved, voiceprints: voiceprints)
+                        decisions: ["A": .name("Jane Doe"), "B": .name("John Smith"), "C": .name("Jane Smith")], folder: "", into: saved, data: tmp)
         let files = try meetings.read(saved)
         #expect(files.transcript.contains("**[00:01] Jane Doe:** Hi.\n\n**[00:05] John Smith:** Hello.\n\n**[00:09] Jane Smith:** Morning."))
         #expect(files.summary == "Jane Doe opened. Jane Smith agreed.\n")
@@ -680,7 +771,6 @@ import Testing
         let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
         let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings")
-        let voiceprints = tmp.appendingPathComponent("voiceprints.json")
         let id = "2026-11-10T17-00-00-000Z"
         let recDir = recordings.appendingPathComponent(id)
         try fm.createDirectory(at: recDir, withIntermediateDirectories: true)
@@ -697,7 +787,7 @@ import Testing
         config.outputDir = root.path
         try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
-        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, voiceprints: voiceprints)
+        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, data: tmp)
         let meetings = Meetings(root: root)
         try meetings.write(saved, .summary, "- Voice 1 has two left. Voice 2 asked for a table.\n")
         try meetings.write(saved, .todo, "- [x] Ask for references — Voice 1\n- [ ] Book a table — Voice 2 — due Friday\n- [ ] Call the bank\n- [ ] Send the numbers — Voice 3\n")
@@ -708,7 +798,7 @@ import Testing
         #expect(leavesOutSavedVoice(rec2, ["A": .ignore, "B": .merge(into: "A"), "C": .name("")]))
         let decisions: [String: Decision] = ["A": .name("Jane Doe"), "B": .ignore, "C": .name("Jane Smith")]
         #expect(leavesOutSavedVoice(rec2, decisions))
-        _ = try saveMeeting(config, rec2, decisions: decisions, folder: "", into: saved, voiceprints: voiceprints)
+        _ = try saveMeeting(config, rec2, decisions: decisions, folder: "", into: saved, data: tmp)
         let files = try meetings.read(saved)
         #expect(!files.transcript.contains("A table for four.") && files.meta.participants == ["John Doe", "Jane Doe", "Jane Smith"])
         #expect(files.todo == "- [x] Ask for references — Jane Doe\n- [ ] Call the bank\n- [ ] Send the numbers — Jane Smith\n")
@@ -725,7 +815,6 @@ import Testing
         let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
         let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings")
-        let voiceprints = tmp.appendingPathComponent("voiceprints.json")
         let id = "2026-11-10T18-00-00-000Z"
         let recDir = recordings.appendingPathComponent(id)
         try fm.createDirectory(at: recDir, withIntermediateDirectories: true)
@@ -740,11 +829,11 @@ import Testing
         config.outputDir = root.path
         try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
         let rec = try #require(Recordings.get(id, recordings: recordings))
-        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, voiceprints: voiceprints)
+        let saved = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, data: tmp)
         let meetings = Meetings(root: root)
         try meetings.setSummaryTemplate(saved, "1:1 I lead")
         _ = try saveMeeting(config, try #require(Recordings.get(id, recordings: recordings)), decisions: ["A": .name("Jane Doe")],
-                            folder: "", into: saved, voiceprints: voiceprints)
+                            folder: "", into: saved, data: tmp)
         let meta = try meetings.read(saved).meta
         #expect(meta.template == "1:1 I lead" && meta.participants == ["John Doe", "Jane Doe"] && meta.recording == id)
     }
@@ -771,8 +860,7 @@ import Testing
                                     echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
             try encodeJSON(analysis).write(to: recDir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
             let rec = try #require(Recordings.get(id, recordings: recordings))
-            return (recDir, try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true,
-                                            voiceprints: tmp.appendingPathComponent("voiceprints.json")))
+            return (recDir, try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: "", unchecked: true, data: tmp))
         }
         let gone = try savedUnchecked("2026-11-10T15-00-00-000Z"), kept = try savedUnchecked("2026-11-10T15-00-01-000Z")
         #expect(gone.meeting != kept.meeting)

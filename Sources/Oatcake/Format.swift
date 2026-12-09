@@ -24,12 +24,6 @@ func ownerLabel(_ owner: String, _ myName: String) -> String { isMe(owner, myNam
 let todoChangedMessage = "That to-do has changed in its meeting since this list was read, so it wasn’t ticked. The list has been read again."
 
 
-/// The title to show: meeting.json's, or the folder name without its date.
-func meetingTitle(_ node: TreeNode) -> String {
-    if let t = node.title, !t.isEmpty { return t }
-    return node.name.replacingOccurrences(of: #"^\d{4}-\d{2}-\d{2} \d{4} "#, with: "", options: .regularExpression)
-}
-
 /// What the middle column lists: a folder's own meetings, or every meeting for the top level.
 func listedIn(_ folder: TreeNode?) -> [TreeNode] {
     guard let folder else { return [] }
@@ -49,27 +43,6 @@ func newestIn(_ folder: TreeNode?, _ count: Int) -> [TreeNode] {
 }
 
 // MARK: - People
-
-/// The other people coming to an event: not you, not anyone who declined, not rooms, and each name
-/// once. Names are as attendeeName gives them, with Gravatar's (`names`) for invites that only had an address.
-func otherAttendees(_ event: CalendarEvent, myName: String, names: [String: String] = [:]) -> [CalendarEvent.Attendee] {
-    let me = myName.lowercased()
-    let first = me.split(separator: " ").first.map(String.init) ?? me
-    var seen = Set<String>()
-    return event.attendees.filter {
-        let n = attendeeName($0, names: names).lowercased()
-        return $0.declined != true && $0.resource != true && n != me && n != first && seen.insert(n).inserted
-    }
-}
-
-/// Labels that aren't a person: their avatars are grey.
-private let notAPerson = #"^(Voice \d+|Several people|Microphone|System audio|Call audio|Unknown)$"#
-
-/// A name that stands for one person. A label like "Voice 2" or "Call audio" is someone different
-/// in each meeting, so it has no page of its own.
-func isAPerson(_ name: String) -> Bool {
-    !name.trimmed.isEmpty && name.range(of: notAPerson, options: .regularExpression) == nil
-}
 
 private let hues = SwatchColour.allCases.map(\.hue)
 private let colorsKey = "personColors"
@@ -136,7 +109,7 @@ private func hueFor(_ name: String, remember: Bool) -> Double {
 /// free colour and the second has just been given another.
 func rememberColor(_ name: String) {
     let known = (UserDefaults.standard.dictionary(forKey: colorsKey) as? [String: Int])?[firstNameKey(name)].map(hues.indices.contains) ?? false
-    guard !known, chosenColor(name) == nil, !name.trimmed.isEmpty, name.range(of: notAPerson, options: .regularExpression) == nil else { return }
+    guard !known, chosenColor(name) == nil, isAPerson(name) else { return }
     _ = hueFor(name, remember: true)
     UserDefaults.standard.set(UserDefaults.standard.integer(forKey: colorsChangedKey) + 1, forKey: colorsChangedKey)
 }
@@ -161,7 +134,7 @@ private func provisionalHues(_ names: [String]) -> [String: Double] {
     var uses = hues.indices.map { i in all.values.filter { $0 == i }.count }
     var taken: [String: Int] = [:]
     var out: [String: Double] = [:]
-    for name in names where !name.trimmed.isEmpty && name.range(of: notAPerson, options: .regularExpression) == nil {
+    for name in names where isAPerson(name) {
         let key = firstNameKey(name)
         let index: Int
         if let known = chosenColor(name) ?? all[key] ?? taken[key], hues.indices.contains(known) {
@@ -194,20 +167,12 @@ struct Person {
     var color: Color
 }
 
-/// A person's avatar colour and initial: the same colour on every screen.
+/// A person's avatar colour and initials (the core's): the same colour on every screen.
 func person(_ name: String, remember: Bool = true) -> Person {
-    let clean = name.replacingOccurrences(of: "^Voice ", with: "", options: .regularExpression)
-    // Two letters for a full name ("JD" for Jane Doe), so people who share a first name, and so a
-    // colour, can still be told apart.
-    // Not what's in brackets ("Jane Doe (Acme)") or a suffix ("Jane Doe Jr.").
-    let suffixes: Set<String> = ["jr", "sr", "ii", "iii", "iv"]
-    let words = clean.replacingOccurrences(of: #"\([^)]*\)"#, with: " ", options: .regularExpression)
-        .split(whereSeparator: \.isWhitespace)
-        .filter { !suffixes.contains($0.lowercased().trimmingCharacters(in: .punctuationCharacters)) }
-        .compactMap { $0.first { $0.isLetter || $0.isNumber } }
-    let initial = (words.count > 1 ? String([words[0], words[words.count - 1]]) : words.first.map(String.init) ?? "?").uppercased()
-    if name.trimmed.isEmpty || name.range(of: notAPerson, options: .regularExpression) != nil {
-        return Person(initial: name.hasPrefix("Voice") ? String(clean.prefix(1)) : initial, color: Color(nsColor: .systemGray))
+    let initial = initials(name)
+    // A label (isAPerson) is someone different in each meeting: its avatar is grey.
+    if !isAPerson(name) {
+        return Person(initial: initial, color: Color(nsColor: .systemGray))
     }
     return Person(initial: initial, color: oklch(0.55, 0.15, hueFor(name, remember: remember)))
 }

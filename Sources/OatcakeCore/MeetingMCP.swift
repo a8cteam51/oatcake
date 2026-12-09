@@ -91,7 +91,7 @@ final class MeetingMCP: @unchecked Sendable {
                 let next = path.isEmpty ? namePart : path + "/" + namePart
                 if let meta = file(child, "meeting.json") {
                     let decoded = try? JSONDecoder().decode(MeetingMeta.self, from: meta)
-                    let title = decoded?.title ?? namePart
+                    let title = meetingTitle(decoded?.title, folder: namePart)
                     if name == "list_todos" { appendTodos(child, next, title); continue }
                     if name == "search_meetings" {
                         seen.insert(next)

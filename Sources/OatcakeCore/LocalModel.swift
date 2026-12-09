@@ -319,6 +319,14 @@ public enum LocalModels {
 
 public let modelNotDownloadedMessage = "The language model isn’t downloaded yet. Settings › Models shows how far it has got, and can start it again."
 
+/// One of a model's files came down whole but isn't the file expected. It has been thrown away, and
+/// it isn't fetched again by itself (ModelDownload.tryingAgain): the same gigabytes would most likely
+/// come down the same way.
+public struct ModelDownloadMismatch: LocalizedError, Equatable {
+    let title: String
+    public var errorDescription: String? { "The download of \(title) didn’t match its checksum, so it was thrown away. Try again." }
+}
+
 /// Downloads a model's files, carrying on from where an earlier attempt stopped, and checks each is the
 /// file that was expected before putting it in place.
 // Sendable by arrangement: its state is set up before the download is resumed and after that is only
@@ -362,6 +370,40 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         try await fetch(model, to: file, available: available, ollama: .shared, progress: progress)
     }
 
+    /// Downloads the model (fetch), and tries again by itself when the connection drops part-way, a
+    /// little later each time: the file carries on from where it stopped.
+    public static func fetchTryingAgain(_ model: LocalModel, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await tryingAgain(after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
+            try await fetch(model) { fraction in
+                reached(fraction)
+                progress(fraction)
+            }
+        }
+    }
+
+    /**
+     * Runs `attempt` (a download), and runs it again after each of `waits` in turn while it stops
+     * part-way. Not after Stop, not when the download never got going (no room on the disk, a
+     * refusal from the server), and not when it failed after it was whole: above all, when what came
+     * down whole wasn't the file expected (ModelDownloadMismatch). That's told by the error, as how
+     * far a download says it has got stops a little short of the end. `attempt` says how far it has
+     * got through `reached`.
+     */
+    static func tryingAgain(after waits: [Duration], _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
+        var waits = waits
+        while true {
+            let reached = Furthest()
+            do {
+                return try await attempt { reached.note($0) }
+            } catch {
+                if isCancellation(error) { throw error }
+                let dropped = reached.value >= 0 && reached.value < 0.999 && !(error is ModelDownloadMismatch)
+                guard dropped, !waits.isEmpty else { throw error }
+                try await Task.sleep(for: waits.removeFirst())
+            }
+        }
+    }
+
     static func fetch(_ model: LocalModel, to file: URL?, available: Int64?, ollama: OllamaModels,
                       progress: @escaping @Sendable (Double) -> Void) async throws {
         let first = file ?? LocalModels.file(model)
@@ -392,7 +434,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
                 let part = download.part
                 guard try await offTaskThreads(stoppable: { try ModelDownload.sha256(of: part, stopped: $0) }) == source.sha256 else {
                     try? FileManager.default.removeItem(at: download.part)
-                    throw OatcakeError("The download of \(model.title) didn’t match its checksum, so it was thrown away. Try again.")
+                    throw ModelDownloadMismatch(title: model.title)
                 }
             } catch {
                 if isCancellation(error) { throw error }
@@ -508,6 +550,14 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// How far a download attempt got, noted from whichever thread reports it.
+private final class Furthest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fraction = -1.0
+    var value: Double { lock.withLock { fraction } }
+    func note(_ f: Double) { lock.withLock { fraction = max(fraction, f) } }
 }
 
 /// `offTaskThreads` for work that reads a model, 20 GB and more of it, and stops part-way when the task

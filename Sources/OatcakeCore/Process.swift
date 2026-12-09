@@ -5,8 +5,8 @@ import Foundation
 /// What Oatcake's own helper processes are started with: this process's environment, without the
 /// calendar's private address, which is none of their business.
 public enum ShellEnvironment {
-    public static func childEnvironment() -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
+    public static func childEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var env = env
         env.removeValue(forKey: CalendarSource.environmentVariable)
         return env
     }
@@ -30,31 +30,75 @@ public func runCapturing(_ executable: String, _ arguments: [String], timeout: T
     // This blocks the thread it's called on until the tool has finished, and what it waits for mustn't
     // need a thread from the pool that thread came from: called from as many tasks as the Mac has
     // cores, there would be none left and nothing would ever finish. So the time limit has a queue of
-    // its own, and the error output a thread of its own.
+    // its own, and the pipes are read on Foundation's (PipeReader).
     let stopped = Locked(false)
     DispatchQueue(label: "oatcake.tool-time-limit").asyncAfter(deadline: .now() + timeout) {
-        if process.isRunning {
-            stopped.value = true
-            process.terminate()
-        }
+        guard process.isRunning else { return }
+        stopped.value = true
+        stopWithWhatItStarted(process)
     }
-    // Both pipes are read before waiting (one on another thread), so a full pipe can't stall the process.
-    let errData = Locked(Data())
-    let errRead = DispatchSemaphore(value: 0)
-    Thread.detachNewThread {
-        errData.value = err.fileHandleForReading.readDataToEndOfFile()
-        errRead.signal()
-    }
-    let outData = out.fileHandleForReading.readDataToEndOfFile()
-    errRead.wait()
+    // Both pipes are read as they fill, so a full pipe can't stall the tool.
+    let outData = PipeReader(out), errData = PipeReader(err)
     process.waitUntilExit()
+    let output = outData.read(), errors = errData.read()
     let name = URL(fileURLWithPath: executable).lastPathComponent
     if stopped.value { throw OatcakeError("\(name) took too long and was stopped.") }
     guard process.terminationStatus == 0 else {
-        let message = String(decoding: errData.value, as: UTF8.self).trimmed
+        let message = String(decoding: errors, as: UTF8.self).trimmed
         throw OatcakeError(message.isEmpty ? "\(name) exited \(process.terminationStatus)" : message)
     }
-    return String(decoding: outData, as: UTF8.self)
+    return String(decoding: output, as: UTF8.self)
+}
+
+/**
+ * Stops a process Oatcake started, and what that started in turn: asked to stop, then, if anything
+ * is still going 5 seconds later, made to. Foundation starts each process as the leader of a process
+ * group of its own, which what it starts joins, so the group's ID is the process's. macOS doesn't
+ * give a new process a number in use as a group's ID, so while any of the group is left, the group
+ * is only what it started; once all of it has gone, the number would have to come round again,
+ * through every process ID, within those 5 seconds. A process that has left the group (a background
+ * job of a shell with job control, something that made itself a daemon) isn't reached.
+ */
+func stopWithWhatItStarted(_ process: Process) {
+    let group = process.processIdentifier
+    // Never 0 or 1 as a group: a signal to group 0 goes to Oatcake's own group, and to -1 to every
+    // process there is. A process that was never started has no number yet.
+    guard group > 1 else { return }
+    // No such group (it isn't the leader of one after all): the process alone, as before.
+    if kill(-group, SIGTERM) != 0 { process.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+        if kill(-group, SIGKILL) != 0, process.isRunning { kill(group, SIGKILL) }
+    }
+}
+
+/// What comes down a pipe, collected as it comes on Foundation's queues rather than read on a thread
+/// that waits for it.
+private final class PipeReader: @unchecked Sendable {
+    private let handle: FileHandle
+    private let lock = NSLock()
+    private var data = Data()
+    private let ended = DispatchSemaphore(value: 0)
+
+    init(_ pipe: Pipe) {
+        handle = pipe.fileHandleForReading
+        handle.readabilityHandler = { [self] handle in
+            let more = handle.availableData
+            if more.isEmpty {
+                handle.readabilityHandler = nil
+                ended.signal()
+            } else {
+                lock.withLock { data.append(more) }
+            }
+        }
+    }
+
+    /// What came, once the process writing it has finished: all it wrote is in the pipe by then. Read
+    /// to the pipe's end, or for a second at most when something it started still holds the pipe
+    /// open (a program left running in the background), which could be for ever.
+    func read() -> Data {
+        if ended.wait(timeout: .now() + 1) == .timedOut { handle.readabilityHandler = nil }
+        return lock.withLock { data }
+    }
 }
 
 /// A value set on one thread and read on another, behind a lock.

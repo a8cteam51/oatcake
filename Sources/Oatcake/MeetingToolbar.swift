@@ -79,14 +79,31 @@ extension MeetingView {
 
     /// What Copy and Share take: the tab you're on, as Markdown under the meeting's title and date.
     /// The summary goes without its "Your notes" section: your notes are yours, and have a tab of
-    /// their own to copy or share from.
+    /// their own to copy or share from. Asked for each time the meeting is drawn (the menus' state
+    /// carries it), which is each keystroke while it's edited: made again only when something it's
+    /// made from has changed.
     private var shareText: String {
-        let part = { (key: FileKey) in forReading(files?[key] ?? "").trimmed }
-        var parts = ["# \(meetingTitle(node))", metaLine]
-        switch tab {
+        lastShareText(ShareSource(title: meetingTitle(node), metaLine: metaLine, tab: tab, todos: model.config.todosEnabled,
+                                  files: files ?? [:]), Self.shareText)
+    }
+
+    /// Everything shareText is made from.
+    struct ShareSource: Equatable {
+        var title: String
+        var metaLine: String
+        var tab: MeetingTab
+        var todos: Bool
+        var files: [FileKey: String]
+    }
+
+    /// Static, so it can read nothing but what it's given.
+    private static func shareText(_ source: ShareSource) -> String {
+        let part = { (key: FileKey) in forReading(source.files[key] ?? "").trimmed }
+        var parts = ["# \(source.title)", source.metaLine]
+        switch source.tab {
         case .summary:
-            if model.config.todosEnabled, !part(.todos).isEmpty { parts.append("## To-dos\n\n\(part(.todos))") }
-            parts.append(withoutYourNotes(forReading(files?[.summary] ?? "")).trimmed)
+            if source.todos, !part(.todos).isEmpty { parts.append("## To-dos\n\n\(part(.todos))") }
+            parts.append(withoutYourNotes(forReading(source.files[.summary] ?? "")).trimmed)
         case .transcript: parts.append(part(.transcript))
         case .notes: parts.append(part(.notes))
         case .draft: parts.append(part(.draft))
