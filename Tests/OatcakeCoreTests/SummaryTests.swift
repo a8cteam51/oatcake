@@ -452,6 +452,41 @@ import Testing
         #expect(parts[0] == 2 && parts[1] == 1 && parts[2] > parts[0] && parts[3] == 2 && parts[4] == 1)
     }
 
+    /// The room a summary's requests need is what each one sends: the head once, with the transcript,
+    /// and one task (each request has its own), with room for the reply and some to spare. A call
+    /// that fits a window that way is sent in one request, where counting the head twice and both
+    /// tasks split it, and no request needs more than the window.
+    @Test func eachRequestCountedAsItIsSent() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Planning"
+        let server = try await StandIn.model { $0.json["response_format"] == nil ? "## Plan\n- Agreed.\n" : #"{"todos":[]}"# }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let window = 16_384
+        config.llm.own.context = window
+        // What the room was before: the head and both tasks, then the reply's room and 200 to spare.
+        let head = "Meeting: Planning\nParticipants: Jane Doe"
+        let before = window - (LocalModels.tokens(in: head + config.summaryTask + "\n" + summaryTimesFormat + config.todosTask) + replyTokens + 200)
+        // A call (about 40 minutes) just too long for that: it was split in two.
+        var turns: [String] = []
+        while splitTranscript(turns.joined(separator: "\n\n"), tokens: before).count < 2 {
+            turns.append("**[\(clock(Double(turns.count) * 30))] Jane Doe:** Turn \(turns.count). " + String(repeating: "We went through the plan for the quarter. ", count: 6))
+        }
+        try meetings.write(rel, .transcript, turns.joined(separator: "\n\n") + "\n", meta: #"{"title":"Planning","participants":["Jane Doe"]}"#)
+
+        _ = try await draftSummary(config, meeting: rel)
+        let summaries = server.requests.filter { $0.json["response_format"] == nil }
+        #expect(summaries.count == 1 && summaries[0].messages.user.contains(turns.last!))
+        // The summary, the to-dos and the chapters, each with the reply's room and 200 to spare.
+        #expect(server.requests.count == 3)
+        for request in server.requests {
+            let (system, user) = request.messages
+            let reply = try #require(request.json["max_tokens"] as? Int)
+            #expect(LocalModels.tokens(in: system) + LocalModels.tokens(in: user) + reply + 200 <= window)
+        }
+    }
+
     /// To-dos turned off: only the summary is asked for, and the meeting's todo.md is left as it was.
     @Test func noTodosWhenTurnedOff() async throws {
         let meetings = TestMeetings()

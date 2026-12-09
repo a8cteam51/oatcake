@@ -653,8 +653,17 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     // Each point's time is asked for whatever the instructions are, and only of a transcript that has times.
     let timed = !parseTranscript(transcript).isEmpty
     let timedTask = timed ? summaryTask + "\n" + summaryTimesFormat : summaryTask
-    let overhead = LocalModels.tokens(in: head + timedTask + todosTask) + room + 200
-    let parts = splitTranscript(transcript, tokens: max(2_000, largestContext(config.llm) - overhead))
+    let asksChapters = only != .todos && config.chaptersEnabled && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
+    let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
+    let lead = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)"
+    // Each request sends the system message, the prompt (`lead`, then the transcript or a part of it)
+    // and one task: the summary's, the to-dos' or the chapters'. So the room a request needs is its
+    // prompt's, the system message's and the longest task's, with room for the reply and 200 to spare
+    // (for the chat's own markup, and the words that say which part it is); and a part of the
+    // transcript has what's left of the window after the rest of that.
+    let tasks = [only == .todos ? nil : timedTask, only == .summary ? nil : todosTask, asksChapters ? chaptersTask(atMost: maxChapters) : nil].compactMap { $0 }
+    let overhead = LocalModels.tokens(in: notesSystem) + (tasks.map { LocalModels.tokens(in: $0) }.max() ?? 0) + room + 200
+    let parts = splitTranscript(transcript, tokens: max(2_000, largestContext(config.llm) - LocalModels.tokens(in: lead + ":\n\n\n") - overhead))
 
     var summaries: [String] = []
     var todos: [String] = []
@@ -665,12 +674,10 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     // transcript (Chapters.swift), with the summary's reasoning switch, unless Settings › Summaries ›
     // Chapters is off. A call done in parts shares the meeting's chapters between them.
     var topics: [ChapterTopic] = []
-    let topicsTask = only != .todos && config.chaptersEnabled && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
-        ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
-    let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
+    let topicsTask = asksChapters ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
     for (i, part) in parts.enumerated() {
         let which = parts.count > 1 ? ", part \(i + 1) of \(parts.count)" : ""
-        let prompt = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)\(which):\n\(part)\n\n"
+        let prompt = "\(lead)\(which):\n\(part)\n\n"
         let (summary, items) = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + overhead) { model, _ in
             // Regenerate asks only for the part being written again.
             var summary = "", items: [String]? = []
