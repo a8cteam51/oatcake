@@ -243,7 +243,7 @@ import Testing
             LiveTranscriptLine(track: .mic, start: 16, end: 17, text: "Yes, sounds good to me."),
             LiveTranscriptLine(track: .system, start: 2, end: 4, text: "Morning everyone."),
         ]
-        #expect(liveTranscript(lines).map(\.text) == ["Morning everyone.", "I think that's fine, do you agree?", "Yes, sounds good to me."])
+        #expect(liveShown(lines).map(\.text) == ["Morning everyone.", "I think that's fine, do you agree?", "Yes, sounds good to me."])
         // Each line on the call side gets a made-up name of its own: kept for that line, and never the one before it.
         let names = [4.1, 12.4, 25.0, 33.1, 48.0, 56.2].map { callPlaceholder(for: "a", lineAt: $0) }
         #expect(names.allSatisfy(callPlaceholders.contains))
@@ -280,10 +280,101 @@ import Testing
         }
         let whole = call.map { Line(speaker: "A", start: $0.start, end: $0.end, text: $0.text) }
         let expected = lines.filter { $0.track == .system || !isEcho(Line(speaker: me, start: $0.start, end: $0.end, text: $0.text), whole) }
-        let shown = liveTranscript(lines)
+        let shown = liveShown(lines)
         #expect(shown.count < lines.count && shown.count > call.count)
         #expect(Set(shown.map(\.id)) == Set(expected.map(\.id)))
         #expect(zip(shown, shown.dropFirst()).allSatisfy { $0.start <= $1.start })
+    }
+
+    /// The live transcript is kept up to date a line at a time, and after every arrival it's what
+    /// working it out afresh from every line so far gave, as the app did before (`liveTranscriptAfresh`,
+    /// kept here): with the call side and yours interleaved or in any order, your echo of a call line
+    /// arriving before the call line itself, lines starting at the same moment, a line arriving again
+    /// with other words, and names given, changed and taken back.
+    @Test(arguments: [1, 2, 3, 4] as [UInt64])
+    func liveTranscriptLineByLine(seed: UInt64) {
+        var seed = seed
+        func random(_ n: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % n
+        }
+        let words = ["budget", "launch", "review", "design", "plan", "team", "sprint", "release", "client", "deck"]
+        // From one word (no pair of words to compare, so never an echo) to a dozen.
+        func sentence() -> String { (0..<(1 + random(12))).map { _ in words[random(words.count)] }.joined(separator: " ") }
+        // Ten minutes of a call, in whole tenths of a second so that some lines start together.
+        var call: [LiveTranscriptLine] = []
+        for _ in 0..<150 {
+            let start = Double(random(6_000)) / 10
+            call.append(LiveTranscriptLine(track: .system, start: start, end: start + Double(random(150)) / 10, text: sentence()))
+        }
+        var yours: [LiveTranscriptLine] = []
+        for _ in 0..<100 {
+            if random(3) == 0 {
+                // A call line heard again on the microphone, up to 9 s from it, sometimes at the same moment.
+                let said = call[random(call.count)]
+                let start = random(4) == 0 ? said.start : max(0, said.start + Double(random(180) - 90) / 10)
+                yours.append(LiveTranscriptLine(track: .mic, start: start, end: start + said.end - said.start, text: said.text))
+            } else {
+                let start = Double(random(6_000)) / 10
+                yours.append(LiveTranscriptLine(track: .mic, start: start, end: start + Double(random(60)) / 10, text: sentence()))
+            }
+        }
+        // Odd seeds: as the helper sends them, a stretch at a time, the call side's lines first, each
+        // side in order. Even seeds: in any order at all.
+        var order: [LiveTranscriptLine]
+        if seed % 2 == 1 {
+            order = stride(from: 0.0, to: 620, by: 20).flatMap { from in
+                [call, yours].flatMap { side in side.filter { $0.start >= from && $0.start < from + 20 }.sorted { $0.start < $1.start } }
+            }
+        } else {
+            order = call + yours
+            for i in order.indices.reversed() { order.swapAt(i, random(i + 1)) }
+        }
+
+        enum Arrival {
+            case line(LiveTranscriptLine)
+            case name(String, String?)
+        }
+        var arrivals: [Arrival] = []
+        var arrived: [LiveTranscriptLine] = []
+        for line in order {
+            arrivals.append(.line(line))
+            arrived.append(line)
+            if random(5) == 0 {
+                arrivals.append(.name(arrived[random(arrived.count)].id, ["Jane Doe", "John Smith", nil][random(3)]))
+            }
+            if random(15) == 0 {
+                // A line arriving again: the same side and start, other words.
+                let again = arrived[random(arrived.count)]
+                arrivals.append(.line(LiveTranscriptLine(track: again.track, start: again.start, end: again.end + 1, text: sentence())))
+            }
+        }
+        arrivals.append(.name("system 9999.0", "Joe Bloggs"))
+
+        // As the app kept them before: every line as it arrived, a name going on the first with its id.
+        var lines: [LiveTranscriptLine] = []
+        var live = LiveTranscript()
+        var echoesTakenOut = 0
+        for (n, arrival) in arrivals.enumerated() {
+            let before = live.shown.count
+            switch arrival {
+            case .line(let line):
+                lines.append(line)
+                live.add(line)
+                if line.track == .system && live.shown.count <= before { echoesTakenOut += 1 }
+            case .name(let id, let name):
+                if let i = lines.firstIndex(where: { $0.id == id }) { lines[i].speaker = name }
+                live.name(id, name)
+            }
+            let afresh = liveTranscriptAfresh(lines)
+            guard live.shown == afresh else {
+                Issue.record("Differs after arrival \(n + 1) of \(arrivals.count): \(live.shown.count) lines shown, \(afresh.count) afresh")
+                return
+            }
+        }
+        #expect(live.shown.count < lines.count)
+        // Some of your lines arrived before the call line they repeat, and went when it came.
+        if seed % 2 == 0 { #expect(echoesTakenOut > 0) }
     }
 
     /// A line of the live transcript goes between the helper and the app without its id, which follows
@@ -315,4 +406,33 @@ import Testing
         // Speech from the very start: nothing before it to keep, so nothing is counted as dealt with.
         #expect(finishedSpeech([(start: 0.1, end: 1.9)], samples: 2 * second, last: false) == (0, 0))
     }
+}
+
+/// The live transcript as shown once `lines` have arrived, in that order.
+private func liveShown(_ lines: [LiveTranscriptLine]) -> [LiveTranscriptLine] {
+    var live = LiveTranscript()
+    lines.forEach { live.add($0) }
+    return live.shown
+}
+
+/// The live transcript as the app worked it out before, afresh from every line for each one that
+/// arrived: what LiveTranscript, kept up to date a line at a time, must come to.
+private func liveTranscriptAfresh(_ lines: [LiveTranscriptLine]) -> [LiveTranscriptLine] {
+    let call = lines.filter { $0.track == .system }.sorted { $0.start < $1.start }.map { Line(speaker: "A", start: $0.start, end: $0.end, text: $0.text) }
+    let longest = call.map { $0.end - $0.start }.max() ?? 0
+    func firstStarting(after time: Double, including: Bool = false) -> Int {
+        var low = 0, high = call.count
+        while low < high {
+            let mid = (low + high) / 2
+            if call[mid].start < time || (!including && call[mid].start == time) { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+    return lines
+        .filter { line in
+            guard line.track == .mic else { return true }
+            let near = call[firstStarting(after: line.start - echoWindow - max(0, longest), including: true)..<firstStarting(after: line.end + echoWindow)]
+            return !isEcho(Line(speaker: me, start: line.start, end: line.end, text: line.text), Array(near))
+        }
+        .sorted { $0.start < $1.start }
 }
