@@ -219,6 +219,18 @@ func changingJSON(_ change: @escaping @Sendable (inout [String: Any]) -> Void) -
     }
 }
 
+/// saveMeeting with the files it keeps besides the meeting (voiceprints.json, and the meetings waiting
+/// for Reminders or a script) in `data`, the test's own folder. Left to its defaults, they'd be the
+/// Mac's own data folder's.
+@discardableResult
+func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
+                 unchecked: Bool = false, into existing: String? = nil, data: URL) throws -> String {
+    try OatcakeCore.saveMeeting(config, rec, decisions: decisions, folder: folder, title: title, unchecked: unchecked, into: existing,
+                                voiceprints: data.appendingPathComponent("voiceprints.json"),
+                                todoReminders: data.appendingPathComponent("todo-reminders.json"),
+                                afterSave: data.appendingPathComponent("after-save.json"))
+}
+
 /// meeting.json's time for `wallClock` ("2026-11-09 10:00") in the Mac's own time zone, which the
 /// windows, Ask and the to-dos read a meeting's day in. A made-up meeting whose day is checked starts
 /// there: the same hour in UTC is another day in a zone ten or more hours away.

@@ -264,9 +264,8 @@ import Testing
             try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
             return Recording(id: id, dir: dir, title: "Weekly sync", folder: "", startedAt: Date(), state: .processed, imported: imported)
         }
-        let prints = tmp.appendingPathComponent("voiceprints.json")
         func participants(_ rec: Recording, _ decisions: [String: Decision]) throws -> [String]? {
-            let path = try saveMeeting(config, rec, decisions: decisions, folder: rec.id, voiceprints: prints)
+            let path = try saveMeeting(config, rec, decisions: decisions, folder: rec.id, data: tmp)
             return try Meetings(root: config.meetingsRoot).read(path).meta.participants
         }
         let jane: [String: Decision] = ["A": .name("Jane Doe"), "B": .name("")]

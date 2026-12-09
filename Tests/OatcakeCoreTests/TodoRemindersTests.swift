@@ -198,7 +198,7 @@ private struct SavedMeeting {
         config.remindersList = "list-1"
 
         let path = try saveMeeting(config, rec, decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("voiceprints.json"),
-                                   todoReminders: record)
+                                   todoReminders: record, afterSave: tmp.appendingPathComponent("after-save.json"))
         #expect(tryJSON(WaitingMeetings.self, record)?.waiting.keys.sorted() == [id])
         try writeSummary(SummaryDraft(summary: "## Deck\nJane sends it.\n", todo: "- [ ] Send the deck — Jane Doe\n"), config: config, meeting: path)
         let store = FakeReminders()
@@ -208,7 +208,7 @@ private struct SavedMeeting {
 
         // Saved again into the same meeting (its voices named later): not noted again.
         try saveMeeting(config, rec, decisions: [:], folder: "", into: path, voiceprints: tmp.appendingPathComponent("voiceprints.json"),
-                        todoReminders: record)
+                        todoReminders: record, afterSave: tmp.appendingPathComponent("after-save.json"))
         #expect(tryJSON(WaitingMeetings.self, record)?.waiting.isEmpty == true)
     }
 
