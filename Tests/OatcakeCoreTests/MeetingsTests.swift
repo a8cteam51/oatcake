@@ -693,6 +693,30 @@ import Testing
         #expect(await search.value.isEmpty)
     }
 
+    /// Searched on a thread of its own, away from the few Swift's tasks share, a search whose task has
+    /// been cancelled (newer words typed) is still told so, and stops: there's no task there to ask.
+    /// Told part-way, it stops at the next meeting.
+    @Test func cancelledSearchOffTaskThreadsStops() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-cancel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["2026-11-09 1000 Weekly sync", "2026-11-16 1000 Weekly sync"] {
+            let dir = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try "{}".write(to: dir.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+            try "Jane said the checklist is nearly done.\n".write(to: dir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+        }
+        let meetings = Meetings(root: root)
+        let all = [(path: "2026-11-09 1000 Weekly sync", label: "Weekly sync"), (path: "2026-11-16 1000 Weekly sync", label: "Weekly sync")]
+        #expect(await offTaskThreads(stoppable: { meetings.search("checklist", in: all, stopped: $0) }).count == 2)
+        let search = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await offTaskThreads(stoppable: { meetings.search("checklist", in: all, stopped: $0) })
+        }
+        #expect(await search.value.isEmpty)
+        var asked = 0
+        #expect(meetings.search("checklist", in: all, stopped: { asked += 1; return asked > 1 }).map(\.path) == [all[0].path])
+    }
+
     /// The tree is read again from meeting.json when it changes, though what it says is kept between reads.
     @Test func treeFollowsMeetingJSON() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-tree-\(UUID().uuidString)")

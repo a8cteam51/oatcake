@@ -635,7 +635,10 @@ half minute, each part with its own time.
 
 Saving doesn't involve the summary model: the meeting is written straight away with its transcript
 and notes, and its summary and to-dos are written in the background and appear in the meeting when
-they're ready. Your notes steer what the summary focuses on. If the
+they're ready. Your notes steer what the summary focuses on. The model on your Mac writes for one
+thing at a time, so while it's busy with something else (another meeting's summary, a question in
+Ask) the meeting says **Waiting for the language model…** until its turn; so do name suggestions,
+briefs and drafts for sharing. If the
 summary can't be written (the model's download was interrupted, a server of your own that's down),
 the meeting says why in plain words (the raw message is behind Details) and shows **Write summary**
 to try again later. **Write summary** on a summary that was written and has been emptied since asks
@@ -955,7 +958,13 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   runs again with the meeting's folder once this part is in, its summary too if one is written.
 - **Audio**: with [Keep call audio](settings.md#storage) on, this part's audio goes on the end of
   `audio.m4a`, where the transcript's times say it is. A meeting whose audio wasn't kept gets
-  silence up to there, so the player and the times still agree.
+  silence up to there, so the player and the times still agree. What's in `audio.m4a` already is
+  copied as it is rather than made again, so it loses nothing however many parts follow, and adding
+  a part takes as long as the part does, not the whole meeting. That needs an eighth to a fifth of
+  a second between the end of the audio so far and the part, so a part starts no earlier than that
+  (now and then the whole second after the one it would have started at). The whole file is made
+  again only when there isn't that room after all (a part saved before the audio of the one before
+  it was in the folder), or `audio.m4a` isn't as Oatcake wrote it.
 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.
@@ -991,7 +1000,10 @@ Choose **New chat** to start over. **Stop** ends an answer early. The toggle at 
 the column, ⌘L or Escape closes it; the conversation is still there when you open it again. It
 shows on Home, beside a meeting or a folder's page and on [a call's screen](#ask-during-a-call); drag its edge to
 make it wider or narrower, and it keeps that width. The first question about a call takes
-longest, while the model reads it; follow-ups about the same call are quicker.
+longest, while the model reads it; follow-ups about the same call are quicker. The model on your
+Mac writes for one thing at a time: a question asked while it's writing something else (a
+summary, say) waits for that to finish, ahead of anything else waiting, and says so (**Waiting for
+the language model, which is writing the summary of “Weekly sync”**).
 
 **What Ask looks through.** The menu under Ask's title says which meetings a question may draw
 on: **This meeting** (only the meeting you have open), one folder (**Folder: Clients**), **All

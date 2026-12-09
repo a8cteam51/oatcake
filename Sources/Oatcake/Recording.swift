@@ -393,40 +393,32 @@ final class RecordingController {
      * Every couple of seconds while a call is live: is the recorder still there? It stops by itself
      * when the disk fills or Oatcake has been gone a while, it can crash, and it can fail to start
      * (no microphone permission). Each of those is said, in Oatcake and as a notification, because
-     * you're probably looking at the call and not at Oatcake.
+     * you're probably looking at the call and not at Oatcake. Which of them it is, if any, is
+     * RecorderCheck's to say.
      */
     private func checkRecorder() {
         guard let rec = live, !endingLive else { return }
-        if recorderFailure != nil {
-            // "It didn't start" was only that nothing had been heard from it. A recorder that turns up
-            // late is recording after all: the call goes back to being a recording like any other.
-            // One that then says why it failed has had the last word.
-            guard !failureIsFinal else { return }
-            let status = Recordings.status(rec)
-            if Recordings.isRunning(rec) {
-                recorderFailure = nil
-                startLiveTranscript(rec)
-                updateMenuBar()
-                // In place of the notification that said it couldn't.
-                Reminders.say("Oatcake is recording after all", "Recording took a while to start. “\(rec.title)” is being recorded.", id: "recorder-failed")
-            } else if status.state == .error {
-                recorderFailure = status.error ?? couldntStart
-                failureIsFinal = true
-            }
-            return
-        }
-        guard !Recordings.isRunning(rec) else { return }
-        let status = Recordings.status(rec)
-        let finished = FileManager.default.fileExists(atPath: rec.dir.appendingPathComponent(RecorderFile.meta).path)
-        if finished || Recordings.hasAudio(rec) {
+        let failure: RecorderCheck.Failure = recorderFailure == nil ? .none : failureIsFinal ? .final : .unheard
+        guard let step = RecorderCheck.look(failure: failure, launchedAt: launchedAt, seen: RecorderCheck.Seen(rec), at: Date()) else { return }
+        switch step {
+        case .startedAfterAll:
+            recorderFailure = nil
+            startLiveTranscript(rec)
+            updateMenuBar()
+            // In place of the notification that said it couldn't.
+            Reminders.say("Oatcake is recording after all", "Recording took a while to start. “\(rec.title)” is being recorded.", id: "recorder-failed")
+        case .failedAfterAll(let reason):
+            recorderFailure = reason ?? couldntStart
+            failureIsFinal = true
+        case .stoppedByItself, .stoppedPartWay:
             let watching = selection == .live
             let notesError = saveLiveNotes(rec.id)
             // Without a meta.json it went mid-recording: one is written from the audio that's there.
             Recordings.finishInterrupted(rec)
             active.removeValue(forKey: rec.id)
             liveEnded(rec, watching: watching)
-            if finished {
-                Reminders.say("Recording stopped", status.error ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: "recorder-stopped")
+            if case .stoppedByItself(let reason) = step {
+                Reminders.say("Recording stopped", reason ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: "recorder-stopped")
                 sayEnded("Recording stopped", notesError: notesError)
             } else {
                 Reminders.say("Recording stopped unexpectedly",
@@ -434,19 +426,14 @@ final class RecordingController {
                               id: "recorder-stopped")
                 sayEnded("Recording stopped unexpectedly", notesError: notesError)
             }
-            return
+        case .didNotStart(let reason, let final):
+            let why = reason ?? couldntStart
+            recorderFailure = why
+            failureIsFinal = final
+            stopLiveTranscript()
+            updateMenuBar()
+            Reminders.say("Oatcake couldn’t start recording", why, id: "recorder-failed")
         }
-        // Nothing was recorded. A recorder still on its way up isn't running yet either, so only a
-        // status that has moved on, or a quarter of a minute of nothing since it was launched, counts
-        // as not having started. (While macOS asks about the microphone or system audio, the recorder
-        // is running: it says who it is before it asks.)
-        guard status.state != .starting || launchedAt.map({ Date().timeIntervalSince($0) > 15 }) == true else { return }
-        let why = status.state == .error ? status.error ?? couldntStart : couldntStart
-        recorderFailure = why
-        failureIsFinal = status.state != .starting
-        stopLiveTranscript()
-        updateMenuBar()
-        Reminders.say("Oatcake couldn’t start recording", why, id: "recorder-failed")
     }
 
     /// Silence: after half a minute of it the live screen says so, for as long as it lasts, and
@@ -669,52 +656,41 @@ final class RecordingController {
     /// app on the microphone, once that app has let go and the call audio has been quiet for a
     /// quarter of a minute, says the call seems to have ended and stops half a minute after that,
     /// unless you choose Keep recording or the call comes back. Music still playing, or a call
-    /// you're only muted on, keeps it going.
+    /// you're only muted on, keeps it going. CallCheck decides; this carries it out.
     private func checkCall() async {
         guard config.callStart != .off || live != nil, !checkingCall else { return }
         // Off the main thread: it asks Core Audio about every process on the Mac.
         checkingCall = true
-        let apps = await Task.detached { CallDetector.appsOnCall() }.value
+        let apps = await offTaskThreads { CallDetector.appsOnCall() }
         checkingCall = false
         callOnMic = !apps.isEmpty
         let now = Date()
-        // Stop recording part-way through a call, or say Don't record, and it isn't offered, or
-        // counted down to, again.
-        let step = noticedCall.look(onMic: !apps.isEmpty, recording: live != nil, at: now)
-        // Called off: the calling app let go, or a recording was started some other way.
-        if step == .cancel { Reminders.withdrawCountdown() }
-        if noticedCall.isOver(at: now) { withdrawOffer() }
-        guard !apps.isEmpty else {
-            // Not while paused: a paused recording stays paused, however quiet it is. The quarter of a
-            // minute starts again at Resume, as callOverSince is cleared here.
-            guard live != nil, callSeen, config.autoStop, !keepsRecording, recorderFailure == nil,
-                  status.state == .recording, !pausedOrPausing, callAudioQuiet else {
-                callOverSince = nil
-                withdrawStopWarning()
-                return
-            }
-            callOverSince = callOverSince ?? now
-            if let stoppingAt {
-                if now >= stoppingAt { callEnded() }
-            } else if now.timeIntervalSince(callOverSince!) >= 15 {
-                stoppingAt = now.addingTimeInterval(30)
-                Reminders.warnOfStop()
-            }
-            return
-        }
-        callOverSince = nil
-        withdrawStopWarning()
-        if live != nil {
-            // A call made while the recording was paused isn't one the recording has had.
-            if !pausedOrPausing { callSeen = true }
-        } else if step == .start {
-            Reminders.withdrawCountdown()
-            recordNoticedCall(app: apps[0])
-        } else if step == .answer {
-            switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs) {
-            case .record: await countDown(app: apps[0])
-            case .offer: offer(app: apps[0])
-            case .off: break
+        var check = CallCheck(noticed: noticedCall, callSeen: callSeen, overSince: callOverSince, stoppingAt: stoppingAt)
+        let effects = check.look(CallCheck.Seen(apps: apps, recording: live != nil, recorder: status.state, recorderFailed: recorderFailure != nil,
+                                                paused: pausedOrPausing, callAudioQuiet: callAudioQuiet, autoStop: config.autoStop,
+                                                keepsRecording: keepsRecording), at: now)
+        // Kept before anything is done: starting a recording starts some of them afresh, and a
+        // countdown is started on the call as it now stands. Each is set only when it has changed, as
+        // stoppingAt always was, so the call's screen isn't drawn again for nothing.
+        noticedCall = check.noticed
+        if callSeen != check.callSeen { callSeen = check.callSeen }
+        if callOverSince != check.overSince { callOverSince = check.overSince }
+        if stoppingAt != check.stoppingAt { stoppingAt = check.stoppingAt }
+        for effect in effects {
+            switch effect {
+            case .withdrawCountdown: Reminders.withdrawCountdown()
+            case .withdrawOffer: withdrawOffer()
+            // Not withdrawStopWarning(): stoppingAt is cleared already, and it would take nothing back.
+            case .withdrawStopWarning: Reminders.withdrawStopWarning()
+            case .warnOfStop: Reminders.warnOfStop()
+            case .stop: callEnded()
+            case .record(let app): recordNoticedCall(app: app)
+            case .answer(let app):
+                switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs) {
+                case .record: await countDown(app: app)
+                case .offer: offer(app: app)
+                case .off: break
+                }
             }
         }
     }
@@ -756,10 +732,9 @@ final class RecordingController {
         withdrawStopWarning()
     }
 
+    /// The call has ended, as CallCheck tells: the warning has been taken back already.
     private func callEnded() {
         guard let rec = live else { return }
-        callOverSince = nil
-        withdrawStopWarning()
         Task {
             // Not if something else got there first (your own Stop, or the recorder going by itself).
             guard await stopLive(saying: "The call ended, so recording stopped") else { return }

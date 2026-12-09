@@ -35,7 +35,8 @@ struct ProcessingView: View {
     var body: some View {
         let progress = model.jobs.progress[rec.id]
         let stage = progress?.stage
-        let step = progress?.waiting == true ? "Waiting for another call to be transcribed" : stage?.title ?? "Starting"
+        let step = progress?.waiting == true ? "Waiting for another call to be transcribed"
+            : progress?.waitingForModel == true ? "Waiting for the language model" : stage?.title ?? "Starting"
         let n = stage?.number ?? 1
         let within = progress?.fraction ?? (stage?.isStep == true ? 0.5 : 0.1)
         // The first recording on a Mac fetches the speech models before anything can be transcribed.
@@ -223,7 +224,7 @@ struct ReviewView: View {
             if saved { model.jobs.reviewDrafts.removeValue(forKey: rec.id) }
         }
         // The voiceprints file is read off the main thread.
-        .task { people = await Task.detached { knownPeople() }.value }
+        .task { people = await offTaskThreads { knownPeople() } }
         // So is the meeting it carries on, which may have to be looked for through the Meetings folder.
         .task {
             guard rec.carriesOn != nil else { return }

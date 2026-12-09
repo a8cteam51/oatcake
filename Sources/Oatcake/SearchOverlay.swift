@@ -191,8 +191,7 @@ struct SearchOverlay: View {
         guard !Task.isCancelled else { return }
         let all = listedIn(root).filter(query.admits).map { (path: $0.path, label: label($0)) }
         let meetings = model.library.meetings, todos = model.config.todosEnabled
-        let looking = Task.detached { meetings.search(search, in: all, todos: todos) }
-        let hits = await withTaskCancellationHandler { await looking.value } onCancel: { looking.cancel() }
+        let hits = await offTaskThreads(stoppable: { meetings.search(search, in: all, todos: todos, stopped: $0) })
         guard !Task.isCancelled else { return }
         model.search.found = (search, hits)
         showResults()

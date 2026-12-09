@@ -66,7 +66,7 @@ struct LiveView: View {
         }
         .onDisappear { model.recording.saveLiveNotes(rec.id) }
         // The voiceprints file is read off the main thread.
-        .task { knownVoices = await Task.detached { knownPeople() }.value }
+        .task { knownVoices = await offTaskThreads { knownPeople() } }
     }
 
     /// At the top of the notes: the call's link, and the sentence that tells people it's being recorded.

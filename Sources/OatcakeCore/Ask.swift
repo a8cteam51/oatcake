@@ -107,6 +107,24 @@ public func askPeople(_ meetings: [TreeNode], besides me: String, limit: Int = 1
     peopleByMeetings(meetings, besides: me).prefix(limit).map(\.name)
 }
 
+/// What Ask says while a question waits for the model to finish another job's requests.
+public let waitingForModelStep = "Waiting for the language model"
+
+/**
+ * A question as the queue for the model sees it (ModelServer): it goes before the background work
+ * that's waiting, and while it waits for the job that has the model, it says so (`onStep`), with what
+ * that job is doing when it says, in place of what it will do next. When its turn comes, the model
+ * may still have to be started again for it, so it says it's waiting until it says what it's doing.
+ */
+func askJob(_ onStep: @escaping @Sendable (String) -> Void) -> ModelJob {
+    ModelJob(doing: "answering another question", first: true) { wait in
+        switch wait {
+        case .behind(let doing): onStep(doing.map { "\(waitingForModelStep), which is \($0)" } ?? waitingForModelStep)
+        case .over: onStep(waitingForModelStep)
+        }
+    }
+}
+
 /// Ask's rules wherever it's asked, during a call too (askDuringCall): whose words a line is, and
 /// how to answer.
 let checkWhoIsSpeaking = "A transcript line belongs to the person named at its start, so check who is speaking before you say that someone said or agreed to something."
@@ -185,7 +203,7 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
     // Room for what a search may add is asked for now, so the model isn't started again to fit it.
     let extra = others.isEmpty ? 0 : max(0, min(otherMeetingsTokens(largest), largest - fixed - openTokens))
 
-    return try await withModel(config.llm, tokens: openTokens + fixed + extra) { model, _ in
+    return try await withModel(config.llm, tokens: openTokens + fixed + extra, job: askJob(onStep)) { model, _ in
         onStep(rel == nil ? "Looking through your meetings" : "Reading this meeting")
         var found: [(path: String, text: String)] = []
         if extra >= 500 {

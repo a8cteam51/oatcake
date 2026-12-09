@@ -575,9 +575,9 @@ struct NewRecordingView: View {
         previous = nil
         ticked = []
         let meetings = model.library.meetings, paths = candidates.map(\.path)
-        let found = await Task.detached {
+        let found = await offTaskThreads {
             paths.lazy.compactMap { path in (try? meetings.readTodo(path)).flatMap { parseTodos($0).isEmpty ? nil : (path, $0) } }.first
-        }.value
+        }
         // Another folder was chosen meanwhile: its own read is on its way.
         guard !Task.isCancelled, let found, let m = candidates.first(where: { $0.path == found.0 }) else { return }
         previous = (found.0, meetingDate(m), found.1)
@@ -690,7 +690,7 @@ struct NewRecordingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let brief, brief.writing {
                     Notice(tone: .blue, font: font(13)) {
-                        Text("Writing the brief…").fontWeight(.semibold)
+                        Text(brief.waitingForModel ? "Waiting for the language model…" : "Writing the brief…").fontWeight(.semibold)
                         if let status = model.downloads.modelDownloadStatus {
                             Text("\(status). The brief is written as soon as it’s here.")
                         } else if brief.text != nil {

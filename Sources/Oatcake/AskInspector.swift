@@ -299,7 +299,8 @@ struct AskInspector: View {
                 TimelineView(.periodic(from: turn.startedAt, by: 1)) { context in
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("\(turn.step ?? "Thinking")…").lineLimit(1)
+                        // A question waiting for the model says what it's waiting for, which can take two lines.
+                        Text("\(turn.step ?? "Thinking")…").lineLimit(3).fixedSize(horizontal: false, vertical: true)
                         Text(shortDuration(context.date.timeIntervalSince(turn.startedAt))).monospacedDigit()
                     }
                     .foregroundStyle(.secondary)

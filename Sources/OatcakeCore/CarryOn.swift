@@ -129,13 +129,16 @@ public func voiceNumbersFrom(_ rec: Recording, meetingsRoot: URL) -> Int {
 /**
  * Where a part carried on now starts, in seconds into the meeting: where its recording ended, as
  * meeting.json says (its `length`, which a call that was paused or carried on has; otherwise its end
- * less its start, which is what its audio.m4a runs to), rounded up to a whole second. Never at or
- * before the transcript's last line, which a meeting.json that has lost its times would give.
+ * less its start, which is about what its audio.m4a runs to), rounded up to a whole second. Never at or
+ * before the transcript's last line, which a meeting.json that has lost its times would give. And,
+ * with the meeting's audio kept, never before `afterAudio` (audioTakesAPartFrom, a moment after its
+ * audio.m4a ends): the part's audio is then joined onto what's there as it is (joinAudio), and audio
+ * that runs a little past the clock (the two can differ) isn't cut to make way for the part.
  */
-func carriedOnStart(_ meta: MeetingMeta, transcript: String) -> Double {
+func carriedOnStart(_ meta: MeetingMeta, transcript: String, afterAudio: Double? = nil) -> Double {
     let recorded = meta.length ?? parseISO(meta.endedAt).flatMap { end in parseISO(meta.startedAt).map { end.timeIntervalSince($0) } }
     let last = parseTranscript(transcript).map(\.at).max().map { $0 + 1 } ?? 0
-    return max(recorded ?? 0, last).rounded(.up)
+    return max(recorded ?? 0, last, afterAudio ?? 0).rounded(.up)
 }
 
 // MARK: - The summary in parts

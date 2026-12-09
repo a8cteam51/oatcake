@@ -179,8 +179,10 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     }
     // A track that can't be read stops the analysis (missingAudio, when it isn't there): taken for
     // silence, the call would come out with no lines and could be saved that way, its audio deleted.
-    // Mapped, not read: the microphone's floats are let go before the call audio's are made, and its
-    // clips are cut from the mapped samples at the end.
+    // Mapped, not read: a track's floats are made only for the transcriber, which takes them whole, and
+    // are let go as soon as it's done. Telling voices apart reads the mapped track a window at a time,
+    // and clips are cut from it at the end, so the microphone's floats are gone before the call
+    // audio's are made, and the call audio's before its voices are told apart.
     let micTrack = try PcmFile(dir.appendingPathComponent(RecorderFile.micTrack))
     let systemTrack = try PcmFile(dir.appendingPathComponent(RecorderFile.systemTrack))
 
@@ -189,25 +191,21 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
         (try await SpeechModels.loadTranscriber(config.asrModel, jargon: config.jargon), try await SpeechModels.loadDiarizer())
     }
 
-    // With several people on the microphone, its voices are told apart too, as part of its step and
-    // while its samples are in hand: they're still let go before the call audio's are made.
+    // With several people on the microphone, its voices are told apart too, as part of its step.
     let several = call.severalOnMic == true
     report(.init(stage: .transcribingMic, fraction: 0))
-    let (micUtterances, micTurns, micPrints) = try await { () async throws -> ([Utterance], [Turn], [String: [Float]]) in
-        let samples = micTrack.samples()
-        let heard = try await transcriber.transcribe(samples) { report(.init(stage: .transcribingMic, fraction: several ? $0 * 0.8 : $0)) }
-        guard several, !heard.isEmpty else { return (heard, [], [:]) }
+    let micUtterances = try await transcriber.transcribe(micTrack.samples()) { report(.init(stage: .transcribingMic, fraction: several ? $0 * 0.8 : $0)) }
+    var (micTurns, micPrints): ([Turn], [String: [Float]]) = ([], [:])
+    if several, !micUtterances.isEmpty {
         report(.init(stage: .transcribingMic, fraction: 0.8))
-        let (turns, prints) = try await diarize(samples, diarizer: diarizer)
-        return (heard, turns, prints)
-    }()
+        (micTurns, micPrints) = try await diarize(micTrack, diarizer: diarizer)
+    }
 
     report(.init(stage: .transcribingCall, fraction: 0))
-    let system = systemTrack.samples()
-    let systemUtterances = try await transcriber.transcribe(system) { report(.init(stage: .transcribingCall, fraction: $0)) }
+    let systemUtterances = try await transcriber.transcribe(systemTrack.samples()) { report(.init(stage: .transcribingCall, fraction: $0)) }
 
     report(.init(stage: .tellingVoicesApart))
-    let (turns, prints) = systemUtterances.isEmpty ? ([], [:]) : try await diarize(system, diarizer: diarizer)
+    let (turns, prints) = systemUtterances.isEmpty ? ([], [:]) : try await diarize(systemTrack, diarizer: diarizer)
     let letters = speakerLetters(turns)
     let systemLines = systemUtterances
         .flatMap { splitBySpeaker($0, turns: turns, letters: letters) }
@@ -248,7 +246,7 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
         let own = turns.filter { letters[$0.speaker] == id }
         let embedding = byLetter[id].flatMap { prints[$0] }
         let voice = embedding.flatMap { callVoiceprints.match($0) }
-        let quotes = try clipsFor(systemLines.filter { $0.speaker == id }, prefix: id, offset: meta.systemOffset, into: clips) { slice(system, $0, $1) }
+        let quotes = try clipsFor(systemLines.filter { $0.speaker == id }, prefix: id, offset: meta.systemOffset, into: clips) { ArraySlice(systemTrack.samples($0, $1)) }
         let seconds = own.isEmpty
             ? systemLines.filter { $0.speaker == id }.reduce(0) { $0 + $1.end - $1.start }
             : own.reduce(0) { $0 + $1.end - $1.start }

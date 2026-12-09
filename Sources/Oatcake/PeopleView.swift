@@ -84,7 +84,7 @@ struct PeopleView: View {
         // Read off the main thread, and again when a meeting is saved: that's when a voice is learnt.
         // A read overtaken by a newer one (its task cancelled) isn't shown: it can finish after it.
         .task(id: model.library.change.version) {
-            let read = await Task.detached { knownVoices() }.value
+            let read = await offTaskThreads { knownVoices() }
             if !Task.isCancelled { voices = read }
         }
         .onChange(of: Source(disk: model.library.change.version, voices: voices, me: model.config.myName, todos: todos), initial: true) {

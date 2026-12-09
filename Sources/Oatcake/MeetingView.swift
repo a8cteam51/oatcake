@@ -284,12 +284,12 @@ struct MeetingView: View {
         let asked = loads
         let meetings = model.library.meetings, path = path, myName = model.config.myName
         Task {
-            let read = await Task.detached { () -> Result<(MeetingFiles, URL?, ParsedTranscript), Error> in
+            let read = await offTaskThreads { () -> Result<(MeetingFiles, URL?, ParsedTranscript), Error> in
                 Result {
                     let m = try meetings.read(path)
                     return (m, meetings.recordingAudio(path), Self.parsed(m.transcript, myName: myName))
                 }
-            }.value
+            }
             guard asked == loads else { return }
             toldAs = await offTaskThreads { meetings.toldAs(path) }
             guard asked == loads else { return }
@@ -731,7 +731,8 @@ struct MeetingView: View {
         let again = carried.only == .summary
         if model.jobs.summarising.contains(path) {
             Notice(tone: .blue) {
-                Text(again ? "Writing this part of the summary again…" : "Writing the summary of the call after it carried on…").fontWeight(.semibold)
+                Text(model.jobs.summaryWaitsForModel(path) ? "Waiting for the language model…"
+                     : again ? "Writing this part of the summary again…" : "Writing the summary of the call after it carried on…").fontWeight(.semibold)
                 Text(again ? "The summary stays as it is until the new part is ready."
                      : model.downloads.modelDownloadStatus.map { "\($0). It goes below the summary that’s here as soon as the model is." }
                         ?? "It goes below the summary that’s here, under its own heading.")
