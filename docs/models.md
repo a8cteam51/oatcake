@@ -139,7 +139,9 @@ words, how it did in the tests below.
   pipe whose other end only Oatcake holds, and the system closes that end when Oatcake ends, even
   by a crash or Force Quit; the server is then asked to stop, and made to five seconds later.
   Should one still be running when Oatcake next opens, Oatcake stops it then (by the process ID it
-  noted in `model-server.pid`, and only if that's still llama.cpp's server). Its prompt cache is
+  noted in `model-server.pid`, and only if that's still llama.cpp's server). What it says goes in
+  `model-server.log` in Oatcake's data folder; starting it again keeps the end of what the ones
+  before said (256 KB at most), so why a request failed can still be read. Its prompt cache is
   off: llama.cpp would otherwise keep copies of earlier prompts in memory,
   up to 8 GB, which isn't in the room a model is given (on two hour-long calls in a row it took 2.7
   GB more with Qwen3.5 4B, 4.7 with Gemma 4 12B and 7.2 with Qwen3 8B). The prompt it's holding is

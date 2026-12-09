@@ -210,6 +210,46 @@ import Testing
     /// However Oatcake ends, the server goes with it: here a stand-in for Oatcake starts the watcher
     /// as ModelServer does, holding the only other end of its pipe, and is stopped outright (as by
     /// Force Quit or a crash, with no chance to tidy up).
+    /// The log keeps what the servers before said when one is started, cut to its end when it's long,
+    /// and what a server said is read from where its own words begin.
+    @Test func theLogKeepsWhatWasSaidBefore() async throws {
+        let desk = try await Desk()
+        let pids = desk.data.appendingPathComponent("pids")
+        defer {
+            stopStarted(pids)
+            desk.tidy()
+        }
+        let log = desk.data.appendingPathComponent("model-server.log")
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        // Nothing before: nothing kept, and no line about starting again.
+        #expect(ModelServer.keepLog(log, now: now) == 0)
+        #expect(try Data(contentsOf: log).isEmpty)
+        // Something short: all of it, then the line, then this server's own.
+        try Data("the first said this\nand stopped without a new line".utf8).write(to: log)
+        var from = ModelServer.keepLog(log, now: now)
+        var text = try String(contentsOf: log, encoding: .utf8)
+        #expect(text == "the first said this\nand stopped without a new line\n--- Oatcake started the server again, \(isoString(now)) ---\n")
+        #expect(from == UInt64(text.utf8.count))
+        // More than is kept: its end, from the start of a line.
+        let lines = (1...200).map { "line \($0) of what an earlier server said" }.joined(separator: "\n") + "\n"
+        try Data(lines.utf8).write(to: log)
+        from = ModelServer.keepLog(log, atMost: 1_000, now: now)
+        text = try String(contentsOf: log, encoding: .utf8)
+        #expect(text.hasPrefix("line ") && text.contains("line 200 of") && !text.contains("line 100 of") && from <= 1_100 && from == UInt64(text.utf8.count))
+
+        // A server started twice: the first one's words are still in the log, before the second's.
+        let server = desk.server { _, context in
+            (URL(fileURLWithPath: "/bin/sh"), ["-c", "echo $$ >> '\(pids.path)'; echo 'window of \(context)'; exec /bin/sleep 600"])
+        }
+        try FileManager.default.removeItem(at: log)
+        try await desk.ask(server, "A", ["A"])
+        try await desk.ask(server, "B", ["B"], context: 16_384)
+        try await Task.sleep(for: .milliseconds(100))
+        let said = try String(contentsOf: log, encoding: .utf8).components(separatedBy: "\n").filter { $0.hasPrefix("window of") || $0.hasPrefix("---") }
+        #expect(said.count == 3 && said[0].hasPrefix("window of") && said[1].hasPrefix("--- Oatcake started the server again") && said[2] == "window of 16384")
+        await server.stop()
+    }
+
     @Test func theServerGoesWhenOatcakeDoes() async throws {
         let desk = try await Desk()
         let pidFile = desk.data.appendingPathComponent("model-server.pid")

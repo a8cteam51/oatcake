@@ -634,6 +634,8 @@ public actor ModelServer {
     /// been made to: the next isn't started until they have, so two models are never in memory at once.
     private var stopping: [(group: pid_t, by: Date)] = []
     private var lastUsed = Date()
+    /// Where in the log the words of the server started last begin (keepLog).
+    private var logFrom: UInt64 = 0
 
     /// llama.cpp's server: inside Oatcake.app, or (for a development copy that has none) in the folder OATCAKE_LLAMA_DIR names.
     public static var binary: URL? {
@@ -774,7 +776,7 @@ public actor ModelServer {
         // Loading takes a few seconds, longer the first time after a restart.
         for _ in 0..<480 {
             guard server.isRunning else {
-                let tail = (try? String(contentsOf: log, encoding: .utf8))?.trimmed.suffix(400) ?? ""
+                let tail = said().trimmed.suffix(400)
                 process = nil
                 throw OatcakeError("The language model couldn’t start. \(tail.isEmpty ? "" : "llama.cpp said: …\(tail)")")
             }
@@ -783,7 +785,7 @@ public actor ModelServer {
             // has said in its log that it's listening there, which it does once it holds the port.
             // One that couldn't take it stops instead, and the guard above says so.
             if await chat.isReady(), server.isRunning,
-               Self.saysListening((try? String(contentsOf: log, encoding: .utf8)) ?? "", port: port) {
+               Self.saysListening(said(), port: port) {
                 running = (model.id, context, chat)
                 return chat
             }
@@ -798,6 +800,38 @@ public actor ModelServer {
         throw OatcakeError("The language model took too long to start.")
     }
 
+    /// The most kept in the log of what the servers before one said, when it's started: the end of it.
+    static let logKept = 256 * 1024
+
+    /**
+     * Makes the log ready for a server about to start, and says where in it that server's own words
+     * will begin. What the servers before said is kept, cut to its last `bytes` (from the start of a
+     * line) when there's more, with a line after it saying when this one started. The log is as long
+     * as that and what one server says, however often the server is started.
+     */
+    static func keepLog(_ log: URL, atMost bytes: Int = logKept, now: Date = Date()) -> UInt64 {
+        var kept = (try? Data(contentsOf: log)) ?? Data()
+        if kept.count > bytes {
+            kept = Data(kept.suffix(bytes))
+            // From the start of a line, not the middle of one.
+            if let newline = kept.firstIndex(of: UInt8(ascii: "\n")) { kept = Data(kept[(newline + 1)...]) }
+        }
+        if !kept.isEmpty {
+            if kept.last != UInt8(ascii: "\n") { kept.append(UInt8(ascii: "\n")) }
+            kept.append(Data("--- Oatcake started the server again, \(isoString(now)) ---\n".utf8))
+        }
+        FileManager.default.createFile(atPath: log.path, contents: kept)
+        return UInt64(kept.count)
+    }
+
+    /// What the server started last has said in the log so far (not the servers before it).
+    private func said() -> String {
+        guard let handle = try? FileHandle(forReadingFrom: log) else { return "" }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: logFrom)
+        return String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+    }
+
     /// Starts the server's program under the watcher, with what it says going in the log, to be
     /// quoted if it doesn't start. Oatcake keeps the other end of the watcher's pipe until it stops it.
     @discardableResult
@@ -806,7 +840,9 @@ public actor ModelServer {
         guard FileManager.default.isExecutableFile(atPath: program.path) else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: program.path])
         }
-        FileManager.default.createFile(atPath: log.path, contents: nil)
+        // What servers before it said stays in the log, its end at least: why the last one stopped, or
+        // a request to it failed, is still there to read after the next has started.
+        logFrom = Self.keepLog(log)
         let server = Process()
         server.executableURL = URL(fileURLWithPath: "/bin/sh")
         server.arguments = ["-c", Self.watcher, "model-server", pidFile.path, program.path] + arguments
@@ -818,6 +854,7 @@ public actor ModelServer {
         _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC)
         server.standardInput = pipe
         let output = try? FileHandle(forWritingTo: log)
+        _ = try? output?.seekToEnd()
         server.standardOutput = output ?? FileHandle.nullDevice
         server.standardError = output ?? FileHandle.nullDevice
         try server.run()
