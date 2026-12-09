@@ -36,12 +36,12 @@ extension SettingsView {
             }
             Toggle(isOn: bind(\.tagsEnabled)) {
                 Text("Tags")
-                Text("Each meeting can be tagged under its title, to find it with others like it. Turned off, tags are hidden; saved ones stay in each meeting’s meeting.json.")
+                Text("Each meeting can be tagged under its title, and each summary comes with up to three tags suggested for it, which you add or dismiss. Turned off, tags and suggestions are hidden and none are asked for; saved ones stay in each meeting’s meeting.json.")
             }
         } header: {
             Text("Summary")
         } footer: {
-            Text("What the model writes once it has read the transcript. Change the headings, the level of detail or the language. Each point still comes with its time in the call, and your notes are added at the end. Chapters go by the summary’s reasoning switch.").settingsHint()
+            Text("What the model writes once it has read the transcript. Change the headings, the level of detail or the language. Each point still comes with its time in the call, and your notes are added at the end. Chapters and suggested tags go by the summary’s reasoning switch.").settingsHint()
         }
         TemplatesSections()
         Section {

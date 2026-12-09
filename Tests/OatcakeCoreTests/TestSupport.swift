@@ -83,13 +83,15 @@ final class StandIn: @unchecked Sendable {
         try await StandIn { .chat(reply($0)) }
     }
 
-    /// Settings that send every request for the model here.
+    /// Settings that send every request for the model here. Without suggested tags, which TagsTests
+    /// turns on: the summary's other tests count its requests as they were before tags were asked for.
     var config: Config {
         var config = Config.defaults()
         config.myName = "John Doe"
         config.llm = LlmConfig(model: LlmConfig.ownServer)
         config.llm.own.baseUrl = address + "/v1"
         config.llm.own.model = "stand-in"
+        config.tagsEnabled = false
         return config
     }
 

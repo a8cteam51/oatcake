@@ -143,6 +143,7 @@ a summary template and has been tagged:
 | `calendarIDs` | array of strings (UUIDs) | Which of the calendars in Settings › Calendars the call's event came from, for its label in the meeting list. Oatcake's own identifiers for them, never a calendar's address or name. | The save, of a call from a calendar event | No |
 | `series` | string | The recurring calendar event's own identifier, which every occurrence shares: how the series' later calls find this meeting, for their folder and summary template. | The save, of a call from a recurring event | No |
 | `tags` | array of strings | What the meeting is tagged, in the order the tags were added: words to find it by across folders, with `tag:` in search. Each is kept with no `#` in front, no space at either end, one space between words and no double quotes, and once, whatever its capitals and accents: the first spelling stays. | **Tags** under the meeting's title | Yes |
+| `suggestedTags` | array of strings | Tags the model suggested with a summary, kept as `tags` are, until each is added to `tags` or dismissed: none the meeting has. A meeting's tags don't change until you choose one. | Writing or regenerating the summary; **Tags** under the meeting's title | Yes |
 | `imported` | boolean | `true`: saved from an audio or video file, so there's no call to carry on. Files imported before Carry On Recording came along don't say. | The save, of a file | No |
 | `carriedOn` | array of objects | The parts recorded after the first, in order ([below](#parts-carried-on)). | **Carry On Recording** | No |
 | `carriedOn[].recording` | string | That part's recording. | **Carry On Recording** | No |
@@ -152,8 +153,8 @@ a summary template and has been tagged:
 | `granolaNote` | string | The Granola note it was imported from: a link ending in the note's id. | The Granola importer | No |
 | `quillMeeting` | string | The id of the Quill meeting it was imported from. | The Quill importer | No |
 
-Another tool may change `title`, `participants` and `tags`. A tag written another way (`#launch`,
-or twice in other capitals) is read as Oatcake would keep it. The other keys are Oatcake's, and
+Another tool may change `title`, `participants`, `tags` and `suggestedTags`. A tag written another
+way (`#launch`, or twice in other capitals) is read as Oatcake would keep it. The other keys are Oatcake's, and
 other parts of Oatcake depend on them:
 
 - `recording`, and each part's in `carriedOn`, is how Oatcake finds a meeting wherever it has been
@@ -167,10 +168,10 @@ other parts of Oatcake depend on them:
   carried on later starts where they say the meeting ended.
 
 Keys Oatcake doesn't know are kept when a meeting is renamed, given a template, has its people
-renamed, is tagged or has a tag taken off, or is carried on. They're lost when **Check who's who…**
-› **Update meeting** names the voices of a meeting that was saved without checking and hasn't been
-carried on: that writes its `meeting.json` again, whole, from what Oatcake knows, its tags
-included. Keep your own data in a file of your own (see [What may change](#what-may-change)).
+renamed, is tagged, has a tag taken off or suggested, or is carried on. They're lost when **Check
+who's who…** › **Update meeting** names the voices of a meeting that was saved without checking and
+hasn't been carried on: that writes its `meeting.json` again, whole, from what Oatcake knows, its
+tags and suggested tags included. Keep your own data in a file of your own (see [What may change](#what-may-change)).
 
 ### Parts carried on
 
@@ -391,7 +392,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   stays on screen. It shows again as soon as it can be read.
 - **Take the lock.** Oatcake and its MCP server hold an exclusive `flock` on the Meetings folder
   itself (not a file in it) from reading a Markdown file to writing it back, and from reading a
-  meeting's `meeting.json` to writing back its tags. To change a file the same way, open the
+  meeting's `meeting.json` to writing back its tags or suggested tags. To change a file the same way, open the
   Meetings folder (`O_RDONLY | O_DIRECTORY`), `flock` it with `LOCK_EX`, read, write, and close it.
   Be quick: after two seconds Oatcake goes ahead without the lock. Saving a call writes most of its
   files without it, and nothing else Oatcake changes in `meeting.json` takes it.
@@ -403,7 +404,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - **Add files of your own.** Oatcake never reads, changes or deletes a file in a meeting's folder
   that isn't one of its own, and it goes with the meeting when it's moved or put in the Trash.
 - **Leave these as they are:**
-  - every key in `meeting.json` but `title`, `participants` and `tags`;
+  - every key in `meeting.json` but `title`, `participants`, `tags` and `suggestedTags`;
   - the transcript's times, and its `*Carried on at …*` lines: the summary's and chapters' times,
     the audio and the meeting's parts go by them;
   - the summary's `## Carried on at …` headings, which mark its parts, and its Your notes section,

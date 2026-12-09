@@ -291,8 +291,20 @@ final class Library {
         changeTags { try meetings.removeTag(path, tag) }
     }
 
-    private func changeTags(_ change: () throws -> [String]) -> [String]? {
-        var tags: [String]?
+    /// Tags a meeting with a tag suggested for it, spelt as the tag already is in other meetings, and
+    /// takes it out of its suggestions. Returns its tags and suggestions afterwards, or nil as addTag does.
+    func addSuggestedTag(_ path: String, _ tag: String) -> (tags: [String], suggested: [String])? {
+        changeTags { try meetings.addSuggestedTag(path, tag, spelledAs: tags) }
+    }
+
+    /// Takes a suggestion away without tagging the meeting. Returns its tags and suggestions afterwards,
+    /// or nil as addTag does.
+    func dismissSuggestedTag(_ path: String, _ tag: String) -> (tags: [String], suggested: [String])? {
+        changeTags { try meetings.dismissSuggestedTag(path, tag) }
+    }
+
+    private func changeTags<T>(_ change: () throws -> T) -> T? {
+        var tags: T?
         attempt { tags = try change() }
         // The meeting list, search and the tags offered to complete one go by the tree.
         refresh()

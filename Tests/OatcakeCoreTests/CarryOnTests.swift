@@ -292,6 +292,8 @@ import Testing
         }
         var config = server.config
         config.outputDir = meetings.root.path
+        // A part has the meeting's tags: none are suggested with its summary.
+        config.tagsEnabled = true
 
         let draft = try #require(try await draftCarriedOn(config, meeting: rel, part: partTwo))
         let sent = server.requests.map(\.messages.user)

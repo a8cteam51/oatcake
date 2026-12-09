@@ -683,7 +683,9 @@ a transcript without times (some imports). If the model's reply for them can't b
 meeting has no chapters; its summary and to-dos are written all the same. They're asked for with
 the summary's reasoning switch. With **Chapters** turned off in
 [Settings › Summaries](settings.md#summaries), none are asked for, and a meeting's chapters aren't
-shown until it's on again; `chapters.md` is left as it is.
+shown until it's on again; `chapters.md` is left as it is. The model is also asked for up to three
+[tags to suggest](#tags) for the meeting, once, after the first part of a call done in parts,
+unless **Tags** is off there.
 
 Summaries, to-dos, drafts for sharing and Ask's answers call everyone they/them. The model only
 has a name to go on, and guessed wrong: a man with a name it read as a woman's was "she", and
@@ -752,7 +754,8 @@ and stays if it fails or is changed somewhere else meanwhile. A regenerated summ
 your notes as they are now under **Your notes**, whatever was done to that section before.
 Regenerate Summary asks for the
 meeting's chapters again too: the new ones take the place of those in `chapters.md`, and if none
-come back, the ones there stay.
+come back, the ones there stay. It asks for [tags to suggest](#tags) again as well: new ones go
+after the suggestions still there.
 
 ### Change a summary by asking
 
@@ -866,10 +869,22 @@ listed from the meetings: a tag goes when its last meeting drops it. The
 [MCP server](settings.md#other-apps-local-mcp-server) gives each meeting's tags with its path and
 title.
 
+When a meeting's summary is written, and again when it's regenerated, the model suggests up to three
+tags for it: one your other meetings have where it fits (it's given the 30 they have most), spelt
+as they spell it, or a new one where none does. They're shown after **Add a tag**, each in a dashed
+outline with a **+**. Click one to tag the meeting with it, as typing it in would; its **×**
+dismisses it. The meeting's tags don't change until you choose one. A suggestion stays, across
+restarts, until it's added or dismissed (it's kept in `meeting.json` as `suggestedTags`). Dismissing
+isn't remembered, so a summary written again may suggest the same tag again. What the model
+suggests is checked as a tag you type is, and one longer than 40 characters, one with a character
+that could hide or reverse its text, or a tag the meeting has already, isn't suggested. A part
+[carried on](#carry-on-recording) has the meeting's tags, and isn't asked about. If the model's
+reply can't be read, there are no suggestions; the summary and to-dos are written all the same.
+
 With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a meeting has no Tags row
-under its title. The tags in each `meeting.json` are left as they are, so turning it on again
-brings them back; `tag:` typed in search still finds the meetings tagged, and the MCP server still
-gives each meeting's tags.
+under its title and no tags are suggested. The tags and suggestions in each `meeting.json` are left
+as they are, so turning it on again brings them back; `tag:` typed in search still finds the
+meetings tagged, and the MCP server still gives each meeting's tags.
 
 ### Rename People
 

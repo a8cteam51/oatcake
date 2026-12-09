@@ -285,9 +285,9 @@ public struct Config: Codable, Equatable, Sendable {
     /// above its transcript and along the player's slider. Off, none are asked for or shown;
     /// chapters.md files already saved are left as they are, so turning it on again brings them back.
     public var chaptersEnabled = true
-    /// Settings › Summaries › Tags: a meeting's tags are shown under its title (Tags.swift). Off, none
-    /// are shown; the tags in each meeting.json are left as they are, so turning it on again brings
-    /// them back.
+    /// Settings › Summaries › Tags: a meeting's tags are shown under its title, and tags are suggested
+    /// with its summary (Tags.swift). Off, none are shown or suggested; the tags and suggestions in
+    /// each meeting.json are left as they are, so turning it on again brings them back.
     public var tagsEnabled = true
     /// Settings › To-dos › Add my to-dos to Reminders: the to-dos that are yours from each call saved
     /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.

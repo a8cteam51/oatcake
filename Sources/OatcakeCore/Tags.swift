@@ -44,12 +44,18 @@ public func keptTags(_ tags: [String]?) -> [String] {
  * spelt as most of its meetings have it, and on a tie as the spelling that sorts first.
  */
 public func tagsInUse(_ tree: TreeNode) -> [String] {
+    tagCounts(tree).map(\.tag).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+}
+
+/// Each tag the meetings in `tree` have, spelt as tagsInUse spells it, with how many meetings have it.
+private func tagCounts(_ tree: TreeNode) -> [(tag: String, meetings: Int)] {
     var spellings: [String: [String: Int]] = [:]
     for meeting in tree.allMeetings {
         for tag in meeting.tags { spellings[foldedForSearch(tag), default: [:]][tag, default: 0] += 1 }
     }
-    return spellings.values.compactMap { counts in counts.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key }
-        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    return spellings.values.compactMap { counts in
+        counts.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { ($0.key, counts.values.reduce(0, +)) }
+    }
 }
 
 /// The tags in use that complete `typed`: those that start with it first, then those with it anywhere
@@ -65,4 +71,137 @@ public func tagSuggestions(_ typed: String, from known: [String], leaving had: [
 /// space in it.
 public func tagSearch(_ tag: String) -> String {
     tag.contains(where: \.isWhitespace) ? "tag:\"\(tag)\"" : "tag:\(tag)"
+}
+
+// Suggested tags: with a summary of a whole meeting, the model is asked for a few tags to file it
+// under, as one more task after the same transcript (summarise, as chapters are). They're kept in
+// meeting.json (MeetingMeta.suggestedTags) until each is added or dismissed in the meeting's header:
+// nothing is tagged until you choose a suggestion.
+
+/// The most tags suggested with a summary.
+let maxSuggestedTags = 3
+
+/// The longest tag the model may suggest, in characters. One typed by hand may be longer; one the
+/// model writes that's longer than this is a sentence, not a tag.
+let longestSuggestedTag = 40
+
+/// The most tags in use the model is given to reuse, so the request stays small whatever the library holds.
+let tagsGivenToReuse = 30
+
+/**
+ * The tags in use the model is given to reuse with a meeting's summary: those most of the meetings in
+ * `tree` have first (tied ones A to Z), spelt as tagsInUse spells them, `tagsGivenToReuse` at most.
+ * Not those the meeting has (`had`), which aren't suggested, nor any it couldn't suggest back.
+ */
+func tagsToReuse(_ tree: TreeNode, leaving had: [String]) -> [String] {
+    let open = tagCounts(tree).filter { used in suggestableTag(used.tag) != nil && !had.contains { sameTag($0, used.tag) } }
+    let ordered = open.sorted { $0.meetings != $1.meetings ? $0.meetings > $1.meetings : $0.tag.localizedStandardCompare($1.tag) == .orderedAscending }
+    return ordered.prefix(tagsGivenToReuse).map(\.tag)
+}
+
+/**
+ * What the model is asked for a meeting's tags, after it has been given the transcript. The app reads
+ * the reply back, so this isn't for changing in Settings. `known`: the tags in use (tagsToReuse),
+ * written as a JSON list, which a tag can't break (it has no double quotes) as it can a list with
+ * commas.
+ */
+func tagsTask(reusing known: [String]) -> String {
+    let reuse = known.isEmpty ? ""
+        : "\nThe tags already in use, most used first: [\(known.map { "\"\($0)\"" }.joined(separator: ", "))]. Where one of them fits, use it, spelt exactly as it is there."
+    return """
+        Suggest at most \(maxSuggestedTags) tags to file this meeting under, so it can be found later with others like it: each one to three words for the kind of meeting, or the client, project or subject it was about, not the people in it. Fewer, or none, if nothing fits well.\(reuse)
+        Reply as JSON: {"tags": [...]}.
+        """
+}
+
+/// The shape the suggested tags come back in.
+let tagsSchema = #"{"type":"object","properties":{"tags":{"type":"array","items":{"type":"string"}}},"required":["tags"]}"#
+
+/// A tag the model suggested, as normalisedTag keeps a typed one; nil when that leaves nothing, or
+/// when it's longer than `longestSuggestedTag`, a word for nothing ("none"), or has a control or
+/// format character in it, which could hide some of it or turn it round on screen.
+func suggestableTag(_ said: String) -> String? {
+    guard let tag = normalisedTag(said), tag.count <= longestSuggestedTag, !wordsForNothing.contains(tag.lowercased()),
+          !tag.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+    return tag
+}
+
+/**
+ * The tags to suggest from the model's JSON, or nil when the reply isn't that JSON at all. What the
+ * model sends is text from a stranger: each tag goes through what a typed one does (normalisedTag,
+ * and once whatever its capitals and accents, spelt as a tag in use is) and suggestableTag; none the
+ * meeting has (`had`) is kept; and only the first `maxSuggestedTags` of what's left.
+ */
+func suggestedTags(_ reply: String, known: [String], leaving had: [String]) -> [String]? {
+    struct Reply: Decodable { var tags: [String] }
+    guard let said = (try? parseJsonObject(Reply.self, reply))?.tags else { return nil }
+    let tags = said.compactMap(suggestableTag).reduce(into: [String]()) { $0 = addingTag($1, to: $0, spelledAs: known) }
+    return Array(tags.filter { tag in !had.contains { sameTag($0, tag) } }.prefix(maxSuggestedTags))
+}
+
+/// Asks the model for tags for the transcript that `messages` end with. A request that fails, or a
+/// reply that isn't the JSON asked for, is no suggestions: the summary this is asked alongside is
+/// never held up or lost for them.
+func askForTags(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, room: Int, known: [String], leaving had: [String]) async -> [String] {
+    guard let reply = try? await model.complete(messages, schema: tagsSchema, think: think, maxTokens: room) else { return [] }
+    return suggestedTags(reply, known: known, leaving: had) ?? []
+}
+
+/// Keeps a summary's suggested tags in the meeting. The summary is written by now, and a meeting.json
+/// that can't be changed only means there are no suggestions.
+func writeSuggestedTags(_ tags: [String], meetings: Meetings, meeting rel: String) {
+    guard !tags.isEmpty else { return }
+    try? meetings.suggestTags(rel, tags)
+}
+
+extension Meetings {
+    /// Keeps tags suggested for a meeting in its meeting.json, after any suggested before that are
+    /// still there, each once: none it's tagged with by now.
+    func suggestTags(_ rel: String, _ suggested: [String]) throws {
+        _ = try changeTagLists(rel) { _, kept in kept = keptTags(kept + suggested) }
+    }
+
+    /// Clicking a suggestion: tags the meeting with it, as addTag tags it with a typed one (`known`
+    /// being the tags in use, for its capitals), and takes it out of the suggestions, in one change.
+    /// Returns the meeting's tags and suggestions afterwards.
+    @discardableResult
+    public func addSuggestedTag(_ rel: String, _ tag: String, spelledAs known: [String] = []) throws -> (tags: [String], suggested: [String]) {
+        try changeTagLists(rel) { tags, suggested in
+            tags = addingTag(tag, to: tags, spelledAs: known)
+            suggested.removeAll { sameTag($0, tag) }
+        }
+    }
+
+    /// Takes a suggestion away without tagging the meeting. It isn't remembered: a summary written
+    /// again may suggest it again. Returns the meeting's tags and suggestions afterwards.
+    @discardableResult
+    public func dismissSuggestedTag(_ rel: String, _ tag: String) throws -> (tags: [String], suggested: [String]) {
+        try changeTagLists(rel) { _, suggested in suggested.removeAll { sameTag($0, tag) } }
+    }
+
+    /**
+     * Writes back what `change` makes of a meeting's tags and its suggested tags, each read afresh from
+     * its meeting.json as they're kept (keptTags), under the locks every change to the file takes
+     * (changeMeetingJSON): a suggestion stored as the MCP server or another window changes the meeting
+     * isn't lost, and neither is their change. A suggestion the meeting is tagged with is left out.
+     * Each list is written only when it changed, and an empty one as no key; one of another type,
+     * from a hand edit, isn't written over.
+     */
+    private func changeTagLists(_ rel: String, _ change: (inout [String], inout [String]) -> Void) throws -> (tags: [String], suggested: [String]) {
+        try changeMeetingJSON(rel) { meta in
+            func kept(_ key: String) throws -> [String] {
+                let stored = meta[key] is NSNull ? nil : meta[key]
+                guard stored == nil || stored is [String] else { throw OatcakeError("This meeting's tags in meeting.json can't be read") }
+                return keptTags(stored as? [String])
+            }
+            let before = (tags: try kept("tags"), suggested: try kept("suggestedTags"))
+            var (tags, suggested) = before
+            change(&tags, &suggested)
+            suggested.removeAll { tag in tags.contains { sameTag($0, tag) } }
+            for (key, now, was) in [("tags", tags, before.tags), ("suggestedTags", suggested, before.suggested)] where now != was {
+                if now.isEmpty { meta.removeValue(forKey: key) } else { meta[key] = now }
+            }
+            return (tags, suggested)
+        }
+    }
 }
