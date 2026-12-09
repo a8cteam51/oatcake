@@ -957,9 +957,11 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   `audio.m4a`, where the transcript's times say it is. A meeting whose audio wasn't kept gets
   silence up to there, so the player and the times still agree. What's in `audio.m4a` already is
   copied as it is rather than made again, so it loses nothing however many parts follow, and adding
-  a part takes as long as the part does, not the whole meeting. A part starts at least a fifth of a second after the audio so far ends, which is the room that
-  takes (so now and then the whole second after the one it would have started at); the whole file is made again only when there isn’t that room after all (a part saved
-  before the audio of the one before it was in the folder), or `audio.m4a` isn't as Oatcake wrote it.
+  a part takes as long as the part does, not the whole meeting. That needs an eighth to a fifth of
+  a second between the end of the audio so far and the part, so a part starts no earlier than that
+  (now and then the whole second after the one it would have started at). The whole file is made
+  again only when there isn't that room after all (a part saved before the audio of the one before
+  it was in the folder), or `audio.m4a` isn't as Oatcake wrote it.
 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.
