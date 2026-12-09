@@ -676,7 +676,9 @@ func drain(_ tracks: [Track]) {
 
 let drainTimer = DispatchSource.makeTimerSource(queue: writerQueue)
 drainTimer.schedule(deadline: .now() + .milliseconds(50), repeating: .milliseconds(50), leeway: .milliseconds(10))
-drainTimer.setEventHandler { [micTrack, systemTrack] in drain([micTrack, systemTrack]) }
+// @Sendable: a closure written at the top level here is otherwise the main actor's, and Swift stops
+// the recorder the first time one runs on another queue.
+drainTimer.setEventHandler { @Sendable [micTrack, systemTrack] in drain([micTrack, systemTrack]) }
 drainTimer.resume()
 
 let system = SystemAudioCapture(track: systemTrack)
