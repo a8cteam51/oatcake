@@ -60,8 +60,11 @@ jobs:
       - run: swift build
 
       # A test that hangs would hold the job for hours and say nothing. After five minutes this says
-      # where the tests are stuck, and fails.
+      # where the tests are stuck, and fails. Anything a test reaches through a default in Paths goes
+      # to a data folder of its own, not the runner's home.
       - name: Run the tests
+        env:
+          OATCAKE_DATA_DIR: ${{ runner.temp }}/oatcake-data
         run: |
           swift test & tests=$!
           for _ in $(seq 1 60); do kill -0 "$tests" 2>/dev/null || break; sleep 5; done
