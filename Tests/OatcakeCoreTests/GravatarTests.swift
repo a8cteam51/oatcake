@@ -418,7 +418,7 @@ import Testing
 
     /// Everyone with an address is asked about: people recognised by voice, then the people on the
     /// calls of the last day, today and tomorrow, you among them; never rooms or anyone who declined,
-    /// and one address for each name.
+    /// and only the saved address of someone recognised by voice.
     @Test func whoIsAskedAbout() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -448,6 +448,49 @@ import Testing
         #expect(people.map(\.name) == ["Jane Doe", "Richard Roe", "John Doe", "John Smith", "Jane Smith", "Jane Q. Smith"])
         #expect(people.map(\.email) == ["jane.doe@example.com", "richard.roe@example.com", "john.doe@example.com", "john.smith@example.com",
                                         "jane.smith@example.com", "jsmith@example.com"])
+    }
+
+    /// What a voice confirmed on a call is saved with: the invite's address for that name, unless the
+    /// invite lists the name under two.
+    @Test func aVoiceIsGivenNoAddressWhenItsNameHasTwo() {
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let all = [person("Jane Doe", "jane.doe@example.com"), person("John Smith", "john.smith@example.com"), person("jane doe", "someone.else@example.org"),
+                   person("Joe Bloggs", "joe@example.com"), person("Joe Bloggs", " JOE@example.com"), person("Richard Roe", ""),
+                   CalendarEvent.Attendee(name: "John Smith", email: "declined@example.com", declined: true)]
+        // As the app lists them: the first of each name.
+        let listed = [all[0], all[1], all[3], all[5]]
+        #expect(attendeeEmails(listed, among: all) == ["John Smith": "john.smith@example.com", "Joe Bloggs": "joe@example.com"])
+        // Named by their Gravatar profile, as someone else on the invite is.
+        let bare = [person("Jane Smith", "jane.smith@example.com"), person(nil, "js@example.org")]
+        #expect(attendeeEmails([bare[0]], among: bare, names: ["js@example.org": "Jane Smith"]).isEmpty)
+        #expect(attendeeEmails(bare, among: bare) == ["Jane Smith": "jane.smith@example.com", "Js": "js@example.org"])
+    }
+
+    @Test func aNameTwoAddressesAreListedUnderIsShownNoPhoto() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = parseISO("2026-12-02T10:00:00.000Z")!
+        func event(_ id: String, _ start: String, _ attendees: [CalendarEvent.Attendee]) -> CalendarEvent {
+            let begins = parseISO(start)!
+            return CalendarEvent(id: id, title: id, start: isoString(begins), end: isoString(begins.addingTimeInterval(3_600)), allDay: false, attendees: attendees)
+        }
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let voices = [KnownVoice(name: "Jane Doe", calls: 2, email: "jane.doe@example.com"), KnownVoice(name: "Joe Bloggs", calls: 1, email: nil)]
+        let events = [
+            // Two addresses under one name, on two invites: whose it is can't be told.
+            event("today", "2026-12-02T11:00:00.000Z", [person("John Smith", "john.smith@example.com"), person("Jane Doe", "someone.else@example.org"),
+                                                        person("Joe Bloggs", "joe@example.com")]),
+            event("tomorrow", "2026-12-03T15:00:00.000Z", [person(" john smith ", "J.Smith@Example.org"), person("Joe Bloggs", "JOE@example.com"),
+                                                           // Named by their Gravatar profile, as someone else on the invite is.
+                                                           person("Richard Roe", "richard.roe@example.com"), person(nil, "rr@example.org")]),
+        ]
+        let people = gravatarPeople(voices: voices, events: events, now: now, names: ["rr@example.org": "Richard Roe"], calendar: calendar)
+        // Each is still asked about: what's kept for them, the profile's name among it, isn't cleared and fetched again.
+        #expect(people.map(\.email) == ["jane.doe@example.com", "john.smith@example.com", "joe@example.com", "j.smith@example.org",
+                                        "richard.roe@example.com", "rr@example.org"])
+        // The address saved with a voice is that person's, whatever an invite lists under their name. One
+        // address under a name, however often and however it's written, is theirs.
+        #expect(photoAddresses(people) == ["jane doe": "jane.doe@example.com", "joe bloggs": "joe@example.com"])
     }
 }
 

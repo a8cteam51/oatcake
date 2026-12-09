@@ -163,7 +163,8 @@ only **Show Meetings** and **Choose Colour…**.
 
 Someone's email address comes from a calendar invite, when you confirm their voice in
 [Who's who](#3-review-whos-who) under the name the invite has for them, or from **Add Email…**,
-and a later invite with a different address replaces it. It's kept with their fingerprints in `voiceprints.json`, and never
+and a later invite with a different address replaces it. An invite that lists their name under two
+different addresses gives neither. It's kept with their fingerprints in `voiceprints.json`, and never
 in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
 takes the other's if they have none.
 
