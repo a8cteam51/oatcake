@@ -301,21 +301,24 @@ import Testing
         let words = ["budget", "launch", "review", "design", "plan", "team", "sprint", "release", "client", "deck"]
         // From one word (no pair of words to compare, so never an echo) to a dozen.
         func sentence() -> String { (0..<(1 + random(12))).map { _ in words[random(words.count)] }.joined(separator: " ") }
-        // Ten minutes of a call, in whole tenths of a second so that some lines start together.
+        // Six minutes of a call, in whole tenths of a second so that some lines start together. No
+        // longer: working the transcript out afresh after every arrival grows with the cube of the
+        // lines, and at ten minutes it took the Test workflow's three cores for ten seconds, long
+        // enough for a test that goes by the clock to fail beside it.
         var call: [LiveTranscriptLine] = []
-        for _ in 0..<150 {
-            let start = Double(random(6_000)) / 10
+        for _ in 0..<90 {
+            let start = Double(random(3_600)) / 10
             call.append(LiveTranscriptLine(track: .system, start: start, end: start + Double(random(150)) / 10, text: sentence()))
         }
         var yours: [LiveTranscriptLine] = []
-        for _ in 0..<100 {
+        for _ in 0..<60 {
             if random(3) == 0 {
                 // A call line heard again on the microphone, up to 9 s from it, sometimes at the same moment.
                 let said = call[random(call.count)]
                 let start = random(4) == 0 ? said.start : max(0, said.start + Double(random(180) - 90) / 10)
                 yours.append(LiveTranscriptLine(track: .mic, start: start, end: start + said.end - said.start, text: said.text))
             } else {
-                let start = Double(random(6_000)) / 10
+                let start = Double(random(3_600)) / 10
                 yours.append(LiveTranscriptLine(track: .mic, start: start, end: start + Double(random(60)) / 10, text: sentence()))
             }
         }
@@ -323,7 +326,7 @@ import Testing
         // side in order. Even seeds: in any order at all.
         var order: [LiveTranscriptLine]
         if seed % 2 == 1 {
-            order = stride(from: 0.0, to: 620, by: 20).flatMap { from in
+            order = stride(from: 0.0, to: 380, by: 20).flatMap { from in
                 [call, yours].flatMap { side in side.filter { $0.start >= from && $0.start < from + 20 }.sorted { $0.start < $1.start } }
             }
         } else {
