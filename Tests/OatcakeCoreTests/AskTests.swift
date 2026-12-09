@@ -321,6 +321,68 @@ import Testing
         #expect(otherMeetings(lib, others: others, besides: nil, phrases: ["budget"], tokens: 2_000).map(\.path) == [elsewhere, series])
     }
 
+    /**
+     * Ask looks for every phrase and counts their words in one pass over the meetings, where it used
+     * to search for each phrase and then read every meeting again to count (beforeOnePass, below).
+     * For the same question it gives the model the same meetings, in the same order, with the same
+     * text: here over many made-up questions on a made-up library, from Home and beside a meeting,
+     * with to-dos on and off.
+     */
+    @Test func otherMeetingsAsBeforeOnePass() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        var seed: UInt64 = 322
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % n
+        }
+        // Some words come up in most meetings and some in a few, as in a real library.
+        let common = ["the", "budget", "launch", "plan", "we", "agreed", "deck", "pricing", "review", "team"]
+        let rare = ["zeppelin", "café", "Lumière", "warehouse", "lease", "Zoë", "naïve", "explain", "planning", "offsite", "rota", "invoice"]
+        let names = ["John Doe", "Jane Doe", "Jane Smith", "John Smith", "Joe Bloggs", "Richard Roe"]
+        let word = { next(4) == 0 ? rare[next(rare.count)] : common[next(common.count)] }
+        let sentence = { (n: Int) in (0..<n).map { _ in word() }.joined(separator: " ") + "." }
+        let folders = ["Team", "Team/Leads", "Clients/Acme", "Clients/Globex", "Design", "Hiring", ""]
+        let titles = ["Weekly sync", "Budget review", "Launch plan", "Pricing", "Offsite", "Kickoff"]
+        for i in 0..<60 {
+            let folder = folders[next(folders.count)], title = titles[next(titles.count)]
+            let rel = (folder.isEmpty ? "" : folder + "/") + String(format: "2026-%02d-%02d 1000 %@", 1 + i / 28, 1 + i % 28, title)
+            // Some on the same day, so ties are broken as before too.
+            let day = String(format: "2026-%02d-%02dT10:00:00.000Z", 1 + i / 28, 1 + (i % 28) / 2 * 2)
+            let people = (0..<2).map { _ in names[next(names.count)] }
+            try meetings.write(rel, .transcript, (0..<12).map { t in "**[\(String(format: "%02d", t)):10] \(people[t % 2]):** \(sentence(6 + next(10)))" }.joined(separator: "\n\n") + "\n",
+                               meta: #"{"title":"\#(title)","startedAt":"\#(day)","participants":["\#(people[0])","\#(people[1])"]}"#)
+            if next(5) > 0 { try meetings.write(rel, .summary, "## \(word())\n" + (0..<4).map { _ in "- \(sentence(8))\n" }.joined()) }
+            if next(2) == 0 { try meetings.write(rel, .todo, (0..<2).map { _ in "- [\(next(3) == 0 ? "x" : " ")] \(sentence(4)) — \(people[0])\n" }.joined()) }
+            if next(3) == 0 { try meetings.write(rel, .notes, "- \(sentence(5))\n") }
+        }
+        let lib = Meetings(root: meetings.root)
+        let all = lib.tree().allMeetings
+        let phrase = { () -> String in
+            switch next(12) {
+            case 0: return "\"\(word()) \(word())\""
+            case 1: return names[next(names.count)]
+            case 2: return titles[next(titles.count)]
+            case 3: return "with:jane"
+            case 4: return "nothing here"
+            default: return (0...next(2)).map { _ in word() }.joined(separator: " ")
+            }
+        }
+        var answered = 0
+        for _ in 0..<100 {
+            let phrases = (0...next(4)).map { _ in phrase() }
+            let open = next(3) == 0 ? nil : all[next(all.count)].path
+            let others = all.filter { $0.path != open }
+            let tokens = next(2) == 0 ? 2_000 : 6_000, todos = next(4) > 0
+            let now = otherMeetings(lib, others: others, besides: open, phrases: phrases, tokens: tokens, todos: todos)
+            let before = beforeOnePass(lib, others: others, besides: open, phrases: phrases, tokens: tokens, todos: todos)
+            #expect(now.map { "\($0.path)\n\($0.text)" } == before.map { "\($0.path)\n\($0.text)" }, "\(phrases), open: \(open ?? "none")")
+            if !now.isEmpty { answered += 1 }
+        }
+        // Most questions find something, so the meetings chosen and their order are what's compared.
+        #expect(answered > 60)
+    }
+
     @Test func wordStartsCounted() {
         #expect(wordStarts("plan", in: "explain the plan, then planning") == 2)
         // A dash or a curly quote before a word doesn't join onto it.
@@ -656,4 +718,68 @@ import Testing
         }
         #expect(loaded.value == 1)
     }
+}
+
+/// otherMeetings as it was before it looked for every phrase in one pass: a search for each phrase,
+/// then another read of every meeting to count the words (wordCounts, below). Kept for
+/// otherMeetingsAsBeforeOnePass to hold the one pass to.
+private func beforeOnePass(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true) -> [(path: String, text: String)] {
+    let phrases = phrases.map(\.trimmed).filter { !$0.isEmpty }.prefix(4)
+    let folderOf = { (path: String) in (path as NSString).deletingLastPathComponent }
+    let listed = others.map { (path: $0.path, label: "\($0.title ?? $0.name) \(folderOf($0.path))") }
+    var matched: [String: [String]] = [:]
+    for phrase in phrases {
+        for hit in meetings.search(phrase, in: listed, todos: todos) { matched[hit.path, default: []].append(phrase) }
+    }
+    let folder = rel.map(folderOf) ?? ""
+    let inFolder = { (path: String) in !folder.isEmpty && folderOf(path) == folder }
+    let candidates = others.filter { matched[$0.path] != nil || inFolder($0.path) }
+    guard !candidates.isEmpty else { return [] }
+    var words: [String] = []
+    for word in phrases.flatMap({ foldedForSearch($0).split(whereSeparator: \.isWhitespace).map(String.init) }) where !words.contains(word) {
+        words.append(word)
+    }
+    var score = matchScores(wordCounts(meetings, words, in: listed, todos: todos))
+    for node in candidates where inFolder(node.path) { score[node.path, default: 0] *= 1.3 }
+    let order = { (node: TreeNode) in (score[node.path] ?? 0, matched[node.path] == nil ? 0 : 1, node.startedAt ?? .distantPast) }
+    let ranked = candidates.sorted { order($0) > order($1) }.prefix(5)
+
+    let each = tokens / ranked.count
+    var found: [(path: String, text: String)] = []
+    for node in ranked {
+        guard let files = try? meetings.read(node.path) else { continue }
+        let lines = files.transcript.components(separatedBy: "\n\n").filter { paragraph in
+            let folded = foldedForSearch(paragraph)
+            return (matched[node.path] ?? []).contains { phrase in
+                foldedForSearch(phrase).split(whereSeparator: \.isWhitespace).allSatisfy { folded.contains($0) }
+            }
+        }.prefix(8).map { $0.trimmed.prefix(utf8: 700) }
+        let transcript: GivenSection?
+        if rel == nil, lines.isEmpty {
+            let excerpt = transcriptFor(files.transcript, question: phrases.joined(separator: " "), tokens: min(600, each / 2))
+            transcript = .transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)
+        } else {
+            transcript = .transcript("Transcript lines that match the search ([mm:ss] is the time into that call)", lines.joined(separator: "\n\n"))
+        }
+        let summary = GivenSection.summary(withoutYourNotes(forReading(files.summary)))
+        let top = [heading(found.count + (rel == nil ? 1 : 2), node.path, files.meta), summary == nil ? "Summary: none was written." : nil]
+        let sections: [GivenSection?] = [summary, todos ? .todos("To-dos ([x] = done)", files.todo) : nil, transcript]
+        found.append((node.path, fitted(top.compactMap { $0 }.joined(separator: "\n\n"), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))))
+    }
+    return found
+}
+
+/// Meetings.wordCounts as it was, each file's text folded as search folds it.
+private func wordCounts(_ meetings: Meetings, _ words: [String], in listed: [(path: String, label: String)], todos: Bool) -> [String: (counts: [Int], length: Int)] {
+    let words = words.map(foldedForSearch)
+    let order: [MeetingFile] = todos ? [.summary, .todo, .notes, .transcript] : [.summary, .notes, .transcript]
+    var counts: [String: (counts: [Int], length: Int)] = [:]
+    for meeting in listed {
+        guard !Task.isCancelled, let dir = try? resolveInside(meetings.root, meeting.path) else { continue }
+        let files = order.map { fileInside(meetings.root, dir, $0.rawValue).map { foldedForSearch(readText($0)) } ?? "" }
+        let label = foldedForSearch(meeting.label)
+        counts[meeting.path] = (words.map { word in files.reduce(wordStarts(word, in: label)) { $0 + wordStarts(word, in: $1) } },
+                                files.reduce(0) { $0 + $1.utf8.count })
+    }
+    return counts
 }

@@ -275,6 +275,8 @@ final class AppModel {
     /// A read of the Meetings folder is under way, and another has been asked for since it began.
     private var refreshing = false
     private var refreshWanted = false
+    /// The read under way hasn't begun reading: it waits a moment first (refresh()).
+    private var readStarting = false
     /// Waiting for a read that starts after they asked (refreshed()).
     private var waitingForRead: [CheckedContinuation<Void, Never>] = []
     // Set by the menus as they're built; nothing on screen shows them.
@@ -439,10 +441,23 @@ final class AppModel {
         // One read at a time. However many more are asked for while it runs, there's one more after
         // it: that one sees everything that changed, and no earlier read can land on top of a later one.
         if refreshing {
-            refreshWanted = true
+            // Asked for again before it has begun reading, it's the same read.
+            if !readStarting { refreshWanted = true }
             return
         }
         refreshing = true
+        readStarting = true
+        Task {
+            // A change Oatcake makes asks for a read, and the folder watcher tells of that same write a
+            // few milliseconds later: waiting a moment lets that join this read, rather than ask for a
+            // second one after it. Whatever is told once it has begun reading still asks for another.
+            try? await Task.sleep(for: .milliseconds(50))
+            readStarting = false
+            read()
+        }
+    }
+
+    private func read() {
         let meetings = library.meetings
         // This read sees everything those waiting asked for; anyone asking from now on waits for the next.
         let waiting = waitingForRead
@@ -451,13 +466,16 @@ final class AppModel {
         let shown = library.tree
         let changedOnDisk = library.takeChangedOnDisk()
         let previousItems = library.todoItems
+        // With to-dos turned off nothing shows them, so their files aren't read (saveConfig reads
+        // them again when they're turned on).
+        let todosOn = config.todosEnabled
         Task {
             let (missing, tree, pending, unchecked, todos, items) = await Task.detached {
                 let missing = meetings.isMissing
                 // The folder is walked once: the to-dos are read from the tree just built, and only
                 // the meetings whose to-dos changed have their due dates worked out again.
                 let tree = meetings.tree()
-                let todos = meetings.allTodos(in: tree)
+                let todos = todosOn ? meetings.allTodos(in: tree) : []
                 return (missing, tree == shown ? nil : tree, Recordings.waiting(except: live), Recordings.unchecked(),
                         todos, allTodoItems(todos, reusing: previousItems))
             }.value
@@ -809,6 +827,7 @@ final class AppModel {
         if !saved.mcpEnabled { saved.mcpWritesEnabled = false }
         let writesOff = config.mcpWritesEnabled && !saved.mcpWritesEnabled
         let photosChanged = saved.gravatarPhotos != config.gravatarPhotos
+        let todosTurnedOn = saved.todosEnabled && !config.todosEnabled
         config = saved
         persistSettings(disablingMCP: (mcpChanged && !saved.mcpEnabled) || writesOff, disablingAdding: writesOff)
         recording.settingsChanged(saved)
@@ -816,6 +835,14 @@ final class AppModel {
         if photosChanged { photos.refresh() }
         // To-dos turned off while their page is open: back to the meetings.
         if !saved.todosEnabled, selection == .todos { openFolder(folder) }
+        // Turned on: the to-dos, unread while they were off (refresh), are read now, and what shows
+        // them as it reads the disk (People) is told, as it is when a file changes.
+        if todosTurnedOn {
+            Task {
+                await refreshed()
+                library.diskVersion += 1
+            }
+        }
     }
 
     /// Upcoming's Ignore: this occurrence, or with `series` every occurrence of its recurring event, is

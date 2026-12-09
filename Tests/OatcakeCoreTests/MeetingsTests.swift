@@ -426,6 +426,30 @@ import Testing
         #expect(heading(2, "2026-11-06 0900 Retro", retro) == "[M2] Retro · Fri, Nov 6, 2026")
     }
 
+    /// Each meeting's to-dos are kept between reads of the tree, and read again once their file changes,
+    /// goes, or can be read again after it couldn't.
+    @Test func todosAreReadAgainWhenTheirFileChanges() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(rel, .todo, "- [ ] One\n")
+        let file = folder.root.appendingPathComponent(rel + "/todo.md")
+        let meetings = Meetings(root: folder.root)
+        let todos = { meetings.allTodos(in: meetings.tree()).first { $0.path == rel }?.todo }
+        #expect(todos() == "- [ ] One\n")
+        // Changed by another program, in place.
+        try Data("- [x] One\n- [ ] Two\n".utf8).write(to: file)
+        #expect(todos() == "- [x] One\n- [ ] Two\n")
+        // Can't be read: blank, as before, and not kept as blank. Readable again, with the same time,
+        // size and inode, it's read afresh.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        #expect(todos() == "")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        #expect(todos() == "- [x] One\n- [ ] Two\n")
+        try FileManager.default.removeItem(at: file)
+        #expect(todos() == nil)
+    }
+
     @Test func fileOperations() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -543,6 +567,30 @@ import Testing
         _ = meetings.tree()
         #expect(meetings.search("zebra", in: [(path: moved, label: "Weekly sync Design")]).map(\.path) == [moved])
         #expect(meetings.search("zebra", in: all).isEmpty)
+    }
+
+    /// A meeting's files are read in turn only until every word has been found in them. Words split
+    /// between files are still a hit, shown at the first file with one of them, and one word in none
+    /// of them is still no hit, however many files have the others.
+    @Test func searchFindsWordsSplitBetweenFiles() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(rel, .summary, "- The budget was agreed.\n")
+        try folder.write(rel, .todo, "- [ ] Book the venue — Jane Doe\n")
+        try folder.write(rel, .notes, "- Ask about the zeppelin\n")
+        try folder.write(rel, .transcript, "**[03:00] John Doe:** The zeppelin and the venue, then the budget.\n")
+        let meetings = Meetings(root: folder.root)
+        let all = [(path: rel, label: "Weekly sync Team")]
+        let budget = meetings.search("budget zeppelin venue", in: all)
+        #expect(budget.map(\.path) == [rel] && budget.first?.file == .summary && budget.first?.line.contains("budget was agreed") == true)
+        #expect(meetings.search("venue zeppelin", in: all).first?.file == .todo)
+        #expect(meetings.search("venue zeppelin", in: all, todos: false).first?.file == .notes)
+        #expect(meetings.search("zeppelin then", in: all).first?.file == .notes)
+        #expect(meetings.search("budget zeppelin venue lease", in: all).isEmpty)
+        #expect(meetings.search("venue then", in: all, todos: false).first?.stamp == "03:00")
+        // Part in the title, the rest in the last file.
+        #expect(meetings.search("weekly john", in: all).first?.file == .transcript)
     }
 
     @Test func searchReadsPhrasesAndFilters() {
@@ -666,5 +714,94 @@ import Testing
         // Without meeting.json, it's a folder.
         try FileManager.default.removeItem(at: file)
         #expect(meetings.tree().find(rel)?.kind == .folder)
+    }
+
+    /// A tree as it's read finds a node by its path at once, and finds what looking through it level
+    /// by level finds; a tree changed afterwards is looked through.
+    @Test func findGivesWhatTheTreeHas() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        for rel in ["2026-11-01 0900 Kickoff", "Team/2026-11-09 1000 Weekly sync", "Team/2026-11-02 1000 Weekly sync",
+                    "Team/Leads/2026-11-03 1100 Leads sync", "Team 2/2026-11-04 1200 Café opening", "Clients/Acme/2026-11-05 1300 Pricing"] {
+            try folder.write(rel, .summary, "Agreed.\n")
+        }
+        try FileManager.default.createDirectory(at: folder.root.appendingPathComponent("Empty/Inside"), withIntermediateDirectories: true)
+        let tree = Meetings(root: folder.root).tree()
+        // The same tree with its children set again, which leaves it to look level by level.
+        var walked = tree
+        walked.children = tree.children
+        #expect(walked == tree)
+        let paths = ([tree] + tree.allFolders + tree.allMeetings).map(\.path)
+        #expect(paths.count == 14)
+        let near = ["Team/", "Team//2026-11-09 1000 Weekly sync", "Te", "Team/Leads/", "Team/2026-11-09 1000 Weekly sync/summary.md",
+                    "team", "Nowhere/2026-11-01 0900 Kickoff", "/Team", "Team 2/2026-11-04 1200 Cafe\u{301} opening"]
+        for path in paths + near {
+            #expect(tree.find(path) == walked.find(path), "\(path)")
+        }
+        #expect(paths.allSatisfy { tree.find($0)?.path == $0 })
+        // Changed after it was read: what's gone isn't found.
+        var changed = tree
+        changed.children.removeAll { $0.name == "Team" }
+        #expect(changed.find("Team/Leads/2026-11-03 1100 Leads sync") == nil && changed.find("Team") == nil)
+        #expect(changed.find("Clients/Acme/2026-11-05 1300 Pricing")?.kind == .meeting)
+    }
+
+    /**
+     * On a disk that keeps a file's modified time to the second (an external drive, a network share),
+     * a second change within that second leaves the time as it was. What's kept of a meeting's files
+     * between reads is still read again: here each change, by another program, in place or written
+     * whole and renamed into place as Oatcake and the MCP server write, is given the first one's time.
+     */
+    @Test func aSecondChangeInTheSameSecondIsSeen() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(rel, .summary, "The budget was agreed.\n", meta: #"{"title":"Weekly sync"}"#)
+        try folder.write(rel, .transcript, "**[00:01] Jane Doe:** The zebra crossing.\n")
+        try folder.write(rel, .todo, "- [ ] Send the deck — Jane Doe\n")
+        let dir = folder.root.appendingPathComponent(rel)
+        let second = timespec(tv_sec: 1_793_000_000, tv_nsec: 0)
+        func sameSecond(_ name: String) {
+            var times = [second, second]
+            #expect(utimensat(AT_FDCWD, dir.appendingPathComponent(name).path, &times, 0) == 0)
+        }
+        // In place: the same file, another size.
+        func inPlace(_ name: String, _ text: String) throws {
+            let handle = try FileHandle(forWritingTo: dir.appendingPathComponent(name))
+            try handle.truncate(atOffset: 0)
+            try handle.write(contentsOf: Data(text.utf8))
+            try handle.close()
+            sameSecond(name)
+        }
+        // Written whole and renamed into place: another file, the same size.
+        func replaced(_ name: String, _ text: String) throws {
+            try writeAtomic(dir.appendingPathComponent(name), text)
+            sameSecond(name)
+        }
+        for name in ["summary.md", "transcript.md", "todo.md", "meeting.json"] { sameSecond(name) }
+        let meetings = Meetings(root: folder.root)
+        let all = { (tree: TreeNode) in tree.allMeetings.map { (path: $0.path, label: $0.title ?? $0.name) } }
+        let todos = { meetings.allTodos().first { $0.path == rel }?.todo }
+        var tree = meetings.tree()
+        #expect(tree.find(rel)?.preview == "The budget was agreed." && tree.find(rel)?.title == "Weekly sync")
+        #expect(meetings.search("zebra", in: all(tree)).count == 1 && todos() == "- [ ] Send the deck — Jane Doe\n")
+
+        try inPlace("summary.md", "The pricing was agreed.\n")
+        try inPlace("meeting.json", #"{"title":"Weekly sync with Jane"}"#)
+        try inPlace("transcript.md", "**[00:01] Jane Doe:** The yak shaving.\n")
+        try inPlace("todo.md", "- [x] Send the deck to Acme — Jane Doe\n")
+        tree = meetings.tree()
+        #expect(tree.find(rel)?.preview == "The pricing was agreed." && tree.find(rel)?.title == "Weekly sync with Jane")
+        #expect(meetings.search("zebra", in: all(tree)).isEmpty && meetings.search("yak", in: all(tree)).count == 1)
+        #expect(todos() == "- [x] Send the deck to Acme — Jane Doe\n")
+
+        try replaced("summary.md", "The pricing was halted.\n")
+        try replaced("meeting.json", #"{"title":"Weekly sync with John"}"#)
+        try replaced("transcript.md", "**[00:01] Jane Doe:** The gnu shaving.\n")
+        try replaced("todo.md", "- [ ] Send the deck to Acme — Jane Doe\n")
+        tree = meetings.tree()
+        #expect(tree.find(rel)?.preview == "The pricing was halted." && tree.find(rel)?.title == "Weekly sync with John")
+        #expect(meetings.search("yak", in: all(tree)).isEmpty && meetings.search("gnu", in: all(tree)).count == 1)
+        #expect(todos() == "- [ ] Send the deck to Acme — Jane Doe\n")
     }
 }

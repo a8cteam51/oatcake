@@ -509,6 +509,133 @@ struct MCPTests {
         #expect(readText(prep) == damaged)
     }
 
+    /**
+     * search_meetings keeps each document folded between searches, until its file changes. It finds
+     * what it did when it read and folded every file for every search (`before`, below: the path, the
+     * title and the documents joined and folded, every word in them): over many made-up searches of a
+     * made-up library, with to-dos on and off, searched again from what's kept, and again after
+     * changes by another program within the same second, in place or written whole and renamed into
+     * place, and after files are removed, made unreadable or replaced by a link.
+     */
+    @Test func searchFindsAsBeforeAndWhatChanged() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        var seed: UInt64 = 322
+        func next(_ n: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % n
+        }
+        let vocabulary = ["budget", "launch", "café", "CAFE", "Zoë", "naïve", "deck", "zeppelin", "Lumière", "plan", "explain",
+                          "John Doe", "Jane Smith", "Acme", "lease", "rota", "Müller", "invoice", "agenda", "draft"]
+        let words = { (n: Int) in (0..<n).map { _ in vocabulary[next(vocabulary.count)] }.joined(separator: " ") }
+        let folders = ["Team", "Team/Leads", "Clients/Acme", "Design", ""]
+        var paths: [String] = []
+        for i in 0..<40 {
+            let folderName = folders[next(folders.count)]
+            let rel = (folderName.isEmpty ? "" : folderName + "/") + "2026-11-\(String(format: "%02d", 1 + i % 28)) 10\(i) \(words(1))"
+            paths.append(rel)
+            let meta = next(4) == 0 ? "{}" : #"{"title":"\#(words(2))"}"#
+            try folder.write(rel, .transcript, "**[00:01] Jane Doe:** \(words(8)).\n", meta: meta)
+            // Your notes in the summary aren't searched there: they're searched as the notes.
+            if next(4) > 0 { try folder.write(rel, .summary, "- \(words(5)).\n" + (next(2) == 0 ? "\n## Your notes\n\n- \(words(3))\n" : "")) }
+            if next(2) == 0 { try folder.write(rel, .notes, "- \(words(3))\n") }
+            if next(2) == 0 { try folder.write(rel, .todo, "- [ ] \(words(3)) — Jane Doe\n") }
+        }
+        let mcp = try MeetingMCP(root: folder.root, approved: nil)
+        let queries = vocabulary + (0..<40).map { _ in words(1 + next(3)) } + ["Team", "Leads 2026-11", "10 2026", "zzqxv"]
+        func found(_ query: String, todos: Bool) -> [String] {
+            ((mcp.call("search_meetings", ["query": query], todos: todos)?["meetings"] as? [[String: Any]]) ?? []).compactMap { $0["path"] as? String }
+        }
+        // Every meeting, in the order searches give them, with its title.
+        let listed = ((mcp.call("browse_meetings", [:])?["meetings"] as? [[String: Any]]) ?? []).map { ($0["path"] as? String ?? "", $0["title"] as? String ?? "") }
+        #expect(listed.count == 40)
+        func before(_ query: String, todos: Bool) -> [String] {
+            let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
+            return listed.filter { path, title in
+                let dir = folder.root.appendingPathComponent(path)
+                let documents = ["summary", "transcript", "notes", "todo"].filter { todos || $0 != "todo" }.compactMap { name -> String? in
+                    let file = dir.appendingPathComponent(name + ".md")
+                    guard (try? FileManager.default.destinationOfSymbolicLink(atPath: file.path)) == nil,
+                          let data = try? Data(contentsOf: file) else { return nil }
+                    let text = String(decoding: data, as: UTF8.self)
+                    return name == "summary" ? withoutYourNotes(text) : text
+                }
+                let haystack = ([path, title] + documents).joined(separator: "\n").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                return words.allSatisfy { haystack.contains($0) }
+            }.map(\.0)
+        }
+        func compare(_ when: String) {
+            var hits = 0
+            for query in queries {
+                for todos in [true, false] {
+                    let now = found(query, todos: todos)
+                    #expect(now == before(query, todos: todos), "\(when): \(query), to-dos \(todos)")
+                    hits += now.count
+                }
+            }
+            #expect(hits > 100, "\(when)")
+        }
+        // Read, then from what's kept.
+        compare("first")
+        compare("kept")
+
+        // Changed by another program within the same second, as on a disk that keeps the time to the second.
+        let second = timespec(tv_sec: 1_793_000_000, tv_nsec: 0)
+        func sameSecond(_ file: URL) {
+            var times = [second, second]
+            #expect(utimensat(AT_FDCWD, file.path, &times, 0) == 0)
+        }
+        for rel in paths {
+            for name in ["summary.md", "transcript.md", "notes.md", "todo.md"] {
+                let file = folder.root.appendingPathComponent(rel).appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: file.path) { sameSecond(file) }
+            }
+        }
+        compare("same second")
+        let outside = folder.root.deletingLastPathComponent().appendingPathComponent("oatcake-outside-\(UUID().uuidString).md")
+        try "zeppelin outside".write(to: outside, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        for (i, rel) in paths.enumerated() {
+            let dir = folder.root.appendingPathComponent(rel)
+            let name = ["summary.md", "transcript.md", "notes.md", "todo.md"][i % 4]
+            let file = dir.appendingPathComponent(name)
+            switch i % 5 {
+            case 0:
+                // In place: the same file, another size.
+                let handle = try FileHandle(forWritingTo: dir.appendingPathComponent("transcript.md"))
+                try handle.truncate(atOffset: 0)
+                try handle.write(contentsOf: Data("**[00:01] John Doe:** \(words(9)) zebra.\n".utf8))
+                try handle.close()
+                sameSecond(dir.appendingPathComponent("transcript.md"))
+            case 1:
+                // Written whole and renamed into place: another file, the same size.
+                let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                try writeAtomic(file, String(repeating: "y", count: max(0, old.utf8.count - 4)) + " gnu")
+                sameSecond(file)
+            case 2:
+                try? FileManager.default.removeItem(at: file)
+            case 3:
+                // Unreadable: blank to a search, as it was.
+                if FileManager.default.fileExists(atPath: file.path) {
+                    #expect(chmod(file.path, 0) == 0)
+                }
+            default:
+                try? FileManager.default.removeItem(at: file)
+                try FileManager.default.createSymbolicLink(at: file, withDestinationURL: outside)
+            }
+        }
+        compare("changed")
+        #expect(!found("zebra", todos: true).isEmpty && !found("gnu", todos: true).isEmpty)
+        // A meeting moved elsewhere is found there.
+        let moved = paths[0], to = "Design/2026-12-01 1000 Moved"
+        try FileManager.default.createDirectory(at: folder.root.appendingPathComponent("Design"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: folder.root.appendingPathComponent(moved), to: folder.root.appendingPathComponent(to))
+        #expect(found("zebra", todos: true).contains(to) && !found("zebra", todos: true).contains(moved))
+        for rel in paths + [to] {
+            for name in ["summary.md", "transcript.md", "notes.md", "todo.md"] { chmod(folder.root.appendingPathComponent(rel).appendingPathComponent(name).path, 0o644) }
+        }
+    }
+
     @Test func oversizedMessageIsSkipped() throws {
         let server = MCPServer(loadConfig: { nil })
         let huge = #"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":""# + String(repeating: "x", count: MCPServer.lineLimit + 10) + "\"}}"

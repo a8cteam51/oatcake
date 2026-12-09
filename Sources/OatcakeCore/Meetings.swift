@@ -10,7 +10,8 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     /// Path relative to the Meetings folder ("" for the root).
     public var path: String
     public var kind: Kind
-    public var children: [TreeNode] = []
+    /// A change to them leaves `index` behind: it no longer says what they hold.
+    public var children: [TreeNode] = [] { didSet { index = PathIndex() } }
     /// Meetings only, from meeting.json.
     public var title: String?
     public var summaryTemplate: String?
@@ -30,6 +31,9 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     public var tags: [String] = []
     /// The summary's first line of prose.
     public var preview = ""
+    /// Every node below, by path, for a tree as Meetings.tree reads it: finding one needn't look
+    /// through each level in turn, and search finds its results in the tree a couple of thousand at a time.
+    var index = PathIndex()
     public var id: String { path }
 
     public var subfolders: [TreeNode] { children.filter { $0.kind == .folder } }
@@ -37,6 +41,7 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
 
     public func find(_ path: String) -> TreeNode? {
         if self.path == path { return self }
+        if !index.nodes.isEmpty { return index.nodes[path] }
         for child in children {
             if child.kind == .folder, path == child.path || path.hasPrefix(child.path + "/") { return child.find(path) }
             if child.path == path { return child }
@@ -49,6 +54,30 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
 
     /// Every folder below this one, depth first.
     public var allFolders: [TreeNode] { subfolders.flatMap { [$0] + $0.allFolders } }
+
+    /// The same tree, with every node below it in `index`. Each path is there once (a folder's
+    /// meetings and folders each have their own name), so it finds what looking level by level finds.
+    func indexed() -> TreeNode {
+        var nodes: [String: TreeNode] = [:]
+        func add(_ node: TreeNode) {
+            for child in node.children {
+                if nodes[child.path] == nil { nodes[child.path] = child }
+                add(child)
+            }
+        }
+        add(self)
+        var tree = self
+        tree.index = PathIndex(nodes: nodes)
+        return tree
+    }
+}
+
+/// TreeNode.index. Two trees are the same whatever their indexes hold, as an index only says again
+/// what their children say.
+struct PathIndex: Hashable, Sendable {
+    var nodes: [String: TreeNode] = [:]
+    static func == (_: PathIndex, _: PathIndex) -> Bool { true }
+    func hash(into hasher: inout Hasher) {}
 }
 
 /// What meeting.json holds: every key Oatcake writes there, as saving and the importers write this.
@@ -123,15 +152,42 @@ public enum MeetingFile: String, CaseIterable, Sendable {
     case chapters = "chapters.md"
 }
 
-/// The most folded text search keeps between searches. A bigger library has the rest read again each time.
-private let searchCacheLimit = 64 << 20
+/**
+ * The most folded text search keeps between searches. Folded, a meeting's text is about the size
+ * of its files: all of a library of 2,000 long meetings (120 MB) is kept. A bigger library has the
+ * rest read again each time. What's kept is what was read first rather than what was used last:
+ * every search reads the meetings in the same order, so dropping the one used longest ago would
+ * drop each just before it's needed, and keep nothing.
+ * The MCP server's search keeps up to as much again, in its own process.
+ */
+let searchCacheLimit = 256 << 20
 
-/// When a file was last changed; nil when there's nothing there. Asked of every meeting each time the
-/// tree is read, so without FileManager's dictionary of attributes.
-private func modificationDate(_ file: URL) -> Date? {
-    var info = stat()
-    guard stat(file.path, &info) == 0 else { return nil }
-    return Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+/**
+ * A file as what's kept of it between reads knows it: when it was last changed, its size, and which
+ * file it is. The time alone isn't enough on a disk that keeps it to the second or two (an external
+ * drive, a network share), where a second change within the same second leaves it as it was. Most
+ * changes alter the size too, and a file written whole and renamed into place, as Oatcake and its
+ * MCP server write, is another file (inode). Its permissions are part of it as well: a file that
+ * can't be read any more reads as blank, as it did before anything was kept of it.
+ */
+struct FileStamp: Equatable {
+    let seconds: Int, nanoseconds: Int, size: Int64, inode: UInt64, mode: UInt16
+
+    init(_ info: stat) {
+        seconds = info.st_mtimespec.tv_sec
+        nanoseconds = info.st_mtimespec.tv_nsec
+        size = info.st_size
+        inode = info.st_ino
+        mode = info.st_mode
+    }
+
+    /// The file as it is now; nil when there's nothing there. Asked of every meeting each time the
+    /// tree is read, so without FileManager's dictionary of attributes.
+    init?(_ file: URL) {
+        var info = stat()
+        guard stat(file.path, &info) == 0 else { return nil }
+        self.init(info)
+    }
 }
 
 // Sendable by its lock: `root` never changes, and the caches below are only touched inside `lock`.
@@ -141,13 +197,15 @@ public final class Meetings: @unchecked Sendable {
     /// Previews, and what each meeting.json says, are re-read only when their file changes, since the
     /// tree is rebuilt on every change in the Meetings folder (Oatcake's own saves included). Dates
     /// in particular are slow to parse.
-    private var previews: [String: (Date, String)] = [:]
-    private var metas: [String: (Date, TreeNode)] = [:]
+    private var previews: [String: (FileStamp, String)] = [:]
+    private var metas: [String: (FileStamp, TreeNode)] = [:]
     /// Each file's text for search, with case and accents folded away, kept the same way: only the
     /// folded copy, as the text as written is needed only for a meeting that's found. Up to
     /// `searchCacheLimit` bytes of it, counted in `textBytes`.
-    private var texts: [String: (modified: Date, folded: String)] = [:]
+    private var texts: [String: (stamp: FileStamp, folded: String)] = [:]
     private var textBytes = 0
+    /// Each meeting's todo.md, kept the same way: every read of the tree reads the to-dos too (allTodos).
+    private var todoTexts: [String: (FileStamp, String)] = [:]
 
     public init(root: URL) { self.root = root }
 
@@ -160,18 +218,18 @@ public final class Meetings: @unchecked Sendable {
     public var isMissing: Bool { !FileManager.default.isDirectory(root) }
 
     private func preview(_ file: URL) -> String {
-        guard let modified = modificationDate(file) else { return "" }
-        if let cached = lock.withLock({ previews[file.path] }), cached.0 == modified { return cached.1 }
+        guard let stamp = FileStamp(file) else { return "" }
+        if let cached = lock.withLock({ previews[file.path] }), cached.0 == stamp { return cached.1 }
         // Not kept when it can't be read: being let read again needn't change its modified time.
         guard let content = try? readTextIfThere(file) else { return "" }
         let text = String(previewOf(content).prefix(240))
-        lock.withLock { previews[file.path] = (modified, text) }
+        lock.withLock { previews[file.path] = (stamp, text) }
         return text
     }
 
     /// A meeting's node as meeting.json describes it, without its name, path or preview.
-    private func meetingNode(_ file: URL, modified: Date) -> TreeNode {
-        if let cached = lock.withLock({ metas[file.path] }), cached.0 == modified { return cached.1 }
+    private func meetingNode(_ file: URL, stamp: FileStamp) -> TreeNode {
+        if let cached = lock.withLock({ metas[file.path] }), cached.0 == stamp { return cached.1 }
         // A hand-edited meeting.json shouldn't hide the meeting. One that can't be read at all isn't
         // kept, as being let read again needn't change its modified time.
         let data = try? Data(contentsOf: file)
@@ -181,7 +239,7 @@ public final class Meetings: @unchecked Sendable {
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
                             recording: meta?.source == nil && meta?.imported != true ? meta?.recording : nil,
                             participants: meta?.participants ?? [], tags: keptTags(meta?.tags))
-        if data != nil { lock.withLock { metas[file.path] = (modified, node) } }
+        if data != nil { lock.withLock { metas[file.path] = (stamp, node) } }
         return node
     }
 
@@ -194,9 +252,9 @@ public final class Meetings: @unchecked Sendable {
             guard let full = try? resolveInside(root, rel) else { return nil }
             let name = rel.isEmpty ? root.lastPathComponent : (rel as NSString).lastPathComponent
             // A meeting.json or summary.md that's a link out of the Meetings folder is as good as not there.
-            if !rel.isEmpty, let metaFile = fileInside(root, full, "meeting.json"), let modified = modificationDate(metaFile) {
+            if !rel.isEmpty, let metaFile = fileInside(root, full, "meeting.json"), let stamp = FileStamp(metaFile) {
                 found.insert(full.path)
-                var node = meetingNode(metaFile, modified: modified)
+                var node = meetingNode(metaFile, stamp: stamp)
                 node.name = name
                 node.path = rel
                 node.preview = fileInside(root, full, "summary.md").map { preview($0) } ?? ""
@@ -213,7 +271,7 @@ public final class Meetings: @unchecked Sendable {
             }
             return TreeNode(name: name, path: rel, kind: .folder, children: children)
         }
-        let tree = walk("") ?? TreeNode(name: root.lastPathComponent, path: "", kind: .folder)
+        let tree = (walk("") ?? TreeNode(name: root.lastPathComponent, path: "", kind: .folder)).indexed()
         // What was kept for meetings that have gone (renamed, moved, in the Trash) goes too.
         let inMeeting = { (file: String) in found.contains((file as NSString).deletingLastPathComponent) }
         lock.withLock {
@@ -221,6 +279,7 @@ public final class Meetings: @unchecked Sendable {
             metas = metas.filter { inMeeting($0.key) }
             texts = texts.filter { inMeeting($0.key) }
             textBytes = texts.values.reduce(0) { $0 + $1.folded.utf8.count }
+            todoTexts = todoTexts.filter { inMeeting($0.key) }
         }
         return tree
     }
@@ -251,21 +310,21 @@ public final class Meetings: @unchecked Sendable {
     }
 
     private func searchable(_ file: URL) -> String {
-        guard let modified = modificationDate(file) else {
+        guard let stamp = FileStamp(file) else {
             lock.withLock { if let gone = texts.removeValue(forKey: file.path) { textBytes -= gone.folded.utf8.count } }
             return ""
         }
-        if let cached = lock.withLock({ texts[file.path] }), cached.modified == modified { return cached.folded }
+        if let cached = lock.withLock({ texts[file.path] }), cached.stamp == stamp { return cached.folded }
         // Not kept when it can't be read: being let read again needn't change its modified time.
         guard let content = try? readTextIfThere(file) else { return "" }
         var folded = foldedForSearch(content)
-        // Kept as UTF-8 in one piece, so counting words in it (wordCounts) doesn't copy it each time.
+        // Kept as UTF-8 in one piece, so counting words in it (matches) doesn't copy it each time.
         folded.makeContiguousUTF8()
         lock.withLock {
             let before = texts.removeValue(forKey: file.path)?.folded.utf8.count ?? 0
             textBytes -= before
             if textBytes + folded.utf8.count <= searchCacheLimit {
-                texts[file.path] = (modified, folded)
+                texts[file.path] = (stamp, folded)
                 textBytes += folded.utf8.count
             }
         }
@@ -300,8 +359,18 @@ public final class Meetings: @unchecked Sendable {
                 byLabel.append(SearchHit(path: meeting.path))
                 continue
             }
-            let files = order.map { ($0, fileInside(root, dir, $0.rawValue).map { searchable($0) } ?? "") }
-            guard wanted.allSatisfy({ w in files.contains { $0.1.contains(w) } }) else { continue }
+            // A file is read when a word is looked for in it, not before: a summary with every word
+            // spares the transcript. Each word is looked for in the files in turn, as when all of them
+            // were read first, and the first file with one of them, whose line the hit shows, is read.
+            var files: [(MeetingFile, String)] = []
+            func text(_ index: Int) -> String {
+                while files.count <= index {
+                    let file = order[files.count]
+                    files.append((file, fileInside(root, dir, file.rawValue).map { searchable($0) } ?? ""))
+                }
+                return files[index].1
+            }
+            guard wanted.allSatisfy({ w in order.indices.contains { text($0).contains(w) } }) else { continue }
             byText.append(firstLine(meeting.path, in: dir, files: files, with: wanted))
         }
         return byLabel + byText
@@ -328,22 +397,33 @@ public final class Meetings: @unchecked Sendable {
     }
 
     /**
-     * For ranking what a search finds (Ask's otherMeetings): how many times each of `words` starts a
-     * word in each meeting, in its `label` and in the files `search` reads, and how many bytes those
-     * files have. Words are folded as search folds them. A meeting whose folder has gone is left out.
+     * What Ask's otherMeetings needs from the meetings, from one read of each one's files rather than
+     * a search for each phrase and another read to count words. `found` has, for each meeting, those
+     * of `phrases` it has as `search` finds them (every term of one, in its `label` or the files search
+     * reads), in the order given. `counts`, for ranking what's found, has how many times each of
+     * `words` starts a word in it, in its label and those files, and how many bytes the files have.
+     * Words are folded as search folds them. A meeting whose folder has gone is left out. No line is
+     * looked for, as a search's hit does: Ask wants only the meetings.
      */
-    func wordCounts(_ words: [String], in meetings: [(path: String, label: String)], todos: Bool = true) -> [String: (counts: [Int], length: Int)] {
+    func matches(of phrases: [String], counting words: [String], in meetings: [(path: String, label: String)],
+                 todos: Bool = true) -> (found: [String: [String]], counts: [String: (counts: [Int], length: Int)]) {
+        let terms = phrases.map { SearchQuery($0).terms.map(foldedForSearch) }
         let words = words.map(foldedForSearch)
         let order: [MeetingFile] = todos ? [.summary, .todo, .notes, .transcript] : [.summary, .notes, .transcript]
+        var found: [String: [String]] = [:]
         var counts: [String: (counts: [Int], length: Int)] = [:]
         for meeting in meetings {
             guard !Task.isCancelled, let dir = try? resolveInside(root, meeting.path) else { continue }
             let files = order.map { fileInside(root, dir, $0.rawValue).map { searchable($0) } ?? "" }
             let label = foldedForSearch(meeting.label)
+            // A phrase with nothing to look for (a filter alone) finds nothing, as in search.
+            for (phrase, terms) in zip(phrases, terms) where !terms.isEmpty && terms.allSatisfy({ term in label.contains(term) || files.contains { $0.contains(term) } }) {
+                found[meeting.path, default: []].append(phrase)
+            }
             counts[meeting.path] = (words.map { word in files.reduce(wordStarts(word, in: label)) { $0 + wordStarts(word, in: $1) } },
                                     files.reduce(0) { $0 + $1.utf8.count })
         }
-        return counts
+        return (found, counts)
     }
 
     /// One change to a meeting's files at a time, whichever `Meetings` makes it: a file that's read,
@@ -624,12 +704,21 @@ public final class Meetings: @unchecked Sendable {
         var out: [MeetingTodos] = []
         for meeting in tree.allMeetings {
             guard let dir = try? resolveInside(root, meeting.path), let file = fileInside(root, dir, "todo.md"),
-                  FileManager.default.exists(file) else { continue }
-            out.append(MeetingTodos(path: meeting.path, title: meetingTitle(meeting), startedAt: meeting.startedAt, todo: readText(file)))
+                  let stamp = FileStamp(file) else { continue }
+            out.append(MeetingTodos(path: meeting.path, title: meetingTitle(meeting), startedAt: meeting.startedAt, todo: todoText(file, stamp)))
         }
         // To-dos added on the To-dos page itself live in the Meetings folder's own todo.md.
         if let own = fileInside(root, root.standardizedFileURL, "todo.md"), FileManager.default.exists(own) { out.insert(MeetingTodos(path: "", title: "To-dos", startedAt: nil, todo: readText(own)), at: 0) }
         return out
+    }
+
+    /// A meeting's todo.md, as `stamp` finds it now: read again only when it has changed.
+    private func todoText(_ file: URL, _ stamp: FileStamp) -> String {
+        if let cached = lock.withLock({ todoTexts[file.path] }), cached.0 == stamp { return cached.1 }
+        // Blank when it can't be read, as readText has it, and not kept: being let read again needn't change its stamp.
+        guard let text = try? readTextIfThere(file) else { return "" }
+        lock.withLock { todoTexts[file.path] = (stamp, text) }
+        return text
     }
 }
 
