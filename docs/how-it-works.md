@@ -280,7 +280,9 @@ too. **Write a brief** asks the model on your Mac what was agreed last time and 
 in a few points each, every point linked to the meeting it comes from. The model gets the
 summaries and to-dos (not the transcripts or your notes, so a summary goes without its **Your
 notes** section and its times) of the latest three meetings that have a summary, looked for among
-the series' latest eight. A calendar call's brief only comes from its own series, never from
+the series' latest eight. They share the room [Ask](#5-ask) gives other meetings equally: where a
+meeting doesn't fit its share, its open to-dos come first, then its done ones, and its summary is
+cut to what's left. A calendar call's brief only comes from its own series, never from
 other meetings that share its folder or its title (everyone's "1:1"):
 
 - A call recorded from a recurring calendar event keeps that event's series with its meeting (in
@@ -943,7 +945,10 @@ meetings for, and Oatcake gives it up to five that match them best. A word few m
 for more than one most of them have, a meeting that says it more often counts for more, and a long
 meeting needs to say it more often than a short one. Meetings in the same folder as the open call
 count for more. From Home it searches the whole library without favouring a folder. Search results
-include summaries, to-dos and matching transcript lines. The model never opens a file or runs
+include summaries, to-dos and matching transcript lines, with an equal share of the room each
+([Language model](models.md#language-model) says how much). Where a meeting doesn't fit its
+share, its matching lines and open to-dos come first, then its done to-dos, and its summary is
+cut to what's left, after a whole line. The model never opens a file or runs
 anything itself. Answers link to the meetings they
 draw on, and a time in an answer opens the transcript at that moment, on another meeting if that's
 where it is. The line it goes to is marked with a tint, and the time's chip in the answer is filled

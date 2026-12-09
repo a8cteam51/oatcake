@@ -184,7 +184,12 @@ words, how it did in the tests below.
   8,192): a summary's reached 15,500 in the tests. Qwen3 reads 32,768; a longer call
   stretches that with YaRN, by no more than it needs. A server of your own is sent as much at once as you've told Oatcake it holds
   (Settings › Models › Context; 16,384 at least), or 32,768 tokens. A call too long for this Mac
-  (or for that server) is summarised in parts, which are then joined.
+  (or for that server) is summarised in parts, which are then joined. The other meetings Ask finds,
+  and the earlier meetings a brief is written from, get up to 6,000 tokens between them, or a tenth
+  of the most the model can read at once on this Mac when that's more, but never more than 10,000:
+  about what five meetings as long as a 35-minute call take whole, with their to-dos and matching
+  lines, and no more, because the model reads all of it before it answers. With the model it
+  starts with, a Mac with 16 GB or more has the 10,000, and one with 8 GB the 6,000.
 - **A model of your own.** Any server with the same chat API on this Mac or your network (Ollama,
   LM Studio, your own llama.cpp). Oatcake only talks to a local address, and sends no key. It
   doesn't follow a redirect from that address to another (the redirect is reported as an error). It
