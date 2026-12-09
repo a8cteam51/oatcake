@@ -5,12 +5,12 @@ import Testing
 
 @Suite struct ProcessTests {
     /// Oatcake's helpers (and the language model's server) don't get the calendar's private address.
+    /// Given an environment rather than set in this process's own: setenv while other tests start
+    /// processes and read it races in libc.
     @Test func childEnvironments() {
         let name = CalendarSource.environmentVariable
-        let before = ProcessInfo.processInfo.environment[name]
-        setenv(name, "https://calendar.example.com/private.ics", 1)
-        defer { if let before { setenv(name, before, 1) } else { unsetenv(name) } }
-        #expect(ShellEnvironment.childEnvironment()[name] == nil)
+        let env = ShellEnvironment.childEnvironment([name: "https://calendar.example.com/private.ics", "PATH": "/usr/bin:/bin"])
+        #expect(env == ["PATH": "/usr/bin:/bin"])
         #expect(ShellEnvironment.childEnvironment()["PATH"] == ProcessInfo.processInfo.environment["PATH"])
     }
 
@@ -23,8 +23,10 @@ import Testing
         let looks = Locked(0)
         let gone = whenParentChanges(from: -1, every: 0.02) { looks.value += 1 }
         // Several looks, so the watch on the real parent has looked several times too. A watch that
-        // never looks fails this, where waiting on it for ever would hang the whole run.
-        let giveUp = Date().addingTimeInterval(10)
+        // never looks fails this, where waiting on it for ever would hang the whole run. A minute, not
+        // a few seconds: on a build machine with three cores, tests beside this one have kept every
+        // thread Swift's tasks run on busy for a quarter of a minute, and nothing here moved meanwhile.
+        let giveUp = Date().addingTimeInterval(60)
         while looks.value < 5, Date() < giveUp { try? await Task.sleep(for: .milliseconds(20)) }
         gone.cancel()
         same.cancel()
@@ -40,7 +42,8 @@ import Testing
         #expect(throws: OatcakeError.self) { try runCapturing("/bin/ls", ["/no/such/folder"]) }
         let started = Date()
         #expect(throws: OatcakeError("sleep took too long and was stopped.")) { try runCapturing("/bin/sleep", ["30"], timeout: 0.3) }
-        #expect(Date().timeIntervalSince(started) < 10)
+        // Before the sleep would have ended by itself, with room for a busy build machine.
+        #expect(Date().timeIntervalSince(started) < 25)
     }
 
     /// Twice as many at once as there are processor cores, each from a task. Every thread Swift's tasks
@@ -88,7 +91,8 @@ import Testing
         let started = Date()
         // exec: the shell becomes sleep, so nothing else is left holding its output open.
         let stopped = try await ChildProcess.run(sh, ["-c", "exec sleep 30"], onStart: { $0.terminate() })
-        #expect(stopped.status == -SIGTERM && Date().timeIntervalSince(started) < 10)
+        // Before the sleep would have ended by itself, with room for a busy build machine.
+        #expect(stopped.status == -SIGTERM && Date().timeIntervalSince(started) < 25)
         #expect(try await ChildProcess.run(sh, ["-c", "kill -KILL $$"]).status == -SIGKILL)
         await #expect(throws: (any Error).self) { try await ChildProcess.run(URL(fileURLWithPath: "/no/such/helper"), []) }
     }

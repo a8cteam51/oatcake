@@ -5,8 +5,8 @@ import Foundation
 /// What Oatcake's own helper processes are started with: this process's environment, without the
 /// calendar's private address, which is none of their business.
 public enum ShellEnvironment {
-    public static func childEnvironment() -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
+    public static func childEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var env = env
         env.removeValue(forKey: CalendarSource.environmentVariable)
         return env
     }

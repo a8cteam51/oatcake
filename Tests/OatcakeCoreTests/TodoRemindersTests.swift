@@ -30,7 +30,7 @@ private struct SavedMeeting {
         let dir = config.meetingsRoot.appendingPathComponent(meeting)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try writeAtomic(dir.appendingPathComponent("meeting.json"),
-                        #"{"title":"Weekly sync","startedAt":"2026-12-01T12:00:00.000Z","recording":"\#(recording)"}"#)
+                        #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-12-01 12:00"))","recording":"\#(recording)"}"#)
     }
 
     /// The meeting has just been saved, with the setting as `config` has it.
@@ -130,7 +130,7 @@ private struct SavedMeeting {
 
     /// The meeting's name, its day and when in the call it was agreed are in the reminder's notes.
     @Test func theMeetingIsNamed() throws {
-        let started = try #require(parseISO("2026-12-01T12:00:00.000Z"))
+        let started = try #require(parseISO(localISO("2026-12-01 12:00")))
         let made = reminders(from: "- [ ] Send the deck — Jane Doe — [12:34]\n- [ ] Book the room — Jane Doe\n", meeting: "Weekly sync",
                              startedAt: started, myName: "Jane Doe", locale: Locale(identifier: "en_GB"))
         // The day as the meeting's page writes it over the meeting, in the Mac's region.
@@ -198,7 +198,7 @@ private struct SavedMeeting {
         config.remindersList = "list-1"
 
         let path = try saveMeeting(config, rec, decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("voiceprints.json"),
-                                   todoReminders: record)
+                                   todoReminders: record, afterSave: tmp.appendingPathComponent("after-save.json"))
         #expect(tryJSON(WaitingMeetings.self, record)?.waiting.keys.sorted() == [id])
         try writeSummary(SummaryDraft(summary: "## Deck\nJane sends it.\n", todo: "- [ ] Send the deck — Jane Doe\n"), config: config, meeting: path)
         let store = FakeReminders()
@@ -208,7 +208,7 @@ private struct SavedMeeting {
 
         // Saved again into the same meeting (its voices named later): not noted again.
         try saveMeeting(config, rec, decisions: [:], folder: "", into: path, voiceprints: tmp.appendingPathComponent("voiceprints.json"),
-                        todoReminders: record)
+                        todoReminders: record, afterSave: tmp.appendingPathComponent("after-save.json"))
         #expect(tryJSON(WaitingMeetings.self, record)?.waiting.isEmpty == true)
     }
 

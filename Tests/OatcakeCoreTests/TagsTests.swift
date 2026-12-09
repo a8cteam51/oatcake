@@ -177,27 +177,10 @@ import Testing
         try folder.write(rel, .summary, "Agreed.", meta: #"{"title":"Acme renewal","tags":["Renewal"]}"#)
         let meetings = Meetings(root: folder.root)
         let file = folder.root.appendingPathComponent(rel).appendingPathComponent("meeting.json")
-        let root = folder.root
-        // On GCD's threads: the writers block, and Swift's own threads mustn't.
-        let after = await withCheckedContinuation { (done: CheckedContinuation<[String]?, Never>) in
-            DispatchQueue.global().async {
-                let holding = DispatchSemaphore(value: 0)
-                let other = DispatchGroup()
-                DispatchQueue.global().async(group: other) {
-                    holdingFolderLock(root) {
-                        let read = readText(file)
-                        holding.signal()
-                        usleep(150_000)
-                        try? writeAtomic(file, read.replacingOccurrences(of: #""Acme renewal""#, with: #""Acme renewal, retitled elsewhere""#))
-                    }
-                }
-                holding.wait()
-                try? meetings.addTag(rel, "Launch")
-                other.wait()
-                done.resume(returning: tryJSON(MeetingMeta.self, file).map { [$0.title ?? ""] + ($0.tags ?? []) })
-            }
+        try await whileAnotherProcessChanges(file, in: folder.root, { $0.replacingOccurrences(of: #""Acme renewal""#, with: #""Acme renewal, retitled elsewhere""#) }) {
+            try meetings.addTag(rel, "Launch")
         }
-        #expect(after == ["Acme renewal, retitled elsewhere", "Renewal", "Launch"])
+        #expect(tryJSON(MeetingMeta.self, file).map { [$0.title ?? ""] + ($0.tags ?? []) } == ["Acme renewal, retitled elsewhere", "Renewal", "Launch"])
     }
 
     /**
