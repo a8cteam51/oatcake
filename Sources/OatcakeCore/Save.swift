@@ -128,10 +128,13 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         let startedAt = parseISO(analysis.startedAt) ?? rec.startedAt
         var name = meetingFolderName(title: title, startedAt: startedAt)
         // A save tried again after a failure goes back into the meeting its first try wrote, under the
-        // name a version before this one gave it too (earlierMeetingFolderName).
+        // name a version before this one gave it too (earlierMeetingFolderName): a folder that's there
+        // and is this recording's, or nobody's yet (the first try failed before it wrote meeting.json),
+        // as the folder under today's name is taken below.
         let earlier = earlierMeetingFolderName(title: title, startedAt: startedAt)
-        if earlier != name, savedRecording(try resolveInside(config.meetingsRoot, folder.isEmpty ? earlier : folder + "/" + earlier), in: config.meetingsRoot) == rec.id {
-            name = earlier
+        if earlier != name {
+            let before = try resolveInside(config.meetingsRoot, folder.isEmpty ? earlier : folder + "/" + earlier)
+            if FileManager.default.isDirectory(before), [nil, rec.id].contains(savedRecording(before, in: config.meetingsRoot)) { name = earlier }
         }
         // Another call with the same title in the same minute keeps its folder, and this one is numbered.
         // Saving this recording again (after a failure) goes back into its own folder.
@@ -419,9 +422,11 @@ func readMeetingJSON(_ meeting: URL, in root: URL) throws -> (meta: MeetingMeta,
     return (decoded(json.filter { !unreadable.contains($0.key) }) ?? MeetingMeta(), unreadable)
 }
 
-/// Saving into a meeting that's there stops, before anything is written, when its meeting.json has a
-/// key that can't be read (readMeetingJSON): written again from what could be, it would lose it, and
-/// a part carried on could go in the wrong place.
+/// Saving into a meeting that's there stops when its meeting.json has a key that can't be read
+/// (readMeetingJSON): written again from what could be, it would lose it, and a part carried on
+/// could go in the wrong place. Checked before anything is written, and once more just before
+/// meeting.json is, in case it was changed meanwhile: by then the transcript has been written, and
+/// saving again once the key is put right finishes the rest.
 private func requireReadable(_ unreadable: [String]) throws {
     guard !unreadable.isEmpty else { return }
     let them = unreadable.count == 1 ? "it" : "them"

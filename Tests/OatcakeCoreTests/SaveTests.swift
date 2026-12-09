@@ -364,6 +364,14 @@ import Testing
         // Another call with the same title in the same minute has a meeting of its own.
         let other = try recording("2026-11-10T14-00-50-000Z", at: "2026-11-10T14:00:50.000Z")
         #expect(try saveMeeting(config, other, decisions: [:], folder: "Team", title: title) == "Team/" + now)
+        // A first try that failed before it wrote meeting.json left only the transcript under the name
+        // before: the save tried again goes into that folder, not into a second one beside it.
+        try fm.createDirectory(at: config.meetingsRoot.appendingPathComponent("Clients"), withIntermediateDirectories: true)
+        let partWritten = config.meetingsRoot.appendingPathComponent("Clients/" + then)
+        try fm.createDirectory(at: partWritten, withIntermediateDirectories: true)
+        try "**[00:01] John Doe:** Morning all.\n".write(to: partWritten.appendingPathComponent("transcript.md"), atomically: true, encoding: .utf8)
+        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Clients", title: title) == "Clients/" + then)
+        #expect(try fm.contentsOfDirectory(atPath: config.meetingsRoot.appendingPathComponent("Clients").path) == [then])
     }
 
     /// A title too long for a folder's name with the date in front (see fittingName) is saved: its
