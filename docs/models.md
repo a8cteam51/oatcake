@@ -137,6 +137,14 @@ words, how it did in the tests below.
   up to 8 GB, which isn't in the room a model is given (on two hour-long calls in a row it took 2.7
   GB more with Qwen3.5 4B, 4.7 with Gemma 4 12B and 7.2 with Qwen3 8B). The prompt it's holding is
   still reused, so the to-dos after a summary don't read the transcript again.
+- **One thing at a time.** The server has one slot (`-np 1`): it works on one request at a time,
+  and holds the prompt of the last. So Oatcake lends it to one job at a time (a summary, name
+  suggestions, a brief, a draft for sharing, a question in Ask) for all of that job's requests, and
+  never sends two at once: a summary's to-dos, chapters and tags come straight after its summary,
+  about the transcript the server has just read, with nothing in between. Jobs that ask meanwhile
+  wait their turn in the order they asked, except a question in Ask, which goes next: it waits for
+  the job that has the model, not for everything queued behind it. Whatever waits says so, and Ask
+  says what the model is doing meanwhile. A server of your own is sent requests as they come.
 - **Multi-token prediction.** Qwen4 comes with a small extra layer, ggml-org's
   `mtp-Qwen4-35B-A3B-Q8_0.gguf` (2.0 GB, from the same revision), that drafts the next few tokens
   for the model to check in one step. Oatcake starts llama.cpp with it (`--spec-type draft-mtp`).

@@ -573,20 +573,61 @@ func offTaskThreads<T: Sendable>(stoppable work: @escaping @Sendable (_ stopped:
 }
 
 /**
+ * A piece of work that asks Oatcake's own model for something (a summary, name suggestions, Ask's
+ * answer), as the queue for the model sees it (ModelServer.lease). Work in the background sets it
+ * for a stretch with `ModelJob.$current.withValue`, so the core's functions in between needn't pass
+ * it on; Ask gives its own to withModel.
+ */
+public struct ModelJob: Sendable {
+    /// What it's doing, said to whoever waits behind it: "writing the summary of “Weekly sync”".
+    /// Nil when there's nothing to say.
+    public var doing: String?
+    /// Someone is at the screen waiting for it (Ask): it goes before the background work that's
+    /// waiting. Not before the job that has the model, which finishes first.
+    public var first: Bool
+    /// Told when it has to wait its turn, with what the job that has the model is doing, and again
+    /// when that changes; then that the wait is over. Not told anything when it doesn't wait.
+    public var waiting: @Sendable (ModelWait) -> Void
+
+    public init(doing: String? = nil, first: Bool = false, waiting: @escaping @Sendable (ModelWait) -> Void = { _ in }) {
+        self.doing = doing
+        self.first = first
+        self.waiting = waiting
+    }
+
+    /// The job the work under way is part of: background work that says nothing, unless it's set.
+    @TaskLocal public static var current = ModelJob()
+}
+
+/// How a job's wait for the model is going.
+public enum ModelWait: Sendable, Equatable {
+    /// Waiting its turn behind a job doing this (its `doing`; nil when it doesn't say).
+    case behind(String?)
+    /// Its turn has come, or it has stopped waiting (its task was cancelled).
+    case over
+}
+
+/**
  * Runs llama.cpp's server for one model: started when something needs the model, on this Mac's own
  * address and a port nobody else is using, with a key made up for the occasion, so that a web page
- * or another account on the Mac can't use it. One at a time. A request that needs a bigger window (or the other model) waits for the
- * requests under way to finish, then restarts it.
+ * or another account on the Mac can't use it. It has one slot (`-np 1`), so it works on one request
+ * at a time, and keeps the prompt of the last one it read. So the model is lent to one job at a
+ * time, for all of that job's requests (lease): a summary's to-dos, chapters and tags come straight
+ * after its summary, about the same transcript, which the server then doesn't read again; and only
+ * one request is ever sent at once, whatever llama.cpp would do with a second. Jobs waiting take
+ * their turns in the order they asked, except that Ask's go first: a question waits for the job
+ * that has the model, not for everything queued behind it. A job that needs a bigger window (or
+ * the other model) restarts the server when its turn comes.
  */
 public actor ModelServer {
     public static let shared = ModelServer()
 
     private var process: Process?
     private var running: (model: String, context: Int, chat: LocalChat)?
-    /// Requests under way. The server isn't restarted, or stopped for being idle, while there are any.
-    private var leases = 0
-    /// Starting up: nobody else starts it meanwhile.
-    private var changing = false
+    /// The job that has the model now. Nil: nobody, and nobody's waiting either.
+    private var holder: ModelJob?
+    /// The jobs waiting their turn, in the order they'll have it.
+    private var queue: [(id: UUID, job: ModelJob, turn: CheckedContinuation<Void, Error>)] = []
     private var lastUsed = Date()
 
     /// llama.cpp's server: inside Oatcake.app, or (for a development copy that has none) in the folder OATCAKE_LLAMA_DIR names.
@@ -605,49 +646,100 @@ public actor ModelServer {
     private let models: URL
     private let ollama: OllamaModels
 
+    /// In tests, what's started in place of llama.cpp's server for a model and window: a program,
+    /// left running until it's stopped, and the chat that a stand-in for the model answers.
+    typealias StandIn = @Sendable (_ model: LocalModel, _ context: Int) -> (program: URL, arguments: [String], chat: LocalChat)
+    private let standIn: StandIn?
+
     public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared) {
+        self.init(data: data, models: models, ollama: ollama, standIn: nil)
+    }
+
+    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?) {
         self.data = data
         pidFile = Self.pidFile(in: data)
         log = data.appendingPathComponent("model-server.log")
         self.models = models
         self.ollama = ollama
+        self.standIn = standIn
     }
 
     private static func pidFile(in data: URL) -> URL { data.appendingPathComponent("model-server.pid") }
 
-    /// The model, loaded with room for at least `context` tokens. It's kept as it is until `release()`.
-    /// `loading` is told when it has to be started (or started again, with a bigger window) first,
-    /// which takes a while, so whatever is waiting can say so.
-    func lease(_ model: LocalModel, context: Int, loading: @Sendable () -> Void = {}) async throws -> LocalChat {
-        while true {
-            try Task.checkCancellation()
-            if !changing {
-                if let running, running.model == model.id, model.serves(running: running.context, needed: context), process?.isRunning == true {
-                    leases += 1
-                    lastUsed = Date()
-                    return running.chat
-                }
-                if leases == 0 { break }
+    /// The model, loaded with room for at least `context` tokens, for `job` alone until `release()`,
+    /// which has to follow once this has returned. It waits for the job's turn first. `loading` is
+    /// told when it has to be started (or started again, with a bigger window) first, which takes a
+    /// while, so whatever is waiting can say so.
+    func lease(_ model: LocalModel, context: Int, job: ModelJob = ModelJob(), loading: @Sendable () -> Void = {}) async throws -> LocalChat {
+        try await turn(for: job)
+        do {
+            lastUsed = Date()
+            if let running, running.model == model.id, model.serves(running: running.context, needed: context), process?.isRunning == true {
+                return running.chat
             }
-            try await Task.sleep(for: .milliseconds(200))
+            loading()
+            return try await start(model, context: context)
+        } catch {
+            // It couldn't be started: the next job has its turn, and may be luckier.
+            release()
+            throw error
         }
-        changing = true
-        defer { changing = false }
-        loading()
-        let chat = try await start(model, context: context)
-        leases += 1
-        lastUsed = Date()
-        return chat
     }
 
+    /// The job that has the model is done with it: the next one waiting has it.
     func release() {
-        leases = max(0, leases - 1)
         lastUsed = Date()
+        guard !queue.isEmpty else {
+            holder = nil
+            return
+        }
+        let next = queue.removeFirst()
+        holder = next.job
+        next.job.waiting(.over)
+        for each in queue { each.job.waiting(.behind(next.job.doing)) }
+        next.turn.resume()
+    }
+
+    /// Returns when it's `job`'s turn with the model: at once if nobody has it, or else once the jobs
+    /// before it in the queue have had theirs. A job whose task is cancelled while it waits leaves
+    /// the queue and throws.
+    private func turn(for job: ModelJob) async throws {
+        try Task.checkCancellation()
+        guard holder != nil else {
+            holder = job
+            return
+        }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, Error>) in
+                // After the other jobs that go first, if it's one; at the back if it isn't.
+                let place = job.first ? queue.firstIndex { !$0.job.first } ?? queue.endIndex : queue.endIndex
+                queue.insert((id, job, turn), at: place)
+                job.waiting(.behind(holder?.doing))
+            }
+        } onCancel: {
+            Task { await self.leave(id) }
+        }
+    }
+
+    /// A job that has stopped waiting goes from the queue. One whose turn came first has the model,
+    /// and gives it back when its work notices it was cancelled.
+    private func leave(_ id: UUID) {
+        guard let i = queue.firstIndex(where: { $0.id == id }) else { return }
+        let gone = queue.remove(at: i)
+        gone.job.waiting(.over)
+        gone.turn.resume(throwing: CancellationError())
     }
 
     private func start(_ model: LocalModel, context: Int) async throws -> LocalChat {
         stop()
         Self.stopLeftover(in: data)
+        if let standIn {
+            let stand = standIn(model, context)
+            try launch(stand.program, stand.arguments, environment: ShellEnvironment.childEnvironment())
+            running = (model.id, context, stand.chat)
+            return stand.chat
+        }
         guard let binary = Self.binary else {
             throw OatcakeError("This copy of Oatcake was built without llama.cpp, which runs the language model. Build it with Scripts/bundle.sh.")
         }
@@ -667,20 +759,9 @@ public actor ModelServer {
 
         let port = try Self.freePort()
         let key = UUID().uuidString
-        FileManager.default.createFile(atPath: log.path, contents: nil)
-        let server = Process()
-        server.executableURL = binary
-        server.arguments = Self.arguments(model, file: file, port: port, context: context)
         // The key goes in its environment: a command line can be read by every account on the Mac.
-        server.environment = ShellEnvironment.childEnvironment().merging(["LLAMA_API_KEY": key]) { $1 }
-        server.standardInput = FileHandle.nullDevice
-        // What it says as it starts goes in a log, to be quoted if it doesn't.
-        let output = try? FileHandle(forWritingTo: log)
-        server.standardOutput = output ?? FileHandle.nullDevice
-        server.standardError = output ?? FileHandle.nullDevice
-        try server.run()
-        process = server
-        try? String(server.processIdentifier).write(to: pidFile, atomically: true, encoding: .utf8)
+        let server = try launch(binary, Self.arguments(model, file: file, port: port, context: context),
+                                environment: ShellEnvironment.childEnvironment().merging(["LLAMA_API_KEY": key]) { $1 })
 
         let chat = LocalChat(baseUrl: "http://127.0.0.1:\(port)/v1", model: model.id, key: key, sampling: (model.thinking, model.direct))
         // Loading takes a few seconds, longer the first time after a restart.
@@ -708,6 +789,24 @@ public actor ModelServer {
         }
         stop()
         throw OatcakeError("The language model took too long to start.")
+    }
+
+    /// Starts the server's program, with what it says going in the log, to be quoted if it doesn't start.
+    @discardableResult
+    private func launch(_ program: URL, _ arguments: [String], environment: [String: String]) throws -> Process {
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let server = Process()
+        server.executableURL = program
+        server.arguments = arguments
+        server.environment = environment
+        server.standardInput = FileHandle.nullDevice
+        let output = try? FileHandle(forWritingTo: log)
+        server.standardOutput = output ?? FileHandle.nullDevice
+        server.standardError = output ?? FileHandle.nullDevice
+        try server.run()
+        process = server
+        try? String(server.processIdentifier).write(to: pidFile, atomically: true, encoding: .utf8)
+        return server
     }
 
     /// What llama.cpp's server is started with, for one model and window.
@@ -743,7 +842,7 @@ public actor ModelServer {
 
     /// Frees the model's memory when nothing has used it for a while.
     public func stopIfIdle(for seconds: TimeInterval) {
-        if process != nil, leases == 0, !changing, Date().timeIntervalSince(lastUsed) > seconds { stop() }
+        if process != nil, holder == nil, Date().timeIntervalSince(lastUsed) > seconds { stop() }
     }
 
     public var isRunning: Bool { process?.isRunning == true }

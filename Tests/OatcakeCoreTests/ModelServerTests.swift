@@ -1,0 +1,269 @@
+// Sharing Oatcake's own model server: one job at a time, Ask's first. The server is a stand-in
+// (StandIn) behind a program that stands in for llama.cpp's, never llama.cpp itself.
+
+import Foundation
+@testable import OatcakeCore
+import Testing
+
+@Suite struct ModelServerTests {
+    /// Jobs that ask while another has the model have it in the order they asked, one at a time:
+    /// only one request is ever sent at once.
+    @Test func jobsTakeTurns() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let server = desk.server()
+        let holding = Task { try await desk.ask(server, "A", ["hold"]) }
+        try await desk.until { desk.seen == ["hold"] }
+        var waiting: [Task<Void, Error>] = []
+        for name in ["B", "C", "D"] {
+            waiting.append(Task { try await desk.ask(server, name, [name]) })
+            try await desk.until { desk.waits(name) }
+        }
+        desk.letGo()
+        try await holding.value
+        for each in waiting { try await each.value }
+        #expect(desk.seen == ["hold", "B", "C", "D"])
+        #expect(desk.mostAtOnce == 1)
+        // Each was told what had the model while it waited, and when its turn came.
+        #expect(desk.told("B") == [.behind("A"), .over])
+        #expect(desk.told("D") == [.behind("A"), .behind("B"), .behind("C"), .over])
+        await server.stop()
+    }
+
+    /// A question goes before the background work that's waiting, but doesn't cut into the job that
+    /// has the model, and says what it's waiting for.
+    @Test func askGoesFirst() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let server = desk.server()
+        let holding = Task { try await desk.ask(server, "A", ["hold"]) }
+        try await desk.until { desk.seen == ["hold"] }
+        let b = Task { try await desk.ask(server, "B", ["B"]) }
+        try await desk.until { desk.waits("B") }
+        let c = Task { try await desk.ask(server, "C", ["C"]) }
+        try await desk.until { desk.waits("C") }
+        let question = Task { try await desk.ask(server, "Q", ["Q"], first: true) }
+        try await desk.until { desk.waits("Q") }
+        desk.letGo()
+        for each in [holding, b, c, question] { try await each.value }
+        #expect(desk.seen == ["hold", "Q", "B", "C"])
+        #expect(desk.mostAtOnce == 1)
+        #expect(desk.told("Q") == [.behind("A"), .over])
+        await server.stop()
+    }
+
+    /// A question that waits says so in place of what it will do next ("Writing the answer"), with
+    /// what the job that has the model is doing when it says; and goes ahead of the background work.
+    @Test func aQuestionSaysWhatItWaitsFor() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let server = desk.server()
+        let holding = Task { try await desk.ask(server, "writing the summary of “Weekly sync”", ["hold"]) }
+        try await desk.until { desk.seen == ["hold"] }
+        let names = Task { try await desk.ask(server, "B", ["B"]) }
+        try await desk.until { desk.waits("B") }
+        let steps = Locked<[String]>([])
+        let question = Task {
+            try await withModel(standInModel, context: 8_192, server: server, job: askJob { step in steps.value.append(step) }) { chat, _ in
+                steps.value.append("Writing the answer")
+                _ = try await chat.complete([ChatMessage("user", "Q")])
+            }
+        }
+        try await desk.until { !steps.value.isEmpty }
+        #expect(steps.value == ["Waiting for the language model, which is writing the summary of “Weekly sync”"])
+        desk.letGo()
+        for each in [holding, names, question] { try await each.value }
+        // Its turn: no longer behind the summary, though a model to be started again would still be waited for.
+        #expect(steps.value == ["Waiting for the language model, which is writing the summary of “Weekly sync”", "Waiting for the language model",
+                                "Writing the answer"])
+        #expect(desk.seen == ["hold", "Q", "B"])
+        // Behind a job that doesn't say what it is, it says it's waiting.
+        let said = Locked<[String]>([])
+        askJob { step in said.value.append(step) }.waiting(.behind(nil))
+        #expect(said.value == ["Waiting for the language model"])
+        await server.stop()
+    }
+
+    /// A job keeps the model for all its requests: a question asked meanwhile comes after the last
+    /// of them, not between them, so they're about the transcript the server has just read.
+    @Test func aJobKeepsTheModelForItsRequests() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let server = desk.server()
+        let summary = Task { try await desk.ask(server, "summary", ["hold", "to-dos", "chapters", "tags"]) }
+        try await desk.until { desk.seen == ["hold"] }
+        let question = Task { try await desk.ask(server, "Q", ["Q"], first: true) }
+        try await desk.until { desk.waits("Q") }
+        desk.letGo()
+        try await summary.value
+        try await question.value
+        #expect(desk.seen == ["hold", "to-dos", "chapters", "tags", "Q"])
+        await server.stop()
+    }
+
+    /// A job that stops waiting (its task is cancelled) leaves the queue: it's told so, sends
+    /// nothing, and the one behind it has its turn.
+    @Test func aWaiterThatGoesLeavesTheQueue() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let server = desk.server()
+        let holding = Task { try await desk.ask(server, "A", ["hold"]) }
+        try await desk.until { desk.seen == ["hold"] }
+        let gone = Task { try await desk.ask(server, "B", ["B"]) }
+        try await desk.until { desk.waits("B") }
+        let c = Task { try await desk.ask(server, "C", ["C"]) }
+        try await desk.until { desk.waits("C") }
+        gone.cancel()
+        await #expect(throws: CancellationError.self) { try await gone.value }
+        #expect(desk.told("B") == [.behind("A"), .over])
+        desk.letGo()
+        try await holding.value
+        try await c.value
+        #expect(desk.seen == ["hold", "C"])
+        await server.stop()
+    }
+
+    /// A job whose work fails gives the model back, and so does one whose server couldn't be started:
+    /// the next job has its turn.
+    @Test func aJobThatFailsGivesTheModelBack() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let server = desk.server()
+        let failing = Task {
+            try await withModel(standInModel, context: 8_192, server: server, job: desk.job("A")) { chat, _ in
+                _ = try await chat.complete([ChatMessage("user", "hold")])
+                throw OatcakeError("Something went wrong.")
+            }
+        }
+        try await desk.until { desk.seen == ["hold"] }
+        let next = Task { try await desk.ask(server, "B", ["B"]) }
+        try await desk.until { desk.waits("B") }
+        desk.letGo()
+        await #expect(throws: OatcakeError("Something went wrong.")) { try await failing.value }
+        try await next.value
+        #expect(desk.seen == ["hold", "B"])
+        await server.stop()
+
+        // The first start fails (there's no such program); the job after it starts it.
+        let starts = Locked(0)
+        let unlucky = desk.server { model, context in
+            starts.value += 1
+            return starts.value == 1 ? URL(fileURLWithPath: "/no/such/program") : nil
+        }
+        await #expect(throws: (any Error).self) { try await desk.ask(unlucky, "C", ["C"]) }
+        try await desk.ask(unlucky, "D", ["D"])
+        #expect(desk.seen == ["hold", "B", "D"] && starts.value == 2)
+        await unlucky.stop()
+    }
+
+    /// A job that needs a bigger window restarts the server when its turn comes, and the jobs waiting
+    /// behind it go on: the one after it fits the bigger window, so it isn't restarted again.
+    @Test func restartingForAnotherWindowWhileJobsWait() async throws {
+        let desk = try await Desk()
+        defer { desk.tidy() }
+        let windows = Locked<[Int]>([])
+        let server = desk.server { _, context in
+            windows.value.append(context)
+            return nil
+        }
+        let holding = Task { try await desk.ask(server, "A", ["hold"]) }
+        try await desk.until { desk.seen == ["hold"] }
+        let bigger = Task { try await desk.ask(server, "B", ["B"], context: 16_384) }
+        try await desk.until { desk.waits("B") }
+        let smaller = Task { try await desk.ask(server, "C", ["C"]) }
+        try await desk.until { desk.waits("C") }
+        desk.letGo()
+        for each in [holding, bigger, smaller] { try await each.value }
+        #expect(desk.seen == ["hold", "B", "C"])
+        #expect(windows.value == [8_192, 16_384])
+        #expect(desk.mostAtOnce == 1)
+        await server.stop()
+    }
+}
+
+/// A model like Qwen3 4B, for a server whose program is a stand-in: windows up to 32,768 aren't stretched.
+let standInModel: LocalModel = {
+    let like = LocalModels.find("qwen3-4b")!
+    return LocalModel(id: "stand-in", title: "Stand-in model", detail: "", file: "stand-in.gguf", url: "https://example.com/stand-in.gguf",
+                      sha256: "", bytes: 0, baseMemory: 1, memoryPerThousandTokens: 0.1, nativeContext: like.nativeContext,
+                      thinking: like.thinking, direct: like.direct, replyTokens: like.replyTokens, legacy: false, reasoning: like.reasoning)
+}()
+
+/**
+ * A stand-in for the model that notes each request's message, in the order they come, and how many
+ * it had at once; and holds a request whose message is "hold" until it's let go (or a minute has
+ * passed, so a test that fails can't hang the run). The jobs that ask it note what they're told
+ * while they wait.
+ */
+final class Desk: @unchecked Sendable {
+    private let lock = NSLock()
+    private var messages: [String] = []
+    private var atOnce = 0
+    private var most = 0
+    private var notes: [String: [ModelWait]] = [:]
+    private let held = DispatchSemaphore(value: 0)
+    private var standIn: StandIn!
+    /// The server's notes (its process ID and log), in a folder of the test's own.
+    let data = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-server-\(UUID().uuidString)")
+
+    var seen: [String] { lock.withLock { messages } }
+    var mostAtOnce: Int { lock.withLock { most } }
+    func told(_ job: String) -> [ModelWait] { lock.withLock { notes[job] ?? [] } }
+    /// Whether the job is waiting its turn: it has been told so, and not yet that it's over.
+    func waits(_ job: String) -> Bool { lock.withLock { notes[job]?.last.map { $0 != .over } ?? false } }
+
+    init() async throws {
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        standIn = try await StandIn { [weak self] request in
+            guard let self else { return .chat("") }
+            let message = request.messages.user
+            lock.withLock {
+                messages.append(message)
+                atOnce += 1
+                most = max(most, atOnce)
+            }
+            if message == "hold" { _ = held.wait(timeout: .now() + 60) }
+            lock.withLock { atOnce -= 1 }
+            return .chat("Done: \(message)")
+        }
+    }
+
+    func letGo() { held.signal() }
+
+    func tidy() { try? FileManager.default.removeItem(at: data) }
+
+    /// A model server whose program is `/bin/sleep`, left running until it's stopped (or for two
+    /// minutes, should a test fail before it stops it), answering here. `starting` is told each time
+    /// it's started, and may give another program to start instead.
+    func server(starting: @escaping @Sendable (LocalModel, Int) -> URL? = { _, _ in nil }) -> ModelServer {
+        let chat = LocalChat(baseUrl: standIn.address + "/v1", model: "stand-in")
+        return ModelServer(data: data, standIn: { model, context in
+            (starting(model, context) ?? URL(fileURLWithPath: "/bin/sleep"), ["120"], chat)
+        })
+    }
+
+    /// The job a test's `name` stands for: it notes what it's told while it waits.
+    func job(_ name: String, first: Bool = false) -> ModelJob {
+        ModelJob(doing: name, first: first) { [self] wait in lock.withLock { notes[name, default: []].append(wait) } }
+    }
+
+    /// Has the model for job `name`, and sends it each of `messages` in turn.
+    func ask(_ server: ModelServer, _ name: String, _ messages: [String], first: Bool = false, context: Int = 8_192) async throws {
+        try await withModel(standInModel, context: context, server: server, job: job(name, first: first)) { chat, _ in
+            for message in messages { _ = try await chat.complete([ChatMessage("user", message)]) }
+        }
+    }
+
+    /// Waits until `done` is true, for a minute at most: on a build machine with three cores, other
+    /// tests can keep every thread busy for a while. Throws if it never is.
+    func until(_ done: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let giveUp = Date().addingTimeInterval(60)
+        while !done() {
+            guard Date() < giveUp else {
+                Issue.record("It never happened.", sourceLocation: sourceLocation)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}

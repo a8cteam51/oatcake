@@ -6,7 +6,7 @@ extension MeetingView {
     @ViewBuilder var draftNotice: some View {
         if model.jobs.drafting.contains(path) {
             Notice(tone: .blue) {
-                Text("Writing the draft for sharing…").fontWeight(.semibold)
+                Text(model.jobs.draftWaitsForModel(path) ? "Waiting for the language model…" : "Writing the draft for sharing…").fontWeight(.semibold)
                 Text((files?[.draft] ?? "").trimmed.isEmpty ? "It’s written from the summary\(model.config.todosEnabled ? " and to-dos" : "")."
                      : "The draft that’s here stays until the new one is ready.")
             }.padding(.bottom, 16)
