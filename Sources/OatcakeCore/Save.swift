@@ -517,7 +517,13 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     case .picked(let name): name
     }
     // With to-dos turned off (Settings › To-dos), only the summary is asked for, so todo.md is left alone.
-    let part = part ?? (config.todosEnabled ? nil : .summary)
+    // So it is for Write summary on a summary that was written and has been emptied since, with its
+    // to-dos still there: asked for again, they'd go under those, said another way. A summary that's
+    // never been written has no summary.md (writeSummary makes it), so to-dos added before the first
+    // one (by hand, or over MCP) are still followed by the model's.
+    let emptied = try files.summary.trimmed.isEmpty && !files.todo.trimmed.isEmpty
+        && FileManager.default.exists(resolveInside(meetings.root, rel).appendingPathComponent(MeetingFile.summary.rawValue))
+    let part = part ?? (config.todosEnabled && !emptied ? nil : .summary)
     return try await summarise(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
                                notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name))
 }

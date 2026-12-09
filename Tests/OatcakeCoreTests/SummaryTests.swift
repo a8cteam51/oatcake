@@ -84,6 +84,35 @@ import Testing
         #expect(todos.todo == "- [ ] Ship it — John — due Friday — [00:00]\n")
     }
 
+    /// Write summary on a meeting whose summary was emptied but whose to-dos are there asks for the
+    /// summary alone, and leaves the to-dos as they are: asked for again, they'd be put under those,
+    /// said another way. Regenerate to-dos still asks for them.
+    @Test func writeSummaryKeepsTheToDosThere() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .transcript, "**[00:00] John Doe:** I will send the deck on Friday.\n",
+                           meta: #"{"title":"Weekly sync","participants":["John Doe","Jane Doe"]}"#)
+        let todo = "- [x] Send the deck — John Doe — due Friday — [00:00]\n"
+        try meetings.write(rel, .todo, todo)
+        try meetings.write(rel, .summary, "")
+        let server = try await StandIn.model { request in
+            request.json["response_format"] == nil
+                ? "## Deck\n- John Doe will send the deck on Friday.\n"
+                : #"{"todos":[{"task":"Deliver the deck","owner":"John Doe","due":"Friday","at":"[00:00]"}]}"#
+        }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        try await writeSummary(config, meeting: rel)
+        #expect(server.requests.count == 1 && server.requests[0].json["response_format"] == nil)
+        let files = try Meetings(root: meetings.root).read(rel)
+        #expect(files.summary == "## Deck\n- John Doe will send the deck on Friday.\n" && files.todo == todo)
+
+        let todos = try await draftSummary(config, meeting: rel, only: .todos)
+        #expect(server.requests.count == 2 && server.requests[1].json["response_format"] != nil)
+        #expect(todos.todo == "- [ ] Deliver the deck — John Doe — due Friday — [00:00]\n")
+    }
+
     /// A request for the to-dos that fails once the summary is back (the reply out of room, a status
     /// that isn't 2xx, a server that has gone) doesn't take the summary with it: it's written, the
     /// to-dos there stay as they were, and the meeting is told why there are no new ones. The chapters
@@ -107,7 +136,8 @@ import Testing
             (StandIn.Response(hangsUp: true), { _ in "The model couldn’t be reached. If it’s a server of your own, check that it’s running." }),
         ]
         for (failure, said) in failures {
-            try store.write(rel, .summary, "")
+            // Each time as the first summary written: an empty summary.md would be one emptied since.
+            try? FileManager.default.removeItem(at: meetings.root.appendingPathComponent(rel).appendingPathComponent(MeetingFile.summary.rawValue))
             let server = try await StandIn { $0.json["response_format"] == nil ? .chat("Here is the summary.\n\n" + summary) : failure }
             var config = server.config
             config.outputDir = meetings.root.path

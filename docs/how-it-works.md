@@ -637,9 +637,11 @@ and notes, and its summary and to-dos are written in the background and appear i
 they're ready. Your notes steer what the summary focuses on. If the
 summary can't be written (the model's download was interrupted, a server of your own that's down),
 the meeting says why in plain words (the raw message is behind Details) and shows **Write summary**
-to try again later. If the summary is written but its to-dos can't be (the model's reply for them
-can't be read, or the request for them fails), the summary is kept and the meeting says why above
-its to-dos: **Regenerate To-dos** in the **⋯** menu asks for them again.
+to try again later. **Write summary** on a summary that was written and has been emptied since asks
+for the summary alone when the meeting has to-dos, and leaves those as they are. If the summary
+is written but its to-dos can't be (the model's reply for them can't be read, or the request for
+them fails), the summary is kept and the meeting says why above its to-dos: **Regenerate To-dos**
+in the **⋯** menu asks for them again.
 
 With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
