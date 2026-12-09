@@ -219,6 +219,40 @@ import Testing
         #expect(try AVAudioFile(forReading: place.audio).length == 5 * Int64(sampleRate))
     }
 
+    /// A part carried on starts where its audio can be joined onto the meeting's, whatever fraction of
+    /// a second the audio so far ends at: the whole second it always started at, or the one after
+    /// when the audio ends too close to that for the join (which then made the whole again).
+    @Test func aPartStartsWhereItCanBeJoined() throws {
+        var later = 0
+        for length in [1.0, 1.5, 1.8, 1.85, 1.9, 1.99] {
+            let place = try TempMeeting()
+            defer { place.remove() }
+            try exportAudio(recording: try place.recording("one", mic: tone(length, 440, 0.25)), to: place.audio)
+            let from = try #require(audioTakesAPartFrom(place.audio))
+            // After its sound by the priming and the last packet's padding: 2,112 to 3,135 samples.
+            #expect(from - length >= 2_112 / Double(sampleRate) - 0.001 && from - length < 3_136 / Double(sampleRate), "\(length)")
+            var meta = MeetingMeta()
+            meta.length = length
+            let (was, start) = (carriedOnStart(meta, transcript: ""), carriedOnStart(meta, transcript: "", afterAudio: from))
+            #expect(start == max(was, from.rounded(.up)) && (start == was || start == was + 1), "\(length)")
+            let part = try place.recording("two", mic: tone(0.3, 880, 0.5))
+            if start != was {
+                // Where it used to start, it can't be joined, and nothing is changed by trying.
+                later += 1
+                let untouched = try Data(contentsOf: place.audio)
+                #expect(try !joinAudio(recording: part, to: place.audio, at: was), "\(length)")
+                #expect(try Data(contentsOf: place.audio) == untouched)
+            }
+            #expect(try joinAudio(recording: part, to: place.audio, at: start), "\(length)")
+            #expect(try AVAudioFile(forReading: place.audio).length == Int64((start + 0.3) * Double(sampleRate)))
+        }
+        #expect(later > 0 && later < 6)
+        // No audio kept, or audio that isn't Oatcake's: where it always was, and after the audio's end.
+        var meta = MeetingMeta()
+        meta.length = 1.9
+        #expect(carriedOnStart(meta, transcript: "") == 2 && carriedOnStart(meta, transcript: "", afterAudio: 2.4) == 3)
+    }
+
     /// A meeting whose first part's audio wasn't kept gets silence until the part starts, as before,
     /// without the silence being made a sample at a time.
     @Test func silenceGoesBeforeAPartWithNoAudioBeforeIt() throws {

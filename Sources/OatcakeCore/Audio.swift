@@ -179,6 +179,7 @@ func appendAudio(recording dir: URL, to file: URL, at start: Double) throws {
  * to be made again.
  */
 func joinAudio(recording dir: URL, to file: URL, at start: Double) throws -> Bool {
+    // carriedOnStart starts a part where audio that was there when it was saved lets it be joined (audioTakesAPartFrom).
     let part = try PartTracks(dir, at: start)
     defer { part.close() }
     let fm = FileManager.default
@@ -225,6 +226,21 @@ func joinAudio(recording dir: URL, to file: URL, at start: Double) throws -> Boo
         try fm.moveItem(at: joinedFile, to: file)
     }
     return true
+}
+
+/**
+ * Where a part carried on can start, in seconds into the meeting, for its audio to be joined onto the
+ * meeting's as it is (joinAudio): where the audio's packets end, which is after its sound by the
+ * priming every AAC stream starts with and its last packet's padding (an eighth to a fifth of a
+ * second), and is where the part's own priming goes. For audio that isn't AAC as Oatcake writes it,
+ * which is made again whole whatever follows it, where its sound ends. Nil when the file isn't there
+ * or can't be read.
+ */
+func audioTakesAPartFrom(_ file: URL) -> Double? {
+    guard FileManager.default.exists(file), let audio = try? AVAudioFile(forReading: file), audio.processingFormat.sampleRate > 0 else { return nil }
+    let ends = Double(audio.length) / audio.processingFormat.sampleRate
+    guard let packets = try? AacPackets(reading: file), (try? packets.isOatcakes) == true, let count = try? packets.packets else { return ends }
+    return max(ends, Double(count) * Double(AacPackets.frames) / Double(sampleRate))
 }
 
 /// The AAC packet of silence the encoder makes, the same every time it's given nothing but silence.
