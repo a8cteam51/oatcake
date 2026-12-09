@@ -117,8 +117,10 @@ words, how it did in the tests below.
 - **Reusing an Ollama model.** If Oatcake doesn't have its own copy, it checks Ollama's model folder
   (`~/.ollama/models`, or `OLLAMA_MODELS` if set for Oatcake). It uses the file in place only if its
   SHA-256 matches the exact GGUF Oatcake would download. A matching model name is not enough: a
-  different quantization or an MLX build won't match. The whole file is read once to check it, and
-  again only when it changes (its size, dates or place on the disk); what the check found is noted
+  different quantization or an MLX build won't match. The whole file is read once to check it,
+  however many parts of Oatcake ask meanwhile (it stops part-way only once none is waiting for it,
+  such as when Settings is closed), and again only when it changes (its size, dates or place on the
+  disk); what the check found is noted
   in Oatcake's own folder, so starting Oatcake again doesn't read it again. Settings › Models shows
   the full path of a reused file. Ollama doesn't need to be running, and Oatcake never changes or
   removes Ollama's files. A download of Oatcake's own that had already started still finishes and is
