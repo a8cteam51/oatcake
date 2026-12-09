@@ -16,27 +16,6 @@ struct JobProgress: Equatable {
     var waiting = false
 }
 
-/// What you've set on a Who's who screen, kept by the app so looking at something else and coming
-/// back loses nothing.
-struct ReviewDraft: Equatable {
-    struct Voice: Equatable {
-        var name: String
-        /// The name was picked from the calendar invite.
-        var fromInvite = false
-        var mixed = false
-        /// Not part of the call (people talking in the background, say): its lines aren't saved.
-        var leftOut = false
-        /// Merged into another voice (`me` for your microphone).
-        var into: String?
-    }
-    var title: String
-    /// Where the meeting will be saved, relative to the Meetings folder.
-    var folder: String
-    var voices: [String: Voice]
-    /// Changed on the screen since it was opened or saved: quitting would lose it.
-    var edited = false
-}
-
 @MainActor @Observable
 final class Jobs {
     /// What this part asks of the app around it.
@@ -57,36 +36,36 @@ final class Jobs {
     /// Recordings saved as meetings without checking who's who, whose voices can still be named.
     var unchecked: [Recording] = []
     var progress: [String: JobProgress] = [:]
-    /// Meetings whose summary is being written now, and why the last attempt failed, by path.
-    var summarising = Set<String>()
-    var summaryErrors: [String: String] = [:]
-    /// What Regenerate is writing again, by path; kept after a failure, so Try again knows what to retry.
-    var regenerating: [String: SummaryPart] = [:]
-    /// The template a summary is being regenerated with, by path; kept after a failure, for Try again.
-    var regeneratingWith: [String: SummaryTemplateChoice] = [:]
-    /// What Change Summary… was asked, by path, while the model makes the change; kept after a
-    /// failure, so Try again asks the same.
-    var changing: [String: String] = [:]
-    /// The part of a meeting carried on (Carry On Recording) whose summary is being written, by path;
-    /// kept after a failure, so Try again writes that part's again and nothing else.
-    var carryingOn: [String: CarriedOnJob] = [:]
-    /// Parts carried on whose summary waits for another of the same meeting's to be written, in order.
-    private var carriedOnWaiting: [(path: String, job: CarriedOnJob)] = []
-    /// Where each meeting being summarised lives now: it can be renamed or moved while the model writes.
-    private var summaryJobs: [UUID: String] = [:]
+    /// What's kept by a meeting's path, or holds one: summaries and drafts being written, why they
+    /// failed, what Try again asks for, and Who's who's screens (JobBook says what each is). Kept in
+    /// the core, where a test checks that all of it follows a rename or move, and read and written here
+    /// as before; anything new kept by path goes there too. Each is still observed on its own: a view
+    /// that reads one isn't drawn again when another changes.
+    private let book = JobBook()
+    var summarising: Set<String> { get { book.summarising } set { book.summarising = newValue } }
+    var summaryErrors: [String: String] { get { book.summaryErrors } set { book.summaryErrors = newValue } }
+    var regenerating: [String: SummaryPart] { get { book.regenerating } set { book.regenerating = newValue } }
+    var regeneratingWith: [String: SummaryTemplateChoice] { get { book.regeneratingWith } set { book.regeneratingWith = newValue } }
+    var changing: [String: String] { get { book.changing } set { book.changing = newValue } }
+    var carryingOn: [String: CarriedOnJob] { get { book.carryingOn } set { book.carryingOn = newValue } }
+    private var carriedOnWaiting: [(path: String, job: CarriedOnJob)] {
+        get { book.carriedOnWaiting }
+        set { book.carriedOnWaiting = newValue }
+    }
+    private var summaryJobs: [UUID: String] { get { book.summaryJobs } set { book.summaryJobs = newValue } }
+    var todoProblems: [String: String] { get { book.todoProblems } set { book.todoProblems = newValue } }
+    var drafting: Set<String> { get { book.drafting } set { book.drafting = newValue } }
+    var draftErrors: [String: String] { get { book.draftErrors } set { book.draftErrors = newValue } }
+    var draftRequests: [String: String] { get { book.draftRequests } set { book.draftRequests = newValue } }
+    private var draftJobs: [UUID: String] { get { book.draftJobs } set { book.draftJobs = newValue } }
+    var reviewDrafts: [String: ReviewDraft] { get { book.reviewDrafts } set { book.reviewDrafts = newValue } }
     /// Summaries being written of a transcript that has since had its voices named (a meeting saved
     /// without checking who's who): what the model is writing has the old names, so it's asked again.
     private var staleSummaries = Set<UUID>()
     /// Jobs regenerating a meeting's to-dos that are followed by its summary: a voice was left out meanwhile.
     private var summaryAgain = Set<UUID>()
-    /// By recording. One that's been saved is kept until its screen is left, which still shows it.
-    var reviewDrafts: [String: ReviewDraft] = [:]
     /// Names typed (or anything else set) in Who's who that haven't been saved.
     var hasNamesTyped: Bool { reviewDrafts.values.contains(where: \.edited) }
-    /// Meetings whose to-dos couldn't be read from the model's reply, and why, by path.
-    var todoProblems: [String: String] = [:]
-    /// Meetings whose draft for sharing is being written now, and why the last attempt failed, by path.
-    var drafting = Set<String>()
     /// Meetings being written from a call now that the work is off the main thread: quitting part-way
     /// would leave one half written.
     var saving = 0
@@ -95,11 +74,6 @@ final class Jobs {
     /// Discard…'s question, by recording, while it's asked: taken back once the recording is being
     /// saved as a meeting, when it isn't one to discard any more.
     private var discardQuestions: [String: Confirmation.ID] = [:]
-    var draftErrors: [String: String] = [:]
-    /// What was asked for a draft alone, by path: kept after a failure, so Try again asks the same.
-    var draftRequests: [String: String] = [:]
-    /// Where each meeting whose draft is being written lives now: it can be renamed or moved meanwhile.
-    private var draftJobs: [UUID: String] = [:]
     private var analysing = Set<String>()
     /// The analysis helper running for each recording, and the work around it (which goes on to
     /// suggest names), so discarding a recording stops both.
@@ -160,24 +134,7 @@ final class Jobs {
     func callEnded(_ id: String) { autoStarted.remove(id) }
 
     /// A folder or meeting has been renamed or moved: `remap` gives a path's new place.
-    func moved(_ remap: (String) -> String) {
-        // A summary on its way follows the meeting to where it is now.
-        summarising = Set(summarising.map(remap))
-        summaryJobs = summaryJobs.mapValues(remap)
-        summaryErrors = Dictionary(summaryErrors.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        regenerating = Dictionary(regenerating.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        regeneratingWith = Dictionary(regeneratingWith.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        changing = Dictionary(changing.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        carryingOn = Dictionary(carryingOn.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        carriedOnWaiting = carriedOnWaiting.map { (remap($0.path), $0.job) }
-        todoProblems = Dictionary(todoProblems.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        drafting = Set(drafting.map(remap))
-        draftJobs = draftJobs.mapValues(remap)
-        draftErrors = Dictionary(draftErrors.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        draftRequests = Dictionary(draftRequests.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
-        // A recording waiting in Who's who is still saved into the folder it was set to, wherever that is now.
-        reviewDrafts = reviewDrafts.mapValues { draft in with(draft) { $0.folder = remap($0.folder) } }
-    }
+    func moved(_ remap: (String) -> String) { book.moved(remap) }
 
     func analyse(_ id: String) {
         // Not a call still being recorded: until its recorder has said it's there, its folder looks
@@ -835,12 +792,8 @@ final class Jobs {
         }
     }
 
-    /// The summary of one part of a meeting carried on, to write: the part, by its recording, and with
-    /// `only: .summary`, its summary alone, written again in its place (a voice in it was left out).
-    struct CarriedOnJob: Equatable {
-        var part: String
-        var only: SummaryPart?
-    }
+    /// Kept in JobBook, and named here as well, where the views know it.
+    typealias CarriedOnJob = JobBook.CarriedOnJob
 
     struct Job: Identifiable {
         enum Status { case processing, review, failed }
