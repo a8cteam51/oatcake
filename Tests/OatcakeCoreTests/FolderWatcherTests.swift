@@ -59,15 +59,39 @@ import Testing
         _ = watcher
     }
 
+    /// With one file named, a change to it is told, and none to anything else in the folder or in
+    /// the folders inside it.
+    @Test func onlyThatFileIsTold() async throws {
+        let dir = try await folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let models = dir.appendingPathComponent("models"), prep = dir.appendingPathComponent("prep.json")
+        try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
+        let told = Told()
+        // The temporary folder is reached through a link (/var is /private/var), as macOS doesn't name it.
+        let watcher = FolderWatcher(dir, only: "prep.json") { told.count += 1 }
+        #expect(try await !tells(told) {
+            try Data(count: 1 << 16).write(to: models.appendingPathComponent("model.gguf.part"))
+            try writeAtomic(dir.appendingPathComponent("calendars.json"), "[]")
+            try Data([0]).write(to: dir.appendingPathComponent("prep.json.bak"))
+        })
+        #expect(try await tells(told) { try writeAtomic(prep, "{}") })
+        #expect(try await tells(told) { try inPlace(prep, #"{"a":"b"}"#) })
+        #expect(try await tells(told) { try FileManager.default.removeItem(at: prep) })
+        _ = watcher
+    }
+
     /// What macOS can't name one change at a time, or the folder itself moving, is always told.
     @Test func whatCantBeNamedIsTold() {
         let flags = [kFSEventStreamEventFlagMustScanSubDirs, kFSEventStreamEventFlagUserDropped, kFSEventStreamEventFlagKernelDropped,
                      kFSEventStreamEventFlagEventIdsWrapped, kFSEventStreamEventFlagRootChanged, kFSEventStreamEventFlagMount, kFSEventStreamEventFlagUnmount]
         for flag in flags.map(FSEventStreamEventFlags.init) {
             #expect(FolderWatcher.tells("/Meetings/.hidden", flag))
+            #expect(FolderWatcher.tells("/Data", flag, only: "/Data/prep.json"))
         }
         let changed = FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
         #expect(FolderWatcher.tells("/Meetings/Team/summary.md", changed))
         #expect(!FolderWatcher.tells("/Meetings/Team/.summary.md.tmp", changed))
+        #expect(FolderWatcher.tells("/Data/prep.json", changed, only: "/Data/prep.json"))
+        #expect(!FolderWatcher.tells("/Data/Models/prep.json", changed, only: "/Data/prep.json"))
     }
 }

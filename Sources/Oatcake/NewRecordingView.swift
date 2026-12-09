@@ -115,7 +115,8 @@ struct NewRecordingView: View {
             }
             // prep.json is in the data folder, which the Meetings folder's watch doesn't reach. The same
             // kind of watch, for as long as the screen is open: prep an app adds shows without reopening it.
-            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent()) { reloadPrep() }
+            // Only prep.json's changes are told: a model downloading or a call recording writes in that folder all the time.
+            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent(), only: Paths.prep.lastPathComponent) { reloadPrep() }
             reloadPrep()
         }
         .task(id: modelKey) {
