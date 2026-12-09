@@ -1,0 +1,413 @@
+import Foundation
+@testable import OatcakeCore
+import Synchronization
+import Testing
+
+/// How audio gets from Core Audio's IO thread to a track (TrackFeed): the ring, the capture's side of
+/// it, and the writer's.
+@Suite struct RecorderFeedTests {
+    private let header = MemoryLayout<AudioChunk>.size
+
+    /// A track's file, in memory.
+    private final class Memory: TrackOutput {
+        var data = Data()
+        var closed = false
+        func write(_ more: Data) throws { data.append(more) }
+        func close() { closed = true }
+        var samples: [Int16] { data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) } }
+    }
+
+    /// `count` bytes that say which chunk they're from.
+    private func bytes(_ seq: Int, _ count: Int) -> [UInt8] { (0..<count).map { UInt8(truncatingIfNeeded: seq &* 31 &+ $0) } }
+
+    private func put(_ ring: AudioRing, _ seq: Int, _ count: Int) -> Bool {
+        bytes(seq, count).withUnsafeBytes { ring.put(AudioChunk(generation: seq, frames: count), $0) }
+    }
+
+    /// The oldest chunk's number and audio, or nil when there's none.
+    private func take(_ ring: AudioRing) -> (seq: Int, bytes: [UInt8], chunk: AudioChunk)? {
+        var got: (Int, [UInt8], AudioChunk)?
+        ring.take { chunk, audio in got = (chunk.generation, Array(audio), chunk) }
+        return got
+    }
+
+    // MARK: - The ring
+
+    /// Empty, a chunk in and out, and full: a chunk goes in whole or not at all, and one that doesn't
+    /// fit leaves what's there as it was.
+    @Test func ringFillsAndEmpties() throws {
+        let ring = AudioRing(capacity: 3 * header + 90)
+        #expect(take(ring) == nil && ring.used == 0)
+        #expect(put(ring, 1, 30) && ring.used == header + 30)
+        let first = try #require(take(ring))
+        #expect(first.seq == 1 && first.bytes == bytes(1, 30) && first.chunk.bytes == 30 && first.chunk.frames == 30)
+        #expect(take(ring) == nil && ring.used == 0)
+
+        // Two chunks, and a third that's a byte too big for what's left: refused, and nothing of it written.
+        #expect(put(ring, 2, 30) && put(ring, 3, 30))
+        #expect(!put(ring, 4, 31) && ring.used == 2 * header + 60)
+        // One that fills it exactly goes in.
+        #expect(put(ring, 5, 30) && ring.used == ring.capacity)
+        #expect(!put(ring, 6, 0))
+        for seq in [2, 3, 5] {
+            let next = try #require(take(ring))
+            #expect(next.seq == seq && next.bytes == bytes(seq, 30))
+        }
+        #expect(take(ring) == nil)
+        // A chunk bigger than the whole ring never goes in; one with no audio does.
+        #expect(!put(ring, 7, ring.capacity))
+        #expect(put(ring, 8, 0) && take(ring)?.bytes == [])
+    }
+
+    /// Round and round: chunks whose stamps and audio run past the end of the memory come out whole
+    /// and in order, every way they can be split.
+    @Test func ringWrapsAround() throws {
+        let ring = AudioRing(capacity: 2 * header + 77)
+        var waiting: [(Int, Int)] = []
+        var seq = 0
+        for round in 0..<2_000 {
+            // Put a few of varied sizes while they fit, then take some, so where each starts keeps moving.
+            while true {
+                let count = (seq * 7 + round) % 40
+                guard put(ring, seq, count) else { break }
+                waiting.append((seq, count))
+                seq += 1
+            }
+            for _ in 0...(round % 2) {
+                guard let (expected, count) = waiting.first else { break }
+                let got = try #require(take(ring))
+                #expect(got.seq == expected && got.bytes == bytes(expected, count) && got.chunk.bytes == count)
+                waiting.removeFirst()
+            }
+        }
+        while let (expected, count) = waiting.first {
+            let got = try #require(take(ring))
+            #expect(got.seq == expected && got.bytes == bytes(expected, count))
+            waiting.removeFirst()
+        }
+        #expect(take(ring) == nil && ring.used == 0)
+        #expect(seq > 2_500, "only \(seq) chunks went round")
+    }
+
+    /// One thread putting and another taking, as the IO thread and the writer do: everything the putter
+    /// got in comes out once, whole and in order, and what it was refused for want of room is
+    /// exactly what's missing. Then a putter that waits for room loses nothing at all.
+    @Test func ringAcrossTwoThreads() async throws {
+        for waits in [false, true] {
+            let ring = AudioRing(capacity: 4_096)
+            let total = waits ? 10_000 : 25_000
+            let done = Flag()
+            let putter = Task.detached { () -> [Int] in
+                var kept: [Int] = []
+                kept.reserveCapacity(total)
+                let scratch = UnsafeMutableRawBufferPointer.allocate(byteCount: 128, alignment: 8)
+                defer { scratch.deallocate() }
+                for seq in 0..<total {
+                    let count = seq % 97
+                    for i in 0..<count { scratch[i] = UInt8(truncatingIfNeeded: seq &* 31 &+ i) }
+                    let audio = UnsafeRawBufferPointer(rebasing: scratch[0..<count])
+                    while true {
+                        if ring.put(AudioChunk(generation: seq, frames: count), audio) {
+                            kept.append(seq)
+                            break
+                        }
+                        if !waits { break }
+                        sched_yield()
+                    }
+                }
+                done.value.store(true, ordering: .releasing)
+                return kept
+            }
+            let taker = Task.detached { () -> (seqs: [Int], damaged: Int) in
+                var seqs: [Int] = []
+                var damaged = 0
+                seqs.reserveCapacity(total)
+                while true {
+                    let finished = done.value.load(ordering: .acquiring)
+                    var any = false
+                    while ring.take({ chunk, audio in
+                        any = true
+                        let seq = chunk.generation
+                        seqs.append(seq)
+                        var intact = chunk.bytes == seq % 97 && audio.count == chunk.bytes
+                        for i in 0..<audio.count where audio[i] != UInt8(truncatingIfNeeded: seq &* 31 &+ i) { intact = false }
+                        if !intact { damaged += 1 }
+                    }) {}
+                    if finished, !any { return (seqs, damaged) }
+                    if !any { sched_yield() }
+                }
+            }
+            let kept = await putter.value
+            let taken = await taker.value
+            #expect(taken.damaged == 0)
+            #expect(taken.seqs == kept)
+            #expect(kept.count == total || !waits)
+            #expect(ring.used == 0)
+        }
+    }
+
+    /// Two threads putting at once (an old start of a capture finishing its last cycle as the new one
+    /// begins): neither waits, neither's chunk is damaged, and what one was refused it knows about.
+    @Test func ringRefusesASecondPutter() async {
+        let ring = AudioRing(capacity: 1 << 14)
+        let done = Flag()
+        let putters = (0..<2).map { putter in
+            Task.detached { () -> [Int] in
+                var kept: [Int] = []
+                let scratch = UnsafeMutableRawBufferPointer.allocate(byteCount: 64, alignment: 8)
+                defer { scratch.deallocate() }
+                for n in 0..<5_000 {
+                    let seq = n * 2 + putter
+                    for i in 0..<64 { scratch[i] = UInt8(truncatingIfNeeded: seq &* 31 &+ i) }
+                    if ring.put(AudioChunk(generation: seq, frames: 64), UnsafeRawBufferPointer(scratch)) { kept.append(seq) }
+                }
+                return kept
+            }
+        }
+        let taker = Task.detached { () -> (seqs: [Int], damaged: Int) in
+            var seqs: [Int] = []
+            var damaged = 0
+            while true {
+                let finished = done.value.load(ordering: .acquiring)
+                var any = false
+                while ring.take({ chunk, audio in
+                    any = true
+                    seqs.append(chunk.generation)
+                    var intact = audio.count == 64
+                    for i in 0..<audio.count where audio[i] != UInt8(truncatingIfNeeded: chunk.generation &* 31 &+ i) { intact = false }
+                    if !intact { damaged += 1 }
+                }) {}
+                if finished, !any { return (seqs, damaged) }
+                if !any { sched_yield() }
+            }
+        }
+        var kept: [[Int]] = []
+        for putter in putters { kept.append(await putter.value) }
+        done.value.store(true, ordering: .releasing)
+        let taken = await taker.value
+        #expect(taken.damaged == 0)
+        // Each putter's chunks come out in its own order, and all of those it was told went in.
+        #expect(taken.seqs.filter { $0 % 2 == 0 } == kept[0] && taken.seqs.filter { $0 % 2 == 1 } == kept[1])
+    }
+
+    private final class Flag: Sendable {
+        let value = Atomic<Bool>(false)
+    }
+
+    // MARK: - A capture's side
+
+    /// A buffer that isn't the capture's shape is left out (and the next one says so); an empty one
+    /// is nothing; any of them shows the capture is alive. Once closed, nothing more goes in.
+    @Test func producerKeepsWhatFits() {
+        let feed = TrackFeed<Void>(writer: TrackWriter(output: Memory()))
+        let capture = feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2)
+        func put(_ count: Int, channels: Int = 1, at ticks: UInt64) {
+            bytes(0, count).withUnsafeBytes { capture.put($0, channels: channels, sampleTime: nil, hostTime: nil, arrived: ticks) }
+        }
+        #expect(capture.lastArrival == nil)
+        put(3, at: 10)  // half a frame over
+        put(4, channels: 2, at: 11)
+        #expect(capture.misfitCount == 2 && capture.lastArrival == 11)
+        put(0, at: 12)
+        #expect(capture.misfitCount == 2 && capture.lastArrival == 12)
+
+        // The next that fits says buffers before it were left out; the one after doesn't. The writer
+        // is told to look at the format.
+        put(4, at: 13)
+        put(6, at: 14)
+        var chunks: [AudioChunk] = []
+        #expect(feed.drain(at: HostMoment(ticks: 100, date: Date())) { chunk, _, _, _ in chunks.append(chunk) })
+        #expect(chunks.map(\.frames) == [2, 3] && chunks.map(\.misfitBefore) == [true, false] && chunks.map(\.arrived) == [13, 14])
+
+        feed.close()
+        put(4, at: 15)
+        put(3, at: 16)
+        #expect(capture.lastArrival == 14 && capture.misfitCount == 2)
+        #expect(!feed.drain(at: HostMoment(ticks: 100, date: Date())) { chunk, _, _, _ in chunks.append(chunk) } && chunks.count == 2)
+    }
+
+    /// When the writer has fallen so far behind that there's no room, what arrives is counted, and the
+    /// next buffer that goes in says how much went before it.
+    @Test func producerCountsWhatThereWasNoRoomFor() throws {
+        let feed = TrackFeed<Void>(writer: TrackWriter(output: Memory()), capacity: 2 * (header + 64))
+        let capture = feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2)
+        func put(_ seq: Int) { bytes(seq, 64).withUnsafeBytes { capture.put($0, channels: 1, sampleTime: nil, hostTime: nil, arrived: UInt64(seq)) } }
+        put(1)
+        put(2)
+        put(3)
+        put(4)
+        // Two of 32 frames each had no room: 4 ms.
+        #expect(feed.dropped == 0.004 && capture.dropped == 0.004)
+        var chunks: [AudioChunk] = []
+        _ = feed.drain(at: HostMoment(ticks: 100, date: Date())) { chunk, _, _, _ in chunks.append(chunk) }
+        put(5)
+        _ = feed.drain(at: HostMoment(ticks: 100, date: Date())) { chunk, _, _, _ in chunks.append(chunk) }
+        #expect(chunks.map(\.arrived) == [1, 2, 5] && chunks.map(\.droppedBefore) == [0, 0, 64])
+        #expect(feed.dropped == 0.004)
+    }
+
+    // MARK: - The writer's side
+
+    /// Ticks of the host clock in `seconds`.
+    private func ticks(_ seconds: Double) -> UInt64 {
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        return UInt64((seconds * 1e9 * Double(timebase.denom) / Double(timebase.numer)).rounded())
+    }
+
+    /// A capture feeding a track as the recorder's would: 16 kHz mono PCM16 already, a tenth of a second
+    /// a buffer, stamped by the device's count and the host clock from `zero`.
+    private struct Capture {
+        let producer: ChunkProducer
+        let zero: UInt64
+        let ticks: (Double) -> UInt64
+
+        /// A buffer of `value` whose first frame is `frame` into the device's count; it arrives as its
+        /// last is heard, or half a sample after, where the clock lines the track up (so that where
+        /// it lands doesn't hang on how the last digit of a time rounds).
+        func put(_ value: Int16, frame: Int, count: Int = 1_600, halfASampleLate: Bool = false) {
+            let samples = [Int16](repeating: value, count: count)
+            let first = Double(frame) / 16_000
+            samples.withUnsafeBytes {
+                producer.put($0, channels: 1, sampleTime: Double(frame), hostTime: zero + ticks(first),
+                             arrived: zero + ticks(first + (Double(count) + (halfASampleLate ? 0.5 : 0)) / 16_000))
+            }
+        }
+    }
+
+    private func feed(capacity: Int = 1 << 20) -> (TrackFeed<Void>, Memory, (UInt64, Date)) {
+        let file = Memory()
+        return (TrackFeed<Void>(writer: TrackWriter(output: file), capacity: capacity), file, (ticks(5_000), Date(timeIntervalSince1970: 1_000)))
+    }
+
+    /// The writer takes everything waiting, as it is (the converter here passes 16 kHz PCM16 through).
+    private func drain(_ feed: TrackFeed<Void>, _ zero: (UInt64, Date), at seconds: Double) -> Bool {
+        feed.drain(at: HostMoment(ticks: zero.0 + ticks(seconds), date: zero.1.addingTimeInterval(seconds))) { _, _, audio, emit in
+            emit(audio.bindMemory(to: Int16.self))
+        }
+    }
+
+    /// What arrived is written in order, when it arrived; a cycle the Mac skipped and what there was no
+    /// room for are both filled with silence, exactly as long, and only the first counts as skipped.
+    @Test func feedWritesWhatArrivedInTime() {
+        let (feed, file, zero) = self.feed(capacity: 2 * (header + 3_200))
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        capture.put(1, frame: 0)
+        capture.put(2, frame: 1_600)
+        #expect(!drain(feed, zero, at: 0.25))
+        #expect(file.samples == [Int16](repeating: 1, count: 1_600) + [Int16](repeating: 2, count: 1_600))
+        // The track starts when its first buffer arrived, by the Mac's clock.
+        #expect(abs(feed.writer.firstBufferAt!.timeIntervalSince(zero.1) - 0.1) < 0.000_01)
+
+        // A cycle skipped: the next buffer starts a tenth of a second further on in the device's count.
+        capture.put(3, frame: 4_800)
+        _ = drain(feed, zero, at: 0.5)
+        #expect(file.samples.count == 6_400 && file.samples[3_200..<4_800].allSatisfy { $0 == 0 } && file.samples[4_800...].allSatisfy { $0 == 3 })
+        #expect(feed.writer.skipped == 0.1 && feed.dropped == 0)
+
+        // The writer falls behind: two buffers wait, the third has no room, the fourth goes in once there is.
+        capture.put(4, frame: 6_400)
+        capture.put(5, frame: 8_000)
+        capture.put(6, frame: 9_600)
+        _ = drain(feed, zero, at: 0.75)
+        capture.put(7, frame: 11_200)
+        _ = drain(feed, zero, at: 0.8)
+        #expect(file.samples.count == 12_800 && file.samples[9_600..<11_200].allSatisfy { $0 == 0 } && file.samples[11_200...].allSatisfy { $0 == 7 })
+        #expect(!file.samples.contains(6))
+        // Counted as dropped, not as skipped.
+        #expect(feed.dropped == 0.1 && feed.writer.skipped == 0.1)
+        // The track is as long as the device's count says the call was.
+        #expect(feed.writer.elapsed == 0.8)
+    }
+
+    /// A chunk that gives no samples (its conversion failed) doesn't take the silence owed before it
+    /// with it: what was skipped ahead of it is filled before the next chunk that does give some.
+    @Test func silenceOwedOutlastsAChunkThatGivesNothing() {
+        let (feed, file, zero) = self.feed()
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        capture.put(1, frame: 0)
+        _ = drain(feed, zero, at: 0.15)
+        // A tenth of a second skipped, then a buffer the converter makes nothing of.
+        capture.put(2, frame: 3_200)
+        _ = feed.drain(at: HostMoment(ticks: zero.0 + ticks(0.35), date: zero.1.addingTimeInterval(0.35))) { _, _, _, _ in }
+        #expect(file.samples.count == 1_600 && feed.writer.skipped == 0)
+        // The next one is written, after the silence for the tenth that was skipped.
+        capture.put(3, frame: 4_800)
+        _ = drain(feed, zero, at: 0.45)
+        #expect(feed.writer.skipped == 0.1)
+        #expect(file.samples.count == 4_800 && file.samples[1_600..<3_200].allSatisfy { $0 == 0 } && file.samples[3_200...].allSatisfy { $0 == 3 })
+    }
+
+    /// A new start of the capture is lined up by the clock, as a change of source always has been;
+    /// buffers that didn't fit are too. Stamps that go back say the format should be looked at, as
+    /// do buffers left out, once each.
+    @Test func feedLinesUpANewStart() {
+        let (feed, file, zero) = self.feed()
+        let first = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        first.put(1, frame: 0)
+        #expect(!drain(feed, zero, at: 0.2))
+        // The device's count going back: a restart, not a skip. Nothing filled, and the format is in doubt.
+        first.put(2, frame: 800)
+        #expect(drain(feed, zero, at: 0.3))
+        #expect(file.samples.count == 3_200 && feed.writer.skipped == 0)
+        #expect(!drain(feed, zero, at: 0.35))
+
+        // Started again (another microphone, say), its first buffer arriving 0.9 s after the track's
+        // first did: the track is filled up to there by the clock.
+        let second = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        second.put(3, frame: 14_400, halfASampleLate: true)
+        #expect(!drain(feed, zero, at: 1.1))
+        #expect(file.samples.count == 14_400 && file.samples[3_200..<12_800].allSatisfy { $0 == 0 } && file.samples[12_800...].allSatisfy { $0 == 3 })
+
+        // A buffer of the wrong shape (half a sample over): left out, and the next is lined up by the
+        // clock where it belongs, not straight after the last; the format is in doubt.
+        [UInt8](repeating: 9, count: 3_199).withUnsafeBytes {
+            second.producer.put($0, channels: 1, sampleTime: 16_000, hostTime: nil, arrived: zero.0 + ticks(1.1))
+        }
+        second.put(4, frame: 17_600, halfASampleLate: true)
+        #expect(drain(feed, zero, at: 1.3))
+        #expect(file.samples.count == 17_600 && file.samples[14_400..<16_000].allSatisfy { $0 == 0 } && file.samples[16_000...].allSatisfy { $0 == 4 })
+        #expect(feed.writer.skipped == 0 && !drain(feed, zero, at: 1.4))
+    }
+
+    /// Finishing, as the recorder does it: the captures hand over nothing more, what they handed over
+    /// before is all written, and only then is the track closed.
+    @Test func feedIsDrainedBeforeTheTrackCloses() {
+        let (feed, file, zero) = self.feed()
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        for n in 0..<5 { capture.put(Int16(n + 1), frame: n * 1_600) }
+        feed.close()
+        capture.put(9, frame: 8_000)
+        _ = drain(feed, zero, at: 1)
+        feed.writer.close()
+        #expect(file.closed && file.samples.count == 8_000 && !file.samples.contains(9) && file.samples.last == 5)
+    }
+
+    /// Paused and resumed between drains, as the recorder does (on the writer's queue, after taking
+    /// what's there): what arrived before the pause is kept, what arrived during it isn't.
+    @Test func feedPausesBetweenTheRightBuffers() {
+        let (feed, file, zero) = self.feed()
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        capture.put(1, frame: 0)
+        capture.put(2, frame: 1_600)
+        // Paused at 0.25 s: the two buffers that arrived before are written first.
+        _ = drain(feed, zero, at: 0.25)
+        feed.writer.pause(at: zero.1.addingTimeInterval(0.25))
+        capture.put(9, frame: 3_200)
+        capture.put(9, frame: 4_800)
+        _ = drain(feed, zero, at: 0.5)
+        feed.writer.resume(at: zero.1.addingTimeInterval(0.5))
+        capture.put(3, frame: 8_000, halfASampleLate: true)
+        _ = drain(feed, zero, at: 0.6)
+        #expect(!file.samples.contains(9) && file.samples.count == 4_800 && file.samples.suffix(1_600).allSatisfy { $0 == 3 })
+        #expect(feed.writer.pauses == [0.2])
+    }
+
+    /// A host-clock stamp told by the Mac's clock, before and after the moment it's told from.
+    @Test func hostMomentsTellTheTime() {
+        let now = HostMoment(ticks: ticks(100), date: Date(timeIntervalSince1970: 1_000))
+        #expect(abs(now.date(of: ticks(99.5)).timeIntervalSince1970 - 999.5) < 0.000_01)
+        #expect(abs(now.date(of: ticks(100.25)).timeIntervalSince1970 - 1_000.25) < 0.000_01)
+        #expect(now.date(of: now.ticks) == now.date)
+    }
+}

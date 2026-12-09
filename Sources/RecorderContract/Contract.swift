@@ -14,9 +14,9 @@ public enum RecorderFile {
     public static let status = "status.json"
     /// Written by the recorder as it finishes.
     public static let meta = "meta.json"
-    /// Written by Oatcake: the microphone to record. Re-read once a second.
+    /// Written by Oatcake: the microphone to record. Looked at once a second, and read when it has changed.
     public static let mic = "mic.json"
-    /// Written by Oatcake: whether the recording is paused. Re-read five times a second.
+    /// Written by Oatcake: whether the recording is paused. Looked at five times a second, and read when it has changed.
     public static let pause = "pause.json"
     /// The recorder's process ID, while it runs.
     public static let pid = "recorder.pid"
@@ -87,10 +87,19 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
     public var micOffset: Double?
     public var systemOffset: Double?
     public var startedAt: String?
+    /// Seconds of each track that the Mac skipped (cycles it was too busy to deliver), filled with
+    /// silence so the track stays in time; nil when none. meta.json says the same at the end.
+    public var micSkipped: Double?
+    public var systemSkipped: Double?
+    /// Seconds of each track's audio that arrived but that the recorder had no room for, because its
+    /// writer had fallen that far behind (a disk that stalled): filled with silence too; nil when none.
+    public var micDropped: Double?
+    public var systemDropped: Double?
 
     public init(state: State, error: String? = nil, elapsed: Double? = nil, micLevel: Double? = nil, systemLevel: Double? = nil, micDevice: MicChoice? = nil,
                 micOffset: Double? = nil, systemOffset: Double? = nil, startedAt: String? = nil, paused: Bool? = nil, micPauses: [Double]? = nil,
-                systemPauses: [Double]? = nil) {
+                systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil, micDropped: Double? = nil,
+                systemDropped: Double? = nil) {
         self.state = state
         self.error = error
         self.elapsed = elapsed
@@ -103,6 +112,10 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
         self.micOffset = micOffset
         self.systemOffset = systemOffset
         self.startedAt = startedAt
+        self.micSkipped = micSkipped
+        self.systemSkipped = systemSkipped
+        self.micDropped = micDropped
+        self.systemDropped = systemDropped
     }
 }
 
@@ -124,9 +137,19 @@ public struct RecorderMeta: Codable, Equatable, Sendable {
     /// Seconds into each track at which the recording was paused, as in the status; nil when it never was.
     public var micPauses: [Double]?
     public var systemPauses: [Double]?
+    /// Seconds of each track that the Mac skipped, filled with silence (RecorderStatus); nil when
+    /// none, and from recorders that didn't count them. The tracks are whole without them: they're
+    /// for saying that some of the call wasn't heard (Who's who's warnings could), which nothing does yet.
+    public var micSkipped: Double?
+    public var systemSkipped: Double?
+    /// Seconds of each track the recorder had no room for, filled with silence (RecorderStatus); nil
+    /// when none. Read as the skipped ones are.
+    public var micDropped: Double?
+    public var systemDropped: Double?
 
     public init(startedAt: String, endedAt: String, micOffset: Double, systemOffset: Double, interrupted: Bool? = nil,
-                micPauses: [Double]? = nil, systemPauses: [Double]? = nil) {
+                micPauses: [Double]? = nil, systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil,
+                micDropped: Double? = nil, systemDropped: Double? = nil) {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.micOffset = micOffset
@@ -134,6 +157,10 @@ public struct RecorderMeta: Codable, Equatable, Sendable {
         self.interrupted = interrupted
         self.micPauses = micPauses
         self.systemPauses = systemPauses
+        self.micSkipped = micSkipped
+        self.systemSkipped = systemSkipped
+        self.micDropped = micDropped
+        self.systemDropped = systemDropped
     }
 }
 

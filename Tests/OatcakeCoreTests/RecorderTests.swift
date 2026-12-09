@@ -248,6 +248,168 @@ import Testing
         #expect(CaptureCheck.needsRestart(running: true, changed: false, startedAt: start, lastBuffer: at(60), now: at(360)))
     }
 
+    /// A change of format that Core Audio reports (or a buffer that doesn't fit) is looked at straight
+    /// away, but a capture that's just been started again for one waits for its once-a-second check,
+    /// so a device that changes each time it's started can't keep it starting over.
+    @Test func formatChangesAreLookedAtOnce() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        #expect(CaptureCheck.looksAtOnce(lastRestart: .distantPast, now: start))
+        #expect(!CaptureCheck.looksAtOnce(lastRestart: start, now: at(0.2)))
+        #expect(!CaptureCheck.looksAtOnce(lastRestart: start, now: at(0.99)))
+        #expect(CaptureCheck.looksAtOnce(lastRestart: start, now: at(1)))
+        #expect(CaptureCheck.looksAtOnce(lastRestart: start, now: at(-5)))
+    }
+
+    /// A cycle the Mac skipped is found by the device's count of frames running on past the last
+    /// buffer, with the host clock agreeing; stamps that waver aren't a skip, and a count that goes back,
+    /// starts again elsewhere or runs at another rate is a restart, which isn't filled.
+    @Test func skippedCyclesAreFound() {
+        let rate = 48_000.0
+        /// A 512-frame buffer `at` frames into the device's count, stamped by the host clock to match
+        /// (from 1,000 s), give or take `waver` seconds.
+        func buffer(_ at: Double, waver: Double = 0, rate: Double = rate, frames: Int = 512) -> BufferTime {
+            BufferTime(sampleTime: at, hostTime: 1_000 + at / 48_000 + waver, frames: frames, sampleRate: rate)
+        }
+        func gap(_ a: BufferTime, _ b: BufferTime) -> BufferGap { BufferTrail.gap(after: a, to: b) }
+
+        // One after another.
+        #expect(gap(buffer(0), buffer(512)) == .none)
+        #expect(gap(buffer(1_000_000), buffer(1_000_512)) == .none)
+        // Stamps that waver by a few frames and a millisecond: not a skip.
+        #expect(gap(buffer(0), buffer(515, waver: 0.001)) == .none)
+        #expect(gap(buffer(0, waver: 0.001), buffer(509)) == .none)
+        #expect(gap(buffer(0.25), buffer(512.75)) == .none)
+        // One cycle skipped, then ten: exactly that long is missing.
+        #expect(gap(buffer(0), buffer(1_024)) == .missing(512 / rate))
+        #expect(gap(buffer(0), buffer(512 * 11)) == .missing(5_120 / rate))
+        // Half a second, while the disk was busy.
+        #expect(gap(buffer(0), buffer(512 + 24_000)) == .missing(0.5))
+        // The count going back (the device started again) is a restart, not a skip.
+        #expect(gap(buffer(48_000), buffer(0)) == .restarted)
+        #expect(gap(buffer(48_000), buffer(47_000)) == .restarted)
+        // On by a second by the device's count, but only 11 ms by the host clock: it's counting afresh from elsewhere.
+        #expect(gap(buffer(0), BufferTime(sampleTime: 48_512, hostTime: 1_000 + 512 / rate, frames: 512, sampleRate: rate)) == .restarted)
+        // The rate it's read at changed between the two: they can't be put end to end.
+        #expect(gap(buffer(0), buffer(512, rate: 16_000)) == .restarted)
+        // The device went over to a third of the rate without the format saying so (a headset gone
+        // over to its call mode): the count follows on, but the host clock took three times as long.
+        #expect(gap(buffer(0), BufferTime(sampleTime: 512, hostTime: 1_000 + 3 * 512 / rate, frames: 512, sampleRate: rate)) == .restarted)
+        // A stamp without the device's count says nothing; one without the host clock can't confirm a skip.
+        #expect(gap(BufferTime(sampleTime: nil, hostTime: 1_000, frames: 512, sampleRate: rate), buffer(1_024)) == .none)
+        #expect(gap(buffer(0), BufferTime(sampleTime: 1_024, hostTime: nil, frames: 512, sampleRate: rate)) == .restarted)
+        #expect(gap(buffer(0), BufferTime(sampleTime: 512, hostTime: nil, frames: 512, sampleRate: rate)) == .none)
+
+        // Followed buffer by buffer: the first has nothing before it.
+        var trail = BufferTrail()
+        #expect(trail.follow(buffer(0)) == .none)
+        #expect(trail.follow(buffer(512)) == .none)
+        #expect(trail.follow(buffer(2_048)) == .missing(1_024 / rate))
+        #expect(trail.follow(buffer(2_560)) == .none)
+    }
+
+    /// What a skipped cycle missed is filled with silence, exactly as long, so the track stays in time
+    /// and the stretch is counted; not before the track's first audio, not while paused, and not
+    /// again where the track is being lined up by the clock anyway.
+    @Test func skippedCyclesAreFilled() {
+        let file = Memory()
+        let track = TrackWriter(output: file)
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        func samples(_ value: Int16, _ count: Int = 1_600) -> [Int16] { [Int16](repeating: value, count: count) }
+        func add(_ value: Int16, at time: Double, skipped: Double = 0) {
+            samples(value).withUnsafeBufferPointer { track.append($0, at: at(time), skipped: skipped) }
+        }
+
+        // Nothing comes before the first buffer, whatever it says.
+        add(1, at: 0.125, skipped: 2)
+        #expect(file.samples.count == 1_600 && track.skipped == 0)
+        // A tenth of a second skipped: 1,600 samples of silence, then the buffer.
+        add(2, at: 0.25, skipped: 0.1)
+        #expect(file.samples.count == 4_800 && file.samples[1_600..<3_200].allSatisfy { $0 == 0 } && file.samples[3_200...].allSatisfy { $0 == 2 })
+        #expect(track.skipped == 0.1)
+        // By the device's count, not by when the buffer happened to arrive.
+        add(3, at: 0.375, skipped: 0.05)
+        #expect(file.samples.count == 7_200 && track.skipped == 0.15)
+
+        // A change of source lines the track up by the clock (this buffer ends 0.875 s after the
+        // first did), which takes in what was skipped: it isn't filled twice.
+        track.markGap()
+        add(4, at: 1, skipped: 0.5)
+        #expect(file.samples.count == 14_000 && track.skipped == 0.15)
+
+        // Paused: nothing kept, nothing filled. After Resume the track is lined up by the clock too.
+        track.pause(at: at(1))
+        add(9, at: 1.125, skipped: 0.5)
+        track.resume(at: at(2))
+        add(5, at: 2.125, skipped: 0.5)
+        #expect(file.samples.count == 16_000 && !file.samples.contains(9) && track.skipped == 0.15)
+    }
+
+    /// pause.json, mic.json and owner.pid are read again only when they've changed, however they're
+    /// written; what a look gives is what reading the file every time would.
+    @Test func filesAreReadOnlyWhenChanged() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent(RecorderFile.pause)
+        let reads = Counter()
+        var pause = WatchedFile(path: file.path) { data -> Bool? in
+            reads.add()
+            return (try? JSONDecoder().decode(PauseRequest.self, from: data))?.paused
+        }
+        // No file: no saying, and nothing read.
+        #expect(pause.read() == nil && reads.value == 0)
+
+        // Oatcake's way: a new file renamed into place (Data's .atomic writes the same way).
+        try JSONEncoder().encode(PauseRequest(paused: true)).write(to: file, options: .atomic)
+        #expect(pause.read() == true && reads.value == 1)
+        for _ in 0..<5 { #expect(pause.read() == true) }
+        #expect(reads.value == 1)
+        try JSONEncoder().encode(PauseRequest(paused: false)).write(to: file, options: .atomic)
+        #expect(pause.read() == false && reads.value == 2)
+        // The same words again, in a new file, are read again: it's a new file.
+        try JSONEncoder().encode(PauseRequest(paused: false)).write(to: file, options: .atomic)
+        #expect(pause.read() == false && reads.value == 3)
+
+        // Written in place, the same length: the modification time tells.
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data(#"{"paused":true} "#.utf8))
+        try handle.close()
+        #expect(pause.read() == true && reads.value == 4)
+        // Something that can't be read is no saying, and isn't read again until it changes.
+        try Data("{\"paused\":".utf8).write(to: file)
+        #expect(pause.read() == nil && pause.read() == nil && reads.value == 5)
+        // Deleted, then back.
+        try FileManager.default.removeItem(at: file)
+        #expect(pause.read() == nil)
+        try JSONEncoder().encode(PauseRequest(paused: true)).write(to: file, options: .atomic)
+        #expect(pause.read() == true && reads.value == 6)
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private(set) var value = 0
+        func add() { value += 1 }
+    }
+
+    /// Free space is asked about every ten seconds while there's plenty, and every second (as every
+    /// look used to) once there's under 5 GB or the last answer couldn't be had.
+    @Test func freeSpaceIsAskedLessOften() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        let plenty: Int64 = 50_000_000_000
+        #expect(RecorderWatch.spaceLookDue(lastAsked: nil, lastFree: nil, now: start))
+        #expect(!RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(1)))
+        #expect(!RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(9)))
+        // The tenth look, a moment early or late.
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(9.98)))
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(10.02)))
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: 4_000_000_000, now: at(1)))
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: nil, now: at(1)))
+        // The Mac's clock put back: asked, not left for good.
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(-60)))
+    }
+
     /// The recording stops by itself when its folder goes, when a track can't be written, before the
     /// disk is full, and after Oatcake has been gone for ten minutes.
     @Test func recorderStopsByItself() {
@@ -271,5 +433,22 @@ import Testing
         #expect(watch.look(at: seen(owner: false), now: start.addingTimeInterval(600)) == .carryOn)
         #expect(watch.look(at: seen(owner: false), now: start.addingTimeInterval(1_199)) == .carryOn)
         #expect(watch.look(at: seen(owner: false), now: start.addingTimeInterval(1_200)) == .finish(.oatcakeGone))
+    }
+
+    /// What's lost and filled in goes in status.json and meta.json only when there's some: a recording
+    /// that lost nothing writes the same keys as before, and one from before reads as having lost nothing.
+    @Test func lossesAreWrittenOnlyWhenThereAreSome() throws {
+        let clean = String(decoding: try JSONEncoder().encode(RecorderMeta(startedAt: "a", endedAt: "b", micOffset: 0, systemOffset: 0)), as: UTF8.self)
+        #expect(!clean.contains("Skipped") && !clean.contains("Dropped"))
+        let status = String(decoding: try JSONEncoder().encode(RecorderStatus(state: .recording)), as: UTF8.self)
+        #expect(!status.contains("Skipped") && !status.contains("Dropped"))
+
+        let lossy = RecorderMeta(startedAt: "a", endedAt: "b", micOffset: 0, systemOffset: 0, micSkipped: 0.1, systemDropped: 2.5)
+        let back = try JSONDecoder().decode(RecorderMeta.self, from: JSONEncoder().encode(lossy))
+        #expect(back.micSkipped == 0.1 && back.systemDropped == 2.5 && back.systemSkipped == nil && back.micDropped == nil)
+
+        let old = Data(#"{"startedAt":"a","endedAt":"b","micOffset":0,"systemOffset":0}"#.utf8)
+        let read = try JSONDecoder().decode(RecorderMeta.self, from: old)
+        #expect(read.micSkipped == nil && read.micDropped == nil && read.systemSkipped == nil && read.systemDropped == nil)
     }
 }

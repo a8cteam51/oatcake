@@ -72,7 +72,8 @@ public protocol TrackOutput: AnyObject {
  * after a stall) the time that took is filled with silence, so the two stay lined up. While the
  * recording is paused its buffers are thrown away, and the pause takes no time in the track: both
  * tracks are paused and resumed at the same moments, so they stay lined up across it too. Buffers
- * arrive on the audio device's thread; everything else is asked from the main one.
+ * come from the recorder's writer queue (TrackFeed), which pausing, resuming and closing run on as
+ * well; the main queue reads how it's going.
  */
 public final class TrackWriter: @unchecked Sendable {
     private let output: TrackOutput
@@ -89,11 +90,14 @@ public final class TrackWriter: @unchecked Sendable {
     private var _pauses: [Int] = []
     /// When the recording was last resumed, until the first buffer that ends after it has been taken.
     private var resumedAt: Date?
+    private var skippedSamples = 0
 
     public init(output: TrackOutput) { self.output = output }
 
-    /// `now` is when the buffer arrived, which is when its last sample was heard.
-    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date()) {
+    /// `now` is when the buffer arrived, which is when its last sample was heard. `skipped` is how much
+    /// audio should have come just before it and never did (BufferTrail), and `dropped` how much came
+    /// but there was no room for (ChunkProducer): both are filled with silence.
+    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date(), skipped: Double = 0, dropped: Double = 0) {
         lock.lock()
         defer { lock.unlock() }
         // A buffer that was already on its way when the recording finished, or after the disk filled.
@@ -127,9 +131,20 @@ public final class TrackWriter: @unchecked Sendable {
         do {
             if let first = _firstBufferAt {
                 let expected = Int(heard.timeIntervalSince(first) * Double(recorderSampleRate)) - count
-                if gapPending, expected > samplesWritten {
-                    try output.write(Data(count: (expected - samplesWritten) * 2))
-                    samplesWritten = expected
+                if gapPending {
+                    // Lined up afresh by the clock, which covers whatever was skipped as well.
+                    if expected > samplesWritten {
+                        try output.write(Data(count: (expected - samplesWritten) * 2))
+                        samplesWritten = expected
+                    }
+                } else if skipped > 0 || dropped > 0 {
+                    // Exactly as long as what didn't come, by the device's own count: not by when the
+                    // buffers happened to arrive, which wavers by more than a short skip lasts.
+                    let lost = Int((skipped * Double(recorderSampleRate)).rounded())
+                    let missing = lost + Int((dropped * Double(recorderSampleRate)).rounded())
+                    try output.write(Data(count: missing * 2))
+                    samplesWritten += missing
+                    skippedSamples += lost
                 }
             } else {
                 _firstBufferAt = heard
@@ -157,6 +172,8 @@ public final class TrackWriter: @unchecked Sendable {
     public var lastBufferAt: Date? { lock.withLock { _lastBufferAt } }
     /// Seconds of audio written so far.
     public var elapsed: Double { lock.withLock { Double(samplesWritten) / Double(recorderSampleRate) } }
+    /// Seconds of silence written for audio the Mac skipped while the track was recording.
+    public var skipped: Double { lock.withLock { Double(skippedSamples) / Double(recorderSampleRate) } }
 
     /// The source is changing: pad with silence before the next buffer.
     public func markGap() { lock.withLock { gapPending = true } }
@@ -248,6 +265,157 @@ public enum CaptureCheck {
         let lastSign = max(startedAt.addingTimeInterval(3), lastBuffer ?? .distantPast)
         return changed || now.timeIntervalSince(lastSign) > 2
     }
+
+    /**
+     * Whether a capture is checked straight away, between its once-a-second checks, when Core Audio
+     * says its format has changed or a buffer doesn't fit the format it was started with. Not when
+     * that last started it again less than a second ago: a device that changed format every time it
+     * was started (a headset that went back and forth between its modes) would otherwise keep the
+     * capture starting over and over, so from the second time it waits for the once-a-second check.
+     */
+    public static func looksAtOnce(lastRestart: Date, now: Date) -> Bool {
+        // A clock put back counts as long enough ago, not as never.
+        !(0..<1).contains(now.timeIntervalSince(lastRestart))
+    }
+}
+
+// MARK: - Cycles the Mac skips
+
+/// The Mac's host clock (mach_absolute_time), which Core Audio stamps buffers with, in seconds.
+public enum HostClock {
+    private static let timebase: (numer: UInt32, denom: UInt32) = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return (info.numer, info.denom)
+    }()
+
+    public static func seconds(_ ticks: UInt64) -> Double { Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9 }
+}
+
+/// When a buffer was captured, as Core Audio stamps it: by the device's count of frames and by the
+/// Mac's host clock, each nil when the stamp doesn't have it.
+public struct BufferTime: Equatable, Sendable {
+    /// The device's count at the buffer's first frame.
+    public var sampleTime: Double?
+    /// The same moment by the host clock, in seconds (HostClock).
+    public var hostTime: Double?
+    public var frames: Int
+    /// The rate the buffer is read at: its format's.
+    public var sampleRate: Double
+
+    public init(sampleTime: Double?, hostTime: Double?, frames: Int, sampleRate: Double) {
+        self.sampleTime = sampleTime
+        self.hostTime = hostTime
+        self.frames = frames
+        self.sampleRate = sampleRate
+    }
+}
+
+/// What came between one buffer and the next.
+public enum BufferGap: Equatable, Sendable {
+    /// Nothing: the next follows straight on.
+    case none
+    /// This many seconds of audio never arrived: cycles the Mac skipped, busy with something else.
+    case missing(Double)
+    /// The two can't be put end to end: the device's count went back or started again, or the rate
+    /// changed. Nothing is filled: a capture that's started again is lined up by the clock instead
+    /// (TrackWriter.markGap). It may be the device's format changing, so that's looked at straight away.
+    case restarted
+}
+
+/**
+ * Follows a capture's buffers by Core Audio's stamps, to find a cycle the Mac skipped (an overload,
+ * while the disk or memory was busy). The device goes on counting frames through a skipped cycle,
+ * so the next buffer starts later in its count than the last one ended; without filling that in,
+ * the track would come up short and fall out of step with the other one until the next pause or
+ * change of device.
+ */
+public struct BufferTrail: Sendable {
+    private var last: BufferTime?
+
+    public init() {}
+
+    /// What's missing before `next`, which becomes the last.
+    public mutating func follow(_ next: BufferTime) -> BufferGap {
+        defer { last = next }
+        return last.map { BufferTrail.gap(after: $0, to: next) } ?? .none
+    }
+
+    public static func gap(after last: BufferTime, to next: BufferTime) -> BufferGap {
+        guard last.sampleRate == next.sampleRate else { return .restarted }
+        let rate = next.sampleRate
+        guard rate > 0, let from = last.sampleTime, let to = next.sampleTime else { return .none }
+        let late = to - (from + Double(last.frames))
+        let bySamples = (to - from) / rate
+        // Whether the host clock agrees with the device's count about how long it was from one buffer
+        // to the next. A quarter either way, and never less than 2 ms, is room for stamps that waver;
+        // a device that has started counting again from elsewhere, or now runs at a third of the rate
+        // it's read at (a headset gone over to its call mode), is far outside it.
+        let clocksAgree = { () -> Bool? in
+            guard let start = last.hostTime, let end = next.hostTime else { return nil }
+            return abs((end - start) - bySamples) <= max(0.002, bySamples / 4)
+        }()
+        // A skipped cycle is a whole buffer: less than half of one either way is the stamps wavering.
+        if abs(late) < max(1, Double(last.frames) / 2) { return clocksAgree == false ? .restarted : .none }
+        // Back, or on by an amount the host clock doesn't bear out (or can't be asked about): counting afresh.
+        guard late > 0, clocksAgree == true else { return .restarted }
+        return .missing(late / rate)
+    }
+}
+
+// MARK: - Files Oatcake writes
+
+/// What the file system says about a file without opening it: which file it is, how big, and when it
+/// was last written. Oatcake replaces pause.json and mic.json whole (a new file renamed into place),
+/// and any other way of writing one changes its size or modification time, so a file whose stamp is
+/// the same as last time has the same contents.
+public struct FileStamp: Equatable, Sendable {
+    let device: Int32
+    let inode: UInt64
+    let size: Int64
+    /// Modification and status-change times, to the nanosecond.
+    let modified: Int, modifiedNanoseconds: Int, changed: Int, changedNanoseconds: Int
+
+    /// nil when there's no such file (or it can't be looked at).
+    public init?(path: String) {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        size = info.st_size
+        modified = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+        changed = info.st_ctimespec.tv_sec
+        changedNanoseconds = info.st_ctimespec.tv_nsec
+    }
+}
+
+/**
+ * A file the recorder looks at again and again (pause.json five times a second, mic.json and
+ * owner.pid every second) and only reads when it has changed: looking costs one `stat`, reading and
+ * decoding it ten times that. `read` gives what the file says, nil when there's no file or it can't
+ * be read, as reading it every time would.
+ */
+public struct WatchedFile<Value: Sendable>: Sendable {
+    public let path: String
+    private let decode: @Sendable (Data) -> Value?
+    private var last: (stamp: FileStamp, value: Value?)?
+
+    public init(path: String, decode: @escaping @Sendable (Data) -> Value?) {
+        self.path = path
+        self.decode = decode
+    }
+
+    public mutating func read() -> Value? {
+        guard let stamp = FileStamp(path: path) else {
+            last = nil
+            return nil
+        }
+        if let last, last.stamp == stamp { return last.value }
+        let value = FileManager.default.contents(atPath: path).flatMap(decode)
+        last = (stamp, value)
+        return value
+    }
 }
 
 // MARK: - Stopping by itself
@@ -299,6 +467,19 @@ public struct RecorderWatch: Sendable {
     private var ownerGoneSince: Date?
 
     public init() {}
+
+    /**
+     * Whether to ask again how much space is free. The answer takes milliseconds (macOS works out
+     * what it could clear for an important write), far more than the rest of the look, so with plenty
+     * free it's asked every ten seconds: the tracks take 640 KB in that time, and something else
+     * would have to write half a gigabyte a second to get from there to the minimum unseen. With
+     * less than 5 GB free, or when the last answer couldn't be had, it's asked every second.
+     */
+    public static func spaceLookDue(lastAsked: Date?, lastFree: Int64?, now: Date) -> Bool {
+        guard let lastAsked, let lastFree, lastFree >= 5_000_000_000 else { return true }
+        // At the tenth look, which a timer's jitter can bring a moment early; a clock put back counts as due, not as never.
+        return !(0..<9.5).contains(now.timeIntervalSince(lastAsked))
+    }
 
     public mutating func look(at surroundings: RecorderSurroundings, now: Date = Date()) -> Verdict {
         guard surroundings.folderExists else { return .abandon }
