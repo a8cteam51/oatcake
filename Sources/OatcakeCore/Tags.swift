@@ -102,12 +102,15 @@ func tagsToReuse(_ tree: TreeNode, leaving had: [String]) -> [String] {
 /**
  * What the model is asked for a meeting's tags, after it has been given the transcript. The app reads
  * the reply back, so this isn't for changing in Settings. `known`: the tags in use (tagsToReuse),
- * written as a JSON list, which a tag can't break (it has no double quotes) as it can a list with
- * commas.
+ * written as a JSON list, each as JSON writes a string: a tag can't break that, whatever is in it (a
+ * backslash, say), as it can a list with commas.
  */
 func tagsTask(reusing known: [String]) -> String {
-    let reuse = known.isEmpty ? ""
-        : "\nThe tags already in use, most used first: [\(known.map { "\"\($0)\"" }.joined(separator: ", "))]. Where one of them fits, use it, spelt exactly as it is there."
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    let written = known.compactMap { tag in (try? encoder.encode(tag)).map { String(decoding: $0, as: UTF8.self) } }
+    let reuse = written.isEmpty ? ""
+        : "\nThe tags already in use, most used first: [\(written.joined(separator: ", "))]. Where one of them fits, use it, spelt exactly as it is there."
     return """
         Suggest at most \(maxSuggestedTags) tags to file this meeting under, so it can be found later with others like it: each one to three words for the kind of meeting, or the client, project or subject it was about, not the people in it. Fewer, or none, if nothing fits well.\(reuse)
         Reply as JSON: {"tags": [...]}.

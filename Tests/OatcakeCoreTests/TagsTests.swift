@@ -340,8 +340,9 @@ import Testing
         let many = TreeNode(name: "Meetings", path: "", kind: .folder, children: (0..<40).map { meeting("m\($0)", ["Tag \($0)"] + ($0 < 3 ? ["Common"] : [])) })
         let given = tagsToReuse(many, leaving: [])
         #expect(given.count == tagsGivenToReuse && given.first == "Common" && Set(given).count == given.count)
-        // Given as a list a tag with a comma in it can't break.
+        // Given as a list a tag with a comma in it can't break, nor one that ends with a backslash.
         #expect(tagsTask(reusing: ["Acme, Inc", "renewal"]).contains(#"["Acme, Inc", "renewal"]"#))
+        #expect(tagsTask(reusing: [#"R&D\"#, "Q3/Q4"]).contains(#"["R&D\\", "Q3/Q4"]"#))
         #expect(!tagsTask(reusing: []).contains("already in use") && tagsTask(reusing: []).contains("at most 3"))
     }
 
