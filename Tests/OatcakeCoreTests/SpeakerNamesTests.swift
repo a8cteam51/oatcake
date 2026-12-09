@@ -76,6 +76,21 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: m.root.appendingPathComponent("voiceprints.json").path))
     }
 
+    /// Each file is renamed as it is when it's written: a to-do added meanwhile (over MCP, here by
+    /// another process) stays, with the new name in it too.
+    @Test func keepsATodoAddedMeanwhile() async throws {
+        let (m, meetings) = try meeting()
+        defer { m.remove() }
+        let rel = "Team/2026-11-19 1000 Weekly"
+        let todo = m.root.appendingPathComponent(rel + "/todo.md")
+        let voiceprints = m.root.appendingPathComponent("voiceprints.json")
+        try await whileAnotherProcessChanges(todo, in: m.root, { addTodo($0, "Book the room — Jane") }) {
+            try meetings.renameSpeakers(rel, ["Jane": "Jane Doe"], me: "Tester", voiceprints: voiceprints)
+        }
+        #expect(readText(todo) == "- [ ] Send the budget — Jane Doe — due Friday — [00:31]\n- [ ] Book the room — Jane Doe\n")
+        #expect(try meetings.read(rel).transcript.contains("**[00:09] Jane Doe:** Hi."))
+    }
+
     /// The summary's copy of your notes keeps your words, as notes.md does: only what's outside its
     /// "Your notes" section says the new name.
     @Test func leavesYourNotesInTheSummaryAsTheyAre() throws {

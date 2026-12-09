@@ -39,6 +39,27 @@ import Testing
         #expect(holdingFolderLock(root.appendingPathComponent("Not there")) { 42 } == 42)
     }
 
+    /// A new title or summary template waits for a change to meeting.json that's under way (a tag
+    /// added, here by another process), then makes its own to the file as that left it: neither is
+    /// written over. The folder takes the new title once its meeting.json has it.
+    @Test func meetingJSONIsChangedOnceAtATime() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-10 1400 Weekly sync"
+        try meetings.write(rel, .summary, "## Launch\n", meta: #"{"recording":"2026-11-10T14-00-00-000Z","title":"Weekly sync"}"#)
+        let library = Meetings(root: meetings.root)
+        let file = meetings.root.appendingPathComponent(rel + "/meeting.json")
+        try await whileAnotherProcessChanges(file, in: meetings.root, changingJSON { $0["tags"] = ["launch"] }) {
+            try library.setSummaryTemplate(rel, "Stand-up")
+        }
+        try await whileAnotherProcessChanges(file, in: meetings.root, changingJSON { $0["participants"] = ["John Doe", "Jane Smith"] }) {
+            _ = try library.retitle(rel, to: "Launch plan")
+        }
+        let meta = try library.read("Team/2026-11-10 1400 Launch plan").meta
+        #expect(meta.title == "Launch plan" && meta.template == "Stand-up" && meta.tags == ["launch"])
+        #expect(meta.participants == ["John Doe", "Jane Smith"] && meta.recording == "2026-11-10T14-00-00-000Z")
+    }
+
     @Test func savedRecordingAudio() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-playback-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -164,6 +185,43 @@ import Testing
         #expect(loose("John & Jane 1:1") == loose("John & Jane 1-1"))
         #expect(safeName("A/B:  C") == "A-B- C")
         #expect(safeName(" ..Hidden") == "Hidden" && seriesFolder("...") == "Untitled")
+    }
+
+    /// A long title is cut to fit a folder's name wherever a folder is named after one: a meeting
+    /// renamed, a meeting imported and the folder its series goes in, and a recurring call's own
+    /// folder. It's cut at a whole character, to 255 bytes of UTF-8 and to 255 UTF-16 units with its
+    /// accents taken apart, which is what the Mac's own disk counts ("ǜ" is two bytes but three
+    /// units). meeting.json keeps the whole title.
+    @Test func longTitlesAreCutToFitAFolderName() throws {
+        // Fits, and isn't cut much shorter than it need be. A name read back from the disk has its
+        // accents taken apart, so its bytes are counted as the title's were, with them put together.
+        func fits(_ name: String) -> Bool {
+            let sizes = [name.precomposedStringWithCanonicalMapping.utf8.count, name.decomposedStringWithCanonicalMapping.utf16.count]
+            return sizes.max()! <= 255 && sizes.max()! > 245
+        }
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let library = Meetings(root: meetings.root)
+        for (rel, title) in [("2026-11-10 1400 Weekly sync", String(repeating: "Ünïcödé planning with Jane Doe 👍🏽 ", count: 12).trimmed),
+                             ("2026-11-11 0900 Pinyin class", String(repeating: "Lǜsè, lǚxíng with John Doe ", count: 12).trimmed)] {
+            try meetings.write(rel, .summary, "## Launch\n", meta: #"{"title":"Weekly sync"}"#)
+            let renamed = try library.retitle(rel, to: title)
+            let name = (renamed as NSString).lastPathComponent
+            #expect(fits(name) && name.hasPrefix(String(rel.prefix(16))) && title.hasPrefix(withoutFolderDate(name)))
+            #expect(try library.read(renamed).meta.title == title)
+        }
+
+        // Imported twice in the same minute, so into a folder for its series, the second numbered.
+        let long = String(repeating: "Ünïcödé review with Jane Smith 👍🏽 ", count: 12).trimmed
+        let series = "Granola/" + seriesFolder(long)
+        let started = try #require(parseISO("2026-11-10T14:00:00.000Z"))
+        for _ in 0..<2 { try writeImported(meetings.root, base: series, title: long, startedAt: started, files: ["meeting.json": "{}\n"]) }
+        let imported = try FileManager.default.contentsOfDirectory(atPath: meetings.root.appendingPathComponent(series).path)
+        #expect(imported.count == 2 && imported.allSatisfy(fits) && imported.contains { $0.hasSuffix(" (2)") })
+        #expect(fits(seriesFolder(long)) && long.hasPrefix(seriesFolder(long)))
+        // A recurring call's folder, named after the call.
+        let call = String(repeating: "Ünïcödé standup with John Doe ", count: 12).trimmed
+        #expect(try library.folderForEvent(title: call, recurring: true) == newFolderName(forCall: call) && fits(newFolderName(forCall: call)))
     }
 
     /// A Meetings folder that isn't there (moved or renamed in Finder, or on a drive that isn't plugged

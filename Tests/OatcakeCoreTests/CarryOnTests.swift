@@ -211,6 +211,41 @@ import Testing
         #expect(knownVoices(file).map(\.name) == ["Jane Doe"])
     }
 
+    /// Saving into a meeting that's there already (naming its voices later, or a part carried on)
+    /// changes its meeting.json once a change under way is done (a tag added, here by another
+    /// process), and from the file as that left it: the tag stays, and so does what the save changed.
+    @Test func savingIntoAMeetingKeepsAChangeMadeMeanwhile() async throws {
+        let place = Place()
+        defer { place.remove() }
+        let config = place.config
+        let first = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:35:00.000Z",
+                                        lines: [Line(speaker: me, start: 2, end: 4, text: "Morning all."),
+                                                Line(speaker: "A", start: 10, end: 12, text: "The deck is late.")],
+                                        speakers: [speaker("A", 300)])
+        let rel = try place.save(config, first, ["A": .name("")], unchecked: true)
+        let file = place.meetings.appendingPathComponent(rel + "/meeting.json")
+        let library = Meetings(root: place.meetings)
+
+        // Its voices named later: meeting.json is written whole, with the tag it was given meanwhile.
+        let named = try #require(Recordings.get(first.id, recordings: place.recordings))
+        try await whileAnotherProcessChanges(file, in: place.meetings, changingJSON { $0["tags"] = ["launch"] }) {
+            _ = try place.save(config, named, ["A": .name("Jane Smith")], into: rel)
+        }
+        var meta = try library.read(rel).meta
+        #expect(meta.participants == ["John Doe", "Jane Smith"] && meta.tags == ["launch"])
+
+        // A part carried on: its entry goes in beside the tag added meanwhile.
+        let second = try place.recording("2026-11-10T15-10-00-000Z", from: "2026-11-10T15:10:00.000Z", to: "2026-11-10T15:20:00.000Z",
+                                         lines: [Line(speaker: "C", start: 1, end: 3, text: "Where were we?")], speakers: [speaker("C", 60)],
+                                         carriesOn: CarryOn(meeting: rel, recording: first.id))
+        try await whileAnotherProcessChanges(file, in: place.meetings, changingJSON { $0["tags"] = ["launch", "pricing"] }) {
+            _ = try place.save(config, second, ["C": .name("Jane Doe")])
+        }
+        meta = try library.read(rel).meta
+        #expect(meta.carriedOn?.map(\.recording) == [second.id] && meta.tags == ["launch", "pricing"])
+        #expect(meta.participants == ["John Doe", "Jane Smith", "Jane Doe"])
+    }
+
     /// More of a meeting that has gone (to the Trash, while it was recorded) is saved as a meeting of
     /// its own, as any call is, in the folder that meeting was in.
     @Test func meetingGoneMeanwhile() throws {

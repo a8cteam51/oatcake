@@ -218,7 +218,8 @@
 - Files Oatcake rewrites (meeting Markdown, config, voiceprints, calendar, the calendar address,
   photos and profiles from Gravatar)
   are written to a new temporary file and renamed into place, never through an existing file or
-  link.
+  link. The new file is handed to the disk before it's renamed, so a crash just after can't leave
+  it empty. (A power cut can still lose what the drive itself hasn't written yet.)
 - Oatcake notices a call from what Core Audio says about which apps have a microphone open
   (`Sources/OatcakeCore/CallDetector.swift`), without listening to it. With **Record unless I say
   no** (Settings › General › When a call starts; **Offer to record** to start with), it records a

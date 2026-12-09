@@ -47,7 +47,11 @@ Meetings/
 - **A meeting's folder is named** for the date and time it started, in the Mac's time zone, and
   its title: `2026-11-05 1400 Weekly sync`. `/`, `:` and `\` in the title become `-`, and a
   meeting with no title is `Call`. When another meeting has that name already, this one gets
-  ` (2)`, then ` (3)`.
+  ` (2)`, then ` (3)`. A title too long for a folder's name is cut short in the name, between
+  two characters, and kept whole in `meeting.json`. A name can have up to 255 bytes, counting the
+  date and ` (2)`, and up to 255 UTF-16 units once its accents are taken apart, which is what the
+  Mac's disk counts. Folders named after a calendar event or an imported series are cut the same
+  way.
 - **Rename…** changes `title` in `meeting.json` and the folder's name, which keeps its date. A
   folder whose name doesn't start with a date keeps it, and so does one whose new name is taken.
 - **Imports** go in `Granola/` and `Quill/`. Meetings in one export that share a title, like a
@@ -253,6 +257,8 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   it (`on Wednesday, 11 November 2026`) when that isn't the day the meeting started.
 - Granola's transcripts have no times or names: each paragraph is plain text. Quill's are written
   in this form. Two older forms are read as well: `[12:34] **Name:** text` and `[12:34] Name: text`.
+- A line in none of these forms (one you add by hand, say) shows on the Transcript tab as plain
+  text, where it is, with no name or time.
 
 ### To-dos
 

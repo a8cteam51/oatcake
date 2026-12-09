@@ -699,7 +699,8 @@ Summary shows `todo.md` and `summary.md`). In **Edit**, the file's box fills the
 a long file scrolls inside it; on Summary, the to-dos' box grows with its to-dos up to eight lines, then
 scrolls. In a window too short for them, the page scrolls. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
-formatting. If the file changes while you type (its summary
+formatting. A line of the transcript that isn't something someone said at a time (one you added in
+**Edit**, say) shows as plain text where it is. If the file changes while you type (its summary
 arrives, or it's edited in another app), Oatcake doesn't save over it: it shows the file as it is
 now and keeps what you typed beside it, as `summary (your version).md` and so on, and says so.
 Everything else that can be done to the meeting is in
@@ -833,7 +834,8 @@ the same commands as its **⋯** menu, among them **Rename…**, **Move To**, **
 Meetings to Trash…** (with however many are selected), which asks first.
 ⌘⌫ (File › Move to Trash) moves the meetings selected in the list to the Trash (asking first for
 several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved. Renaming a meeting changes its title (in
-`meeting.json`) and its folder's name, which keeps its date. Dragged out of Oatcake, a meeting is
+`meeting.json`) and its folder's name, which keeps its date. A title too long for a folder's name
+is cut short there and kept whole in `meeting.json`. Dragged out of Oatcake, a meeting is
 its folder (into Finder or a mail, say), or its summary where only text goes.
 Folders can hold folders. Click the arrow next to a folder's name, or press → and ←, to show or hide
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),

@@ -76,36 +76,39 @@ extension Meetings {
         let changes = effective(renames)
         guard !changes.isEmpty else { return }
         guard !rel.isEmpty else { throw OatcakeError("That isn't a meeting") }
-        let files = try read(rel)
+        // Each file is renamed as it is when it's written (update), so a to-do added or ticked meanwhile
+        // (over MCP, say) isn't written over. One that can't be read stops it before anything is
+        // renamed: once the transcript is, trying again would find nobody to rename.
+        let others: [MeetingFile] = [.summary, .todo, .draft, .chapters]
+        for file in [.transcript] + others { _ = try readIfThere(rel, file) }
 
-        // Last paragraph first, so the ranges still to change stay where they were.
-        let transcript = NSMutableString(string: files.transcript)
-        for m in paragraph.matches(in: files.transcript, range: NSRange(location: 0, length: transcript.length)).reversed() {
-            if let new = changes[transcript.substring(with: m.range(at: 3))] { transcript.replaceCharacters(in: m.range(at: 3), with: new) }
+        let relabelled = try update(rel, .transcript) { text in
+            // Last paragraph first, so the ranges still to change stay where they were.
+            let transcript = NSMutableString(string: text)
+            for m in paragraph.matches(in: text, range: NSRange(location: 0, length: transcript.length)).reversed() {
+                if let new = changes[transcript.substring(with: m.range(at: 3))] { transcript.replaceCharacters(in: m.range(at: 3), with: new) }
+            }
+            return transcript as String == text ? nil : transcript as String
         }
-        guard transcript as String != files.transcript else { return }
-        try write(rel, .transcript, transcript as String)
-        for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
+        guard relabelled else { return }
+        for file in others {
             // The summary's copy of your notes stays word for word, as notes.md does.
-            let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, changes) } : renamePeople(text, changes)
-            if renamed != text { try write(rel, file, renamed) }
+            try update(rel, file) { text in file == .summary ? outsideYourNotes(text) { renamePeople($0, changes) } : renamePeople(text, changes) }
         }
 
         var calls: [String] = []
-        let dir = try resolveInside(root, rel)
-        let metaFile = dir.appendingPathComponent("meeting.json")
-        if let data = fileInside(root, dir, "meeting.json").flatMap({ try? Data(contentsOf: $0) }), var meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
-            calls = [meta["recording"] as? String].compactMap { $0 } + later
-            if let people = meta["participants"] as? [String] {
-                var renamed: [String] = []
-                for name in people.map({ changes[$0] ?? $0 }) where !renamed.contains(name) { renamed.append(name) }
-                if renamed != people {
+        do {
+            try changeMeetingJSON(rel) { meta in
+                let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
+                calls = [meta["recording"] as? String].compactMap { $0 } + later
+                if let people = meta["participants"] as? [String] {
+                    var renamed: [String] = []
+                    for name in people.map({ changes[$0] ?? $0 }) where !renamed.contains(name) { renamed.append(name) }
                     meta["participants"] = renamed
-                    let written = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-                    try writeAtomic(metaFile, written + Data("\n".utf8))
                 }
             }
+        } catch let error as OatcakeError where error == meetingJSONUnreadable {
+            // A meeting.json that can't be read is left as it is, and so are the voiceprints it would name.
         }
         for call in calls { try moveCallVoiceprints(call: call, renames: changes, me: me, file: voiceprints) }
     }

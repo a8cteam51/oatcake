@@ -25,9 +25,9 @@ import Testing
         #expect(knownIds(root, key: "granolaNote") == ["aaaaaaaa-1111-1111-1111-111111111111"])
     }
 
-    /// A note that can't be written (a title too long for a folder name) is passed over, and the ones
-    /// after it still come in. Nothing comes in while the Meetings folder isn't there: the first
-    /// meeting would make it again, empty.
+    /// A note that can't be written (a link out of the Meetings folder is where its folder would go) is
+    /// passed over, and the ones after it still come in. Nothing comes in while the Meetings folder
+    /// isn't there: the first meeting would make it again, empty.
     @Test func carriesOnPastANoteItCannotWrite() throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("oatcake-granola-test-\(UUID().uuidString)")
@@ -37,16 +37,19 @@ import Testing
         try """
             document_id,document_title,document_created,summary,transcript,notes
             aaaaaaaa-1111-1111-1111-111111111111,Review,2026-01-01T12:00:00.000Z,Went well.,,
-            bbbbbbbb-2222-2222-2222-222222222222,\(String(repeating: "x", count: 300)),2026-01-02T12:00:00.000Z,Too long.,,
+            bbbbbbbb-2222-2222-2222-222222222222,Budget,2026-01-02T12:00:00.000Z,Not written.,,
             cccccccc-3333-3333-3333-333333333333,Retro,2026-01-03T12:00:00.000Z,Done.,,
 
             """.write(to: export, atomically: true, encoding: .utf8)
         #expect(throws: OatcakeError.self) { try importGranola(export, into: root) }
         #expect(!fm.fileExists(atPath: root.path))
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let blocked = root.appendingPathComponent("Granola/" + meetingFolderName(title: "Budget", startedAt: try #require(parseISO("2026-01-02T12:00:00.000Z"))))
+        try fm.createDirectory(at: blocked.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: blocked, withDestinationURL: work)
         let first = try importGranola(export, into: root)
         #expect(first.imported == 2 && first.unreadable == 1)
-        #expect(try fm.contentsOfDirectory(atPath: root.appendingPathComponent("Granola").path).count == 2)
+        #expect(try fm.contentsOfDirectory(atPath: root.appendingPathComponent("Granola").path).filter { $0 != blocked.lastPathComponent }.count == 2)
         let again = try importGranola(export, into: root)
         #expect(again.imported == 0 && again.skipped == 2 && again.unreadable == 1)
     }
