@@ -91,10 +91,15 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
     /// silence so the track stays in time; nil when none. meta.json says the same at the end.
     public var micSkipped: Double?
     public var systemSkipped: Double?
+    /// Seconds of each track's audio that arrived but that the recorder had no room for, because its
+    /// writer had fallen that far behind (a disk that stalled): filled with silence too; nil when none.
+    public var micDropped: Double?
+    public var systemDropped: Double?
 
     public init(state: State, error: String? = nil, elapsed: Double? = nil, micLevel: Double? = nil, systemLevel: Double? = nil, micDevice: MicChoice? = nil,
                 micOffset: Double? = nil, systemOffset: Double? = nil, startedAt: String? = nil, paused: Bool? = nil, micPauses: [Double]? = nil,
-                systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil) {
+                systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil, micDropped: Double? = nil,
+                systemDropped: Double? = nil) {
         self.state = state
         self.error = error
         self.elapsed = elapsed
@@ -109,6 +114,8 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
         self.startedAt = startedAt
         self.micSkipped = micSkipped
         self.systemSkipped = systemSkipped
+        self.micDropped = micDropped
+        self.systemDropped = systemDropped
     }
 }
 
@@ -135,9 +142,14 @@ public struct RecorderMeta: Codable, Equatable, Sendable {
     /// for saying that some of the call wasn't heard (Who's who's warnings could), which nothing does yet.
     public var micSkipped: Double?
     public var systemSkipped: Double?
+    /// Seconds of each track the recorder had no room for, filled with silence (RecorderStatus); nil
+    /// when none. Read as the skipped ones are.
+    public var micDropped: Double?
+    public var systemDropped: Double?
 
     public init(startedAt: String, endedAt: String, micOffset: Double, systemOffset: Double, interrupted: Bool? = nil,
-                micPauses: [Double]? = nil, systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil) {
+                micPauses: [Double]? = nil, systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil,
+                micDropped: Double? = nil, systemDropped: Double? = nil) {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.micOffset = micOffset
@@ -147,6 +159,8 @@ public struct RecorderMeta: Codable, Equatable, Sendable {
         self.systemPauses = systemPauses
         self.micSkipped = micSkipped
         self.systemSkipped = systemSkipped
+        self.micDropped = micDropped
+        self.systemDropped = systemDropped
     }
 }
 

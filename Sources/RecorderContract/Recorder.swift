@@ -72,7 +72,8 @@ public protocol TrackOutput: AnyObject {
  * after a stall) the time that took is filled with silence, so the two stay lined up. While the
  * recording is paused its buffers are thrown away, and the pause takes no time in the track: both
  * tracks are paused and resumed at the same moments, so they stay lined up across it too. Buffers
- * arrive on the audio device's thread; everything else is asked from the main one.
+ * come from the recorder's writer queue (TrackFeed), which pausing, resuming and closing run on as
+ * well; the main queue reads how it's going.
  */
 public final class TrackWriter: @unchecked Sendable {
     private let output: TrackOutput
@@ -94,8 +95,9 @@ public final class TrackWriter: @unchecked Sendable {
     public init(output: TrackOutput) { self.output = output }
 
     /// `now` is when the buffer arrived, which is when its last sample was heard. `skipped` is how much
-    /// audio should have come just before it and never did (BufferTrail): that's filled with silence.
-    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date(), skipped: Double = 0) {
+    /// audio should have come just before it and never did (BufferTrail), and `dropped` how much came
+    /// but there was no room for (ChunkProducer): both are filled with silence.
+    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date(), skipped: Double = 0, dropped: Double = 0) {
         lock.lock()
         defer { lock.unlock() }
         // A buffer that was already on its way when the recording finished, or after the disk filled.
@@ -135,13 +137,14 @@ public final class TrackWriter: @unchecked Sendable {
                         try output.write(Data(count: (expected - samplesWritten) * 2))
                         samplesWritten = expected
                     }
-                } else if skipped > 0 {
+                } else if skipped > 0 || dropped > 0 {
                     // Exactly as long as what didn't come, by the device's own count: not by when the
                     // buffers happened to arrive, which wavers by more than a short skip lasts.
-                    let missing = Int((skipped * Double(recorderSampleRate)).rounded())
+                    let lost = Int((skipped * Double(recorderSampleRate)).rounded())
+                    let missing = lost + Int((dropped * Double(recorderSampleRate)).rounded())
                     try output.write(Data(count: missing * 2))
                     samplesWritten += missing
-                    skippedSamples += missing
+                    skippedSamples += lost
                 }
             } else {
                 _firstBufferAt = heard

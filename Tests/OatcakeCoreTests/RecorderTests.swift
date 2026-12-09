@@ -434,4 +434,21 @@ import Testing
         #expect(watch.look(at: seen(owner: false), now: start.addingTimeInterval(1_199)) == .carryOn)
         #expect(watch.look(at: seen(owner: false), now: start.addingTimeInterval(1_200)) == .finish(.oatcakeGone))
     }
+
+    /// What's lost and filled in goes in status.json and meta.json only when there's some: a recording
+    /// that lost nothing writes the same keys as before, and one from before reads as having lost nothing.
+    @Test func lossesAreWrittenOnlyWhenThereAreSome() throws {
+        let clean = String(decoding: try JSONEncoder().encode(RecorderMeta(startedAt: "a", endedAt: "b", micOffset: 0, systemOffset: 0)), as: UTF8.self)
+        #expect(!clean.contains("Skipped") && !clean.contains("Dropped"))
+        let status = String(decoding: try JSONEncoder().encode(RecorderStatus(state: .recording)), as: UTF8.self)
+        #expect(!status.contains("Skipped") && !status.contains("Dropped"))
+
+        let lossy = RecorderMeta(startedAt: "a", endedAt: "b", micOffset: 0, systemOffset: 0, micSkipped: 0.1, systemDropped: 2.5)
+        let back = try JSONDecoder().decode(RecorderMeta.self, from: JSONEncoder().encode(lossy))
+        #expect(back.micSkipped == 0.1 && back.systemDropped == 2.5 && back.systemSkipped == nil && back.micDropped == nil)
+
+        let old = Data(#"{"startedAt":"a","endedAt":"b","micOffset":0,"systemOffset":0}"#.utf8)
+        let read = try JSONDecoder().decode(RecorderMeta.self, from: old)
+        #expect(read.micSkipped == nil && read.micDropped == nil && read.systemSkipped == nil && read.systemDropped == nil)
+    }
 }

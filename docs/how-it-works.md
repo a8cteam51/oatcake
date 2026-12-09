@@ -350,7 +350,12 @@ acted on the moment macOS reports it, and audio that doesn't fit the format a tr
 with is left out as silence rather than recorded garbled. When the Mac is too busy for a
 moment to take the audio (it skips a cycle of the sound hardware while the disk is hard at work,
 say), what it missed is filled with silence too, exactly as long, so neither track falls behind the
-other.
+other. The recorder takes the audio from the sound hardware without waiting on anything: it only
+copies it into memory set aside for it, and converts and saves it a moment later, so a slow disk
+holds up the saving, not the recording. That memory holds several seconds of audio; should the disk
+stall for longer than that, what there was no room for is filled with silence as well, and the
+recorder counts it in its status and in the recording's `meta.json` (`micDropped`,
+`systemDropped`, in seconds, beside `micSkipped` and `systemSkipped` for cycles the Mac skipped).
 
 **Pause**, on the call's screen, stops recording until you choose **Resume** (both are in the
 Recording menu and the menu bar item's menu too). Nothing is recorded or transcribed in between,

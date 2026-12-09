@@ -42,59 +42,93 @@ final class TrackFile: TrackOutput {
     func close() { try? handle.close() }
 }
 
-/// Converts incoming buffers to 16 kHz mono PCM16 for its writer, which keeps the track lined up
-/// (RecorderContract's TrackWriter).
-final class Track {
-    let writer: TrackWriter
+/**
+ * A track: what its captures hand over (TrackFeed), converted to 16 kHz mono PCM16 on the writer
+ * queue for its TrackWriter, which keeps it lined up. The main queue starts captures on it and reads
+ * how it's going; only the writer queue drains it.
+ */
+final class Track: @unchecked Sendable {
+    let feed: TrackFeed<AVAudioFormat>
+    var writer: TrackWriter { feed.writer }
+    // The writer queue's own.
     private var converter: AVAudioConverter?
+    private var doubtSaidAt = Date.distantPast
 
     init(path: String) throws {
-        writer = TrackWriter(output: try TrackFile(path: path))
+        feed = TrackFeed(writer: TrackWriter(output: try TrackFile(path: path)))
     }
 
-    /// `skipped`: seconds of audio that should have come just before `source` and didn't (BufferTrail).
-    func append(_ source: AVAudioPCMBuffer, skipped: Double = 0) {
-        if converter == nil || converter!.inputFormat != source.format {
-            converter = AVAudioConverter(from: source.format, to: targetFormat)
+    /// A capture is starting in `format`: its IO block hands over the first buffer of each cycle
+    /// with the producer this returns.
+    func begin(_ format: AVAudioFormat) -> ChunkProducer {
+        let kept = format.firstBuffer
+        return feed.begin(kept, sampleRate: kept.sampleRate, channels: kept.isInterleaved ? Int(kept.channelCount) : 1,
+                          bytesPerFrame: Int(kept.streamDescription.pointee.mBytesPerFrame))
+    }
+
+    /// When audio last arrived from the capture, kept or not: it's alive while it comes, whatever the
+    /// writer is doing.
+    var lastArrival: Date? { feed.lastArrival.map { HostMoment.now.date(of: $0) } }
+
+    /// The writer queue: converts and writes everything waiting. Says whether the capture's format
+    /// should be looked at now, at most four times a second.
+    func drain(at now: HostMoment) -> Bool {
+        let doubt = feed.drain(at: now) { _, format, audio, emit in convert(audio, from: format, to: emit) }
+        guard doubt, now.date.timeIntervalSince(doubtSaidAt) >= 0.25 || now.date < doubtSaidAt else { return false }
+        doubtSaidAt = now.date
+        return true
+    }
+
+    private func convert(_ audio: UnsafeRawBufferPointer, from format: AVAudioFormat, to emit: (UnsafeBufferPointer<Int16>) -> Void) {
+        if converter == nil || converter!.inputFormat != format {
+            converter = AVAudioConverter(from: format, to: targetFormat)
             converter?.downmix = true  // multi-mic arrays: mix every channel into the mono track
         }
-        guard let converter else { return }
+        guard let converter, let data = audio.baseAddress else { return }
+        var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
+            mNumberChannels: format.isInterleaved ? format.channelCount : 1, mDataByteSize: UInt32(audio.count), mData: UnsafeMutableRawPointer(mutating: data)))
+        withUnsafeMutablePointer(to: &list) { list in
+            guard let source = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: list, deallocator: nil) else { return }
+            let capacity = AVAudioFrameCount(
+                ceil(Double(source.frameLength) * sampleRate / max(source.format.sampleRate, 1))) + 32
+            guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
 
-        let capacity = AVAudioFrameCount(
-            ceil(Double(source.frameLength) * sampleRate / max(source.format.sampleRate, 1))) + 32
-        guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
-
-        var provided = false
-        var error: NSError?
-        let status = converter.convert(to: output, error: &error) { _, outStatus in
-            if provided {
-                outStatus.pointee = .noDataNow
-                return nil
+            var provided = false
+            var error: NSError?
+            let status = converter.convert(to: output, error: &error) { _, outStatus in
+                if provided {
+                    outStatus.pointee = .noDataNow
+                    return nil
+                }
+                provided = true
+                outStatus.pointee = .haveData
+                return source
             }
-            provided = true
-            outStatus.pointee = .haveData
-            return source
+            guard error == nil, status == .haveData || status == .inputRanDry,
+                  let samples = output.int16ChannelData?[0] else { return }
+            emit(UnsafeBufferPointer(start: samples, count: Int(output.frameLength)))
         }
-        guard error == nil, status == .haveData || status == .inputRanDry,
-              let samples = output.int16ChannelData?[0] else { return }
-        writer.append(UnsafeBufferPointer(start: samples, count: Int(output.frameLength)), skipped: skipped)
     }
 }
 
-extension BufferTime {
-    /// A buffer's place by the stamp Core Audio gives an IO block for its input.
-    init(_ stamp: AudioTimeStamp, frames: AVAudioFrameCount, format: AVAudioFormat) {
-        self.init(sampleTime: stamp.mFlags.contains(.sampleTimeValid) ? stamp.mSampleTime : nil,
-                  hostTime: stamp.mFlags.contains(.hostTimeValid) ? HostClock.seconds(stamp.mHostTime) : nil,
-                  frames: Int(frames), sampleRate: format.sampleRate)
+extension AVAudioFormat {
+    /// What the first buffer of a cycle in this format holds: all of it, unless its channels come in
+    /// a buffer each, when it's the first channel. Only the first buffer is kept (ChunkProducer).
+    var firstBuffer: AVAudioFormat {
+        guard !isInterleaved, channelCount > 1 else { return self }
+        var description = streamDescription.pointee
+        description.mChannelsPerFrame = 1
+        return AVAudioFormat(streamDescription: &description) ?? self
     }
 }
 
-extension BufferGap {
-    /// Seconds to fill before the buffer.
-    var missing: Double {
-        if case .missing(let seconds) = self { return seconds }
-        return 0
+extension ChunkProducer {
+    /// From an IO block, on Core Audio's IO thread: only copying, and no Objective-C.
+    func put(_ buffer: AudioBuffer, _ stamp: UnsafePointer<AudioTimeStamp>) {
+        let time = stamp.pointee
+        put(UnsafeRawBufferPointer(start: buffer.mData, count: Int(buffer.mDataByteSize)), channels: Int(buffer.mNumberChannels),
+            sampleTime: time.mFlags.contains(.sampleTimeValid) ? time.mSampleTime : nil,
+            hostTime: time.mFlags.contains(.hostTimeValid) ? time.mHostTime : nil, arrived: mach_absolute_time())
     }
 }
 
@@ -102,7 +136,7 @@ extension BufferGap {
 /// Checked once a second, as the microphone is: it's started again when its audio stops arriving
 /// (the Mac slept with its lid closed, say) or its format changes (headphones connected), with the
 /// time that took filled with silence, so the call stays lined up with your track. A change of
-/// format is looked at the moment Core Audio says so, too (FormatWatch).
+/// format is looked at the moment Core Audio says so, too (PropertyWatch).
 final class SystemAudioCapture: @unchecked Sendable {
     private let track: Track
     private var tapID = AudioObjectID(0)
@@ -110,19 +144,18 @@ final class SystemAudioCapture: @unchecked Sendable {
     private var procID: AudioDeviceIOProcID?
     private var format: AVAudioFormat?
     private var startedAt = Date.distantPast
-    private let queue = DispatchQueue(label: "oatcake-recorder.system")
     private var watches: [PropertyWatch] = []
     private var lastNoticed = Date.distantPast
 
     init(track: Track) { self.track = track }
 
-    /// Whether it was started again.
+    /// Whether it was started again. Each start hands over its audio as a new generation, which the
+    /// writer lines up by the clock (TrackFeed.drain).
     @discardableResult func check() -> Bool {
         let changed = procID != nil && tapFormat() != format
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
-                                        lastBuffer: track.writer.lastBufferAt, now: Date()) else { return false }
+                                        lastBuffer: track.lastArrival, now: Date()) else { return false }
         stop()
-        track.writer.markGap()
         do {
             try start()
         } catch {
@@ -131,7 +164,7 @@ final class SystemAudioCapture: @unchecked Sendable {
         return true
     }
 
-    /// Core Audio says the format may have changed, or a buffer didn't fit it (FormatWatch).
+    /// Core Audio says the format may have changed, or the buffers suggest it.
     func formatMayHaveChanged() {
         if CaptureCheck.looksAtOnce(lastRestart: lastNoticed, now: Date()), check() { lastNoticed = Date() }
     }
@@ -185,22 +218,17 @@ final class SystemAudioCapture: @unchecked Sendable {
                    PropertyWatch(deviceID, PropertyWatch.deviceFormat) { [weak self] in self?.formatMayHaveChanged() }]
         guard let format = tapFormat() else { throw RecorderError("couldn’t read the tap’s format") }
 
-        let track = self.track
-        var trail = BufferTrail()
-        var notice = FormatNotice { [weak self] in self?.formatMayHaveChanged() }
-        try OatcakeRecorder.check(AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, queue) { _, input, inputTime, _, _ in
+        let producer = track.begin(format)
+        let buffers = format.isInterleaved ? 1 : Int(format.channelCount)
+        // Called straight on Core Audio's IO thread, which it only copies on (TrackFeed).
+        try OatcakeRecorder.check(AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, nil) { _, input, inputTime, _, _ in
             let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
-            // A buffer that isn't in the format the tap was started with isn't read as if it were.
-            guard format.fits(list),
-                  let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: list.unsafePointer, deallocator: nil)
-            else {
-                track.writer.markGap()
-                notice.give()
+            // The tap is mono: one buffer. Any other number isn't the format it was started with.
+            guard list.count == buffers, let first = list.first else {
+                producer.leaveOut(arrived: mach_absolute_time())
                 return
             }
-            let gap = trail.follow(BufferTime(inputTime.pointee, frames: buffer.frameLength, format: format))
-            if gap == .restarted { notice.give() }
-            track.append(buffer, skipped: gap.missing)
+            producer.put(first, inputTime)
         }, "create IO proc")
 
         try OatcakeRecorder.check(AudioDeviceStart(deviceID, procID), "start aggregate device")
@@ -248,37 +276,6 @@ final class PropertyWatch {
     func remove() {
         for var property in listening { AudioObjectRemovePropertyListenerBlock(object, &property, .main, block) }
         listening = []
-    }
-}
-
-extension AVAudioFormat {
-    /// Whether what an IO block was handed can be read as this format, as far as the buffers themselves
-    /// can say: as many of them as the format has, each with as many channels as the format puts in
-    /// one and a whole number of its frames. (A buffer doesn't say its rate: a change of that is
-    /// heard from Core Audio, or from the buffers' stamps, BufferTrail.)
-    func fits(_ list: UnsafeMutableAudioBufferListPointer) -> Bool {
-        list.count == (isInterleaved ? 1 : Int(channelCount)) && list.allSatisfy(fits)
-    }
-
-    func fits(_ buffer: AudioBuffer) -> Bool {
-        let bytesPerFrame = streamDescription.pointee.mBytesPerFrame
-        return buffer.mNumberChannels == (isInterleaved ? channelCount : 1) && bytesPerFrame > 0 && buffer.mDataByteSize % bytesPerFrame == 0
-    }
-}
-
-/// An IO block telling the main queue that its format should be looked at now, at most four times a second.
-struct FormatNotice {
-    private var lastGiven: UInt64?
-    private let tell: @MainActor () -> Void
-
-    init(_ tell: @escaping @MainActor () -> Void) { self.tell = tell }
-
-    mutating func give() {
-        let now = mach_absolute_time()
-        if let lastGiven, HostClock.seconds(now - lastGiven) < 0.25 { return }
-        lastGiven = now
-        let tell = self.tell
-        DispatchQueue.main.async { MainActor.assumeIsolated { tell() } }
     }
 }
 
@@ -368,7 +365,6 @@ func inputFormat(_ id: AudioDeviceID) -> AVAudioFormat? {
 /// one of those crashed a recording on 2026-11-05 as Bluetooth headphones switched modes.
 final class MicCapture: @unchecked Sendable {
     private let track: Track
-    private let queue = DispatchQueue(label: "oatcake-recorder.mic")
     private var deviceID = AudioDeviceID(0)
     private var procID: AudioDeviceIOProcID?
     private var format: AVAudioFormat?
@@ -381,19 +377,20 @@ final class MicCapture: @unchecked Sendable {
 
     init(track: Track) { self.track = track }
 
-    /// Whether it was started again.
+    /// Whether it was started again. Each start hands over its audio as a new generation, which the
+    /// writer lines up by the clock (TrackFeed.drain).
     @discardableResult func check() -> Bool {
         let devices = inputDevices()
         let fallback = defaultInputDevice()
         let target = devices.first { $0.uid == wanted } ?? devices.first { $0.id == fallback }
         let changed = procID != nil && (inputFormat(deviceID) != format || target?.uid != device?.uid)
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
-                                        lastBuffer: track.writer.lastBufferAt, now: Date()) else { return false }
+                                        lastBuffer: track.lastArrival, now: Date()) else { return false }
         restart(on: target)
         return true
     }
 
-    /// Core Audio says the format may have changed, or a buffer didn't fit it.
+    /// Core Audio says the format may have changed, or the buffers suggest it.
     func formatMayHaveChanged() {
         if CaptureCheck.looksAtOnce(lastRestart: lastNoticed, now: Date()), check() { lastNoticed = Date() }
     }
@@ -410,31 +407,19 @@ final class MicCapture: @unchecked Sendable {
             stop()
             return
         }
-        let track = self.track
+        let producer = track.begin(format)
         var proc: AudioDeviceIOProcID?
-        var trail = BufferTrail()
-        var notice = FormatNotice { [weak self] in self?.formatMayHaveChanged() }
-        let created = AudioDeviceCreateIOProcIDWithBlock(&proc, target.id, queue) { _, input, inputTime, _, _ in
+        // Called straight on Core Audio's IO thread, which it only copies on (TrackFeed).
+        let created = AudioDeviceCreateIOProcIDWithBlock(&proc, target.id, nil) { _, input, inputTime, _, _ in
             // One buffer per input stream; record the first.
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             guard let first = buffers.first, first.mDataByteSize > 0 else { return }
-            // One that isn't in the format the capture was started with isn't read as if it were.
-            guard format.fits(first) else {
-                track.writer.markGap()
-                notice.give()
-                return
-            }
-            var list = AudioBufferList(mNumberBuffers: 1, mBuffers: first)
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: &list, deallocator: nil) else { return }
-            let gap = trail.follow(BufferTime(inputTime.pointee, frames: buffer.frameLength, format: format))
-            if gap == .restarted { notice.give() }
-            track.append(buffer, skipped: gap.missing)
+            producer.put(first, inputTime)
         }
         guard created == noErr, let proc else {
             stop()
             return
         }
-        track.writer.markGap()
         guard AudioDeviceStart(target.id, proc) == noErr else {
             AudioDeviceDestroyIOProcID(target.id, proc)
             stop()
@@ -675,8 +660,32 @@ var spaceAskedAt: Date?
     return lastFree
 }
 
+/// The writer: every 50 ms, on a queue of its own, it takes what the captures have handed over,
+/// converts it and writes it (TrackFeed), as fast or as slowly as the disk lets it. Pausing, resuming
+/// and finishing run on it too, after taking what's there, so they fall between the right buffers.
+let writerQueue = DispatchQueue(label: "oatcake-recorder.writer", qos: .userInitiated)
+
+/// On the writer queue: takes what's waiting in each track, and has the main queue look at a capture's
+/// format when its buffers suggest it changed.
+func drain(_ tracks: [Track]) {
+    let now = HostMoment.now
+    for track in tracks where track.drain(at: now) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { formatInDoubt(track) } }
+    }
+}
+
+let drainTimer = DispatchSource.makeTimerSource(queue: writerQueue)
+drainTimer.schedule(deadline: .now() + .milliseconds(50), repeating: .milliseconds(50), leeway: .milliseconds(10))
+drainTimer.setEventHandler { [micTrack, systemTrack] in drain([micTrack, systemTrack]) }
+drainTimer.resume()
+
 let system = SystemAudioCapture(track: systemTrack)
 let mic = MicCapture(track: micTrack)
+
+@MainActor func formatInDoubt(_ track: Track) {
+    if track === micTrack { mic.formatMayHaveChanged() } else { system.formatMayHaveChanged() }
+}
+
 do {
     try system.start()
 } catch {
@@ -691,17 +700,17 @@ let iso = ISO8601DateFormatter()
 
 /// Pauses the recording or carries on with it. The captures stay open either way, so the tracks
 /// can't lose their place to a device that's slow to start again: while paused, the tracks throw
-/// away what arrives. Both are told the same moment, so the same stretch is missing from each.
+/// away what arrives. Both are told the same moment, so the same stretch is missing from each. On
+/// the writer queue, once it has written what arrived before now: that's from before the pause (or,
+/// resuming, from during it).
 @MainActor func setPaused(_ paused: Bool) {
     let now = Date()
-    if paused {
-        clock.pause(at: now)
-        micTrack.writer.pause(at: now)
-        systemTrack.writer.pause(at: now)
-    } else {
-        clock.resume(at: now)
-        micTrack.writer.resume(at: now)
-        systemTrack.writer.resume(at: now)
+    if paused { clock.pause(at: now) } else { clock.resume(at: now) }
+    writerQueue.sync {
+        drain([micTrack, systemTrack])
+        for track in [micTrack, systemTrack] {
+            if paused { track.writer.pause(at: now) } else { track.writer.resume(at: now) }
+        }
     }
 }
 
@@ -717,6 +726,12 @@ let iso = ISO8601DateFormatter()
     return skipped > 0 ? skipped : nil
 }
 
+/// How much of a track there was no room for, if any.
+@MainActor func dropped(_ track: Track) -> Double? {
+    let dropped = track.feed.dropped
+    return dropped > 0 ? dropped : nil
+}
+
 /// The offsets and pauses go in every status too, so a recorder that's killed or crashes still leaves them.
 @MainActor func writeStatus() {
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
@@ -725,7 +740,8 @@ let iso = ISO8601DateFormatter()
                              micDevice: mic.device.map { MicChoice(uid: $0.uid, name: $0.name) },
                              micOffset: start.micOffset, systemOffset: start.systemOffset, startedAt: start.startedAt.map { iso.string(from: $0) },
                              paused: clock.isPaused ? true : nil, micPauses: pauses(micTrack), systemPauses: pauses(systemTrack),
-                             micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack)), to: statusPath)
+                             micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack),
+                             micDropped: dropped(micTrack), systemDropped: dropped(systemTrack)), to: statusPath)
 }
 
 var watch = RecorderWatch()
@@ -779,13 +795,22 @@ pauseTimer.resume()
 @MainActor func finish(because reason: String? = nil) -> Never {
     statusTimer.cancel()
     pauseTimer.cancel()
-    micTrack.writer.close()
-    systemTrack.writer.close()
+    // The recording ends now: the captures hand over nothing more, and what they handed over before
+    // is written before the tracks are closed.
+    micTrack.feed.close()
+    systemTrack.feed.close()
+    drainTimer.cancel()
+    writerQueue.sync {
+        drain([micTrack, systemTrack])
+        micTrack.writer.close()
+        systemTrack.writer.close()
+    }
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
     writeJSON(RecorderMeta(startedAt: iso.string(from: start.startedAt ?? launchedAt), endedAt: iso.string(from: Date()),
                            micOffset: start.micOffset ?? 0, systemOffset: start.systemOffset ?? 0,
                            micPauses: pauses(micTrack), systemPauses: pauses(systemTrack),
-                           micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack)),
+                           micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack),
+                           micDropped: dropped(micTrack), systemDropped: dropped(systemTrack)),
               to: "\(outDir)/\(RecorderFile.meta)")
     mic.stop()
     system.stop()
