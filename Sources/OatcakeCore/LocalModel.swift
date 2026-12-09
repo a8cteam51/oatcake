@@ -622,7 +622,9 @@ public enum ModelWait: Sendable, Equatable {
 public actor ModelServer {
     public static let shared = ModelServer()
 
+    /// The shell the server runs under (watcher), and Oatcake's end of the pipe on its standard input.
     private var process: Process?
+    private var oatcakesEnd: FileHandle?
     private var running: (model: String, context: Int, chat: LocalChat)?
     /// The job that has the model now. Nil: nobody, and nobody's waiting either.
     private var holder: ModelJob?
@@ -796,22 +798,74 @@ public actor ModelServer {
         throw OatcakeError("The language model took too long to start.")
     }
 
-    /// Starts the server's program, with what it says going in the log, to be quoted if it doesn't start.
+    /// Starts the server's program under the watcher, with what it says going in the log, to be
+    /// quoted if it doesn't start. Oatcake keeps the other end of the watcher's pipe until it stops it.
     @discardableResult
     private func launch(_ program: URL, _ arguments: [String], environment: [String: String]) throws -> Process {
+        // As starting it straight away would say: the shell would start, and only then find nothing to run.
+        guard FileManager.default.isExecutableFile(atPath: program.path) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: program.path])
+        }
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let server = Process()
-        server.executableURL = program
-        server.arguments = arguments
+        server.executableURL = URL(fileURLWithPath: "/bin/sh")
+        server.arguments = ["-c", Self.watcher, "model-server", pidFile.path, program.path] + arguments
         server.environment = environment
-        server.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        // Nothing else Oatcake starts may have a copy of its end, or the pipe would stay open after
+        // Oatcake had gone. Foundation passes a program it starts none but its standard three; this
+        // is for anything that might start one some other way.
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETFD, FD_CLOEXEC)
+        server.standardInput = pipe
         let output = try? FileHandle(forWritingTo: log)
         server.standardOutput = output ?? FileHandle.nullDevice
         server.standardError = output ?? FileHandle.nullDevice
         try server.run()
         process = server
-        try? String(server.processIdentifier).write(to: pidFile, atomically: true, encoding: .utf8)
+        oatcakesEnd = pipe.fileHandleForWriting
         return server
+    }
+
+    /**
+     * What llama.cpp's server runs under: a shell (macOS's own sh) that starts it, notes its process
+     * ID for the clean-up at the next launch (stopLeftover), and stops it when Oatcake goes, however
+     * Oatcake goes. llama.cpp can't watch for that itself. Oatcake holds the only other end of a pipe
+     * on the shell's standard input, so when Oatcake ends, even by a crash or Force Quit, the system
+     * closes it and the read below returns: the server is asked to stop, then made to 5 seconds later,
+     * as stopWithWhatItStarted would. Only the server is signalled, by the number of the shell's own
+     * child, and the watch is stopped the moment the server ends, so it isn't left to signal a number
+     * the system may give to something else. When the server ends by itself, so does the shell,
+     * which is how Oatcake sees it end. Nothing else holds the pipe: the server, and anything it
+     * starts, aren't given it. Asked to stop while it's starting the server or the watch (stop(),
+     * just after a start), it notes it and passes it on once both are under way: a signal to the
+     * group in the moment the shell starts one can miss it, which left about one stand-in server in
+     * 300 running when they were stopped within a few milliseconds of starting, and none since.
+     * Its arguments: the file for the process ID, then the server and its own.
+     */
+    static let watcher = """
+        pidfile=$1
+        shift
+        trap 'asked=1' TERM
+        exec 3<&0 </dev/null
+        "$@" 3<&- &
+        server=$!
+        echo "$server" > "$pidfile"
+        { read -r gone <&3; kill -TERM "$server"; /bin/sleep 5; kill -KILL "$server"; } 2>/dev/null &
+        watch=$!
+        exec 3<&-
+        trap - TERM
+        [ -z "$asked" ] || kill -TERM "$server"
+        wait "$server"
+        status=$?
+        kill "$watch" 2>/dev/null
+        exit "$status"
+        """
+
+    /// Closes Oatcake's end of the watcher's pipe, as the system does when Oatcake goes (which a
+    /// test does with this): its server is stopped.
+    func closeOatcakesEnd() {
+        try? oatcakesEnd?.close()
+        oatcakesEnd = nil
     }
 
     /// What llama.cpp's server is started with, for one model and window.
@@ -842,9 +896,11 @@ public actor ModelServer {
     /// started, and made to a little later (stopWithWhatItStarted); the next isn't started until it has gone.
     public func stop() {
         if let process {
+            // The watcher, the server and anything else of theirs, which are its process group.
             stopWithWhatItStarted(process)
             stopping.append((process.processIdentifier, Date().addingTimeInterval(madeToStopAfter + 2)))
         }
+        closeOatcakesEnd()
         process = nil
         running = nil
         try? FileManager.default.removeItem(at: pidFile)
@@ -872,7 +928,8 @@ public actor ModelServer {
     public var isRunning: Bool { process?.isRunning == true }
 
     /// Stops the server by the note of its process ID: at quit (nothing can be awaited then), and
-    /// for one left behind by a copy of Oatcake that didn't get to stop it.
+    /// for one left behind by a copy of Oatcake that didn't get to stop it, should its watcher not
+    /// have stopped it either.
     public nonisolated static func stopLeftover(in data: URL = Paths.data) {
         let file = pidFile(in: data)
         if let pid = runningPid(in: file, program: "llama-server") { kill(pid, SIGTERM) }

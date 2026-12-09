@@ -206,6 +206,70 @@ import Testing
         #expect(stillThere.value == [false, false, false])
         await server.stop()
     }
+
+    /// However Oatcake ends, the server goes with it: here a stand-in for Oatcake starts the watcher
+    /// as ModelServer does, holding the only other end of its pipe, and is stopped outright (as by
+    /// Force Quit or a crash, with no chance to tidy up).
+    @Test func theServerGoesWhenOatcakeDoes() async throws {
+        let desk = try await Desk()
+        let pidFile = desk.data.appendingPathComponent("model-server.pid")
+        let watcherPid = desk.data.appendingPathComponent("watcher.pid")
+        let pipe = desk.data.appendingPathComponent("pipe")
+        let oatcake = Process()
+        defer {
+            if oatcake.isRunning { kill(oatcake.processIdentifier, SIGKILL) }
+            stopStarted(pidFile)
+            stopStarted(watcherPid)
+            desk.tidy()
+        }
+        #expect(mkfifo(pipe.path, 0o600) == 0)
+        oatcake.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // The watcher reads the pipe; the stand-in opens the other end only once it has started it,
+        // so the watcher hasn't a copy, and keeps it while it waits.
+        oatcake.arguments = ["-c", #"/bin/sh -c "$1" model-server "$2" /bin/sleep 120 < "$3" & echo $! > "$4"; exec 4> "$3"; exec /bin/sleep 120"#,
+                             "oatcake", ModelServer.watcher, pidFile.path, pipe.path, watcherPid.path]
+        try oatcake.run()
+        try await desk.until { notedPids(pidFile).count == 1 && notedPids(watcherPid).count == 1 }
+        let (server, watcher) = (notedPids(pidFile)[0], notedPids(watcherPid)[0])
+        #expect(isRunning(server, program: "sleep"))
+        #expect(kill(oatcake.processIdentifier, SIGKILL) == 0)
+        #expect(await hasGone(server))
+        #expect(await hasGone(watcher))
+    }
+
+    /// ModelServer starts its server under the watcher, holding the other end of its pipe: when that
+    /// closes, as it does when Oatcake ends, the server and the watcher go. The note of its process
+    /// ID, for the clean-up at the next launch, is the server's own. Stopped, both go too.
+    @Test func theServerRunsUnderTheWatcher() async throws {
+        let desk = try await Desk()
+        let pidFile = desk.data.appendingPathComponent("model-server.pid")
+        // Each stand-in notes what it runs under (the watcher) and becomes /bin/sleep.
+        let watchers = desk.data.appendingPathComponent("watchers")
+        defer {
+            stopStarted(pidFile)
+            stopStarted(watchers)
+            desk.tidy()
+        }
+        let server = desk.server { _, _ in
+            (URL(fileURLWithPath: "/bin/sh"), ["-c", "echo $PPID >> '\(watchers.path)'; exec /bin/sleep 120"])
+        }
+        try await desk.ask(server, "A", ["A"])
+        try await desk.until { notedPids(pidFile).count == 1 && notedPids(watchers).count == 1 }
+        let (first, firstWatcher) = (notedPids(pidFile)[0], notedPids(watchers)[0])
+        try await desk.until { isRunning(first, program: "sleep") }
+        #expect(first != firstWatcher)
+        await server.closeOatcakesEnd()
+        #expect(await hasGone(first))
+        #expect(await hasGone(firstWatcher))
+        #expect(await !server.isRunning)
+
+        try await desk.ask(server, "B", ["B"])
+        try await desk.until { notedPids(pidFile).count == 1 && notedPids(pidFile) != [first] && notedPids(watchers).count == 2 }
+        let (second, secondWatcher) = (notedPids(pidFile)[0], notedPids(watchers)[1])
+        await server.stop()
+        #expect(await hasGone(second))
+        #expect(await hasGone(secondWatcher))
+    }
 }
 
 /// The process IDs a test's stand-ins noted in `file`, one a line.
@@ -235,8 +299,9 @@ final class Desk: @unchecked Sendable {
     private var notes: [String: [ModelWait]] = [:]
     private let held = DispatchSemaphore(value: 0)
     private var standIn: StandIn!
-    /// The server's notes (its process ID and log), in a folder of the test's own.
-    let data = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-server-\(UUID().uuidString)")
+    /// The server's notes (its process ID and log), in a folder of the test's own, with a space in
+    /// its name as Oatcake's own has (Application Support).
+    let data = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake server \(UUID().uuidString)")
 
     var seen: [String] { lock.withLock { messages } }
     var mostAtOnce: Int { lock.withLock { most } }
