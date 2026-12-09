@@ -129,16 +129,18 @@ private let searchCacheLimit = 64 << 20
  * file it is. The time alone isn't enough on a disk that keeps it to the second or two (an external
  * drive, a network share), where a second change within the same second leaves it as it was. Most
  * changes alter the size too, and a file written whole and renamed into place, as Oatcake and its
- * MCP server write, is another file (inode).
+ * MCP server write, is another file (inode). Its permissions are part of it as well: a file that
+ * can't be read any more reads as blank, as it did before anything was kept of it.
  */
 struct FileStamp: Equatable {
-    let seconds: Int, nanoseconds: Int, size: Int64, inode: UInt64
+    let seconds: Int, nanoseconds: Int, size: Int64, inode: UInt64, mode: UInt16
 
     init(_ info: stat) {
         seconds = info.st_mtimespec.tv_sec
         nanoseconds = info.st_mtimespec.tv_nsec
         size = info.st_size
         inode = info.st_ino
+        mode = info.st_mode
     }
 
     /// The file as it is now; nil when there's nothing there. Asked of every meeting each time the
@@ -164,6 +166,8 @@ public final class Meetings: @unchecked Sendable {
     /// `searchCacheLimit` bytes of it, counted in `textBytes`.
     private var texts: [String: (stamp: FileStamp, folded: String)] = [:]
     private var textBytes = 0
+    /// Each meeting's todo.md, kept the same way: every read of the tree reads the to-dos too (allTodos).
+    private var todoTexts: [String: (FileStamp, String)] = [:]
 
     public init(root: URL) { self.root = root }
 
@@ -237,6 +241,7 @@ public final class Meetings: @unchecked Sendable {
             metas = metas.filter { inMeeting($0.key) }
             texts = texts.filter { inMeeting($0.key) }
             textBytes = texts.values.reduce(0) { $0 + $1.folded.utf8.count }
+            todoTexts = todoTexts.filter { inMeeting($0.key) }
         }
         return tree
     }
@@ -640,12 +645,21 @@ public final class Meetings: @unchecked Sendable {
         var out: [MeetingTodos] = []
         for meeting in tree.allMeetings {
             guard let dir = try? resolveInside(root, meeting.path), let file = fileInside(root, dir, "todo.md"),
-                  FileManager.default.exists(file) else { continue }
-            out.append(MeetingTodos(path: meeting.path, title: meeting.title ?? meeting.name, startedAt: meeting.startedAt, todo: readText(file)))
+                  let stamp = FileStamp(file) else { continue }
+            out.append(MeetingTodos(path: meeting.path, title: meeting.title ?? meeting.name, startedAt: meeting.startedAt, todo: todoText(file, stamp)))
         }
         // To-dos added on the To-dos page itself live in the Meetings folder's own todo.md.
         if let own = fileInside(root, root.standardizedFileURL, "todo.md"), FileManager.default.exists(own) { out.insert(MeetingTodos(path: "", title: "To-dos", startedAt: nil, todo: readText(own)), at: 0) }
         return out
+    }
+
+    /// A meeting's todo.md, as `stamp` finds it now: read again only when it has changed.
+    private func todoText(_ file: URL, _ stamp: FileStamp) -> String {
+        if let cached = lock.withLock({ todoTexts[file.path] }), cached.0 == stamp { return cached.1 }
+        // Blank when it can't be read, as readText has it, and not kept: being let read again needn't change its stamp.
+        guard let text = try? readTextIfThere(file) else { return "" }
+        lock.withLock { todoTexts[file.path] = (stamp, text) }
+        return text
     }
 }
 

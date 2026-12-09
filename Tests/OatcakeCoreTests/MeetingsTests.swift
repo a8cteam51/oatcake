@@ -368,6 +368,30 @@ import Testing
         #expect(Set(meetings.allTodos().map(\.path)) == ["", "Team/2026-11-09 1000 Weekly sync", "2026-11-11 0900 Later"])
     }
 
+    /// Each meeting's to-dos are kept between reads of the tree, and read again once their file changes,
+    /// goes, or can be read again after it couldn't.
+    @Test func todosAreReadAgainWhenTheirFileChanges() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(rel, .todo, "- [ ] One\n")
+        let file = folder.root.appendingPathComponent(rel + "/todo.md")
+        let meetings = Meetings(root: folder.root)
+        let todos = { meetings.allTodos(in: meetings.tree()).first { $0.path == rel }?.todo }
+        #expect(todos() == "- [ ] One\n")
+        // Changed by another program, in place.
+        try Data("- [x] One\n- [ ] Two\n".utf8).write(to: file)
+        #expect(todos() == "- [x] One\n- [ ] Two\n")
+        // Can't be read: blank, as before, and not kept as blank. Readable again, with the same time,
+        // size and inode, it's read afresh.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        #expect(todos() == "")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        #expect(todos() == "- [x] One\n- [ ] Two\n")
+        try FileManager.default.removeItem(at: file)
+        #expect(todos() == nil)
+    }
+
     @Test func fileOperations() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
