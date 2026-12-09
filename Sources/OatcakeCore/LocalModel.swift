@@ -560,18 +560,6 @@ private final class Furthest: @unchecked Sendable {
     func note(_ f: Double) { lock.withLock { fraction = max(fraction, f) } }
 }
 
-/// `offTaskThreads` for work that reads a model, 20 GB and more of it, and stops part-way when the task
-/// waiting for it is cancelled: on a thread of its own there's no task to ask, so `work` is told by
-/// `stopped`, as `Task.isCancelled` would tell it in the task.
-func offTaskThreads<T: Sendable>(stoppable work: @escaping @Sendable (_ stopped: @escaping @Sendable () -> Bool) throws -> T) async throws -> T {
-    let cancelled = Locked(false)
-    return try await withTaskCancellationHandler {
-        try await offTaskThreads { Result { try work { cancelled.value } } }.get()
-    } onCancel: {
-        cancelled.value = true
-    }
-}
-
 /**
  * Runs llama.cpp's server for one model: started when something needs the model, on this Mac's own
  * address and a port nobody else is using, with a key made up for the occasion, so that a web page

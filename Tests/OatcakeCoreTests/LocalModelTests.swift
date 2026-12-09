@@ -768,7 +768,7 @@ import Testing
     @Test func modelReadOffTaskThreadsStillStops() async throws {
         let started = Locked(false)
         let reading = Task {
-            try await offTaskThreads(stoppable: { stopped in
+            await offTaskThreads(stoppable: { stopped in
                 started.value = true
                 // Standing in for a read of 20 GB: five seconds at most, unless it's told to stop.
                 for _ in 0..<5_000 where !stopped() { usleep(1_000) }
@@ -777,13 +777,13 @@ import Testing
         }
         while !started.value { try await Task.sleep(for: .milliseconds(5)) }
         reading.cancel()
-        #expect(try await reading.value)
+        #expect(await reading.value)
         // Cancelled before it starts, it stops at once.
         let early = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await offTaskThreads(stoppable: { stopped in stopped() })
+            return await offTaskThreads(stoppable: { stopped in stopped() })
         }
-        #expect(try await early.value)
+        #expect(await early.value)
 
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-stop-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

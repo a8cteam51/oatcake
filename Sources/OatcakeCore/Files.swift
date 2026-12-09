@@ -233,6 +233,21 @@ public func offTaskThreads<T: Sendable>(_ work: @escaping @Sendable () -> T) asy
     }
 }
 
+/// `offTaskThreads` for work that stops part-way when the task waiting for it is cancelled: a model
+/// read, 20 GB and more of it, or a search that newer words have overtaken. On a thread of its own
+/// there's no task to ask, so `work` is told by `stopped`, as `Task.isCancelled` would tell it in the
+/// task. It throws what `work` throws, so work that can't throw is waited for without `try`.
+public func offTaskThreads<T: Sendable, E: Error>(stoppable work: @escaping @Sendable (_ stopped: @escaping @Sendable () -> Bool) throws(E) -> T) async throws(E) -> T {
+    let cancelled = Locked(false)
+    // Unwrapped here rather than in the handler, which would throw any error rather than `work`'s.
+    let result = await withTaskCancellationHandler {
+        await offTaskThreads { Result { () throws(E) -> T in try work { cancelled.value } } }
+    } onCancel: {
+        cancelled.value = true
+    }
+    return try result.get()
+}
+
 /// Keeps a file that can't be read beside itself ("config.unreadable.json") before a new one takes
 /// its place. Returns where it went.
 @discardableResult
