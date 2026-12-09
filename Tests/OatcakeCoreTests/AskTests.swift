@@ -607,6 +607,26 @@ import Testing
         #expect(latest.contains("Line 399 ") && !latest.contains("Line 0 ") && LocalModels.tokens(in: latest) <= 3_100)
     }
 
+    /// A long call where more lines match the question than there's room for keeps the latest of
+    /// them, as said, in the order they were said: a question during a call is most often about
+    /// what was just said.
+    @Test func longCallKeepsTheLatestThatMatch() throws {
+        var config = Config.defaults()
+        config.myName = "Jane Doe"
+        // The deposit comes up every 20 lines, from line 19 to line 399: more than 3,000 tokens of them
+        // with the lines either side.
+        let lines = (0..<400).map { i in
+            LiveTranscriptLine(track: .system, start: Double(i) * 10, end: Double(i) * 10 + 8,
+                               text: "Line \(i) " + (i % 20 == 19 ? "The deposit is now \(i) pounds. " : "") + String(repeating: "filler ", count: 30))
+        }
+        let text = callText(config, supplierCall(lines: lines, notes: []), question: "What's the deposit?", tokens: 3_000)
+        #expect(text.contains("the parts nearest the question") && LocalModels.tokens(in: text) <= 3_100)
+        #expect(text.contains("The deposit is now 399 pounds.") && text.contains("The deposit is now 379 pounds."))
+        #expect(!text.contains("The deposit is now 19 pounds.") && !text.contains("Line 0 "))
+        let earlier = try #require(text.range(of: "Line 379 ")), later = try #require(text.range(of: "Line 399 "))
+        #expect(earlier.lowerBound < later.lowerBound)
+    }
+
     /// The times in an answer during a call link to the call; once it's saved, to the meeting.
     @Test func callLinks() {
         let call = callPath("2026-12-03T14-00-00-000Z")

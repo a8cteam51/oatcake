@@ -1002,7 +1002,8 @@ as it is when you ask; a line said while the answer is being written is in the n
 are put down to you (or to "someone in the room" when
 [several people are on the microphone](#several-people-on-the-microphone)), and the call's to the
 names they have, or to "someone on the call", never the made-up names the pane shows. A call too
-long to give whole is cut to the parts nearest the question, or else the latest.
+long to give whole is cut to the latest of the parts nearest the question, or else to its latest
+lines.
 
 Answers cite the time into the call, as the call's screen shows it. Clicking one marks that line in
 the live transcript and scrolls to it, showing the transcript if it was hidden. A note's time is
