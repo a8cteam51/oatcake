@@ -44,6 +44,8 @@ struct NewRecordingView: View {
     @ViewState private var severalOnMic = false
     @ViewState private var previous: (path: String, date: Date?, todo: String)?
     @ViewState private var ticked = Set<Int>()
+    /// The folder's newest meetings (candidates), kept until the folder or a meeting in it changes.
+    @ViewState private var sortedCandidates = LastResult<TreeNode?, [TreeNode]>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
     @ViewState private var briefSources: [String] = []
     @ViewState private var ready = false
@@ -183,8 +185,12 @@ struct NewRecordingView: View {
     }
 
     /// The new folder the folder pop-up offers, by the name it's made with: the event's, or the title
-    /// as typed for a call with no event. None for an event that has a folder.
-    private var newFolderOffer: String? { newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: title) }
+    /// as typed for a call with no event. None for an event that has a folder. The title is read only
+    /// for a call with no event, the only one newFolderChoice uses it for: read here, in the body, a
+    /// letter typed draws the whole screen again.
+    private var newFolderOffer: String? {
+        newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: event == nil ? title : "")
+    }
 
     private var folderName: String {
         folder == newFolder ? newFolderOffer ?? "" : folder == topLevel ? "" : baseName(folder)
@@ -447,26 +453,40 @@ struct NewRecordingView: View {
             CallStrip(mic: .upcoming($devices), compactMic: compact) {
                 // "Prep" where the call's time will be.
                 StripField { Chip(text: "Prep", style: .pending) } words: {
-                    // Grows to take a pasted list, which then becomes a note per line.
-                    // The placeholder is drawn here rather than by the field, which would wrap it over
-                    // several lines where it's narrow: on one line, cut short, as the call screen's is.
-                    TextField("", text: $prepDraft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(font(14))
-                        .lineLimit(1...8)
-                        .overlay(alignment: .topLeading) {
-                            if prepDraft.isEmpty {
-                                Text(prepPlaceholder).font(font(14)).foregroundStyle(Color(nsColor: .placeholderTextColor))
-                                    .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
-                            }
-                        }
-                        .focused($focus, equals: .prep)
-                        .accessibilityLabel("New prep note")
-                        .accessibilityHint(prepPlaceholder)
-                        .onSubmit { addPrep(prepDraft) }
-                        .onChange(of: prepDraft) { if prepDraft.contains(where: \.isNewline) { addPrep(prepDraft) } }
+                    PrepField(text: $prepDraft, focus: $focus, font: font(14), placeholder: prepPlaceholder) { addPrep($0) }
                 }
             }
+        }
+    }
+
+    /// The prep field in the strip. A view of its own, so that only it reads what's typed: the rest of
+    /// the screen isn't drawn again for each letter.
+    private struct PrepField: View {
+        @Binding var text: String
+        @FocusState.Binding var focus: Field?
+        let font: Font
+        let placeholder: String
+        let add: (String) -> Void
+
+        var body: some View {
+            // Grows to take a pasted list, which then becomes a note per line.
+            // The placeholder is drawn here rather than by the field, which would wrap it over
+            // several lines where it's narrow: on one line, cut short, as the call screen's is.
+            TextField("", text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(font)
+                .lineLimit(1...8)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text(placeholder).font(font).foregroundStyle(Color(nsColor: .placeholderTextColor))
+                            .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .focused($focus, equals: .prep)
+                .accessibilityLabel("New prep note")
+                .accessibilityHint(placeholder)
+                .onSubmit { add(text) }
+                .onChange(of: text) { if text.contains(where: \.isNewline) { add(text) } }
         }
     }
 
@@ -508,9 +528,11 @@ struct NewRecordingView: View {
 
     private var showsTodos: Bool { model.config.todosEnabled && !openTodos.isEmpty }
 
-    /// The top level isn't a series, so there's nothing to carry over from "last time".
+    /// The top level isn't a series, so there's nothing to carry over from "last time". Sorted again
+    /// only when the folder or a meeting in it changes: the body asks for these (candidateKey) each
+    /// time it runs, which for a call with no event is at each letter of its title.
     private var candidates: [TreeNode] {
-        folder == newFolder || folder == topLevel ? [] : Array(listedIn(model.library.tree?.find(folder)).prefix(8))
+        folder == newFolder || folder == topLevel ? [] : sortedCandidates(model.library.tree?.find(folder)) { Array(listedIn($0).prefix(8)) }
     }
     /// Re-read only when the folder or its meetings change: ticking a to-do rewrites todo.md, which
     /// refreshes the tree, and that mustn't reset the list (a mis-tick stays visible to undo).
