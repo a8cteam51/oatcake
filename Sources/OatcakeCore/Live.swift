@@ -147,30 +147,91 @@ struct LiveVoice {
  * only 2 s).
  */
 func nameLiveVoices(_ voices: [LiveVoice], named: [String: String]) -> [String: String] {
-    var sums: [String: [Float]] = [:]
-    func add(_ name: String, _ embedding: [Float]) {
-        sums[name] = zip(sums[name] ?? [Float](repeating: 0, count: embedding.count), embedding).map(+)
+    LiveVoiceMatching(voices, named: named).names
+}
+
+/// nameLiveVoices part way through the call: the names so far, and each person's lines added up, to
+/// go on with the next line from.
+struct LiveVoiceMatching {
+    private let named: [String: String]
+    private var sums: [String: [Float]] = [:]
+    private var overruled = Set<String>()
+    private(set) var names: [String: String] = [:]
+
+    init(_ voices: [LiveVoice], named: [String: String]) {
+        self.named = named
+        // What you've said goes from the start of the call: it's who they are.
+        for voice in voices {
+            guard let name = named[voice.line] else { continue }
+            add(name, voice.embedding)
+            overruled.formUnion(voice.known.filter { $0.key != name && $0.value >= matchThreshold }.keys)
+        }
+        for voice in voices { follow(voice) }
     }
-    // What you've said goes from the start of the call: it's who they are.
-    var overruled = Set<String>()
-    for voice in voices {
-        guard let name = named[voice.line] else { continue }
-        add(name, voice.embedding)
-        overruled.formUnion(voice.known.filter { $0.key != name && $0.value >= matchThreshold }.keys)
-    }
-    var names: [String: String] = [:]
-    for voice in voices {
+
+    /// Names the next line, after those so far. One you named keeps that name; it counted from the
+    /// start, so a line you've named that hasn't been counted needs the whole call named again.
+    mutating func follow(_ voice: LiveVoice) {
         if let name = named[voice.line] {
             names[voice.line] = name
-            continue
+            return
         }
         var scores = voice.known.filter { !overruled.contains($0.key) }
         for (name, sum) in sums { scores[name] = max(scores[name] ?? -1, cosine(voice.embedding, normalise(sum))) }
-        guard let match = bestMatch(scores) else { continue }
+        guard let match = bestMatch(scores) else { return }
         names[voice.line] = match.name
         add(match.name, voice.embedding)
     }
-    return names
+
+    private mutating func add(_ name: String, _ embedding: [Float]) {
+        sums[name] = zip(sums[name] ?? [Float](repeating: 0, count: embedding.count), embedding).map(+)
+    }
+}
+
+/**
+ * The names on the call side's lines as the live helper goes (Name voices), kept from one look to the
+ * next. A line that arrives is named after the lines before it, as nameLiveVoices would name it as
+ * the last of the call; the lines before keep their names, as nothing they were named from has
+ * changed. Only a change to what you've named can change those: a name given or taken back, or a
+ * line arriving that a name you gave covers (the live transcript having started again). Then the
+ * whole call is named again, as it used to be at every look.
+ */
+struct LiveVoiceNames {
+    private var calls: [LiveTranscriptLine] = []
+    private var voices: [LiveVoice] = []
+    private var given: [LiveName] = []
+    /// The call's lines you've named, by id, as `given` has them.
+    private var named: [String: String] = [:]
+    private var matching = LiveVoiceMatching([], named: [:])
+    /// The name on each line of the call side as last said.
+    private var shown: [String: String] = [:]
+
+    /// A look's new lines (both sides), the fingerprints of those that have one, and the names you've
+    /// given as they are now. Puts each new line's name on it, and says which lines already shown
+    /// have a different name now.
+    mutating func look(_ lines: inout [LiveTranscriptLine], voices new: [LiveVoice], given now: [LiveName]) -> [LiveSpeaker] {
+        let arrived = lines.filter { $0.track == .system }
+        calls += arrived
+        voices += new
+        guard !lines.isEmpty || now != given else { return [] }
+        var changed: [LiveSpeaker] = []
+        let yours = arrived.filter { liveName(for: $0, in: now) != nil || named[$0.id] != nil }
+        if now == given && yours.isEmpty {
+            for voice in new { matching.follow(voice) }
+            for line in arrived { shown[line.id] = matching.names[line.id] }
+        } else {
+            given = now
+            named = [:]
+            for line in calls { if let name = liveName(for: line, in: given) { named[line.id] = name.name } }
+            matching = LiveVoiceMatching(voices, named: named)
+            let names = matching.names.merging(named) { _, yours in yours }
+            let new = Set(lines.map(\.id))
+            changed = calls.map(\.id).filter { !new.contains($0) && names[$0] != shown[$0] }.map { LiveSpeaker(line: $0, name: names[$0]) }
+            shown = names
+        }
+        for i in lines.indices { lines[i].speaker = shown[lines[i].id] }
+        return changed
+    }
 }
 
 /**
@@ -335,10 +396,7 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
     if config.liveVoices { fingerprints = try? await SpeechModels.loadDiarizer(live: true) }
     // Only the call side is named, and you're on the microphone (as analyse has it).
     let known = Voiceprints.load(Paths.voiceprints).without(you: config.myName)
-    var voices: [LiveVoice] = []
-    var calls: [LiveTranscriptLine] = []
-    var given: [LiveName] = []
-    var shown: [String: String] = [:]
+    var naming = LiveVoiceNames()
     report(LiveEvent(stage: .listening))
     // What's left of each track to deal with. The call audio first, so a line of yours that only
     // echoes it is recognised as an echo straight away.
@@ -350,6 +408,7 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
         guard FileManager.default.exists(dir), getppid() == oatcake else { return }
         let finished = FileManager.default.exists(dir.appendingPathComponent("meta.json"))
         var lines: [LiveTranscriptLine] = []
+        var voices: [LiveVoice] = []
         // A whole stretch read: there's more of the track after it, so it's gone on to straight away.
         var behind = false
         for i in done.indices {
@@ -386,20 +445,8 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
         // Names follow your choices even without fingerprints (the voice models wouldn't load, or a
         // line couldn't be fingerprinted): a name you give or take back is shown on its line either way.
         if config.liveVoices {
-            let now = LiveNames.load(dir)
-            calls += lines.filter { $0.track == .system }
-            if !lines.isEmpty || now != given {
-                given = now
-                var named: [String: String] = [:]
-                for line in calls { if let name = liveName(for: line, in: given) { named[line.id] = name.name } }
-                var names = nameLiveVoices(voices, named: named)
-                names.merge(named) { _, yours in yours }
-                let new = Set(lines.map(\.id))
-                let changed = calls.map(\.id).filter { !new.contains($0) && names[$0] != shown[$0] }
-                if !changed.isEmpty { report(LiveEvent(names: changed.map { LiveSpeaker(line: $0, name: names[$0]) })) }
-                for i in lines.indices { lines[i].speaker = names[lines[i].id] }
-                shown = names
-            }
+            let changed = naming.look(&lines, voices: voices, given: LiveNames.load(dir))
+            if !changed.isEmpty { report(LiveEvent(names: changed)) }
         }
         for line in lines { report(LiveEvent(line: line)) }
         if finished && !behind { return }

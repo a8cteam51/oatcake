@@ -73,6 +73,66 @@ import Testing
         #expect(liveName(for: LiveTranscriptLine(track: .mic, start: 11, end: 16, text: "Yes."), in: given) == nil)
     }
 
+    /// During the call, a line that arrives is named on its own, after the lines before it, and the
+    /// whole call is named again only when what you've named changes. After every look, the names on
+    /// the new lines and those that change on earlier ones are what naming the whole call again gave,
+    /// as the helper did before (`LiveVoiceNamesAfresh`, kept here): with lines arriving a few at a
+    /// time, some without a fingerprint, looks with only your lines, names given, changed and taken
+    /// back, and a name given before the live transcript started again finding its line as it arrives.
+    @Test(arguments: [1, 2, 3] as [UInt64])
+    func namesFollowTheCallLookByLook(seed: UInt64) {
+        var seed = seed
+        func random(_ n: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % n
+        }
+        // Five made-up voices, two of them known from before. Each line sounds a little different.
+        let people = ["John Doe", "Jane Doe", "Jane Smith", "John Smith", "Joe Bloggs"]
+        let prints = known(["John Doe": voice(0, 5), "Jane Doe": voice(1, 6)])
+        func fingerprint(_ who: Int) -> [Float] {
+            var v = voice(who)
+            v[random(8)] += Float(random(40)) / 100
+            v[random(8)] += Float(random(25)) / 100
+            return v
+        }
+        var naming = LiveVoiceNames(), afresh = LiveVoiceNamesAfresh()
+        var given: [LiveName] = []
+        var calls: [LiveTranscriptLine] = []
+        var at = 0.0
+        var renamed = 0, matched = 0
+        for look in 1...80 {
+            var lines: [LiveTranscriptLine] = []
+            var voices: [LiveVoice] = []
+            for _ in 0..<random(4) {
+                at += 1 + Double(random(80)) / 10
+                let line = LiveTranscriptLine(track: .system, start: at, end: at + 1 + Double(random(50)) / 10, text: "…")
+                lines.append(line)
+                if random(6) != 0 { voices.append(LiveVoice(line: line.id, embedding: fingerprint(random(5)), known: prints)) }
+            }
+            if random(4) == 0 { lines.append(LiveTranscriptLine(track: .mic, start: at + 0.5, end: at + 2, text: "Yes.")) }
+            calls += lines.filter { $0.track == .system }
+            switch random(8) {
+            case 0 where !calls.isEmpty: given.append(LiveName(line: calls[random(calls.count)], name: people[random(5)]))
+            case 1 where !given.isEmpty: given.remove(at: random(given.count))
+            case 2:
+                // Given before the live transcript started again, to a line still to come that's cut a little differently now.
+                given.append(LiveName(line: LiveTranscriptLine(track: .system, start: at + 1.2, end: at + 5.5, text: "…"), name: people[random(5)]))
+            default: break
+            }
+            var named = lines, namedAfresh = lines
+            let changed = naming.look(&named, voices: voices, given: given)
+            let changedAfresh = afresh.look(&namedAfresh, voices: voices, given: given)
+            guard changed == changedAfresh, named == namedAfresh else {
+                Issue.record("Differs at look \(look): \(changed.count) names changed or \(changedAfresh.count)")
+                return
+            }
+            if !changed.isEmpty { renamed += 1 }
+            matched += named.filter { line in line.speaker != nil && liveName(for: line, in: given) == nil }.count
+        }
+        // Earlier lines' names did change along the way, and lines were named by how they sound.
+        #expect(renamed > 0 && matched > 0)
+    }
+
     /// The names you give are kept in the recording, line by line, and an older live line (without a
     /// speaker) still reads.
     @Test func namesAreKept() throws {
@@ -87,4 +147,56 @@ import Testing
         let old = try JSONDecoder().decode(LiveTranscriptLine.self, from: Data(#"{"track":"system","start":1,"end":2,"text":"Hi."}"#.utf8))
         #expect(old.speaker == nil)
     }
+}
+
+/// How the live helper named the call side before: every line again, from the whole call, at each
+/// look with new lines or a change to the names you gave. What LiveVoiceNames must come to.
+private struct LiveVoiceNamesAfresh {
+    var calls: [LiveTranscriptLine] = []
+    var voices: [LiveVoice] = []
+    var given: [LiveName] = []
+    var shown: [String: String] = [:]
+
+    mutating func look(_ lines: inout [LiveTranscriptLine], voices new: [LiveVoice], given now: [LiveName]) -> [LiveSpeaker] {
+        voices += new
+        calls += lines.filter { $0.track == .system }
+        guard !lines.isEmpty || now != given else { return [] }
+        given = now
+        var named: [String: String] = [:]
+        for line in calls { if let name = liveName(for: line, in: given) { named[line.id] = name.name } }
+        var names = nameLiveVoicesAfresh(voices, named: named)
+        names.merge(named) { _, yours in yours }
+        let new = Set(lines.map(\.id))
+        let changed = calls.map(\.id).filter { !new.contains($0) && names[$0] != shown[$0] }
+        for i in lines.indices { lines[i].speaker = names[lines[i].id] }
+        shown = names
+        return changed.map { LiveSpeaker(line: $0, name: names[$0]) }
+    }
+}
+
+/// nameLiveVoices as it was, the whole call at once.
+private func nameLiveVoicesAfresh(_ voices: [LiveVoice], named: [String: String]) -> [String: String] {
+    var sums: [String: [Float]] = [:]
+    func add(_ name: String, _ embedding: [Float]) {
+        sums[name] = zip(sums[name] ?? [Float](repeating: 0, count: embedding.count), embedding).map(+)
+    }
+    var overruled = Set<String>()
+    for voice in voices {
+        guard let name = named[voice.line] else { continue }
+        add(name, voice.embedding)
+        overruled.formUnion(voice.known.filter { $0.key != name && $0.value >= matchThreshold }.keys)
+    }
+    var names: [String: String] = [:]
+    for voice in voices {
+        if let name = named[voice.line] {
+            names[voice.line] = name
+            continue
+        }
+        var scores = voice.known.filter { !overruled.contains($0.key) }
+        for (name, sum) in sums { scores[name] = max(scores[name] ?? -1, cosine(voice.embedding, normalise(sum))) }
+        guard let match = bestMatch(scores) else { continue }
+        names[voice.line] = match.name
+        add(match.name, voice.embedding)
+    }
+    return names
 }
