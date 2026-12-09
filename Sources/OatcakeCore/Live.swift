@@ -400,8 +400,9 @@ func trackStarts(in dir: URL) -> (mic: Double?, system: Double?)? {
 
 /**
  * Transcribes a recording while it's being made, reporting each line as it's finished. Returns once
- * the recorder has finished (meta.json is there) and everything it wrote has been transcribed, the
- * recording has been thrown away, or Oatcake itself has gone.
+ * the recorder has finished (meta.json is there) and everything it wrote has been transcribed, or
+ * the recording has been thrown away. Oatcake itself going ends the helper from outside this
+ * (whenParentChanges, in the helper's main.swift), at any point, the models' loading included.
  */
 public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) async throws {
     let config = Config.load()
@@ -422,9 +423,8 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
     // caught missing doesn't lose them.
     var paused: (mic: [Double], system: [Double]) = ([], [])
     var starts: (mic: Double?, system: Double?) = (nil, nil)
-    let oatcake = getppid()
     while true {
-        guard FileManager.default.exists(dir), getppid() == oatcake else { return }
+        guard FileManager.default.exists(dir) else { return }
         let finished = FileManager.default.exists(dir.appendingPathComponent("meta.json"))
         if let said = trackStarts(in: dir) { starts = (said.mic ?? starts.mic, said.system ?? starts.system) }
         var lines: [LiveTranscriptLine] = []
