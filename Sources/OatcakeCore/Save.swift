@@ -123,7 +123,13 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         template = meta.template
     } else {
         let startedAt = parseISO(analysis.startedAt) ?? rec.startedAt
-        let name = meetingFolderName(title: title, startedAt: startedAt)
+        var name = meetingFolderName(title: title, startedAt: startedAt)
+        // A save tried again after a failure goes back into the meeting its first try wrote, under the
+        // name a version before this one gave it too (earlierMeetingFolderName).
+        let earlier = earlierMeetingFolderName(title: title, startedAt: startedAt)
+        if earlier != name, savedRecording(try resolveInside(config.meetingsRoot, folder.isEmpty ? earlier : folder + "/" + earlier), in: config.meetingsRoot) == rec.id {
+            name = earlier
+        }
         // Another call with the same title in the same minute keeps its folder, and this one is numbered.
         // Saving this recording again (after a failure) goes back into its own folder.
         outRel = folder.isEmpty ? name : folder + "/" + name

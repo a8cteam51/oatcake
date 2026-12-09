@@ -187,6 +187,61 @@ import Testing
         #expect(safeName(" ..Hidden") == "Hidden" && seriesFolder("...") == "Untitled")
     }
 
+    /**
+     * One rule makes every folder name Oatcake makes from a title: a meeting's (its date, then the
+     * title), a recurring call's and an imported series'. There were two, which disagreed
+     * on a "\", a run of spaces and dots at the start, and each kind of folder keeps the names it had:
+     * a call's or a series' folder is looked for by its name (an import puts the next meeting of the
+     * series in it), so those names are exactly as before. A meeting's folder is found by its
+     * recording, so only a new meeting's name changes, and only for a title with a "\" or a run of
+     * spaces (saveMeeting still finds one saved under the name before: earlierNamesStillFound).
+     * The names before the change are written out here, as they came from the two rules then.
+     */
+    @Test func oneRuleForFolderNames() {
+        var c = DateComponents()
+        (c.year, c.month, c.day, c.hour, c.minute) = (2026, 11, 5, 14, 0)
+        let date = gregorian.date(from: c)!
+        // A title, its series folder's name (a call's new folder has the same, but "Calls" for
+        // nothing), and its meeting folder's name after the date then and now.
+        let names: [(title: String, series: String, meetingThen: String, meetingNow: String)] = [
+            ("Weekly sync", "Weekly sync", "Weekly sync", "Weekly sync"),
+            ("John / Jane: 1:1", "John - Jane- 1-1", "John - Jane- 1-1", "John - Jane- 1-1"),
+            ("Trailing dots...", "Trailing dots...", "Trailing dots...", "Trailing dots..."),
+            ("  Leading and trailing spaces  ", "Leading and trailing spaces", "Leading and trailing spaces", "Leading and trailing spaces"),
+            ("Sync . ", "Sync .", "Sync .", "Sync ."),
+            ("Café planning", "Café planning", "Café planning", "Café planning"),
+            ("Cafe\u{301} planning", "Cafe\u{301} planning", "Cafe\u{301} planning", "Cafe\u{301} planning"),
+            ("Lǜsè, lǚxíng", "Lǜsè, lǚxíng", "Lǜsè, lǚxíng", "Lǜsè, lǚxíng"),
+            ("🎉 Launch 🎉", "🎉 Launch 🎉", "🎉 Launch 🎉", "🎉 Launch 🎉"),
+            ("/", "-", "-", "-"),
+            // Where the two rules disagreed. Dots at the start only hide a series' folder: a
+            // meeting's starts with its date, so keeps them.
+            (".NET sync", "NET sync", ".NET sync", ".NET sync"),
+            ("...", "Untitled", "...", "..."),
+            (" .Weekly:  sync ", "Weekly- sync", ".Weekly-  sync", ".Weekly- sync"),
+            (#"Q4 \ Q1 review"#, #"Q4 \ Q1 review"#, "Q4 - Q1 review", #"Q4 \ Q1 review"#),
+            (#"a/b\c:d"#, #"a-b\c-d"#, "a-b-c-d", #"a-b\c-d"#),
+            (#"\"#, #"\"#, "-", #"\"#),
+            ("Weekly  sync", "Weekly sync", "Weekly  sync", "Weekly sync"),
+            ("Weekly\tsync", "Weekly sync", "Weekly\tsync", "Weekly sync"),
+            ("Line\nbreak", "Line break", "Line\nbreak", "Line break"),
+            ("Non-breaking\u{A0}\u{A0}space", "Non-breaking space", "Non-breaking\u{A0}\u{A0}space", "Non-breaking space"),
+            ("🎉  🎉", "🎉 🎉", "🎉  🎉", "🎉 🎉"),
+            ("   ", "Untitled", "Call", "Call"),
+        ]
+        for name in names {
+            #expect(seriesFolder(name.title) == name.series, "\(name.title)")
+            #expect(newFolderName(forCall: name.title) == (name.series == "Untitled" ? "Calls" : name.series), "\(name.title)")
+            #expect(meetingFolderName(title: name.title, startedAt: date) == "2026-11-05 1400 " + name.meetingNow, "\(name.title)")
+            #expect(earlierMeetingFolderName(title: name.title, startedAt: date) == "2026-11-05 1400 " + name.meetingThen, "\(name.title)")
+        }
+        // A long title is cut as it was: the date is part of the meeting folder's name, so its title is cut sooner.
+        let long = String(repeating: "Ünïcödé planning with Jane Doe 👍🏽 ", count: 12).trimmed
+        #expect(seriesFolder(long) == String(repeating: "Ünïcödé planning with Jane Doe 👍🏽 ", count: 5) + "Ünïcödé planning with Jane Doe")
+        #expect(meetingFolderName(title: long, startedAt: date) == earlierMeetingFolderName(title: long, startedAt: date))
+        #expect(meetingFolderName(title: long, startedAt: date).hasSuffix("👍🏽 Ünïcödé plannin"))
+    }
+
     /// A long title is cut to fit a folder's name wherever a folder is named after one: a meeting
     /// renamed, a meeting imported and the folder its series goes in, and a recurring call's own
     /// folder. It's cut at a whole character, to 255 bytes of UTF-8 and to 255 UTF-16 units with its

@@ -310,6 +310,40 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: config.outputDir).count == 2)
     }
 
+    /// A meeting's folder was named by a rule of its own before (it made a "\" a "-" and kept runs of
+    /// spaces). A save that failed part-way then, and is tried again now, goes back into the meeting
+    /// its first try wrote rather than making a second one; another call's meeting under that name
+    /// is left alone.
+    @Test func earlierNamesStillFound() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var config = Config.defaults()
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot.appendingPathComponent("Team"), withIntermediateDirectories: true)
+        func recording(_ id: String, at startedAt: String) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Call", startedAt: startedAt, endedAt: startedAt, lines: [Line(speaker: me, start: 1, end: 3, text: "Morning all.")],
+                                    speakers: [], echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Call", folder: "", startedAt: Date(), state: .processed)
+        }
+        let title = #"Q4 \ Q1  review"#
+        let started = try #require(parseISO("2026-11-10T14:00:10.000Z"))
+        let (now, then) = (meetingFolderName(title: title, startedAt: started), earlierMeetingFolderName(title: title, startedAt: started))
+        #expect(now != then)
+        let fm = FileManager.default
+        // Saved under the name before (as that version would have), then saved again.
+        let rec = try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z")
+        let first = try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title)
+        try fm.moveItem(at: config.meetingsRoot.appendingPathComponent(first), to: config.meetingsRoot.appendingPathComponent("Team/" + then))
+        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title) == "Team/" + then)
+        #expect(try fm.contentsOfDirectory(atPath: config.meetingsRoot.appendingPathComponent("Team").path) == [then])
+        // Another call with the same title in the same minute has a meeting of its own.
+        let other = try recording("2026-11-10T14-00-50-000Z", at: "2026-11-10T14:00:50.000Z")
+        #expect(try saveMeeting(config, other, decisions: [:], folder: "Team", title: title) == "Team/" + now)
+    }
+
     /// A title too long for a folder's name with the date in front (see fittingName) is saved: its
     /// folder's name is cut to fit, never inside a character, and meeting.json keeps the whole title.
     /// Another call with it in the same minute is numbered, still within it.

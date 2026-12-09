@@ -521,7 +521,7 @@ public final class Meetings: @unchecked Sendable {
         try changeMeetingJSON(rel) { $0["title"] = clean }
         let name = (rel as NSString).lastPathComponent
         guard let date = name.range(of: folderDate, options: .regularExpression) else { return rel }
-        return (try? rename(rel, to: fittingName(String(name[date]) + folderSafe(clean)))) ?? rel
+        return (try? rename(rel, to: safeName(String(name[date]) + clean))) ?? rel
     }
 
     /// Keeps the summary template a meeting was regenerated with, in meeting.json (its other keys are
@@ -694,17 +694,27 @@ public func suggestedSummaryTemplate(for title: String, series: String? = nil, i
     return config.summaryTemplate(named: earlier.summaryTemplate)?.name
 }
 
-/// A meeting's folder name: "2026-11-05 1400 Weekly sync", in local time.
+/// A meeting's folder name: "2026-11-05 1400 Weekly sync", in local time, made as every folder
+/// named after a title is (safeName).
 public func meetingFolderName(title: String, startedAt: Date) -> String {
-    let c = gregorian.dateComponents([.year, .month, .day, .hour, .minute], from: startedAt)
-    let stamp = String(format: "%04d-%02d-%02d %02d%02d", c.year!, c.month!, c.day!, c.hour!, c.minute!)
-    let clean = folderSafe(title)
-    return fittingName("\(stamp) \(clean.isEmpty ? "Call" : clean)")
+    let clean = title.trimmed
+    return safeName("\(folderStamp(startedAt)) \(clean.isEmpty ? "Call" : clean)")
 }
 
-/// A title as it can appear in a folder name: no "/", ":" or "\".
-func folderSafe(_ title: String) -> String {
-    title.replacingOccurrences(of: #"[/:\\]"#, with: "-", options: .regularExpression).trimmed
+/**
+ * The name versions before this one gave a meeting's folder, by a rule of its own: it made a "\" a
+ * "-" and kept runs of spaces, where safeName keeps the one and joins the other. Only for a save
+ * tried again after a failure, which goes back into the folder its first try made (saveMeeting).
+ */
+func earlierMeetingFolderName(title: String, startedAt: Date) -> String {
+    let clean = title.replacingOccurrences(of: #"[/:\\]"#, with: "-", options: .regularExpression).trimmed
+    return fittingName("\(folderStamp(startedAt)) \(clean.isEmpty ? "Call" : clean)")
+}
+
+/// "2026-11-05 1400", in local time: what a meeting's folder name starts with.
+private func folderStamp(_ date: Date) -> String {
+    let c = gregorian.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+    return String(format: "%04d-%02d-%02d %02d%02d", c.year!, c.month!, c.day!, c.hour!, c.minute!)
 }
 
 /**
@@ -726,9 +736,14 @@ func fittingName(_ name: String, then suffix: String = "") -> String {
     return name + suffix
 }
 
-/// A folder name made from free text such as an event title: no "/" or ":", no dots to start with,
-/// which would make a hidden folder (or "." and "..") that the app never shows, and no longer than
-/// a folder's name can be (fittingName).
+/**
+ * A folder name made from free text: the one rule for every folder Oatcake names after a title, a
+ * meeting's (with its date in front), a recurring call's and an imported series'. No "/" or ":"
+ * (each becomes "-"), a run of spaces, tabs or line breaks as one space, no dots to start with,
+ * which would make a hidden folder (or "." and "..") that the app never shows, and no longer than a
+ * folder's name can be (fittingName). A call's and a series' folders are looked for by this name,
+ * so it mustn't change for a title it has made a folder for: see oneRuleForFolderNames.
+ */
 public func safeName(_ name: String) -> String {
     fittingName(name.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
         .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
