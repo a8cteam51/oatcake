@@ -15,26 +15,10 @@ import Testing
         let file = root.appendingPathComponent("todo.md")
         try "- [ ] Renew the domain\n".write(to: file, atomically: true, encoding: .utf8)
         let meetings = Meetings(root: root)
-        // On GCD's threads: the writers block, and Swift's own threads mustn't.
-        let after = await withCheckedContinuation { (done: CheckedContinuation<String, Never>) in
-            DispatchQueue.global().async {
-                let holding = DispatchSemaphore(value: 0)
-                let other = DispatchGroup()
-                DispatchQueue.global().async(group: other) {
-                    holdingFolderLock(root) {
-                        let read = readText(file)
-                        holding.signal()
-                        usleep(150_000)
-                        try? writeAtomic(file, addTodo(read, "From the other process"))
-                    }
-                }
-                holding.wait()
-                try? meetings.addTodo("", "From the app")
-                other.wait()
-                done.resume(returning: readText(file))
-            }
+        try await whileAnotherProcessChanges(file, in: root, { addTodo($0, "From the other process") }) {
+            try meetings.addTodo("", "From the app")
         }
-        #expect(after == "- [ ] Renew the domain\n- [ ] From the other process\n- [ ] From the app\n")
+        #expect(readText(file) == "- [ ] Renew the domain\n- [ ] From the other process\n- [ ] From the app\n")
         // A folder that can't be locked (here, one that isn't there) leaves the change to go ahead.
         #expect(holdingFolderLock(root.appendingPathComponent("Not there")) { 42 } == 42)
     }

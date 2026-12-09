@@ -59,10 +59,12 @@ struct SidebarView: View {
             Label("People", systemImage: "person.2").tag(SidebarItem.people)
                 .help("Everyone in your meetings, and the voices Oatcake recognises")
             if model.calendar.hasCalendars { upcoming }
-            if !model.jobs.list.isEmpty || model.library.importingRecording != nil {
+            // `pending` rather than `list`, which has a row for each of them: `list` reads their
+            // progress too, which only JobRows does.
+            if !model.jobs.pending.isEmpty || model.library.importingRecording != nil {
                 Section("Who’s who") {
                     if let importing = model.library.importingRecording { importingRow(importing.title, importing.fraction) }
-                    ForEach(model.jobs.list) { job in jobRow(job).tag(SidebarItem.job(job.id)) }
+                    JobRows()
                 }
             }
             Section {
@@ -346,25 +348,6 @@ struct SidebarView: View {
         }
     }
 
-    private func jobRow(_ job: Jobs.Job) -> some View {
-        HStack(spacing: 9) {
-            Group {
-                switch job.status {
-                case .processing: ProgressView().controlSize(.mini)
-                case .review: Circle().fill(.tint).frame(width: 8, height: 8)
-                case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red).font(.caption)
-                }
-            }
-            .frame(width: 14)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(job.rec.title).lineLimit(1)
-                Text("\(jobStatus(job)) · \(jobWhen(job.rec.startedAt))")
-                    .font(.caption).foregroundStyle(job.status == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-            }
-        }
-        .contextMenu { Button("Discard…") { model.jobs.discard(job.rec) } }
-    }
-
     /// A file being imported as a recording. Nothing to open yet: once it's whole, its recording's
     /// row takes this one's place.
     private func importingRow(_ title: String, _ fraction: Double) -> some View {
@@ -376,19 +359,6 @@ struct SidebarView: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private func jobStatus(_ job: Jobs.Job) -> String {
-        switch job.status {
-        case .processing: "Transcribing · step \(job.step) of 5"
-        case .review: "Ready to check"
-        case .failed: "Couldn’t finish"
-        }
-    }
-
-    /// "21:10" today, otherwise "4 Nov at 21:10": tells two recordings of the same call apart.
-    private func jobWhen(_ d: Date) -> String {
-        Calendar.current.isDateInToday(d) ? timeOfDay(d) : dateAndTime(d)
     }
 }
 
@@ -551,6 +521,48 @@ private struct LiveRow: View {
                     .font(.caption).foregroundStyle(recording || failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).monospacedDigit()
             }
         }
+    }
+}
+
+/// The recordings under Who's who. A view of its own, as it reads their progress, which a call being
+/// transcribed writes for every fraction done: the rest of the sidebar isn't drawn again each time.
+private struct JobRows: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ForEach(model.jobs.list) { job in jobRow(job).tag(SidebarItem.job(job.id)) }
+    }
+
+    private func jobRow(_ job: Jobs.Job) -> some View {
+        HStack(spacing: 9) {
+            Group {
+                switch job.status {
+                case .processing: ProgressView().controlSize(.mini)
+                case .review: Circle().fill(.tint).frame(width: 8, height: 8)
+                case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red).font(.caption)
+                }
+            }
+            .frame(width: 14)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(job.rec.title).lineLimit(1)
+                Text("\(jobStatus(job)) · \(jobWhen(job.rec.startedAt))")
+                    .font(.caption).foregroundStyle(job.status == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            }
+        }
+        .contextMenu { Button("Discard…") { model.jobs.discard(job.rec) } }
+    }
+
+    private func jobStatus(_ job: Jobs.Job) -> String {
+        switch job.status {
+        case .processing: "Transcribing · step \(job.step) of 5"
+        case .review: "Ready to check"
+        case .failed: "Couldn’t finish"
+        }
+    }
+
+    /// "21:10" today, otherwise "4 Nov at 21:10": tells two recordings of the same call apart.
+    private func jobWhen(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) ? timeOfDay(d) : dateAndTime(d)
     }
 }
 

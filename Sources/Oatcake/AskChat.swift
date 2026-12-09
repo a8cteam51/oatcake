@@ -83,6 +83,12 @@ final class AskChat {
         }
     }
 
+    /// A folder or meeting has been renamed or moved: an answer still being written about a call saved
+    /// since gets links to where that meeting is now.
+    func moved(_ remap: (String) -> String) {
+        savedCalls = savedCalls.mapValues { (remap($0.meeting), $0.start) }
+    }
+
     /// The call a conversation asked about has been saved as `meeting`: the times in its answers go
     /// to that meeting now, as they would had it been asked about there. `start`: it was more of the
     /// meeting (Carry On Recording), and its times there are on from that.

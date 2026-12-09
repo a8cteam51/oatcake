@@ -694,6 +694,7 @@ final class AppModel {
         Recordings.folderMoved(from: from, to: to)
         if let folder = recording.live?.folder { recording.live?.folder = remap(folder) }
         if case .folder(let asked) = ask.scope { ask.scope = .folder(remap(asked)) }
+        ask.moved(remap)
         if case .meeting(let p, let jump) = selection { selection = .meeting(remap(p), jump: jump) }
         refresh()
     }

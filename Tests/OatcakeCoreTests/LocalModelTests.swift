@@ -295,7 +295,7 @@ import Testing
 
         // From nothing, and a file that isn't the one expected is thrown away.
         try FileManager.default.removeItem(at: file)
-        await #expect(throws: OatcakeError.self) { try await ModelDownload.fetch(model(sha256: String(repeating: "0", count: 64)), to: file) { _ in } }
+        await #expect(throws: ModelDownloadMismatch(title: "Test model")) { try await ModelDownload.fetch(model(sha256: String(repeating: "0", count: 64)), to: file) { _ in } }
         #expect(!FileManager.default.fileExists(atPath: file.path) && !FileManager.default.fileExists(atPath: part.path))
         #expect(server.requests.last?.headers["range"] == nil)
 
@@ -307,6 +307,45 @@ import Testing
         }
         await #expect(throws: CancellationError.self) { try await stopped.value }
         #expect(server.requests.count == asked)
+    }
+
+    /// A download whose connection drops part-way is tried again by itself, and carries on; one that
+    /// came down whole but isn't the file expected isn't, and says so. Each attempt here is a
+    /// stand-in for a transfer, saying how far it got as ModelDownload does: a thousand times at
+    /// most, so the last it says of a file that came down whole can be just short of the end.
+    @Test func onlyADroppedDownloadIsTriedAgain() async throws {
+        let attempts = Locked(0)
+        let alongTo = { (end: Double, reached: (Double) -> Void) in
+            for step in stride(from: 0.0004, through: end, by: 0.001) { reached(min(0.999, step)) }
+        }
+        await #expect(throws: ModelDownloadMismatch(title: "Test model")) {
+            try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { reached in
+                attempts.value += 1
+                alongTo(0.9984, reached)
+                throw ModelDownloadMismatch(title: "Test model")
+            }
+        }
+        #expect(attempts.value == 1)
+
+        // Dropped part-way, then whole.
+        attempts.value = 0
+        try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { reached in
+            attempts.value += 1
+            alongTo(attempts.value == 1 ? 0.4 : 1, reached)
+            if attempts.value == 1 { throw OatcakeError("The download of Test model stopped early. It carries on from where it got to when you try again.") }
+        }
+        #expect(attempts.value == 2)
+
+        // Dropped every time: tried as often as there are waits, then it says why.
+        attempts.value = 0
+        await #expect(throws: OatcakeError.self) {
+            try await ModelDownload.tryingAgain(after: [.zero, .zero]) { reached in
+                attempts.value += 1
+                alongTo(0.4, reached)
+                throw OatcakeError("The download of Test model stopped early.")
+            }
+        }
+        #expect(attempts.value == 3)
     }
 
     /// A model in several files is fetched file by file, each checked against its own SHA-256, with
@@ -524,7 +563,7 @@ import Testing
         try content.write(to: blob)
         let reads = Reads()
         // A new store each time is Oatcake started again: it knows only what was noted.
-        let store = { OllamaModels(directory: ollama, notes: notes) { reads.add(); return try ModelDownload.sha256(of: $0) } }
+        let store = { OllamaModels(directory: ollama, notes: notes) { reads.add(); return try ModelDownload.sha256(of: $0, stopped: $1) } }
 
         let first = store()
         #expect(await first.verifiedFile(model) == blob)
@@ -548,7 +587,7 @@ import Testing
 
         // A read that fails isn't tried again at once (Settings looks every two seconds), only once
         // the file changes.
-        let failing = OllamaModels(directory: ollama, notes: notes) { _ in
+        let failing = OllamaModels(directory: ollama, notes: notes) { _, _ in
             reads.add()
             throw CocoaError(.fileReadUnknown)
         }
@@ -560,6 +599,76 @@ import Testing
         #expect(await failing.verifiedFile(model) == nil)
         #expect(reads.count == 5)
         #expect(await store().verifiedFile(model) == blob)
+    }
+
+    /// One read of Ollama's copy at a time, however many ask: a second asker waits for the read under
+    /// way rather than starting another, someone asking about another model isn't held up by it, and
+    /// one asker going away (a screen that's closed) doesn't stop it for the others. Once nobody is
+    /// waiting for it, it's stopped, and the next asker reads the file afresh. The reads are a stand-in
+    /// that holds until the test lets it go, and counts how often it starts and how often it's stopped.
+    @Test func ollamaReadIsSharedByEveryoneWhoAsks() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-shared-\(UUID().uuidString)")
+        let ollama = dir.appendingPathComponent("ollama"), blobs = ollama.appendingPathComponent("blobs")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let content = Data("a model Ollama has".utf8)
+        let model = testModel(url: "https://example.com/test.gguf", sha256: sha256(content), bytes: Int64(content.count))
+        let other = testModel(url: "https://example.com/other.gguf", sha256: sha256(Data("another".utf8)), bytes: 7, file: "other.gguf")
+        let blob = blobs.appendingPathComponent("sha256-\(model.sha256)")
+        try content.write(to: blob)
+        let starts = Locked(0), stops = Locked(0)
+        /// A store whose reads hold until `gate` opens (or a minute passes, so nothing waits for ever).
+        /// The times below are well inside that minute, not a second or two: on a build machine with
+        /// three cores, tests beside this one have kept every thread Swift's tasks run on busy for a
+        /// quarter of a minute, and nothing here moved meanwhile.
+        func store(_ notes: String, gate: Locked<Bool>) -> OllamaModels {
+            let giveUp = Date().addingTimeInterval(60)
+            return OllamaModels(directory: ollama, notes: dir.appendingPathComponent(notes)) { file, stopped in
+                starts.value += 1
+                while !gate.value, Date() < giveUp {
+                    if stopped() {
+                        stops.value += 1
+                        throw CancellationError()
+                    }
+                    usleep(2_000)
+                }
+                return try ModelDownload.sha256(of: file, stopped: stopped)
+            }
+        }
+        func until(_ condition: @autoclosure () -> Bool) async {
+            let giveUp = Date().addingTimeInterval(60)
+            while !condition(), Date() < giveUp { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+
+        let gate = Locked(false), shared = store("first", gate: gate)
+        let first = Task { await shared.verifiedFile(model) }
+        await until(starts.value == 1)
+        let second = Task { await shared.verifiedFile(model) }
+        try await Task.sleep(for: .milliseconds(50))
+        // Asking about another model isn't held up by the read.
+        var asked = Date()
+        #expect(await shared.verifiedFile(other) == nil)
+        #expect(Date().timeIntervalSince(asked) < 30)
+        // The first asker goes away: it's told nothing, at once, and the read goes on for the second.
+        asked = Date()
+        first.cancel()
+        #expect(await first.value == nil)
+        #expect(Date().timeIntervalSince(asked) < 30)
+        gate.value = true
+        #expect(await second.value == blob)
+        #expect(starts.value == 1 && stops.value == 0)
+
+        // Nobody waiting: the read is stopped, and the next asker starts it again.
+        let closed = Locked(false), alone = store("second", gate: closed)
+        let lone = Task { await alone.verifiedFile(model) }
+        await until(starts.value == 2)
+        lone.cancel()
+        #expect(await lone.value == nil)
+        await until(stops.value == 1)
+        #expect(stops.value == 1)
+        closed.value = true
+        #expect(await alone.verifiedFile(model) == blob)
+        #expect(starts.value == 3)
     }
 
     /// A model can start without a download when Oatcake has its own copy, or Ollama's is the same file.

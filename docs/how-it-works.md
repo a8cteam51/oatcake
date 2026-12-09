@@ -322,7 +322,7 @@ out, doesn't pass through **Record a call**, so it takes the template Oatcake wo
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
 everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
-under it. During the call, type each point into the field at the bottom and press Return: it's
+under it, and beside the title the recording's state and clock, **Transcript**, **Pause** and **Stop**. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
 where it is. Until the first point, a line just above the field says how it works. The field is
@@ -638,9 +638,11 @@ and notes, and its summary and to-dos are written in the background and appear i
 they're ready. Your notes steer what the summary focuses on. If the
 summary can't be written (the model's download was interrupted, a server of your own that's down),
 the meeting says why in plain words (the raw message is behind Details) and shows **Write summary**
-to try again later. If the summary is written but its to-dos can't be (the model's reply for them
-can't be read, or the request for them fails), the summary is kept and the meeting says why above
-its to-dos: **Regenerate To-dos** in the **⋯** menu asks for them again.
+to try again later. **Write summary** on a summary that was written and has been emptied since asks
+for the summary alone when the meeting has to-dos, and leaves those as they are. If the summary
+is written but its to-dos can't be (the model's reply for them can't be read, or the request for
+them fails), the summary is kept and the meeting says why above its to-dos: **Regenerate To-dos**
+in the **⋯** menu asks for them again.
 
 With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
@@ -1003,7 +1005,8 @@ as it is when you ask; a line said while the answer is being written is in the n
 are put down to you (or to "someone in the room" when
 [several people are on the microphone](#several-people-on-the-microphone)), and the call's to the
 names they have, or to "someone on the call", never the made-up names the pane shows. A call too
-long to give whole is cut to the parts nearest the question, or else the latest.
+long to give whole is cut to the latest of the parts nearest the question, or else to its latest
+lines.
 
 Answers cite the time into the call, as the call's screen shows it. Clicking one marks that line in
 the live transcript and scrolls to it, showing the transcript if it was hidden. A note's time is

@@ -11,7 +11,7 @@ import Testing
     private func sync(_ day: String) -> String { "Team/2026-\(day) 1000 Weekly sync" }
     private func meta(_ title: String, _ day: String, participants: String = "", series: String? = nil) -> String {
         let people = participants.isEmpty ? "" : #","participants":[\#(participants)]"#
-        return #"{"title":"\#(title)","startedAt":"2026-\#(day)T10:00:00.000Z"\#(people)\#(series.map { #","series":"\#($0)""# } ?? "")}"#
+        return #"{"title":"\#(title)","startedAt":"\#(localISO("2026-\(day) 10:00"))"\#(people)\#(series.map { #","series":"\#($0)""# } ?? "")}"#
     }
 
     /// A calendar call's earlier meetings are the ones with its title, newest first, wherever they're

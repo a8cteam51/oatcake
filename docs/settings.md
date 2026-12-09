@@ -381,8 +381,9 @@ when, and the format of each.
   waiting its turn when Oatcake quits, crashes or is updated runs after it next opens (once, however
   many parts of the meeting were waiting); one that has been deleted or moved to the Trash by then
   doesn't. Quitting while one is running or waiting asks first.
-- **How long, and what it printed:** it's stopped if it's still going after 5 minutes (asked to
-  stop, then made to 5 seconds later). What it prints, its errors too, goes in
+- **How long, and what it printed:** it's stopped if it's still going after 5 minutes, with
+  anything it started that's still running (asked to stop, then made to 5 seconds later), though
+  not something that has gone off on its own, such as a daemon. What it prints, its errors too, goes in
   `~/Library/Application Support/Oatcake/after-save.log`, between a line saying what ran, when and
   for which meeting, and one saying how it ended. Only your user account can read the file, and it
   starts afresh once it's over 1 MB.

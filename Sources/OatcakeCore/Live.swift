@@ -173,29 +173,102 @@ func nameLiveVoices(_ voices: [LiveVoice], named: [String: String]) -> [String: 
     return names
 }
 
-/// The lines in the order they were said, without microphone lines that only repeat the call audio
-/// (the other side coming out of your speakers).
-public func liveTranscript(_ lines: [LiveTranscriptLine]) -> [LiveTranscriptLine] {
-    // In order, so each of your lines is held up only against the call lines around it: worked out
-    // again for every line that arrives, and a long call has thousands.
-    let call = lines.filter { $0.track == .system }.sorted { $0.start < $1.start }.map { Line(speaker: "A", start: $0.start, end: $0.end, text: $0.text) }
-    let longest = call.map { $0.end - $0.start }.max() ?? 0
-    /// The first call line that starts after `time` (or at it, with `including`).
-    func firstStarting(after time: Double, including: Bool = false) -> Int {
-        var low = 0, high = call.count
-        while low < high {
-            let mid = (low + high) / 2
-            if call[mid].start < time || (!including && call[mid].start == time) { low = mid + 1 } else { high = mid }
+/**
+ * The live transcript as the live screen shows it: the lines in the order they were said (those that
+ * start together in the order they arrived), without microphone lines that only repeat the call audio
+ * (the other side coming out of your speakers). Kept up to date as each line arrives or is named,
+ * rather than worked out again from the whole call each time: a long call has thousands of lines, and
+ * one more only changes what's around it. Your line is held up against the call lines near it when it
+ * arrives, and again when a call line arrives near it, as the call side can come after your echo of it.
+ */
+public struct LiveTranscript: Sendable {
+    /// What the live screen shows.
+    public private(set) var shown: [LiveTranscriptLine] = []
+    /// When each line in `shown` arrived (the first is 0), to find it again among lines that start with it.
+    private var shownArrived: [Int] = []
+    private var arrived = 0
+    /// The call side's lines and yours, by when they start, and the longest of each: the lines that
+    /// could be near a moment start no further than that before it.
+    private var call: [Line] = []
+    private var longestCall = 0.0
+    private var mic: [(line: Line, arrived: Int)] = []
+    private var longestMic = 0.0
+    /// Your lines that repeat the call (by when they arrived). More call lines only add to what a line
+    /// could be repeating, so once one is an echo it stays one.
+    private var echoes = Set<Int>()
+    /// The first line with each id, which is the one a name goes on.
+    private var firstWith: [String: (arrived: Int, start: Double)] = [:]
+
+    public init() {}
+
+    public mutating func add(_ line: LiveTranscriptLine) {
+        let arrival = arrived
+        arrived += 1
+        if firstWith[line.id] == nil { firstWith[line.id] = (arrival, line.start) }
+        let said = Line(speaker: line.track == .system ? "A" : me, start: line.start, end: line.end, text: line.text)
+        switch line.track {
+        case .system:
+            call.insert(said, at: firstStarting(after: said.start, in: call.lazy.map(\.start)))
+            longestCall = max(longestCall, said.end - said.start)
+            for i in near(said, in: mic.lazy.map(\.line.start), longest: longestMic) where !echoes.contains(mic[i].arrived) && repeatsCall(mic[i].line) {
+                echoes.insert(mic[i].arrived)
+                if let at = place(of: mic[i].arrived, start: mic[i].line.start) {
+                    shown.remove(at: at)
+                    shownArrived.remove(at: at)
+                }
+            }
+        case .mic:
+            mic.insert((said, arrival), at: firstStarting(after: said.start, in: mic.lazy.map(\.line.start)))
+            longestMic = max(longestMic, said.end - said.start)
+            if repeatsCall(said) {
+                echoes.insert(arrival)
+                return
+            }
         }
-        return low
+        // After any that start with it: they arrived first.
+        let at = firstStarting(after: line.start, in: shown.lazy.map(\.start))
+        shown.insert(line, at: at)
+        shownArrived.insert(arrival, at: at)
     }
-    return lines
-        .filter { line in
-            guard line.track == .mic else { return true }
-            let near = call[firstStarting(after: line.start - echoWindow - max(0, longest), including: true)..<firstStarting(after: line.end + echoWindow)]
-            return !isEcho(Line(speaker: me, start: line.start, end: line.end, text: line.text), Array(near))
+
+    /// A new name for the first line with this id (nil: nobody now).
+    public mutating func name(_ id: String, _ name: String?) {
+        guard let line = firstWith[id], let at = place(of: line.arrived, start: line.start) else { return }
+        shown[at].speaker = name
+    }
+
+    /// Whether a line of yours repeats the call lines around it.
+    private func repeatsCall(_ mine: Line) -> Bool {
+        isEcho(mine, Array(call[near(mine, in: call.lazy.map(\.start), longest: longestCall)]))
+    }
+
+    /// Where a line is in `shown`, if it's shown.
+    private func place(of arrival: Int, start: Double) -> Int? {
+        var at = firstStarting(after: start, in: shown.lazy.map(\.start), including: true)
+        while at < shown.count && shown[at].start == start {
+            if shownArrived[at] == arrival { return at }
+            at += 1
         }
-        .sorted { $0.start < $1.start }
+        return nil
+    }
+}
+
+/// The lines (by when they start, none longer than `longest`) that could be within `echoWindow` of
+/// `line`, as `isEcho` has it: any other starts too long before it, or after it.
+private func near(_ line: Line, in starts: some RandomAccessCollection<Double>, longest: Double) -> Range<Int> {
+    let from = firstStarting(after: line.start - echoWindow - max(0, longest), in: starts, including: true)
+    return from..<max(from, firstStarting(after: line.end + echoWindow, in: starts))
+}
+
+/// Where the first of `starts` (in order) that's after `time` is, or at it with `including`.
+private func firstStarting(after time: Double, in starts: some RandomAccessCollection<Double>, including: Bool = false) -> Int {
+    var low = 0, high = starts.count
+    while low < high {
+        let mid = (low + high) / 2
+        let start = starts[starts.index(starts.startIndex, offsetBy: mid)]
+        if start < time || (!including && start == time) { low = mid + 1 } else { high = mid }
+    }
+    return low
 }
 
 /// Stand-ins for whoever is on the call side of the live transcript: nobody could mistake one for a

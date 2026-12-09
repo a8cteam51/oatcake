@@ -336,8 +336,7 @@ struct AskInspector: View {
                 Button { chat.cancel() } label: { Image(systemName: "stop.fill").font(.system(size: 10)) }
                     .buttonStyle(RoundButtonStyle(filled: true)).help("Stop").accessibilityLabel("Stop")
             } else {
-                Button { submit() } label: { Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)) }
-                    .buttonStyle(RoundButtonStyle(filled: !draft.trimmed.isEmpty)).help("Send (Return)").accessibilityLabel("Send")
+                SendButton(draft: $draft) { submit() }
             }
         }
         .padding(.leading, 16)
@@ -376,6 +375,18 @@ struct AskInspector: View {
         if text == nil { draft = "" }
         if onCall { return model.askAboutCall(question) }
         model.ask.send(question, meeting: path, config: model.config, downloads: model.downloads, meetings: model.library.meetings)
+    }
+}
+
+/// Send, filled once a question is typed. A view of its own, so that only it reads what's typed: the
+/// column, every answer's Markdown with it, isn't drawn again for each letter.
+private struct SendButton: View {
+    @Binding var draft: String
+    let send: () -> Void
+
+    var body: some View {
+        Button { send() } label: { Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)) }
+            .buttonStyle(RoundButtonStyle(filled: !draft.trimmed.isEmpty)).help("Send (Return)").accessibilityLabel("Send")
     }
 }
 

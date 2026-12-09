@@ -60,6 +60,7 @@ struct SelectableMarkdown: NSViewRepresentable {
         let shown = Coordinator.Shown(markdown: beside.map { "\(markdown)\u{0}\($0)" } ?? markdown, size: fontSize, marks: marks, cited: cited)
         guard context.coordinator.shown != shown else { return }
         context.coordinator.shown = shown
+        context.coordinator.heights = [:]
         view.textStorage?.setAttributedString(beside.map { markdownColumns(markdown, $0, fontSize: fontSize, marks: marks) }
                                               ?? markdownText(markdown, fontSize: fontSize, marks: marks, cited: cited))
     }
@@ -77,7 +78,12 @@ struct SelectableMarkdown: NSViewRepresentable {
         case let offered? where offered.isFinite: offered > 0 ? offered : Self.narrowest
         default: 560
         }
-        return CGSize(width: width, height: view.height(at: width))
+        if let height = context.coordinator.heights[width] { return CGSize(width: width, height: height) }
+        let height = view.height(at: width)
+        // A few widths are asked about again and again; a window being resized asks about a new one each time.
+        if context.coordinator.heights.count >= 8 { context.coordinator.heights = [:] }
+        context.coordinator.heights[width] = height
+        return CGSize(width: width, height: height)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -89,6 +95,12 @@ struct SelectableMarkdown: NSViewRepresentable {
             let cited: AskCitation?
         }
         var shown: Shown?
+        /// The text's height at each width it has been measured at, for what's shown now. SwiftUI asks
+        /// about the same widths again as the views around it are laid out again, and a width the
+        /// view isn't at lays the whole text out twice (height(at:)): at that width, then back at its
+        /// own. What the text is made from is all that changes how it's laid out at a width (its font
+        /// sizes are in it), so the heights go when it's made again.
+        var heights: [CGFloat: CGFloat] = [:]
         var open: OpenURLAction?
         var webLink: ((String, URL) -> Void)?
 
