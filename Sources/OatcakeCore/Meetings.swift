@@ -150,8 +150,14 @@ public enum MeetingFile: String, CaseIterable, Sendable {
     case chapters = "chapters.md"
 }
 
-/// The most folded text search keeps between searches. A bigger library has the rest read again each time.
-private let searchCacheLimit = 64 << 20
+/**
+ * The most folded text search keeps between searches. Folded, a meeting's text is about the size
+ * of its files: all of a library of 2,000 long meetings (120 MB) is kept. A bigger library has the
+ * rest read again each time. What's kept is what was read first rather than what was used last:
+ * every search reads the meetings in the same order, so dropping the one used longest ago would
+ * drop each just before it's needed, and keep nothing.
+ */
+private let searchCacheLimit = 256 << 20
 
 /**
  * A file as what's kept of it between reads knows it: when it was last changed, its size, and which
