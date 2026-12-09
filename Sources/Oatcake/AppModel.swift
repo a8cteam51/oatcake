@@ -275,6 +275,8 @@ final class AppModel {
     /// A read of the Meetings folder is under way, and another has been asked for since it began.
     private var refreshing = false
     private var refreshWanted = false
+    /// The read under way hasn't begun reading: it waits a moment first (refresh()).
+    private var readStarting = false
     /// Waiting for a read that starts after they asked (refreshed()).
     private var waitingForRead: [CheckedContinuation<Void, Never>] = []
     // Set by the menus as they're built; nothing on screen shows them.
@@ -439,10 +441,23 @@ final class AppModel {
         // One read at a time. However many more are asked for while it runs, there's one more after
         // it: that one sees everything that changed, and no earlier read can land on top of a later one.
         if refreshing {
-            refreshWanted = true
+            // Asked for again before it has begun reading, it's the same read.
+            if !readStarting { refreshWanted = true }
             return
         }
         refreshing = true
+        readStarting = true
+        Task {
+            // A change Oatcake makes asks for a read, and the folder watcher tells of that same write a
+            // few milliseconds later: waiting a moment lets that join this read, rather than ask for a
+            // second one after it. Whatever is told once it has begun reading still asks for another.
+            try? await Task.sleep(for: .milliseconds(50))
+            readStarting = false
+            read()
+        }
+    }
+
+    private func read() {
         let meetings = library.meetings
         // This read sees everything those waiting asked for; anyone asking from now on waits for the next.
         let waiting = waitingForRead
