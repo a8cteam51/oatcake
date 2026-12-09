@@ -511,6 +511,30 @@ import Testing
         #expect(meetings.search("zebra", in: all).isEmpty)
     }
 
+    /// A meeting's files are read in turn only until every word has been found in them. Words split
+    /// between files are still a hit, shown at the first file with one of them, and one word in none
+    /// of them is still no hit, however many files have the others.
+    @Test func searchFindsWordsSplitBetweenFiles() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(rel, .summary, "- The budget was agreed.\n")
+        try folder.write(rel, .todo, "- [ ] Book the venue — Jane Doe\n")
+        try folder.write(rel, .notes, "- Ask about the zeppelin\n")
+        try folder.write(rel, .transcript, "**[03:00] John Doe:** The zeppelin and the venue, then the budget.\n")
+        let meetings = Meetings(root: folder.root)
+        let all = [(path: rel, label: "Weekly sync Team")]
+        let budget = meetings.search("budget zeppelin venue", in: all)
+        #expect(budget.map(\.path) == [rel] && budget.first?.file == .summary && budget.first?.line.contains("budget was agreed") == true)
+        #expect(meetings.search("venue zeppelin", in: all).first?.file == .todo)
+        #expect(meetings.search("venue zeppelin", in: all, todos: false).first?.file == .notes)
+        #expect(meetings.search("zeppelin then", in: all).first?.file == .notes)
+        #expect(meetings.search("budget zeppelin venue lease", in: all).isEmpty)
+        #expect(meetings.search("venue then", in: all, todos: false).first?.stamp == "03:00")
+        // Part in the title, the rest in the last file.
+        #expect(meetings.search("weekly john", in: all).first?.file == .transcript)
+    }
+
     @Test func searchReadsPhrasesAndFilters() {
         // Words are split at spaces, and a phrase in straight or curly quotes is one term.
         #expect(SearchQuery("  launch   budget ").terms == ["launch", "budget"])

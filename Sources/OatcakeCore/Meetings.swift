@@ -350,8 +350,18 @@ public final class Meetings: @unchecked Sendable {
                 byLabel.append(SearchHit(path: meeting.path))
                 continue
             }
-            let files = order.map { ($0, fileInside(root, dir, $0.rawValue).map { searchable($0) } ?? "") }
-            guard wanted.allSatisfy({ w in files.contains { $0.1.contains(w) } }) else { continue }
+            // A file is read when a word is looked for in it, not before: a summary with every word
+            // spares the transcript. Each word is looked for in the files in turn, as when all of them
+            // were read first, and the first file with one of them, whose line the hit shows, is read.
+            var files: [(MeetingFile, String)] = []
+            func text(_ index: Int) -> String {
+                while files.count <= index {
+                    let file = order[files.count]
+                    files.append((file, fileInside(root, dir, file.rawValue).map { searchable($0) } ?? ""))
+                }
+                return files[index].1
+            }
+            guard wanted.allSatisfy({ w in order.indices.contains { text($0).contains(w) } }) else { continue }
             byText.append(firstLine(meeting.path, in: dir, files: files, with: wanted))
         }
         return byLabel + byText
