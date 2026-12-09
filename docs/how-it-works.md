@@ -955,7 +955,10 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   runs again with the meeting's folder once this part is in, its summary too if one is written.
 - **Audio**: with [Keep call audio](settings.md#storage) on, this part's audio goes on the end of
   `audio.m4a`, where the transcript's times say it is. A meeting whose audio wasn't kept gets
-  silence up to there, so the player and the times still agree.
+  silence up to there, so the player and the times still agree. What's in `audio.m4a` already is
+  copied as it is rather than made again, so it loses nothing however many parts follow, and adding
+  a part takes as long as the part does, not the whole meeting. The whole file is made again only
+  when the audio so far ends less than about a fifth of a second before the part starts.
 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.
