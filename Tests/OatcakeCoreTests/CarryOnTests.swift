@@ -568,11 +568,13 @@ import Testing
                                          lines: [Line(speaker: me, start: 0, end: 1, text: "Two.")],
                                          carriesOn: CarryOn(meeting: rel, recording: first.id), tone: (1, 880, 0.5))
         try place.save(config, second)
-        #expect(try Meetings(root: place.meetings).read(rel).meta.carriedOn?.first?.at == 2)
+        // The first part's audio runs to the 2 seconds the call did: the part starts at the next whole
+        // second, where its audio can be joined onto it as it is (audioTakesAPartFrom).
+        #expect(try Meetings(root: place.meetings).read(rel).meta.carriedOn?.first?.at == 3)
         #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
-        #expect(abs(try duration(audio) - 3) < 0.2)
+        #expect(abs(try duration(audio) - 4) < 0.2)
         // The first part's sound, then the second's, louder.
-        let (one, two) = (try loudness(audio, 0.5, 1.5), try loudness(audio, 2.2, 2.8))
+        let (one, two) = (try loudness(audio, 0.5, 1.5), try loudness(audio, 3.2, 3.8))
         #expect(one > 0.1 && two > one * 1.5)
         #expect(!FileManager.default.fileExists(atPath: place.recordings.appendingPathComponent(second.id).path))
 
@@ -582,10 +584,10 @@ import Testing
                                         lines: [Line(speaker: me, start: 0, end: 1, text: "Three.")],
                                         carriesOn: CarryOn(meeting: rel, recording: first.id), tone: (1, 880, 0.5))
         try place.save(config, third)
-        #expect(try Meetings(root: place.meetings).read(rel).meta.carriedOn?.last?.at == 3)
+        #expect(try Meetings(root: place.meetings).read(rel).meta.carriedOn?.last?.at == 4)
         #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
-        let (silence, three) = (try loudness(audio, 0.5, 2.5), try loudness(audio, 3.2, 3.8))
-        #expect(abs(try duration(audio) - 4) < 0.2 && silence < 0.01 && three > 0.2)
+        let (silence, three) = (try loudness(audio, 0.5, 3.5), try loudness(audio, 4.2, 4.8))
+        #expect(abs(try duration(audio) - 5) < 0.2 && silence < 0.01 && three > 0.2)
     }
 
     /// A meeting.json that's JSON, with a key that isn't as Oatcake writes it (changed by hand, or by
@@ -617,7 +619,8 @@ import Testing
         try place.save(config, second, ["A": .name("")], unchecked: true)
         try breakIt()
         #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
-        #expect(abs(try duration(audio) - 3) < 0.2)
+        // Two seconds, then the part from the next whole second its audio can be joined on at, the third.
+        #expect(abs(try duration(audio) - 4) < 0.2)
         let broken = try Data(contentsOf: file)
         let transcript = try Meetings(root: place.meetings).read(rel).transcript
 

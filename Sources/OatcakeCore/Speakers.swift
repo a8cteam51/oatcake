@@ -18,10 +18,10 @@ private let minSpeakerSeconds = 5.0
  * On AMI meetings with known speakers it found the right number of people at 76–78% purity, where
  * the Electron version's sherpa-onnx pipeline with its own merge step found one too many at 59%.
  */
-func diarize(_ samples: [Float], diarizer: OfflineDiarizerManager) async throws -> (turns: [Turn], prints: [String: [Float]]) {
+func diarize(_ audio: AudioSampleSource, diarizer: OfflineDiarizerManager) async throws -> (turns: [Turn], prints: [String: [Float]]) {
     let result: DiarizationResult
     do {
-        result = try await diarizer.process(audio: samples)
+        result = try await diarizer.process(audioSource: audio, audioLoadingSeconds: 0)
     } catch OfflineDiarizationError.noSpeechDetected {
         // The transcriber heard something the voice model doesn't count as speech (a quiet call,
         // background noise): the call audio is one voice, as when nobody else spoke.
