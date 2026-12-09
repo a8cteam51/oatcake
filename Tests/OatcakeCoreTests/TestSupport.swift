@@ -35,6 +35,9 @@ final class StandIn: @unchecked Sendable {
         /// No answer at all: the connection is closed before anything is sent, as a server that has
         /// stopped leaves it.
         var hangsUp = false
+        /// The body sent a byte at a time, this many seconds apart, as a server that sends a little
+        /// now and then does.
+        var trickle: TimeInterval?
         /// A chat completion whose message is `content`.
         static func chat(_ content: String) -> Response {
             let json: [String: Any] = ["choices": [["message": ["role": "assistant", "content": content], "finish_reason": "stop"]]]
@@ -103,7 +106,17 @@ final class StandIn: @unchecked Sendable {
                     guard !response.hangsUp else { return connection.cancel() }
                     var head = "HTTP/1.1 \(response.status) OK\r\nContent-Length: \(response.body.count)\r\nConnection: close\r\n"
                     for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
-                    connection.send(content: Data((head + "\r\n").utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
+                    guard let pause = response.trickle else {
+                        return connection.send(content: Data((head + "\r\n").utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
+                    }
+                    @Sendable func send(_ rest: Data) {
+                        guard let byte = rest.first else { return connection.cancel() }
+                        connection.send(content: Data([byte]), completion: .contentProcessed { error in
+                            guard error == nil else { return connection.cancel() }
+                            DispatchQueue.global().asyncAfter(deadline: .now() + pause) { send(rest.dropFirst()) }
+                        })
+                    }
+                    connection.send(content: Data((head + "\r\n").utf8), completion: .contentProcessed { _ in send(response.body) })
                 } else if done || error != nil {
                     connection.cancel()
                 } else {
@@ -148,6 +161,25 @@ struct TestMeetings {
 
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
+
+/**
+ * A made-up summary as long as one of a 35-minute call: `topics` headings, each with `points` bullet
+ * points of about 30 words. Eight and three make about 720 words, the length docs/models.md gives
+ * Qwen3.6 35B-A3B's (670–750); nine and four about 1,070, Qwen4's (939–1,134). `day` tells one
+ * meeting's apart from another's.
+ */
+func longSummary(_ day: String, topics: Int = 8, points: Int = 3) -> String {
+    let names = ["Jane Smith", "John Doe", "Joe Bloggs", "Richard Roe"]
+    let subjects = ["Budget", "Hiring", "Launch date", "Supplier contract", "Office move", "Customer survey", "Training", "Website", "Pricing"]
+    return (0..<topics).map { t in
+        "## \(subjects[t])\n" + (0..<points).map { p in
+            "- \(names[(t + p) % names.count]) said the \(subjects[t].lowercased()) work from \(day) needs step \(p + 1) settled before the review, with the figures checked and the notes shared with the team by Friday.\n"
+        }.joined()
+    }.joined(separator: "\n")
+}
+
+/// The words in a text, as a word count would have them.
+func wordCount(_ text: String) -> Int { text.split { !$0.isLetter && !$0.isNumber }.count }
 
 /**
  * Runs `body` while another writer changes `file` as the MCP server, another process, would: it takes

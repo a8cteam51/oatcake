@@ -141,9 +141,9 @@ public enum Recordings {
     /// The Mac's input devices, read by the recorder (listing them needs no permission).
     public static func listInputs() async throws -> [InputDevice] {
         let binary = recorderBinary.path
-        return try await Task.detached {
-            try JSONDecoder().decode([InputDevice].self, from: Data(runCapturing(binary, ["--list-inputs"]).utf8))
-        }.value
+        return try await offTaskThreads {
+            Result { try JSONDecoder().decode([InputDevice].self, from: Data(runCapturing(binary, ["--list-inputs"]).utf8)) }
+        }.get()
     }
 
     /// The recorder re-reads mic.json every second, so this switches input mid-call.
@@ -240,14 +240,14 @@ public enum Recordings {
     /**
      * Starts a recording's recorder, through LaunchServices, so it runs as an app of its own and not
      * as Oatcake's child (macOS still counts the microphone and system audio it uses as Oatcake's).
-     * `open` can take a while, the first time especially, so it's waited for off the caller's thread.
+     * `open` can take a while, the first time especially, so it's waited for on a thread of its own.
      */
     public static func launchRecorder(_ rec: Recording, socket: String) async throws {
         let app = recorderApp.path
         do {
-            _ = try await Task.detached {
-                try runCapturing("/usr/bin/open", ["-n", "-g", app, "--args", "--out", rec.dir.path, RecorderGate.argument, socket])
-            }.value
+            _ = try await offTaskThreads {
+                Result { try runCapturing("/usr/bin/open", ["-n", "-g", app, "--args", "--out", rec.dir.path, RecorderGate.argument, socket]) }
+            }.get()
         } catch {
             door.forget(rec.dir)
             throw error
@@ -406,6 +406,22 @@ public enum Recordings {
         var call = try readJSON(CallInfo.self, file)
         call.severalOnMic = on ? true : nil
         try writeAtomic(file, try encodeJSON(call))
+    }
+
+    /**
+     * A folder in the Meetings folder has been renamed or moved in Oatcake (`from` is now `to`): a
+     * recording that isn't saved yet (being recorded, or waiting to be transcribed or checked) is
+     * saved where its folder is now. Left with the old name in call.json, saving it would make that
+     * folder again, holding only this meeting. One whose call.json can't be written keeps the old name.
+     */
+    public static func folderMoved(from: String, to: String, recordings: URL = Paths.recordings) {
+        for rec in list(recordings: recordings) where rec.state != .saved {
+            guard let folder = rec.folder, case let moved = remapped(folder, from: from, to: to), moved != folder else { continue }
+            let file = rec.dir.appendingPathComponent("call.json")
+            guard var call = tryJSON(CallInfo.self, file) else { continue }
+            call.folder = moved
+            if let text = try? encodeJSON(call) { try? writeAtomic(file, text) }
+        }
     }
 
     /// Takes a recording back to how it was before it was analysed, so it's analysed again: its

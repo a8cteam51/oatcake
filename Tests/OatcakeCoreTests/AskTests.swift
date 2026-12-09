@@ -335,26 +335,159 @@ import Testing
     }
 
     /// Each other meeting's share of the room is counted in bytes, as the model's tokens are, so it
-    /// holds in Chinese and Japanese, where a character is three bytes; and it's cut at a whole character.
+    /// holds in Chinese and Japanese, where a character is three bytes; and it's cut after a whole line.
     @Test func otherMeetingsInChineseAndJapanese() throws {
         let meetings = TestMeetings()
         defer { meetings.remove() }
         let phrases = ["预算", "予算"]
+        var lines: [String] = []
         for (i, line) in ["我们讨论了明年的预算和招聘计划。", "来年度の予算と採用計画について話し合いました。"].enumerated() {
-            let summary = (0..<200).map { "- \(line) 第\($0)項\n" }.joined()
-            try meetings.write("Team/2026-11-0\(i + 1) 1000 Sync", .summary, summary, meta: #"{"title":"Sync"}"#)
+            lines += (0..<200).map { "- \(line) 第\($0)項" }
+            try meetings.write("Team/2026-11-0\(i + 1) 1000 Sync", .summary, lines.suffix(200).map { $0 + "\n" }.joined(), meta: #"{"title":"Sync"}"#)
         }
         let lib = Meetings(root: meetings.root)
         let tokens = 600
         let found = otherMeetings(lib, others: lib.tree().allMeetings, besides: nil, phrases: phrases, tokens: tokens)
         #expect(found.count == 2)
         let share = LocalModels.bytes(forTokens: tokens / found.count)
+        let longest = lines.map(\.utf8.count).max()!
         for meeting in found {
-            #expect(meeting.text.utf8.count <= share && meeting.text.utf8.count > share - 4)
+            #expect(meeting.text.utf8.count <= share && meeting.text.utf8.count > share - longest - 1)
             #expect(meeting.text.contains("预算") || meeting.text.contains("予算"))
+            #expect(lines.contains(meeting.text.components(separatedBy: "\n").last!))
         }
         // A whole character, however many bytes it takes: a family emoji is one.
         #expect("ab👨‍👩‍👧".prefix(utf8: 5) == "ab" && "ab👨‍👩‍👧".prefix(utf8: 100) == "ab👨‍👩‍👧" && "日本語".prefix(utf8: 7) == "日本")
+    }
+
+    // MARK: Earlier meetings as long as real ones
+
+    /// Five made-up earlier meetings of a weekly series, newest first, by their days. Each is as long
+    /// as a 35-minute call's: a summary of about 720 words (longSummary), four open to-dos and two
+    /// done, and three lines about the warehouse lease among twenty that aren't.
+    let leaseDays = [6, 5, 4, 3, 2]
+    let weekdays = [2: "Mon", 3: "Tue", 4: "Wed", 5: "Thu", 6: "Fri"]
+    let leasePoints = [4, 11, 17]
+
+    func leaseMeeting(_ day: Int) -> String { "Team/2026-11-0\(day) 1000 Weekly sync" }
+
+    func leaseTodos(_ day: Int) -> String {
+        """
+        - [x] Book the meeting room for the Nov \(day) review — John Doe — [02:10]
+        - [ ] Send the signed warehouse lease for the Nov \(day) site to the landlord — Jane Smith — due Fri, Nov 13 — [05:20]
+        - [ ] Ask the landlord about the deposit for the Nov \(day) site — John Doe — due Mon, Nov 16 — [11:05]
+        - [x] Share the Nov \(day) budget figures with the team — Joe Bloggs — [14:40]
+        - [ ] Check the loading bay hours for the Nov \(day) site — Richard Roe — due Wed, Nov 18 — [21:30]
+        - [ ] Draft the move plan for the Nov \(day) site — Jane Smith — due Fri, Nov 20 — [28:15]
+        """
+    }
+
+    func leaseLines(_ day: Int) -> [String] {
+        leasePoints.map { "**[\(clock(Double($0) * 90))] Jane Smith:** The warehouse lease for the Nov \(day) site runs to March, and the landlord wants the deposit before we sign the renewal." }
+    }
+
+    func writeLeaseMeetings(_ meetings: TestMeetings, days: [Int]) throws {
+        for day in days {
+            let transcript = (0..<20).map { i in
+                leasePoints.contains(i) ? leaseLines(day)[leasePoints.firstIndex(of: i)!]
+                    : "**[\(clock(Double(i) * 90))] John Doe:** We went through item \(i) of the agenda from Nov \(day) and agreed to come back to it next time."
+            }.joined(separator: "\n\n")
+            try meetings.write(leaseMeeting(day), .transcript, transcript + "\n",
+                               meta: #"{"title":"Weekly sync","startedAt":"2026-11-0\#(day)T10:00:00.000Z","participants":["John Doe","Jane Smith","Joe Bloggs","Richard Roe"]}"#)
+            try meetings.write(leaseMeeting(day), .summary, longSummary("Nov \(day)"))
+            try meetings.write(leaseMeeting(day), .todo, leaseTodos(day) + "\n")
+        }
+    }
+
+    /// One of them as the model has always been given it, tagged [M`tag`], when there's room for all of it.
+    func leaseMeetingText(_ tag: Int, _ day: Int) -> String {
+        "[M\(tag)] Weekly sync · \(weekdays[day]!), Nov \(day), 2026\nParticipants: John Doe, Jane Smith, Joe Bloggs, Richard Roe\n\n"
+            + "Summary:\n\(longSummary("Nov \(day)").trimmed)\n\nTo-dos ([x] = done):\n\(leaseTodos(day))\n\n"
+            + "Transcript lines that match the search ([mm:ss] is the time into that call):\n\(leaseLines(day).joined(separator: "\n\n"))"
+    }
+
+    /// What a prompt has of the meeting tagged [M`tag`]: from its heading to the next meeting's, or to
+    /// what follows the meetings.
+    func givenMeeting(_ prompt: String, _ tag: Int) -> String? {
+        guard let start = prompt.range(of: "[M\(tag)] ") else { return nil }
+        let rest = prompt[start.lowerBound...]
+        let end = rest.range(of: "\n\n[M\(tag + 1)] ")?.lowerBound ?? rest.range(of: "\n\nToday is ")?.lowerBound ?? rest.endIndex
+        return String(rest[..<end])
+    }
+
+    /// Five earlier meetings as long as 35-minute calls, asked about from Home. A summary alone is
+    /// about a meeting's share of the room (6,000 tokens between five), so the transcript lines that
+    /// match and the to-dos are given room first and the summary has what's left, cut after a whole
+    /// line. A large window has more room: there, each is given whole, as it always was.
+    @Test func earlierMeetingsKeepTheirTodosAndLines() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try writeLeaseMeetings(meetings, days: leaseDays)
+        for day in leaseDays { try #require((670...750).contains(wordCount(longSummary("Nov \(day)")))) }
+        let server = try await StandIn.model { $0.json["response_format"] != nil ? #"{"beyond":true,"search":["warehouse lease"]}"# : "By March [M1 06:00]." }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let question = "What's still open on the warehouse lease?"
+        _ = try await OatcakeCore.ask(config, meeting: nil, question: question)
+        let given = try #require(server.requests.last).messages.user
+        for (index, day) in leaseDays.enumerated() {
+            let meeting = try #require(givenMeeting(given, index + 1))
+            #expect(meeting.hasPrefix("[M\(index + 1)] Weekly sync · \(weekdays[day]!), Nov \(day), 2026\n"))
+            for todo in leaseTodos(day).components(separatedBy: "\n") { #expect(meeting.contains(todo)) }
+            for line in leaseLines(day) { #expect(meeting.contains(line)) }
+            let summary = longSummary("Nov \(day)").trimmed
+            let start = try #require(meeting.range(of: "\n\nSummary:\n")).upperBound
+            let end = try #require(meeting.range(of: "\n\nTo-dos ([x] = done):\n")).lowerBound
+            let kept = meeting[start..<end]
+            #expect(!kept.isEmpty && kept.count < summary.count && summary.hasPrefix(kept) && summary.dropFirst(kept.count).hasPrefix("\n"))
+            #expect(meeting.utf8.count <= LocalModels.bytes(forTokens: 6_000 / 5))
+        }
+
+        config.llm.own.context = 131_072
+        _ = try await OatcakeCore.ask(config, meeting: nil, question: question)
+        let large = try #require(server.requests.last).messages.user
+        for (index, day) in leaseDays.enumerated() { #expect(large.contains(leaseMeetingText(index + 1, day))) }
+    }
+
+    /// An earlier meeting with room for all of it is given as it always was: its heading, summary,
+    /// to-dos and the lines that match, whole and in that order.
+    @Test func earlierMeetingThatFitsIsUnchanged() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try writeLeaseMeetings(meetings, days: [2])
+        let lib = Meetings(root: meetings.root)
+        let found = otherMeetings(lib, others: lib.tree().allMeetings, besides: nil, phrases: ["warehouse lease"], tokens: 2_000)
+        #expect(found.map(\.text) == [leaseMeetingText(1, 2)])
+    }
+
+    /// The room for other meetings grows with the window, from the 6,000 tokens every window had to
+    /// 10,000 at most. A meeting that doesn't fit its share loses the end of its summary first, then
+    /// its to-dos that are done; the open ones and the lines that match share what's left.
+    @Test func earlierMeetingsRoom() {
+        #expect([8_192, 32_768, 49_152, 60_000, 65_536, 98_304, 131_072, 262_144].map(otherMeetingsTokens)
+                == [6_000, 6_000, 6_000, 6_000, 6_553, 9_830, 10_000, 10_000])
+        let summary = "## Offsite\n- The offsite is in March.\n- The venue holds forty people.\n\n## Budget\n- Five thousand, agreed."
+        let todos = "- [x] Book the café — Jane Doe\n- [ ] Send the deck — John Doe\n- [ ] Call the venue — Jane Smith"
+        let lines = "**[03:10] Jane Doe:** The offsite budget is five thousand.\n\n**[04:00] John Doe:** Fine, five thousand."
+        let sections = [GivenSection.summary(summary), .todos("To-dos", todos), .transcript("Lines", lines)].compactMap { $0 }
+        let whole = "[M1] Sync\n\nSummary:\n\(summary)\n\nTo-dos:\n\(todos)\n\nLines:\n\(lines)"
+        #expect(fitted("[M1] Sync", sections, bytes: whole.utf8.count) == whole)
+        // A byte short: the summary's last line goes, whole.
+        #expect(fitted("[M1] Sync", sections, bytes: whole.utf8.count - 1)
+                == "[M1] Sync\n\nSummary:\n## Offsite\n- The offsite is in March.\n- The venue holds forty people.\n\n## Budget\n\nTo-dos:\n\(todos)\n\nLines:\n\(lines)")
+        // Room for the open to-dos and the lines only: the done one goes, though it's first, and so does the summary.
+        let open = "[M1] Sync\n\nTo-dos:\n- [ ] Send the deck — John Doe\n- [ ] Call the venue — Jane Smith\n\nLines:\n\(lines)"
+        #expect(fitted("[M1] Sync", sections, bytes: open.utf8.count) == open)
+        // A byte less: the open to-dos want less than half, so they're all given, and the lines have
+        // the rest, which holds the first whole. What the second would have had is enough for the done to-do.
+        #expect(fitted("[M1] Sync", sections, bytes: open.utf8.count - 1)
+                == "[M1] Sync\n\nTo-dos:\n\(todos)\n\nLines:\n**[03:10] Jane Doe:** The offsite budget is five thousand.")
+        // An open to-do that doesn't fit isn't passed over for a done one that would.
+        let tight = [GivenSection.todos("To-dos", "- [x] Paid — Jane Doe\n- [ ] Send the long deck to everyone on the launch list — John Doe")].compactMap { $0 }
+        #expect(fitted("[M1] Sync", tight, bytes: 60) == "[M1] Sync")
+        // Not even room for the heading: cut at a whole character, as everything was before.
+        #expect(fitted("[M1] Sync", sections, bytes: 5) == "[M1] ")
+        #expect(GivenSection.summary(" \n ") == nil)
     }
 
     @Test func askPieces() {

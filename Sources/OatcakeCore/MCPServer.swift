@@ -6,7 +6,11 @@ import CoreFoundation
  * Oatcake's MCP server: `Oatcake --mcp`, started by an app on this Mac that you've added it to, and
  * talking to that app alone over its standard input and output, one JSON-RPC message per line.
  * Nothing listens on the network, so there's no port another program could take and no token to
- * keep secret: what it can read is what the app that started it may read.
+ * keep secret. It runs as you, and in the folders macOS guards (Documents, Desktop, iCloud Drive
+ * and the like) it may read what macOS lets the app responsible for it read. Started by an MCP
+ * client, as it's meant to be, that's the client, or for a command-line client such as Claude Code,
+ * the terminal app it runs in. Started through `open` instead, it's an app in its own right, and has
+ * the permissions you've given Oatcake.
  *
  * It reads the saved meeting documents (MeetingMCP), and only while Settings › Storage lets other
  * apps read them. While Settings lets them add to meetings too, it also ticks, unticks and adds

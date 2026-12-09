@@ -1,9 +1,9 @@
-// A connected calendar's events as Oatcake keeps them: fetched from its private iCal address at most
-// once an hour (sooner again after a failure), the events from a day ago to two weeks ahead kept in
-// that calendar's own cache file (CalendarSource.cacheFile, merged with the others' in
-// MergedCalendar), and which of them are calls. The feed's text is read in ICalReader.swift, and
-// its recurring events are expanded in Recurrence.swift. This Mac's own calendars give the same
-// events, read afresh rather than cached (MacCalendar.swift).
+// A connected calendar's events as Oatcake keeps them: fetched from its private iCal address once an
+// hour (sooner again after a failure, and whenever Refresh is pressed), the events from a day ago to
+// two weeks ahead kept in that calendar's own cache file (CalendarSource.cacheFile, merged with the
+// others' in MergedCalendar), and which of them are calls. The feed's text is read in
+// ICalReader.swift, and its recurring events are expanded in Recurrence.swift. This Mac's own
+// calendars give the same events, read afresh rather than cached (MacCalendar.swift).
 
 import Foundation
 
@@ -282,13 +282,15 @@ public func callApp(_ url: String) -> String? {
     return callHosts.first { host.range(of: $0.pattern, options: .regularExpression) != nil }?.name
 }
 
+/// Made once: it's looked for in every occurrence of every event in the window, at every fetch.
+private let webAddress = try! NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive)
+
 /**
  * The first video-call link in an event's text. Hosts are checked whole, so a look-alike such as
  * "meet.google.com.example.net" or "evilzoom.us" is never offered as the call.
  */
 public func findCallLink(_ text: String) -> String? {
-    let regex = try! NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive)
-    for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+    for match in webAddress.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let range = Range(match.range, in: text) else { continue }
         let url = String(text[range]).replacingOccurrences(of: #"[),.;\]]+$"#, with: "", options: .regularExpression)
         if callApp(url) != nil { return url }
@@ -308,15 +310,23 @@ let calendarSizeLimit = 50_000_000
 /**
  * Downloads the calendar and keeps the events from a day ago to two weeks ahead. A failed fetch keeps
  * the previous events and records the error. The address is a secret, so it never appears in errors.
+ *
+ * A fetch is given up after 30 seconds without a byte, or after `timeLimit` in all: a server that
+ * sends a byte now and then would otherwise hold it open, and the calendar isn't fetched again
+ * (Refresh included) while it is. Two minutes is four times the wait for a byte, and enough for a
+ * 10 MB feed at 1 Mbit/s.
  */
-public func fetchCalendar(_ address: String, previous: CalendarCache) async -> CalendarCache {
+public func fetchCalendar(_ address: String, previous: CalendarCache, timeLimit: TimeInterval = 120) async -> CalendarCache {
     let checkedAt = isoString(Date())
     let https = address.trimmed.replacingOccurrences(of: "^webcal:", with: "https:", options: [.regularExpression, .caseInsensitive])
     do {
         var request = URLRequest(url: try calendarURL(https), timeoutInterval: 30)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         // A session that keeps nothing on disk: the address is a secret, and the shared one's cache would hold it.
-        let session = URLSession(configuration: .ephemeral)
+        let configuration = URLSessionConfiguration.ephemeral
+        // Past `timeLimit`, the fetch fails as one that waited too long for a byte does (URLError.timedOut).
+        configuration.timeoutIntervalForResource = timeLimit
+        let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         let (bytes, response) = try await session.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

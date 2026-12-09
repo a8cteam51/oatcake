@@ -652,6 +652,42 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: file.path) && !FileManager.default.fileExists(atPath: note.path))
     }
 
+    /// A model is read on a thread of its own, not one of the few Swift's tasks share, and still stops
+    /// part-way when whoever was waiting for it is cancelled (a download called off, a summary stopped),
+    /// as it did when it was read in their task. A file whose read is stopped isn't taken for one
+    /// that doesn't match.
+    @Test func modelReadOffTaskThreadsStillStops() async throws {
+        let started = Locked(false)
+        let reading = Task {
+            try await offTaskThreads(stoppable: { stopped in
+                started.value = true
+                // Standing in for a read of 20 GB: five seconds at most, unless it's told to stop.
+                for _ in 0..<5_000 where !stopped() { usleep(1_000) }
+                return stopped()
+            })
+        }
+        while !started.value { try await Task.sleep(for: .milliseconds(5)) }
+        reading.cancel()
+        #expect(try await reading.value)
+        // Cancelled before it starts, it stops at once.
+        let early = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await offTaskThreads(stoppable: { stopped in stopped() })
+        }
+        #expect(try await early.value)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-stop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let content = Data("a model".utf8)
+        let model = testModel(url: "https://example.com/test.gguf", sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined(),
+                              bytes: Int64(content.count))
+        try content.write(to: LocalModels.file(model, in: dir))
+        #expect(throws: CancellationError.self) { try LocalModels.verify(model, in: dir, stopped: { true }) }
+        #expect(FileManager.default.fileExists(atPath: LocalModels.file(model, in: dir).path))
+        try LocalModels.verify(model, in: dir, stopped: { false })
+    }
+
     /// llama.cpp's server isn't started when anything in the app has been changed, added or taken
     /// away since it was signed. Tried on a small app signed here, ad hoc.
     @Test func appMustBeAsSigned() throws {

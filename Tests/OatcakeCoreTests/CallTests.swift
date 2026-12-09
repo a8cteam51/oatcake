@@ -43,6 +43,26 @@ import Testing
         #expect(looks(true, recording: true, 0, 10).isEmpty && looks(true, 12, 60).isEmpty)
     }
 
+    /// The call that was offered is over once no calling app has had the microphone for a quarter of
+    /// a minute, as for answering the next call, and before one ever has: the offer to record it goes
+    /// then, and a press on it that arrives later records nothing.
+    @Test func noticedCallIsOver() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+        var call = NoticedCall()
+        // Oatcake has only just opened (a press from Notification Centre can open it): no call yet.
+        #expect(call.isOver(at: start))
+        for second in stride(from: 0.0, through: 20, by: 2) { _ = call.look(onMic: true, recording: false, at: at(second)) }
+        #expect(!call.isOver(at: at(21)))
+        // A moment without the calling app (a change of microphone, a call's page taking it again as you join) isn't the end.
+        for second in stride(from: 22.0, through: 32, by: 2) { _ = call.look(onMic: false, recording: false, at: at(second)) }
+        #expect(!call.isOver(at: at(32)))
+        #expect(call.isOver(at: at(35)))
+        // Nor is a quarter of a minute without a look any different: Oatcake doesn't look while When a call starts is off.
+        _ = call.look(onMic: true, recording: false, at: at(40))
+        #expect(!call.isOver(at: at(54)) && call.isOver(at: at(3600)))
+    }
+
     /// Record unless I say no: once the countdown is up, the call is recorded at the first look from
     /// then that still finds the calling app on the microphone, never sooner. The app letting go, a
     /// recording started some other way, or Don't record calls it off; only after the first is the

@@ -290,12 +290,12 @@ public enum LocalModels {
      * would hold up every summary). A file that doesn't match is thrown away, to be downloaded again;
      * the others stay.
      */
-    static func verify(_ model: LocalModel, in directory: URL = directory) throws {
+    static func verify(_ model: LocalModel, in directory: URL = directory, stopped: () -> Bool = { Task.isCancelled }) throws {
         for each in model.files {
             let file = directory.appendingPathComponent(each.name)
             guard let stamp = stamp(of: file) else { throw OatcakeError(modelNotDownloadedMessage) }
             if (try? String(contentsOf: checkedNote(file), encoding: .utf8)) == stamp { continue }
-            guard try ModelDownload.sha256(of: file) == each.sha256 else {
+            guard try ModelDownload.sha256(of: file, stopped: stopped) == each.sha256 else {
                 remove(file)
                 throw OatcakeError("The language model’s file had changed since it was downloaded, so it was thrown away. It’s downloaded again the next time it’s needed.")
             }
@@ -389,7 +389,8 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
             let download = ModelDownload(source, of: model, part: file.appendingPathExtension("part"), before: here, total: total, progress: progress)
             do {
                 try await download.run()
-                guard try sha256(of: download.part) == source.sha256 else {
+                let part = download.part
+                guard try await offTaskThreads(stoppable: { try ModelDownload.sha256(of: part, stopped: $0) }) == source.sha256 else {
                     try? FileManager.default.removeItem(at: download.part)
                     throw OatcakeError("The download of \(model.title) didn’t match its checksum, so it was thrown away. Try again.")
                 }
@@ -494,16 +495,30 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         }
     }
 
-    static func sha256(of file: URL) throws -> String {
+    /// `stopped` says when to stop part-way: when this task is cancelled, or for a read on a thread of
+    /// its own, when the task waiting for it is (offTaskThreads(stoppable:)).
+    static func sha256(of file: URL, stopped: () -> Bool = { Task.isCancelled }) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hasher = SHA256()
         while true {
-            try Task.checkCancellation()
+            if stopped() { throw CancellationError() }
             guard let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty else { break }
             hasher.update(data: chunk)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// `offTaskThreads` for work that reads a model, 20 GB and more of it, and stops part-way when the task
+/// waiting for it is cancelled: on a thread of its own there's no task to ask, so `work` is told by
+/// `stopped`, as `Task.isCancelled` would tell it in the task.
+func offTaskThreads<T: Sendable>(stoppable work: @escaping @Sendable (_ stopped: @escaping @Sendable () -> Bool) throws -> T) async throws -> T {
+    let cancelled = Locked(false)
+    return try await withTaskCancellationHandler {
+        try await offTaskThreads { Result { try work { cancelled.value } } }.get()
+    } onCancel: {
+        cancelled.value = true
     }
 }
 
@@ -589,10 +604,11 @@ public actor ModelServer {
         // Only the server inside Oatcake.app is covered by its signature: one named by
         // OATCAKE_LLAMA_DIR is a development copy's own.
         let app = Bundle.main.bundleURL
-        if app.pathExtension == "app", binary.path.hasPrefix(app.path + "/") { try Self.checkSealed(app) }
+        if app.pathExtension == "app", binary.path.hasPrefix(app.path + "/") { try await offTaskThreads { Result { try Self.checkSealed(app) } }.get() }
         let file: URL
         if LocalModels.isDownloaded(model, in: models) {
-            try LocalModels.verify(model, in: models)
+            let models = models
+            try await offTaskThreads(stoppable: { try LocalModels.verify(model, in: models, stopped: $0) })
             file = LocalModels.file(model, in: models)
         } else {
             file = try await ollama.fileForStartup(model)

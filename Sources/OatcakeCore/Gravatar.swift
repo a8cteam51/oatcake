@@ -208,28 +208,61 @@ public func attendeeName(_ a: CalendarEvent.Attendee, names: [String: String] = 
 }
 
 /**
+ * The email addresses of `attendees`, by the name each is listed under, for the ones the invite
+ * gives one for: what a voice confirmed under that name on the call is saved with (saveMeeting).
+ * None for a name that `all`, everyone on the invite, lists under two different addresses: which
+ * of them the voice is can't be told, and the wrong address would stay with that person's voice.
+ */
+public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [CalendarEvent.Attendee], names: [String: String] = [:]) -> [String: String] {
+    func key(_ a: CalendarEvent.Attendee) -> String { attendeeName(a, names: names).trimmed.lowercased() }
+    var claimed: [String: Set<String>] = [:]
+    for a in all where a.declined != true && a.resource != true && !a.email.trimmed.isEmpty {
+        claimed[key(a), default: []].insert(a.email.trimmed.lowercased())
+    }
+    return Dictionary(attendees.filter { !$0.email.trimmed.isEmpty && (claimed[key($0)]?.count ?? 1) == 1 }.map { (attendeeName($0, names: names), $0.email) },
+                      uniquingKeysWith: { first, _ in first })
+}
+
+/**
  * Everyone Gravatar is asked about, each under the name Oatcake shows them by: the people it
  * recognises by voice who have an address, then the people invited to the calls under Upcoming
  * (today's and tomorrow's) and to those of the last day, so Who's who still has them once the call
  * is over. You're among them, under your name, when an invite lists you by it. Not rooms, and not
- * anyone who declined. One address for each name: a voice's before an invite's, and an earlier
- * call's before a later one's. `names` are Gravatar's names for addresses, for attendeeName.
+ * anyone who declined. A voice's address is the only one for its name, whatever an invite lists
+ * under it. A name only invites have is here once for each address listed under it: which of them
+ * is that person's can't be told, so nobody of that name is shown a photo (photoAddresses). They're
+ * still asked about, so the name Gravatar has for an address stays known and what's kept for it
+ * isn't cleared and fetched again. `names` are Gravatar's names for addresses, for attendeeName.
  */
 public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: Date, names: [String: String] = [:],
                            calendar: Calendar = .current) -> [GravatarPerson] {
     var people: [GravatarPerson] = []
-    var named = Set<String>()
-    func add(_ name: String, _ email: String?) {
-        guard let email = inviteEmail(email)?.lowercased(), named.insert(name.trimmed.lowercased()).inserted else { return }
-        people.append(GravatarPerson(name: name, email: email))
+    var voiced = Set<String>()
+    var listed = Set<[String]>()
+    for voice in voices {
+        guard let email = inviteEmail(voice.email)?.lowercased(), voiced.insert(voice.name.trimmed.lowercased()).inserted else { continue }
+        people.append(GravatarPerson(name: voice.name, email: email))
     }
-    for voice in voices { add(voice.name, voice.email) }
     let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) ?? now
     let since = now.addingTimeInterval(-86_400)
     for event in events.filter({ !$0.allDay && $0.endDate > since && $0.startDate < end }).sorted(by: { $0.startDate < $1.startDate }) {
-        for a in event.attendees where a.declined != true && a.resource != true { add(attendeeName(a, names: names), a.email) }
+        for a in event.attendees where a.declined != true && a.resource != true {
+            let name = attendeeName(a, names: names)
+            guard let email = inviteEmail(a.email)?.lowercased(), !voiced.contains(name.trimmed.lowercased()),
+                  listed.insert([name.trimmed.lowercased(), email]).inserted else { continue }
+            people.append(GravatarPerson(name: name, email: email))
+        }
     }
     return people
+}
+
+/// Whose photo and profile are shown under each name (trimmed, in lower case): the one address
+/// listed under it. A name two addresses are listed under has none: an invite can list anyone's
+/// address under a name, and showing the first seen would show one person's photo as another's.
+public func photoAddresses(_ people: [GravatarPerson]) -> [String: String] {
+    var claimed: [String: Set<String>] = [:]
+    for person in people { claimed[person.name.trimmed.lowercased(), default: []].insert(person.email) }
+    return claimed.compactMapValues { $0.count == 1 ? $0.first : nil }
 }
 
 /// Follows a redirect only within Gravatar. Any other comes back as the answer itself, which isn't

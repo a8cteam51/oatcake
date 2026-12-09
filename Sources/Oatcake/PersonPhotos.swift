@@ -80,7 +80,7 @@ final class PersonPhotos {
 
     /// Who's who for Avatar: each person's name, as it's shown now, to their address.
     private func place() {
-        let placed = Dictionary(people().map { ($0.name.trimmed.lowercased(), $0.email) }, uniquingKeysWith: { first, _ in first })
+        let placed = photoAddresses(people())
         if placed != addresses { addresses = placed }
     }
 
