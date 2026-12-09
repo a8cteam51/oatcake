@@ -239,10 +239,14 @@ import Testing
             (URL(fileURLWithPath: "/bin/sh"), ["-c", "echo $$ >> '\(pids.path)'; echo 'window of \(context)'; exec /bin/sleep 600"])
         }
         try FileManager.default.removeItem(at: log)
+        // Each stand-in is given until its line is in the log: a busy build machine can take a while
+        // to start a shell, and the first would otherwise be stopped before it had said anything.
+        func logged() -> String { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
         try await desk.ask(server, "A", ["A"])
+        try await desk.until { logged().contains("window of 8192\n") }
         try await desk.ask(server, "B", ["B"], context: 16_384)
-        try await Task.sleep(for: .milliseconds(100))
-        let said = try String(contentsOf: log, encoding: .utf8).components(separatedBy: "\n").filter { $0.hasPrefix("window of") || $0.hasPrefix("---") }
+        try await desk.until { logged().contains("window of 16384\n") }
+        let said = logged().components(separatedBy: "\n").filter { $0.hasPrefix("window of") || $0.hasPrefix("---") }
         #expect(said.count == 3 && said[0].hasPrefix("window of") && said[1].hasPrefix("--- Oatcake started the server again") && said[2] == "window of 16384")
         await server.stop()
     }
