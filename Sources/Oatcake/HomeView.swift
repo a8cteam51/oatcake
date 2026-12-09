@@ -19,6 +19,10 @@ struct HomeView: View {
     @AppStorage("sidebarShown") private var sidebarShown = true
     /// Each of the next calls' brief folder and sources, by its event's ID.
     @ViewState private var briefPrep: [String: CallBriefPrep] = [:]
+    /// The meetings the briefs' sources were read from, by the paths changes to them are told by
+    /// (Meetings.toldAs), and the changes in the Meetings folder they're looked for again for.
+    @ViewState private var briefRead: [String] = []
+    @ViewState private var briefChanges = 0
     /// How wide each next call's time and calendar dots are drawn, by its event's ID: each column is
     /// as wide as the widest in it.
     @ViewState private var timeWidths: [String: CGFloat] = [:]
@@ -63,6 +67,7 @@ struct HomeView: View {
             .pageColumn()
         }
         .task(id: briefKey(calls)) { await loadBriefPrep(calls) }
+        .onChange(of: model.library.change) { old, new in if new.touchesBrief(read: briefRead, since: old) { briefChanges += 1 } }
     }
 
     // MARK: Next calls
@@ -120,13 +125,14 @@ struct HomeView: View {
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.line).allowsHitTesting(false) }
     }
 
-    /// Looked for again when the calls change, when anything in the Meetings folder does (a summary
-    /// may have been written since), and when a call's brief is written for a folder chosen by hand.
+    /// Looked for again when the calls change, when a change in the Meetings folder touches what they
+    /// were looked for in (a summary may have been written since), and when a call's brief is written
+    /// for a folder chosen by hand.
     private func briefKey(_ calls: [CalendarEvent]) -> String {
         calls.map { event in
             let kept = model.briefs[event.id].map { "\($0.folder)\t\($0.suggested)" } ?? ""
             return "\(event.id)\t\(event.title)\t\(event.seriesId ?? "")\t\(kept)"
-        }.joined(separator: "\n") + "\n\(model.library.diskVersion)"
+        }.joined(separator: "\n") + "\n\(briefChanges)"
     }
 
     /// The folder each call's brief would be kept with, as Record a call works it out, and which of
@@ -135,7 +141,7 @@ struct HomeView: View {
     /// and the model isn't loaded: that waits for Write brief.
     private func loadBriefPrep(_ calls: [CalendarEvent]) async {
         guard let tree = model.library.tree else { return }
-        let meetings = model.library.meetings
+        let meetings = model.library.meetings, start = model.library.change
         let kept = calls.map { model.briefs[$0.id] }
         let found = await offTaskThreads {
             zip(calls, kept).map { event, brief in
@@ -143,12 +149,16 @@ struct HomeView: View {
                                                             series: event.seriesId, in: tree))
                 let folder = folderTaken(suggested: suggested, brief: brief, tree: tree)
                 let earlier = earlierMeetingPaths(in: tree, folder: folder, event: event)
-                return (event.id, CallBriefPrep(folder: folder, suggested: suggested, sources: briefSources(meetings, earlier: earlier)))
+                return (id: event.id, prep: CallBriefPrep(folder: folder, suggested: suggested, sources: briefSources(meetings, earlier: earlier)),
+                        read: briefReads(earlier).map(meetings.toldAs))
             }
         }
         // The calls or the Meetings folder changed meanwhile: the look for them is on its way.
         guard !Task.isCancelled else { return }
-        briefPrep = Dictionary(found, uniquingKeysWith: { first, _ in first })
+        briefPrep = Dictionary(found.map { ($0.id, $0.prep) }, uniquingKeysWith: { first, _ in first })
+        briefRead = found.flatMap(\.read)
+        // Changed while they were looked for, after the tree they were looked for in was read.
+        if model.library.change.touchesBrief(read: briefRead, since: start) { briefChanges += 1 }
     }
 
     // MARK: Recent meetings

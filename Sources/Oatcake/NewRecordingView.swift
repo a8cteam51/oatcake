@@ -48,6 +48,10 @@ struct NewRecordingView: View {
     @ViewState private var sortedCandidates = LastResult<TreeNode?, [TreeNode]>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
     @ViewState private var briefSources: [String] = []
+    /// The meetings briefSources was read from, by the paths changes to them are told by
+    /// (Meetings.toldAs), and the changes in the Meetings folder it's looked for again for.
+    @ViewState private var briefRead: [String] = []
+    @ViewState private var briefChanges = 0
     @ViewState private var ready = false
     /// Whether the chosen model can start without a download, once that's known. Found in a task, not
     /// the body: the first look at Ollama's copy reads all of it.
@@ -118,7 +122,7 @@ struct NewRecordingView: View {
             // prep.json is in the data folder, which the Meetings folder's watch doesn't reach. The same
             // kind of watch, for as long as the screen is open: prep an app adds shows without reopening it.
             // Only prep.json's changes are told: a model downloading or a call recording writes in that folder all the time.
-            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent(), only: Paths.prep.lastPathComponent) { reloadPrep() }
+            prepWatcher = FolderWatcher(Paths.prep.deletingLastPathComponent(), only: Paths.prep.lastPathComponent) { _ in reloadPrep() }
             reloadPrep()
         }
         .task(id: modelKey) {
@@ -128,6 +132,7 @@ struct NewRecordingView: View {
         }
         .task(id: candidateKey) { await loadPrevious() }
         .task(id: briefKey) { await loadBriefSources() }
+        .onChange(of: model.library.change) { old, new in if new.touchesBrief(read: briefRead, since: old) { briefChanges += 1 } }
         .onChange(of: folder) { if ready { forgetBriefForAnotherFolder() } }
         // VoiceOver hears nothing of a brief arriving unless it's told.
         .onChange(of: brief?.writing) { was, writing in
@@ -186,20 +191,24 @@ struct NewRecordingView: View {
     }
 
     /// The new folder the folder pop-up offers, by the name it's made with: the event's, or the title
-    /// as typed for a call with no event. None for an event that has a folder. The title is read only
-    /// for a call with no event, the only one newFolderChoice uses it for: read here, in the body, a
-    /// letter typed draws the whole screen again.
-    private var newFolderOffer: String? {
-        newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: event == nil ? title : "")
+    /// as `typed` for a call with no event. None for an event that has a folder. The title isn't read
+    /// here: read in the body, a letter typed would draw the whole screen again. What follows it as
+    /// it's typed is given it by TypedTitle.
+    private func newFolderOffer(typed: String) -> String? {
+        newFolderChoice(event: event.map { ($0.title, eventFolder) }, typedTitle: event == nil ? typed : "")
     }
 
-    private var folderName: String {
-        folder == newFolder ? newFolderOffer ?? "" : folder == topLevel ? "" : baseName(folder)
+    private func folderName(typed: String) -> String {
+        folder == newFolder ? newFolderOffer(typed: typed) ?? "" : folder == topLevel ? "" : baseName(folder)
     }
 
     /// What a call whose title is left blank is called, which the title's placeholder says: the
-    /// folder's name, or "Untitled meeting" at the top level.
-    private var blankTitle: String { folderName.isEmpty ? untitledMeeting : folderName }
+    /// folder's name, or "Untitled meeting" at the top level. Worked out for a blank title, which is
+    /// the only one it's shown or used for, so the body doesn't read what's typed.
+    private var blankTitle: String {
+        let name = folderName(typed: "")
+        return name.isEmpty ? untitledMeeting : name
+    }
 
     // MARK: The form
 
@@ -285,15 +294,12 @@ struct NewRecordingView: View {
     private var settings: some View {
         VStack(spacing: 0) {
             settingsRow("Folder") {
-                popUp("Folder", value: folderChoiceName) {
-                    Picker("Folder", selection: $folder) {
-                        if let offer = newFolderOffer {
-                            Text(newFolderLabel(offer)).tag(newFolder)
-                            Divider()
-                        }
-                        Text("Meetings (top level)").tag(topLevel)
-                        ForEach(model.library.tree?.allFolders ?? []) { Text(folderPath($0.path)).tag($0.path) }
-                    }
+                // A call with no event offers a new folder named as its title is typed; an event's is
+                // named after the event, whatever the title becomes.
+                if event == nil {
+                    TypedTitle(title: $title) { folderPopUp(typed: $0) }
+                } else {
+                    folderPopUp(typed: "")
                 }
             }
             let templates = model.config.summaryTemplateChoices
@@ -335,11 +341,35 @@ struct NewRecordingView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(edge))
     }
 
+    /// The folder pop-up, for the title as it's `typed`.
+    private func folderPopUp(typed: String) -> some View {
+        popUp("Folder", value: folderChoiceName(typed: typed)) {
+            Picker("Folder", selection: $folder) {
+                if let offer = newFolderOffer(typed: typed) {
+                    Text(newFolderLabel(offer)).tag(newFolder)
+                    Divider()
+                }
+                Text("Meetings (top level)").tag(topLevel)
+                ForEach(model.library.tree?.allFolders ?? []) { Text(folderPath($0.path)).tag($0.path) }
+            }
+        }
+    }
+
     private func newFolderLabel(_ name: String) -> String { "New folder, “\(name)”" }
 
     /// The folder pop-up's title: the choice as its menu names it.
-    private var folderChoiceName: String {
-        folder == newFolder ? newFolderLabel(newFolderOffer ?? untitledMeeting) : folder == topLevel ? "Meetings (top level)" : folderPath(folder)
+    private func folderChoiceName(typed: String) -> String {
+        folder == newFolder ? newFolderLabel(newFolderOffer(typed: typed) ?? untitledMeeting) : folder == topLevel ? "Meetings (top level)" : folderPath(folder)
+    }
+
+    /// What's made from the title as it's typed (the folder pop-up, for a call with no event). A view
+    /// of its own, so that only it reads the title: the rest of the screen isn't drawn again for each
+    /// letter, as PrepField keeps it from being for the prep.
+    private struct TypedTitle<Content: View>: View {
+        @Binding var title: String
+        @ViewBuilder let content: (String) -> Content
+
+        var body: some View { content(title) }
     }
 
     /**
@@ -531,7 +561,7 @@ struct NewRecordingView: View {
 
     /// The top level isn't a series, so there's nothing to carry over from "last time". Sorted again
     /// only when the folder or a meeting in it changes: the body asks for these (candidateKey) each
-    /// time it runs, which for a call with no event is at each letter of its title.
+    /// time it runs.
     private var candidates: [TreeNode] {
         folder == newFolder || folder == topLevel ? [] : sortedCandidates(model.library.tree?.find(folder)) { Array(listedIn($0).prefix(8)) }
     }
@@ -614,8 +644,9 @@ struct NewRecordingView: View {
     }
 
     /// Looked for again when the folder changes (a call with no event is briefed from the folder
-    /// chosen), and when anything in the Meetings folder does: a summary may have been written since.
-    private var briefKey: String { "\(folder)\n\(model.library.diskVersion)" }
+    /// chosen), and when a change in the Meetings folder touches what it was looked for in: a summary
+    /// may have been written since.
+    private var briefKey: String { "\(folder)\n\(briefChanges)" }
 
     /// Looked at again when another model is chosen, and when a model's file arrives or goes.
     private var modelKey: String { "\(model.downloads.chosenModel?.id ?? "")\n\(model.downloads.modelsVersion)" }
@@ -624,12 +655,17 @@ struct NewRecordingView: View {
     /// main thread.
     private func loadBriefSources() async {
         guard let tree = model.library.tree else { return }
-        let meetings = model.library.meetings, folder = folder, event = event
-        let found = await offTaskThreads {
-            OatcakeCore.briefSources(meetings, earlier: earlierMeetingPaths(in: tree, folder: folder, event: event))
+        let meetings = model.library.meetings, folder = folder, event = event, start = model.library.change
+        let (found, read) = await offTaskThreads {
+            let earlier = earlierMeetingPaths(in: tree, folder: folder, event: event)
+            return (OatcakeCore.briefSources(meetings, earlier: earlier), briefReads(earlier).map(meetings.toldAs))
         }
         // Another folder was chosen meanwhile: its own read is on its way.
-        if !Task.isCancelled { briefSources = found }
+        guard !Task.isCancelled else { return }
+        briefSources = found
+        briefRead = read
+        // Changed while it was looked for, after the tree it was looked for in was read.
+        if model.library.change.touchesBrief(read: read, since: start) { briefChanges += 1 }
     }
 
     /// From the meetings as they are when it's asked for, not as they were when the section was drawn.
@@ -761,13 +797,14 @@ struct NewRecordingView: View {
             var target = folder == topLevel ? "" : folder
             if folder == newFolder {
                 // The name the pop-up showed. A top-level folder with this name already exists: use it.
-                if let existing = model.library.tree?.subfolders.first(where: { loose($0.name) == loose(folderName) }) {
+                let named = folderName(typed: title)
+                if let existing = model.library.tree?.subfolders.first(where: { loose($0.name) == loose(named) }) {
                     target = existing.path
                 } else if model.library.meetings.isMissing {
                     // Made with the meeting once it's saved: making it now would make the Meetings folder again, empty.
-                    target = folderName
+                    target = named
                 } else {
-                    target = try model.library.meetings.createFolder(in: "", named: folderName)
+                    target = try model.library.meetings.createFolder(in: "", named: named)
                 }
             }
             // As saved at this moment, with anything an app has added since the screen last looked. Prep

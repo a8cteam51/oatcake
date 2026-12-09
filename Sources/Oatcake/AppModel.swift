@@ -464,7 +464,7 @@ final class AppModel {
         waitingForRead = []
         let live = recording.activeIDs
         let shown = library.tree
-        let changedOnDisk = library.takeChangedOnDisk()
+        let told = library.takeTold()
         let previousItems = library.todoItems
         // With to-dos turned off nothing shows them, so their files aren't read (saveConfig reads
         // them again when they're turned on).
@@ -476,7 +476,9 @@ final class AppModel {
                 // the meetings whose to-dos changed have their due dates worked out again.
                 let tree = meetings.tree()
                 let todos = todosOn ? meetings.allTodos(in: tree) : []
-                return (missing, tree == shown ? nil : tree, Recordings.waiting(except: live), Recordings.unchecked(),
+                // What changed is worked out here too, against the tree before: it goes through every meeting.
+                let changed = tree == shown ? nil : (tree: tree, found: treeChanges(from: shown, to: tree))
+                return (missing, changed, Recordings.waiting(except: live), Recordings.unchecked(),
                         todos, allTodoItems(todos, reusing: previousItems))
             }
             refreshing = false
@@ -498,7 +500,8 @@ final class AppModel {
             var quiet = Transaction()
             quiet.disablesAnimations = true
             withTransaction(quiet) {
-                self.library.landed(tree, changedOnDisk: changedOnDisk, missing: missing)
+                // `tree` is nil for the same tree as before, in which nothing changed.
+                self.library.landed(tree?.tree, told: told, found: tree.map(\.found) ?? TreeChanges(), missing: missing)
                 // Without what's live now, not only what was when the read began: a call started
                 // meanwhile looks like a recording waiting until its recorder has said it's there.
                 let liveNow = self.recording.activeIDs
@@ -513,7 +516,7 @@ final class AppModel {
                 if !self.placeRestored, let tree = self.library.tree {
                     self.placeRestored = true
                     self.restorePlace(in: tree)
-                } else if let tree {
+                } else if let tree = tree?.tree {
                     // nil: the same tree as before, so nothing has gone.
                     self.keepPlace(previous: previous, tree: tree)
                 }
@@ -840,7 +843,7 @@ final class AppModel {
         if todosTurnedOn {
             Task {
                 await refreshed()
-                library.diskVersion += 1
+                library.anythingChanged()
             }
         }
     }

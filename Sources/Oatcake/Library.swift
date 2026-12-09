@@ -27,10 +27,13 @@ final class Library {
     /// Every tag the meetings have (tagsInUse), worked out when the tree is read rather than each time
     /// a tag being typed is completed from them.
     private(set) var tags: [String] = []
-    /// Bumps on every change on disk, so open meetings re-read their files.
-    var diskVersion = 0
-    /// macOS has said something in the Meetings folder changed since it was last read.
-    @ObservationIgnored private var changedOnDisk = false
+    /// What changed in the Meetings folder, as the latest read to find a change found it. What shows
+    /// some meetings' files reads them again when it touches them (MeetingsChange.touches); search,
+    /// which reads them all, goes again for any.
+    private(set) var change = MeetingsChange()
+    /// What macOS has told of since the last read began, by path in the Meetings folder, for the
+    /// next read; nil when anything may have changed.
+    @ObservationIgnored private var told: Set<String>? = []
     /// Every meeting's to-dos as last read, and what's worked out from them when they're read (not
     /// each time something that shows them is redrawn): each to-do as an item, and the sidebar's counts.
     private(set) var todoMeetings: [MeetingTodos] = []
@@ -56,13 +59,15 @@ final class Library {
     func open(_ root: URL) {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         meetings = Meetings(root: root)
+        // Its tree can't be held up against the other folder's to say what changed.
+        told = nil
         watchMeetings()
     }
 
     // Keep the sidebar in step with Finder, and with the folder itself being moved, renamed or put back.
     func watchMeetings() {
-        watcher = FolderWatcher(meetings.root) { [weak self] in
-            self?.changedOnDisk = true
+        watcher = FolderWatcher(meetings.root) { [weak self] changed in
+            self?.tell(changed)
             self?.refresh()
         }
         // A drive plugged in or out can bring the folder back or take it away, which the folder's own
@@ -72,30 +77,44 @@ final class Library {
         drives = [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification].map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.changedOnDisk = true
+                    self?.tell(nil)
                     self?.refresh()
                 }
             }
         }
     }
 
-    /// Whether macOS has said something changed since the last read, for the read starting now.
-    func takeChangedOnDisk() -> Bool {
-        defer { changedOnDisk = false }
-        return changedOnDisk
+    /// Adds what macOS has told of (nil: anything may have changed) to what the next read takes.
+    private func tell(_ changed: Set<String>?) {
+        told = told.flatMap { told in changed.map { told.union($0) } }
     }
 
-    /// What a read of the Meetings folder found: the tree, when it isn't the one already shown,
-    /// whether files changed since the read before, and whether the folder is there at all. A read
-    /// that found nothing new redraws nothing, and open meetings aren't read again for it.
-    func landed(_ tree: TreeNode?, changedOnDisk: Bool, missing: Bool) {
+    /// What macOS has told of since the last read began, for the read starting now.
+    func takeTold() -> Set<String>? {
+        defer { told = [] }
+        return told
+    }
+
+    /// What a read of the Meetings folder found: the tree, when it isn't the one already shown, what
+    /// changed since the read before (what macOS told of, `told`, and what the tree shows, `found`),
+    /// and whether the folder is there at all. A read that found nothing new redraws nothing, and
+    /// nothing is read again for it.
+    func landed(_ tree: TreeNode?, told: Set<String>?, found: TreeChanges?, missing: Bool) {
         if let tree { self.tree = tree }
-        if tree != nil || changedOnDisk { diskVersion += 1 }
+        var told = told
         // Gone, or back: watched afresh, so what changes inside the folder that's there now is heard.
         if missing != isMissing {
             isMissing = missing
             watchMeetings()
+            told = nil
         }
+        let next = change.next(told: told, tree: found)
+        if next != change { change = next }
+    }
+
+    /// What shows the Meetings folder reads it again, as for a read that couldn't tell what changed.
+    func anythingChanged() {
+        change = change.next(told: nil, tree: TreeChanges())
     }
 
     /// False when it couldn't be renamed: the note at the bottom of the window says why.
