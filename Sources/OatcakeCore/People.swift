@@ -11,10 +11,39 @@ public func plainName(_ name: String) -> String {
     return plain.isEmpty ? name.trimmed : plain
 }
 
-/// A name as people are told apart by it: case, the space around it and a note in brackets after
-/// it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doe who owns a to-do in another.
-/// Nothing else is folded away: "John" and "John Smith" are two people until one of them is renamed.
-public func personKey(_ name: String) -> String { plainName(name).lowercased() }
+/// A name as people are told apart by it: case, accents, the space around it and a note in brackets
+/// after it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doé who owns a to-do in
+/// another. Nothing else is folded away: "John" and "John Smith" are two people until one of them is
+/// renamed. Only compared, never saved: a voice is saved under its name as written.
+public func personKey(_ name: String) -> String { foldedForSearch(plainName(name)) }
+
+/**
+ * The labels a transcript gives lines that aren't one person's: "Several people" (a voice more than
+ * one person shares), "Call audio" (a call whose audio wasn't told apart into voices), "Voice 2" (a
+ * voice nobody has named), "Microphone" and "System audio" (Granola's two tracks) and "Unknown" (a
+ * voice Who's who has lost track of). Each is someone different in each meeting.
+ */
+private let notAPerson = #"^(Voice \d+|Several people|Call audio|Microphone|System audio|Unknown)$"#
+
+/**
+ * A name that stands for one person, rather than one of the labels above: what has a page and a
+ * colour of its own, is offered as a name, and is remembered by voice. "Me", your lines' name with
+ * none set in Settings, is you. `orUnnamedVoice`: "Voice 2" counts too, as it does among a meeting's
+ * people (its `participants`), which is how a meeting knows it has a voice still to be named.
+ */
+public func isAPerson(_ name: String, orUnnamedVoice: Bool = false) -> Bool {
+    let clean = name.trimmed
+    if clean.isEmpty { return false }
+    if orUnnamedVoice, clean.range(of: #"^Voice \d+$"#, options: .regularExpression) != nil { return true }
+    return clean.range(of: notAPerson, options: .regularExpression) == nil
+}
+
+/// The people a meeting had, offered as names in Who's who when it's carried on, as an invite's are:
+/// not you, and not a label (isAPerson).
+public func carriedOnAttendees(_ participants: [String], myName: String) -> [String] {
+    let me = myName.trimmed.isEmpty ? "Me" : myName.trimmed
+    return participants.filter { $0 != me && isAPerson($0) }
+}
 
 /// Is this owner you? "John" counts for "John Smith".
 public func isMe(_ owner: String?, _ myName: String) -> Bool {

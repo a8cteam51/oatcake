@@ -120,9 +120,10 @@ what their public Gravatar profile says, under their avatar, when Oatcake has th
 and **Show photos and profiles from Gravatar** is on in [Settings › People](settings.md#people):
 the name on it, job title and company, location, bio and verified accounts, as one piece of text
 to select and copy. An account's link has its address as its text, and opens as a summary's links
-do. Names match whatever their capitals, and a note in brackets after one is set aside, as it
-is under a meeting's title ("Jane Doe (Acme)" is Jane Doe). Otherwise "John" and "John Smith" are
-two people until one is put right, with [Rename People](#rename-people) in a meeting. Your own page
+do. Names match whatever their capitals and accents ("Jane Doé" is Jane Doe, under the spelling
+of the newest meeting they were in), and a note in brackets after one is set aside, as it is under
+a meeting's title ("Jane Doe (Acme)" is Jane Doe). Otherwise "John" and "John Smith" are two people
+until one is put right, with [Rename People](#rename-people) in a meeting. Your own page
 also has the to-dos under your first name alone, as **Mine** has on the To-dos page. A label that
 isn't one person ("Voice 2") has no page.
 

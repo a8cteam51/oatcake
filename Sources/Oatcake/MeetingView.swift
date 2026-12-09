@@ -545,7 +545,7 @@ struct MeetingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .top, spacing: 16) {
-                        PageTitle(text: meta.title ?? meetingTitle(node)).frame(maxWidth: .infinity, alignment: .leading)
+                        PageTitle(text: meetingTitle(meta.title ?? node.title, folder: node.name)).frame(maxWidth: .infinity, alignment: .leading)
                         viewSwitch.padding(.top, 5)
                     }
                     Text(when.joined(separator: " · ")).foregroundStyle(.secondary).padding(.top, 8)

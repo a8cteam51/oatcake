@@ -28,7 +28,7 @@ public func earlierMeetings(in tree: TreeNode, title: String, series: String?) -
     return tree.allMeetings.filter { meeting in
         if let series, meeting.series != nil { return sameSeries(meeting.series, series) }
         guard !key.isEmpty else { return false }
-        return loose(meeting.title ?? withoutFolderDate(meeting.name)) == key || (meeting.path as NSString).deletingLastPathComponent == named
+        return loose(meetingTitle(meeting)) == key || (meeting.path as NSString).deletingLastPathComponent == named
     }.sorted(by: newestFirst)
 }
 
