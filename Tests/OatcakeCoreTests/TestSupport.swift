@@ -184,30 +184,42 @@ func wordCount(_ text: String) -> Int { text.split { !$0.isLetter && !$0.isNumbe
 /**
  * Runs `body` while another writer changes `file` as the MCP server, another process, would: it takes
  * the lock on the Meetings folder `root` through its own handle (holdingFolderLock), reads the file,
- * and 150 ms later writes back what `change` makes of what it read. A change in `body` that waits its
- * turn for the lock lands after that one and keeps it; one that doesn't writes over it, or is written
- * over by it. On GCD's threads: the writers block, and Swift's own threads mustn't.
+ * and writes back what `change` makes of what it read once `body` is over or has had half a second.
+ * A change in `body` that waits its turn for the lock is still waiting then, so it lands after the
+ * other writer's and keeps it. One that doesn't wait is over first, which fails the test whatever
+ * the files say. The half second only bounds how long a change that waits is kept waiting (well
+ * inside the two seconds after which holdingFolderLock goes ahead anyway), and it's counted from
+ * when `body` starts, so a busy machine that's slow to start it doesn't let a change that doesn't
+ * wait through.
+ * On GCD's threads: the writers block, and Swift's own threads mustn't.
  */
 func whileAnotherProcessChanges(_ file: URL, in root: URL, _ change: @escaping @Sendable (String) -> String,
+                                sourceLocation: SourceLocation = #_sourceLocation,
                                 _ body: @escaping @Sendable () throws -> Void) async throws {
-    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+    let (result, wentAhead) = await withCheckedContinuation { (done: CheckedContinuation<(Result<Void, any Error>, Bool), Never>) in
         DispatchQueue.global().async {
-            let holding = DispatchSemaphore(value: 0)
+            let holding = DispatchSemaphore(value: 0), started = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+            let wentAhead = Locked(false)
             let other = DispatchGroup()
             DispatchQueue.global().async(group: other) {
                 holdingFolderLock(root) {
                     let read = readText(file)
                     holding.signal()
-                    usleep(150_000)
+                    started.wait()
+                    wentAhead.value = finished.wait(timeout: .now() + 0.5) == .success
                     try? writeAtomic(file, change(read))
                 }
             }
             holding.wait()
+            started.signal()
             let result = Result { try body() }
+            finished.signal()
             other.wait()
-            done.resume(with: result)
+            done.resume(returning: (result, wentAhead.value))
         }
     }
+    #expect(!wentAhead, "It was done while another process held the lock on the Meetings folder.", sourceLocation: sourceLocation)
+    try result.get()
 }
 
 /// For whileAnotherProcessChanges: meeting.json with `change` made to it, its other keys kept.
