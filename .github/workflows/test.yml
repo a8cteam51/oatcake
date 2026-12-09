@@ -27,6 +27,36 @@ jobs:
         with:
           persist-credentials: false
 
+      # What the two caches below are kept under: the Swift that builds (its exact build, as
+      # swift --version says it), and the llama.cpp build Scripts/bundle.sh is pinned to. The Release
+      # workflow uses neither: a release is built from clean.
+      - name: Name the caches
+        id: cache-keys
+        run: |
+          tag="$(sed -n 's/^LLAMA_TAG=//p' Scripts/bundle.sh)"
+          sha="$(sed -n 's/^LLAMA_SHA256=//p' Scripts/bundle.sh)"
+          if [ -z "$tag" ] || [ -z "$sha" ]; then
+            echo "::error::Scripts/bundle.sh no longer sets LLAMA_TAG and LLAMA_SHA256 the way this step reads them."
+            exit 1
+          fi
+          echo "swift=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "llama=$tag-$(echo "$sha" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # SwiftPM's build folder: the dependencies as fetched and built (FluidAudio, and the archive it
+      # downloads), and the package's own build, which swift build brings up to date. A new Swift or a
+      # change to Package.resolved starts from nothing.
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.swift }}-${{ hashFiles('Package.resolved') }}
+
+      # The llama.cpp archive Scripts/bundle.sh fetches, which it checks against its SHA-256 before
+      # using it. Restored after the build folder, so it's this one that counts.
+      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .build/llama/llama-*-bin-macos-arm64.tar.gz
+          key: llama-${{ steps.cache-keys.outputs.llama }}
+
       - run: swift build
 
       # A test that hangs would hold the job for hours and say nothing. After five minutes this says
