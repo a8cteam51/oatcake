@@ -73,8 +73,8 @@ final class Updater {
             return ("Oatcake can’t replace itself in \(bundle.deletingLastPathComponent().path). Install the update from Terminal instead:", Update.installCommand)
         }
         do {
-            // codesign is waited for off the main actor, so the window doesn't stop meanwhile.
-            if Update.isAdHoc(try await Task.detached { try Update.designatedRequirement(bundle) }.value) {
+            // codesign is waited for on a thread of its own, so neither the window nor Swift's shared threads stop meanwhile.
+            if Update.isAdHoc(try await offTaskThreads { Result { try Update.designatedRequirement(bundle) } }.get()) {
                 return ("This copy of Oatcake wasn’t signed for updates. Install the update from Terminal instead:", Update.installCommand)
             }
         } catch {
@@ -131,6 +131,8 @@ final class Updater {
             return
         }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-update-\(UUID().uuidString)")
+        // For a download that fails. Quitting to install never returns to this, so the folder also goes
+        // as soon as the new copy is staged (below).
         defer { try? FileManager.default.removeItem(at: tmp) }
         do {
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -141,14 +143,19 @@ final class Updater {
                 Task { @MainActor in if self.installing != text { self.installing = text } }
             }
             installing = "Checking…"
-            let staged = try await Task.detached { () throws -> URL in
-                let requirement = try Update.designatedRequirement(bundle)
-                let app = try Update.unpack(zip, into: tmp, manifest: m)
-                guard Update.satisfies(app, requirement) else {
-                    throw OatcakeError("The update isn’t signed with the same certificate as this copy of Oatcake, so it wasn’t installed.")
+            // codesign and ditto are waited for on a thread of their own.
+            let staged = try await offTaskThreads {
+                Result { () throws -> URL in
+                    // The zip and what was unpacked from it: the copy staged beside the app is what's swapped in.
+                    defer { try? FileManager.default.removeItem(at: tmp) }
+                    let requirement = try Update.designatedRequirement(bundle)
+                    let app = try Update.unpack(zip, into: tmp, manifest: m)
+                    guard Update.satisfies(app, requirement) else {
+                        throw OatcakeError("The update isn’t signed with the same certificate as this copy of Oatcake, so it wasn’t installed.")
+                    }
+                    return try Update.stage(app, beside: bundle, requirement: requirement)
                 }
-                return try Update.stage(app, beside: bundle, requirement: requirement)
-            }.value
+            }.get()
             installing = "Installing…"
             // A call may have started during the download.
             if let reason = busy() {

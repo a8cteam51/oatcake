@@ -343,7 +343,8 @@ final class Library {
         progress(0, 0)
         func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
         do {
-            let r = try await Task.detached { try work(url, root) }.value
+            // On a thread of its own: an import unpacks the export with ditto or unzip, and reads Quill's with sqlite3.
+            let r = try await offTaskThreads { Result { try work(url, root) } }.get()
             let text = [r.imported > 0 ? "Imported \(plural(r.imported, "meeting")) into the \(r.folder) folder." : "Nothing new to import.",
                         r.skipped > 0 ? "\(plural(r.skipped, "meeting")) already here." : nil,
                         r.unreadable > 0 ? "\(plural(r.unreadable, "meeting")) couldn’t be read." : nil].compactMap { $0 }.joined(separator: " ")

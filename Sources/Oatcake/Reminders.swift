@@ -91,7 +91,14 @@ enum Reminders {
         content.body = "\(app) is using your microphone\(event.map { " (\($0.title))" } ?? ""). Oatcake isn’t recording."
         content.categoryIdentifier = callCategory
         content.sound = .default
-        post(content, id: "call-noticed")
+        post(content, id: callCategory)
+    }
+
+    /// The call has ended, or a recording has started: "On a call?" has nothing left to offer.
+    static func withdrawCallOffer() {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [callCategory])
+        center.removePendingNotificationRequests(withIdentifiers: [callCategory])
     }
 
     /// Record unless I say no (Settings › General › When a call starts): a calling app has started

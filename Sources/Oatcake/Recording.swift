@@ -126,6 +126,8 @@ final class RecordingController {
     /// The call a calling app is on, whether it has been answered (offered, or counted down to), and
     /// the countdown to recording it.
     private var noticedCall = NoticedCall()
+    /// "On a call?" is up, to be taken back once the call is over or a recording starts.
+    private var offerUp = false
     /// Whether the recording in progress has had a calling app on the microphone, and since when it
     /// has had neither that nor any call audio.
     private var callSeen = false
@@ -245,6 +247,7 @@ final class RecordingController {
         // One call at a time: a second recorder would capture the same audio.
         guard active.isEmpty else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
         let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: options)
+        withdrawOffer()
         active[rec.id] = rec
         if let eventId = options.eventId { recordedEvents.insert(eventId) }
         // The prep is in the call's notes now.
@@ -417,19 +420,19 @@ final class RecordingController {
         let finished = FileManager.default.fileExists(atPath: rec.dir.appendingPathComponent(RecorderFile.meta).path)
         if finished || Recordings.hasAudio(rec) {
             let watching = selection == .live
-            saveLiveNotes(rec.id)
+            let notesError = saveLiveNotes(rec.id)
             // Without a meta.json it went mid-recording: one is written from the audio that's there.
             Recordings.finishInterrupted(rec)
             active.removeValue(forKey: rec.id)
             liveEnded(rec, watching: watching)
             if finished {
                 Reminders.say("Recording stopped", status.error ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: "recorder-stopped")
-                toast("Recording stopped")
+                sayEnded("Recording stopped", notesError: notesError)
             } else {
                 Reminders.say("Recording stopped unexpectedly",
                               "Recording stopped part-way through “\(rec.title)”. What was recorded is being transcribed. Start recording again to carry on with the call.",
                               id: "recorder-stopped")
-                toast("Recording stopped unexpectedly")
+                sayEnded("Recording stopped unexpectedly", notesError: notesError)
             }
             return
         }
@@ -559,18 +562,31 @@ final class RecordingController {
     }
 
     /// Stops the call being recorded and starts processing it. If you're on its notes you go to its
-    /// progress; anywhere else, you stay there. False when there was nothing for it to stop: no call,
-    /// or one that something else is already ending.
+    /// progress; anywhere else, you stay there. `saying`: the note to show once it has stopped. False
+    /// when there was nothing for it to stop: no call, or one that something else is already ending.
     @discardableResult
-    func stopLive() async -> Bool {
+    func stopLive(saying: String? = nil) async -> Bool {
         guard let rec = live, !endingLive else { return false }
         endingLive = true
         defer { endingLive = false }
         let watching = selection == .live
-        saveLiveNotes(rec.id)
+        let notesError = saveLiveNotes(rec.id)
         await stopRecorder(rec)
         liveEnded(rec, watching: watching)
+        sayEnded(saying, notesError: notesError)
         return true
+    }
+
+    /// The note at the bottom of the window once a recording has ended: `text`, unless the notes typed
+    /// during it couldn't be saved. That's said in its place, as an error that stays until it's
+    /// clicked: the call's screen, whose band said so, has gone, and the notes are in its meeting only
+    /// if they're on disk.
+    private func sayEnded(_ text: String?, notesError: String?) {
+        if let notesError {
+            toast("Recording stopped, but the notes you typed during the call couldn’t be saved, so its meeting won’t have them. \(notesError)", isError: true)
+        } else if let text {
+            toast(text)
+        }
     }
 
     /// Cancel before any audio arrived (or Close, when the recorder never started): stop the recorder
@@ -621,14 +637,18 @@ final class RecordingController {
     /// The recordings whose recorders this copy of Oatcake is looking after (or starting) now.
     var activeIDs: Set<String> { Set(active.keys) }
 
-    func saveLiveNotes(_ id: String) {
-        guard let lines = liveNotes[id] else { return }
+    /// Writes the notes typed during a call. Returns why they couldn't be, when they couldn't.
+    @discardableResult
+    func saveLiveNotes(_ id: String) -> String? {
+        guard let lines = liveNotes[id] else { return nil }
         do {
             try Recordings.saveNotes(id, lines.filter { !$0.text.trimmed.isEmpty }.map { Note(at: $0.prep ? nil : $0.at ?? 0, text: $0.text.trimmed) })
             if live?.id == id, liveNotesError != nil { liveNotesError = nil }
+            return nil
         } catch {
             // Said on the live screen until a save works: notes that aren't on disk are lost if Oatcake goes.
             if live?.id == id { liveNotesError = error.localizedDescription }
+            return error.localizedDescription
         }
     }
 
@@ -663,6 +683,7 @@ final class RecordingController {
         let step = noticedCall.look(onMic: !apps.isEmpty, recording: live != nil, at: now)
         // Called off: the calling app let go, or a recording was started some other way.
         if step == .cancel { Reminders.withdrawCountdown() }
+        if noticedCall.isOver(at: now) { withdrawOffer() }
         guard !apps.isEmpty else {
             // Not while paused: a paused recording stays paused, however quiet it is. The quarter of a
             // minute starts again at Resume, as callOverSince is cleared here.
@@ -692,7 +713,7 @@ final class RecordingController {
         } else if step == .answer {
             switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs) {
             case .record: await countDown(app: apps[0])
-            case .offer: Reminders.offerRecording(app: apps[0], event: noticedCallEvent)
+            case .offer: offer(app: apps[0])
             case .off: break
             }
         }
@@ -706,7 +727,7 @@ final class RecordingController {
      * notifications are allowed (the offer asks for them the first time, as it always has).
      */
     private func countDown(app: String) async {
-        guard await Reminders.canBeSeen() else { return Reminders.offerRecording(app: app, event: noticedCallEvent) }
+        guard await Reminders.canBeSeen() else { return offer(app: app) }
         // A recording may have been started while that was being found out.
         guard live == nil else { return }
         noticedCall.countDown(at: Date())
@@ -741,9 +762,8 @@ final class RecordingController {
         withdrawStopWarning()
         Task {
             // Not if something else got there first (your own Stop, or the recorder going by itself).
-            guard await stopLive() else { return }
+            guard await stopLive(saying: "The call ended, so recording stopped") else { return }
             Reminders.stopped(rec.title)
-            toast("The call ended, so recording stopped")
         }
     }
 
@@ -754,6 +774,24 @@ final class RecordingController {
 
     /// The calendar events recorded since launch, and those of the recordings still waiting to be saved.
     private var recordedEventIDs: Set<String> { recordedEvents.union(Recordings.list().compactMap(\.eventId)) }
+
+    /// "On a call?", with Start recording, for a call nothing is recording.
+    private func offer(app: String) {
+        offerUp = true
+        Reminders.offerRecording(app: app, event: noticedCallEvent)
+    }
+
+    /// "On a call?" is taken back from Notification Centre: its call is over, or a recording has started.
+    private func withdrawOffer() {
+        guard offerUp else { return }
+        offerUp = false
+        Reminders.withdrawCallOffer()
+    }
+
+    /// The call "On a call?" was about is over, as far as Oatcake can tell: its Start recording, pressed
+    /// now, would record whatever is happening instead. Also true just after Oatcake opens, before it
+    /// has looked: a press from an earlier run's notification can open it.
+    var noticedCallIsOver: Bool { noticedCall.isOver(at: Date()) }
 
     /// From the "On a call?" notification: record it, under the calendar event happening now if there is one.
     func recordCall() {

@@ -124,6 +124,11 @@ public struct NoticedCall: Sendable {
     /// Don't record, or a change to When a call starts: the countdown stops, and the call stays answered.
     public mutating func callOff() { startsAt = nil }
 
+    /// No calling app has had the microphone for a quarter of a minute, or none has since Oatcake
+    /// opened: the call that was answered is over (the next one would be a new call), and an offer to
+    /// record it has nothing left to record.
+    public func isOver(at now: Date) -> Bool { lastOnMic.map { now.timeIntervalSince($0) >= Self.gap } ?? true }
+
     /// The latest look. `recording`: a call is being recorded now. A quarter of a minute without a
     /// look counts as a quarter of a minute without a calling app: Oatcake doesn't look while
     /// there's nothing it would do about a call.

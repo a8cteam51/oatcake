@@ -905,6 +905,10 @@ struct LiveMicPicker: View {
     /// Its symbol and the menu's arrow only.
     var compact = false
     @ViewState private var devices: [InputDevice] = []
+    /// A listing is under way (each runs the recorder to ask), and whether the pointer has come back
+    /// to the menu since it began.
+    @ViewState private var listing = false
+    @ViewState private var listAgain = false
 
     var body: some View {
         let mic = source.status(model)
@@ -940,13 +944,25 @@ struct LiveMicPicker: View {
     }
 
     /// The microphones there are now; if they can't be listed, the ones there were (`keeping`) or none.
+    /// One listing at a time, however often the pointer passes over the menu: asked for while one is
+    /// under way, one more follows it, which sees a microphone plugged in meanwhile. So an earlier
+    /// list never lands after a later one.
     private func lookForMicrophones(keeping: Bool) async {
-        let found = try? await Recordings.listInputs()
-        if let upcoming = source.upcoming {
-            upcoming.wrappedValue = found ?? (keeping ? upcoming.wrappedValue : nil) ?? []
-        } else {
-            devices = found ?? (keeping ? devices : [])
-        }
+        guard !listing else { return listAgain = true }
+        listing = true
+        defer { listing = false }
+        var keeping = keeping
+        repeat {
+            listAgain = false
+            let found = try? await Recordings.listInputs()
+            if let upcoming = source.upcoming {
+                upcoming.wrappedValue = found ?? (keeping ? upcoming.wrappedValue : nil) ?? []
+            } else {
+                devices = found ?? (keeping ? devices : [])
+            }
+            // The one after it was asked for by the pointer, which keeps what's there.
+            keeping = true
+        } while listAgain
     }
 }
 

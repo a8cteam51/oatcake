@@ -390,7 +390,9 @@ The call's screen says one thing at a time about the recording, in a band across
 field, the most pressing first: something gone wrong (the recorder failed or stopped), with an
 octagon and a red tint, then that recording hasn't started, that it's paused, that it's about to
 stop because the call seems to have ended, no call audio, and a silent microphone. If your notes
-couldn't be saved, a second band above it says so, whatever else is showing. While the language model downloads during a first call, a quieter line above the
+couldn't be saved, a second band above it says so, whatever else is showing; if they still
+can't be when the recording stops, the note at the bottom of the window says so, and stays until
+you click it, since the call's screen goes. While the language model downloads during a first call, a quieter line above the
 field says so.
 
 ### Live transcript
@@ -467,7 +469,10 @@ When a calling app or a browser has been using your microphone for a few seconds
 being recorded, Oatcake does what **When a call starts** in Settings › General says. To start
 with, a notification offers **Start recording** (under the calendar event happening now, or
 starting in the next ten minutes, if there is one: of two that overlap, the one that started
-last, so a call inside a day-long block is the call). With **Record unless I say no**, the
+last, so a call inside a day-long block is the call). The offer is taken back once a recording
+starts, or once the calling app has let go of the microphone for 15 seconds; **Start recording**
+pressed after its call is over (from Notification Centre, or after Oatcake was quit) opens Record
+a call instead of recording whatever is on then. With **Record unless I say no**, the
 notification says **Oatcake will start recording in 10 seconds**, with **Don't record**. Press
 it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
@@ -834,7 +839,9 @@ Folders can hold folders. Click the arrow next to a folder's name, or press → 
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder** or **Move to Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 or meeting that can't be created or renamed (another already has the name, say) is asked about
-again with what you typed, and the note at the bottom of the window says why. Finder and
+again with what you typed, and the note at the bottom of the window says why. A call being
+recorded, transcribed or checked for a folder you rename or move in Oatcake is saved where the
+folder is now, rather than making the old one again. Finder and
 the app stay in step: a folder or meeting that goes from Finder while it's open gives way to the
 nearest folder that's still there. The meeting list's width drags, like the sidebar's.
 

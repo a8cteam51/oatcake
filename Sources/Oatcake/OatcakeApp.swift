@@ -338,11 +338,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func pressed(category: String, action: String, id: String) {
-        // "On a call?": its button starts recording; clicking it opens New recording.
+        // "On a call?": its button starts recording; clicking it opens New recording. So does the button
+        // once that call is over (pressed later from Notification Centre): it would record whatever
+        // is on then, under whichever event that is, so you choose on New recording instead.
         if category == Reminders.callCategory {
-            if action == Reminders.recordAction {
+            if action == Reminders.recordAction, !model.recording.noticedCallIsOver {
                 model.recording.recordCall()
-            } else if action == UNNotificationDefaultActionIdentifier {
+            } else if action == Reminders.recordAction || action == UNNotificationDefaultActionIdentifier {
                 model.newRecording(model.recording.noticedCallEvent)
             }
             return
@@ -380,7 +382,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         // "Ready to check who's who": clicking it opens that recording's Who's who, if it's still waiting.
-        if let recording = Reminders.recording(readyToCheck: id) {
+        // A calendar reminder is told apart by the category Oatcake gives it, not by its identifier,
+        // which is the event's own and can start with anything, "review-" too.
+        if category != Reminders.category, let recording = Reminders.recording(readyToCheck: id) {
             guard action == UNNotificationDefaultActionIdentifier else { return }
             model.showWindow()
             if model.jobs.pending.contains(where: { $0.id == recording }) { model.selection = .job(recording) }
