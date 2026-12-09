@@ -517,7 +517,13 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     case .picked(let name): name
     }
     // With to-dos turned off (Settings › To-dos), only the summary is asked for, so todo.md is left alone.
-    let part = part ?? (config.todosEnabled ? nil : .summary)
+    // So it is for Write summary on a summary that was written and has been emptied since, with its
+    // to-dos still there: asked for again, they'd go under those, said another way. A summary that's
+    // never been written has no summary.md (writeSummary makes it), so to-dos added before the first
+    // one (by hand, or over MCP) are still followed by the model's.
+    let emptied = try files.summary.trimmed.isEmpty && !files.todo.trimmed.isEmpty
+        && FileManager.default.exists(resolveInside(meetings.root, rel).appendingPathComponent(MeetingFile.summary.rawValue))
+    let part = part ?? (config.todosEnabled && !emptied ? nil : .summary)
     return try await summarise(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
                                notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name))
 }
@@ -653,8 +659,17 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     // Each point's time is asked for whatever the instructions are, and only of a transcript that has times.
     let timed = !parseTranscript(transcript).isEmpty
     let timedTask = timed ? summaryTask + "\n" + summaryTimesFormat : summaryTask
-    let overhead = LocalModels.tokens(in: head + timedTask + todosTask) + room + 200
-    let parts = splitTranscript(transcript, tokens: max(2_000, largestContext(config.llm) - overhead))
+    let asksChapters = only != .todos && config.chaptersEnabled && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
+    let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
+    let lead = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)"
+    // Each request sends the system message, the prompt (`lead`, then the transcript or a part of it)
+    // and one task: the summary's, the to-dos' or the chapters'. So the room a request needs is its
+    // prompt's, the system message's and the longest task's, with room for the reply and 200 to spare
+    // (for the chat's own markup, and the words that say which part it is); and a part of the
+    // transcript has what's left of the window after the rest of that.
+    let tasks = [only == .todos ? nil : timedTask, only == .summary ? nil : todosTask, asksChapters ? chaptersTask(atMost: maxChapters) : nil].compactMap { $0 }
+    let overhead = LocalModels.tokens(in: notesSystem) + (tasks.map { LocalModels.tokens(in: $0) }.max() ?? 0) + room + 200
+    let parts = splitTranscript(transcript, tokens: max(2_000, largestContext(config.llm) - LocalModels.tokens(in: lead + ":\n\n\n") - overhead))
 
     var summaries: [String] = []
     var todos: [String] = []
@@ -665,12 +680,10 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     // transcript (Chapters.swift), with the summary's reasoning switch, unless Settings › Summaries ›
     // Chapters is off. A call done in parts shares the meeting's chapters between them.
     var topics: [ChapterTopic] = []
-    let topicsTask = only != .todos && config.chaptersEnabled && hasRoomForChapters(parseTranscript(transcript), from: earlier?.from ?? 0)
-        ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
-    let transcriptOf = earlier == nil ? "Transcript" : "Transcript of the meeting after it carried on"
+    let topicsTask = asksChapters ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
     for (i, part) in parts.enumerated() {
         let which = parts.count > 1 ? ", part \(i + 1) of \(parts.count)" : ""
-        let prompt = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)\(which):\n\(part)\n\n"
+        let prompt = "\(lead)\(which):\n\(part)\n\n"
         let (summary, items) = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + overhead) { model, _ in
             // Regenerate asks only for the part being written again.
             var summary = "", items: [String]? = []

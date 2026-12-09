@@ -46,6 +46,29 @@ import Testing
         #expect(Date().timeIntervalSince(started) < 25)
     }
 
+    /// A tool that won't stop when it's asked to is stopped outright a few seconds later, and the wait
+    /// for it ends even when something it started still holds its output open: here a `sleep` it
+    /// left behind, which would hold it for 20 seconds. Without the outright stop the tool would go on
+    /// for ever. What the tests start is stopped by its process ID.
+    @Test func aToolThatWontStopIsStopped() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-tool-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let pids = dir.appendingPathComponent("pids")
+        defer {
+            stopStarted(pids)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        var started = Date()
+        let stubborn = "trap '' TERM; echo $$ >> '\(pids.path)'; sleep 20 & echo $! >> '\(pids.path)'; while true; do wait; done"
+        #expect(throws: OatcakeError("sh took too long and was stopped.")) { try runCapturing("/bin/sh", ["-c", stubborn], timeout: 0.3) }
+        #expect(Date().timeIntervalSince(started) < 15)
+
+        // Finished, with what it started still holding its output: what it printed is what it gives.
+        started = Date()
+        #expect(try runCapturing("/bin/sh", ["-c", "sleep 20 & echo $! >> '\(pids.path)'; echo started"]) == "started\n")
+        #expect(Date().timeIntervalSince(started) < 15)
+    }
+
     /// Twice as many at once as there are processor cores, each from a task. Every thread Swift's tasks
     /// run on is then inside runCapturing, so nothing it waits for may need another of them: on a
     /// machine with few cores (a build machine has three) that used to stop the tests for good.
@@ -111,4 +134,21 @@ import Testing
         try "not a number".write(to: file, atomically: true, encoding: .utf8)
         #expect(runningPid(in: file, program: mine) == nil)
     }
+}
+
+/// Stops what a test's scripts started, by the process IDs they noted in `file`, one a line: those
+/// still running and still `sh` or `sleep`, as a process ID can be given out again.
+func stopStarted(_ file: URL) {
+    let pids = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline).compactMap { pid_t(String($0).trimmed) }
+    for pid in pids where isRunning(pid, program: "sh") || isRunning(pid, program: "sleep") { kill(pid, SIGKILL) }
+}
+
+/// Whether a process the test started has gone, waiting up to `seconds` for it to.
+func hasGone(_ pid: pid_t, within seconds: TimeInterval = 5) async -> Bool {
+    let giveUp = Date().addingTimeInterval(seconds)
+    while kill(pid, 0) == 0 || errno != ESRCH {
+        if Date() > giveUp { return false }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return true
 }

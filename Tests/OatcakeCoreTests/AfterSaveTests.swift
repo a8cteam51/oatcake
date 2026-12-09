@@ -367,6 +367,40 @@ private struct SavedMeeting {
                 == "“Weekly sync” is saved, but your script export.sh couldn’t be started. Its first line has to say what runs it, such as #!/bin/zsh.")
     }
 
+    /// What a script started is stopped with it when its time is up: a `sleep` that goes when it's
+    /// asked to, and one that won't (it ignores the request to stop), outright a few seconds later.
+    /// What the test starts is stopped by its process ID whatever happens.
+    @Test func whatAScriptStartedIsStoppedWithIt() async throws {
+        let library = try SavedMeeting()
+        let pids = library.tmp.appendingPathComponent("pids"), group = library.tmp.appendingPathComponent("group")
+        defer {
+            stopStarted(pids)
+            library.remove()
+        }
+        try library.saved()
+        let command = try #require(try library.ready())
+        try writeAtomic(library.script, """
+            #!/bin/sh
+            echo $$ >> '\(pids.path)'
+            ps -o pgid= -p $$ | tr -d ' ' > '\(group.path)'
+            sleep 60 &
+            echo $! >> '\(pids.path)'
+            (trap '' TERM; exec sleep 60) &
+            echo $! >> '\(pids.path)'
+            wait
+            """, permissions: 0o755)
+        let started = Date()
+        // Time enough for it to note what it started, even on a busy machine.
+        #expect(try await AfterSaveProcess().run(command, log: library.log.creatingEmpty(), timeout: 2) == .timedOut)
+        let noted = try String(contentsOf: pids, encoding: .utf8).split(whereSeparator: \.isNewline).compactMap { pid_t($0) }
+        try #require(noted.count == 3)
+        // It's the leader of a process group of its own, which is how what it started is reached.
+        #expect(try String(contentsOf: group, encoding: .utf8).trimmed == String(noted[0]))
+        let gone = [await hasGone(noted[0]), await hasGone(noted[1]), await hasGone(noted[2], within: 15)]
+        #expect(gone == [true, true, true])
+        #expect(Date().timeIntervalSince(started) < 25)
+    }
+
     /// A call saved with it set is noted when it's saved, by its recording; naming its voices later
     /// isn't a new meeting.
     @Test func savingNotesTheMeeting() throws {

@@ -10,14 +10,17 @@ public actor OllamaModels {
     /// Where what a check found is noted, so the next launch needn't read gigabytes again: Oatcake's
     /// own folder, never Ollama's.
     private let notes: URL
-    private let checksum: @Sendable (URL) throws -> String
+    private let checksum: @Sendable (URL, _ stopped: () -> Bool) throws -> String
     private var checked: [URL: (stamp: Stamp, matches: Bool)] = [:]
     /// A read that failed (the disk, not a mismatch) is tried again a minute later, not at every
     /// look: Settings looks every two seconds.
     private var failed: [URL: (stamp: Stamp, at: Date)] = [:]
+    /// The reads under way, one a file, and who is waiting for each.
+    private var reading: [URL: Reading] = [:]
 
     /// `checksum` is a test's when it counts the reads.
-    init(directory: URL, notes: URL, checksum: @escaping @Sendable (URL) throws -> String = { try ModelDownload.sha256(of: $0) }) {
+    init(directory: URL, notes: URL,
+         checksum: @escaping @Sendable (URL, _ stopped: () -> Bool) throws -> String = { try ModelDownload.sha256(of: $0, stopped: $1) }) {
         self.directory = directory
         self.notes = notes
         self.checksum = checksum
@@ -39,8 +42,8 @@ public actor OllamaModels {
         model.isOneFile && Stamp(blob(model))?.size == model.bytes
     }
 
-    /// Verifies on this actor, not the main actor. Never writes to Ollama's store, even on failure.
-    public func verifiedFile(_ model: LocalModel) -> URL? {
+    /// Verifies off the main actor. Never writes to Ollama's store, even on failure.
+    public func verifiedFile(_ model: LocalModel) async -> URL? {
         // A model in several files can't be run from Ollama's store, where each is named by its checksum.
         guard !Task.isCancelled, model.isOneFile else { return nil }
         let file = blob(model)
@@ -53,25 +56,75 @@ public actor OllamaModels {
             return previous.matches ? file : nil
         }
         if let failure = failed[file], failure.stamp == stamp, Date().timeIntervalSince(failure.at) < 60 { return nil }
-        let digest: String
-        do {
-            digest = try checksum(file)
-        } catch {
-            // Stopped part-way isn't a failure: whoever asks next reads it through.
-            if !isCancellation(error) { failed[file] = (stamp, Date()) }
-            return nil
+        return await read(model, file, stamp) == true ? file : nil
+    }
+
+    /**
+     * Whether the file is the one expected, from a read of it (nil when it couldn't be read, or was
+     * changed meanwhile). It's read off this actor, so a question about another model isn't held up
+     * by it, and once for everyone: whoever asks while it's under way waits for that read rather than
+     * starting another. Someone who goes away (a screen that's closed) is told nil at once, and the
+     * read goes on for the rest; once nobody is waiting for it, it's stopped part-way, and the next to
+     * ask reads the file afresh.
+     */
+    private func read(_ model: LocalModel, _ file: URL, _ stamp: Stamp) async -> Bool? {
+        let asker = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { answer in
+                if reading[file] == nil {
+                    let id = UUID(), checksum = checksum
+                    let task = Task.detached {
+                        let digest: Result<String, any Error>
+                        do {
+                            digest = .success(try await offTaskThreads(stoppable: { try checksum(file, $0) }))
+                        } catch {
+                            digest = .failure(error)
+                        }
+                        await self.finished(model, file, id, digest)
+                    }
+                    reading[file] = Reading(id: id, stamp: stamp, task: task)
+                }
+                reading[file]?.waiting[asker] = answer
+                // Gone before it was waiting: its onCancel may have looked already.
+                if Task.isCancelled { leave(file, asker) }
+            }
+        } onCancel: {
+            Task { await self.leave(file, asker) }
         }
-        guard Stamp(file) == stamp else { return nil }
-        let matches = digest == model.sha256
-        checked[file] = (stamp, matches)
-        failed.removeValue(forKey: file)
-        note(model, Note(path: file.path, stamp: stamp, matches: matches))
-        return matches ? file : nil
+    }
+
+    /// One who asked has gone: told nil, and the read is stopped if nobody else is waiting for it.
+    private func leave(_ file: URL, _ asker: UUID) {
+        guard let answer = reading[file]?.waiting.removeValue(forKey: asker) else { return }
+        answer.resume(returning: nil)
+        if reading[file]?.waiting.isEmpty == true { reading.removeValue(forKey: file)?.task.cancel() }
+    }
+
+    /// A read has ended: what it found is kept and noted, and everyone waiting for it is told. A read
+    /// stopped because nobody was waiting has nobody to tell, and may have been followed by another.
+    private func finished(_ model: LocalModel, _ file: URL, _ id: UUID, _ digest: Result<String, any Error>) {
+        guard let ended = reading[file], ended.id == id else { return }
+        reading.removeValue(forKey: file)
+        var matches: Bool?
+        switch digest {
+        case .success(let digest):
+            // Changed while it was read: the next look reads it again.
+            guard Stamp(file) == ended.stamp else { break }
+            let same = digest == model.sha256
+            matches = same
+            checked[file] = (ended.stamp, same)
+            failed.removeValue(forKey: file)
+            note(model, Note(path: file.path, stamp: ended.stamp, matches: same))
+        case .failure(let error):
+            // Stopped part-way isn't a failure: whoever asks next reads it through.
+            if !isCancellation(error) { failed[file] = (ended.stamp, Date()) }
+        }
+        for answer in ended.waiting.values { answer.resume(returning: matches) }
     }
 
     /// Startup needs to tell a cancelled checksum read apart from a missing model.
-    func fileForStartup(_ model: LocalModel) throws -> URL {
-        let file = verifiedFile(model)
+    func fileForStartup(_ model: LocalModel) async throws -> URL {
+        let file = await verifiedFile(model)
         try Task.checkCancellation()
         guard let file else { throw OatcakeError(modelNotDownloadedMessage) }
         return file
@@ -92,6 +145,13 @@ public actor OllamaModels {
     }
 
     private nonisolated func noteFile(_ model: LocalModel) -> URL { notes.appendingPathComponent(model.file + ".ollama-checked") }
+
+    private struct Reading {
+        let id: UUID
+        let stamp: Stamp
+        let task: Task<Void, Never>
+        var waiting: [UUID: CheckedContinuation<Bool?, Never>] = [:]
+    }
 
     private struct Note: Codable {
         let path: String

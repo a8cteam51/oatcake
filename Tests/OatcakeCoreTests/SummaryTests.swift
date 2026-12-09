@@ -84,6 +84,35 @@ import Testing
         #expect(todos.todo == "- [ ] Ship it — John — due Friday — [00:00]\n")
     }
 
+    /// Write summary on a meeting whose summary was emptied but whose to-dos are there asks for the
+    /// summary alone, and leaves the to-dos as they are: asked for again, they'd be put under those,
+    /// said another way. Regenerate to-dos still asks for them.
+    @Test func writeSummaryKeepsTheToDosThere() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .transcript, "**[00:00] John Doe:** I will send the deck on Friday.\n",
+                           meta: #"{"title":"Weekly sync","participants":["John Doe","Jane Doe"]}"#)
+        let todo = "- [x] Send the deck — John Doe — due Friday — [00:00]\n"
+        try meetings.write(rel, .todo, todo)
+        try meetings.write(rel, .summary, "")
+        let server = try await StandIn.model { request in
+            request.json["response_format"] == nil
+                ? "## Deck\n- John Doe will send the deck on Friday.\n"
+                : #"{"todos":[{"task":"Deliver the deck","owner":"John Doe","due":"Friday","at":"[00:00]"}]}"#
+        }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        try await writeSummary(config, meeting: rel)
+        #expect(server.requests.count == 1 && server.requests[0].json["response_format"] == nil)
+        let files = try Meetings(root: meetings.root).read(rel)
+        #expect(files.summary == "## Deck\n- John Doe will send the deck on Friday.\n" && files.todo == todo)
+
+        let todos = try await draftSummary(config, meeting: rel, only: .todos)
+        #expect(server.requests.count == 2 && server.requests[1].json["response_format"] != nil)
+        #expect(todos.todo == "- [ ] Deliver the deck — John Doe — due Friday — [00:00]\n")
+    }
+
     /// A request for the to-dos that fails once the summary is back (the reply out of room, a status
     /// that isn't 2xx, a server that has gone) doesn't take the summary with it: it's written, the
     /// to-dos there stay as they were, and the meeting is told why there are no new ones. The chapters
@@ -107,7 +136,8 @@ import Testing
             (StandIn.Response(hangsUp: true), { _ in "The model couldn’t be reached. If it’s a server of your own, check that it’s running." }),
         ]
         for (failure, said) in failures {
-            try store.write(rel, .summary, "")
+            // Each time as the first summary written: an empty summary.md would be one emptied since.
+            try? FileManager.default.removeItem(at: meetings.root.appendingPathComponent(rel).appendingPathComponent(MeetingFile.summary.rawValue))
             let server = try await StandIn { $0.json["response_format"] == nil ? .chat("Here is the summary.\n\n" + summary) : failure }
             var config = server.config
             config.outputDir = meetings.root.path
@@ -450,6 +480,41 @@ import Testing
         // None set: 32,768, so two parts. Room for the whole call: one. A small window: more parts.
         // Just bigger than the call, with no room for the instructions and the reply: still two.
         #expect(parts[0] == 2 && parts[1] == 1 && parts[2] > parts[0] && parts[3] == 2 && parts[4] == 1)
+    }
+
+    /// The room a summary's requests need is what each one sends: the head once, with the transcript,
+    /// and one task (each request has its own), with room for the reply and some to spare. A call
+    /// that fits a window that way is sent in one request, where counting the head twice and both
+    /// tasks split it, and no request needs more than the window.
+    @Test func eachRequestCountedAsItIsSent() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Planning"
+        let server = try await StandIn.model { $0.json["response_format"] == nil ? "## Plan\n- Agreed.\n" : #"{"todos":[]}"# }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let window = 16_384
+        config.llm.own.context = window
+        // What the room was before: the head and both tasks, then the reply's room and 200 to spare.
+        let head = "Meeting: Planning\nParticipants: Jane Doe"
+        let before = window - (LocalModels.tokens(in: head + config.summaryTask + "\n" + summaryTimesFormat + config.todosTask) + replyTokens + 200)
+        // A call (about 40 minutes) just too long for that: it was split in two.
+        var turns: [String] = []
+        while splitTranscript(turns.joined(separator: "\n\n"), tokens: before).count < 2 {
+            turns.append("**[\(clock(Double(turns.count) * 30))] Jane Doe:** Turn \(turns.count). " + String(repeating: "We went through the plan for the quarter. ", count: 6))
+        }
+        try meetings.write(rel, .transcript, turns.joined(separator: "\n\n") + "\n", meta: #"{"title":"Planning","participants":["Jane Doe"]}"#)
+
+        _ = try await draftSummary(config, meeting: rel)
+        let summaries = server.requests.filter { $0.json["response_format"] == nil }
+        #expect(summaries.count == 1 && summaries[0].messages.user.contains(turns.last!))
+        // The summary, the to-dos and the chapters, each with the reply's room and 200 to spare.
+        #expect(server.requests.count == 3)
+        for request in server.requests {
+            let (system, user) = request.messages
+            let reply = try #require(request.json["max_tokens"] as? Int)
+            #expect(LocalModels.tokens(in: system) + LocalModels.tokens(in: user) + reply + 200 <= window)
+        }
     }
 
     /// To-dos turned off: only the summary is asked for, and the meeting's todo.md is left as it was.
