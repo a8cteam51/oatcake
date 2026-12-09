@@ -45,14 +45,14 @@ jobs:
       # SwiftPM's build folder: the dependencies as fetched and built (FluidAudio, and the archive it
       # downloads), and the package's own build, which swift build brings up to date. A new Swift or a
       # change to Package.resolved starts from nothing.
-      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-keys.outputs.swift }}-${{ hashFiles('Package.resolved') }}
 
       # The llama.cpp archive Scripts/bundle.sh fetches, which it checks against its SHA-256 before
       # using it. Restored after the build folder, so it's this one that counts.
-      - uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build/llama/llama-*-bin-macos-arm64.tar.gz
           key: llama-${{ steps.cache-keys.outputs.llama }}
