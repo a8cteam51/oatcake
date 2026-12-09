@@ -5,12 +5,12 @@ import Testing
 
 @Suite struct ProcessTests {
     /// Oatcake's helpers (and the language model's server) don't get the calendar's private address.
+    /// Given an environment rather than set in this process's own: setenv while other tests start
+    /// processes and read it races in libc.
     @Test func childEnvironments() {
         let name = CalendarSource.environmentVariable
-        let before = ProcessInfo.processInfo.environment[name]
-        setenv(name, "https://calendar.example.com/private.ics", 1)
-        defer { if let before { setenv(name, before, 1) } else { unsetenv(name) } }
-        #expect(ShellEnvironment.childEnvironment()[name] == nil)
+        let env = ShellEnvironment.childEnvironment([name: "https://calendar.example.com/private.ics", "PATH": "/usr/bin:/bin"])
+        #expect(env == ["PATH": "/usr/bin:/bin"])
         #expect(ShellEnvironment.childEnvironment()["PATH"] == ProcessInfo.processInfo.environment["PATH"])
     }
 
