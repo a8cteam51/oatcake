@@ -56,6 +56,10 @@ struct LiveView: View {
         }
         .coordinateSpace(.named(liveSpace))
         .toolbar { toolbar }
+        // The toolbar draws the title itself, as Who's who's does: while a screen's title is in the
+        // toolbar, macOS 26 packs the screen's own items at the trailing end, flexible space or not (as
+        // To-dos' are). The call still names the window (the Window menu, Mission Control).
+        .toolbar(removing: .title)
         // A time clicked in an answer from Ask is shown in the transcript, which comes back if it was hidden.
         .onChange(of: model.ask.activeCitation) { _, cited in
             if let cited, callRecording(inPath: cited.path) == rec.id, model.config.liveTranscript, !showTranscript { showTranscript = true }
@@ -117,8 +121,19 @@ struct LiveView: View {
 
     // MARK: Header
 
-    /// The recording's state, then what can be done to it.
+    /// The call's title with its folder under it, the recording's state and what can be done to it at
+    /// the leading end; Ask at the trailing end.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .automatic) {
+            let folder = pathAbove(rec.folder ?? "", rec.title)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(rec.title).fontWeight(.semibold)
+                if !folder.isEmpty { Text(folder).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .lineLimit(1)
+            .toolbarStatusPadding()
+        }
+        .withoutCapsule()
         ToolbarItem(placement: .automatic) {
             HStack(spacing: 8) {
                 if started && model.recording.paused {
@@ -143,7 +158,6 @@ struct LiveView: View {
             .toolbarStatusPadding()
         }
         .withoutCapsule()
-        if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         if model.config.liveTranscript {
             ToolbarItem(placement: .automatic) {
                 Toggle(isOn: Binding(get: { showTranscript && transcriptFits }, set: { showTranscript = $0; UserDefaults.standard.set($0, forKey: "liveTranscriptShown") })) {
@@ -184,6 +198,7 @@ struct LiveView: View {
                     .help("Stop recording (⇧⌘R)")
             }
         }
+        if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         // At the toolbar's trailing end, as on Home and a meeting. Not while Ask is open: its toggle closes it.
         if model.canAsk && !model.askShown {
             ToolbarItem(placement: .automatic) { AskButton() }
