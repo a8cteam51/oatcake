@@ -248,6 +248,70 @@ import Testing
         #expect(CaptureCheck.needsRestart(running: true, changed: false, startedAt: start, lastBuffer: at(60), now: at(360)))
     }
 
+    /// pause.json, mic.json and owner.pid are read again only when they've changed, however they're
+    /// written; what a look gives is what reading the file every time would.
+    @Test func filesAreReadOnlyWhenChanged() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent(RecorderFile.pause)
+        let reads = Counter()
+        var pause = WatchedFile(path: file.path) { data -> Bool? in
+            reads.add()
+            return (try? JSONDecoder().decode(PauseRequest.self, from: data))?.paused
+        }
+        // No file: no saying, and nothing read.
+        #expect(pause.read() == nil && reads.value == 0)
+
+        // Oatcake's way: a new file renamed into place (Data's .atomic writes the same way).
+        try JSONEncoder().encode(PauseRequest(paused: true)).write(to: file, options: .atomic)
+        #expect(pause.read() == true && reads.value == 1)
+        for _ in 0..<5 { #expect(pause.read() == true) }
+        #expect(reads.value == 1)
+        try JSONEncoder().encode(PauseRequest(paused: false)).write(to: file, options: .atomic)
+        #expect(pause.read() == false && reads.value == 2)
+        // The same words again, in a new file, are read again: it's a new file.
+        try JSONEncoder().encode(PauseRequest(paused: false)).write(to: file, options: .atomic)
+        #expect(pause.read() == false && reads.value == 3)
+
+        // Written in place, the same length: the modification time tells.
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data(#"{"paused":true} "#.utf8))
+        try handle.close()
+        #expect(pause.read() == true && reads.value == 4)
+        // Something that can't be read is no saying, and isn't read again until it changes.
+        try Data("{\"paused\":".utf8).write(to: file)
+        #expect(pause.read() == nil && pause.read() == nil && reads.value == 5)
+        // Deleted, then back.
+        try FileManager.default.removeItem(at: file)
+        #expect(pause.read() == nil)
+        try JSONEncoder().encode(PauseRequest(paused: true)).write(to: file, options: .atomic)
+        #expect(pause.read() == true && reads.value == 6)
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private(set) var value = 0
+        func add() { value += 1 }
+    }
+
+    /// Free space is asked about every ten seconds while there's plenty, and every second (as every
+    /// look used to) once there's under 5 GB or the last answer couldn't be had.
+    @Test func freeSpaceIsAskedLessOften() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        let plenty: Int64 = 50_000_000_000
+        #expect(RecorderWatch.spaceLookDue(lastAsked: nil, lastFree: nil, now: start))
+        #expect(!RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(1)))
+        #expect(!RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(9)))
+        // The tenth look, a moment early or late.
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(9.98)))
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(10.02)))
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: 4_000_000_000, now: at(1)))
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: nil, now: at(1)))
+        // The Mac's clock put back: asked, not left for good.
+        #expect(RecorderWatch.spaceLookDue(lastAsked: start, lastFree: plenty, now: at(-60)))
+    }
+
     /// The recording stops by itself when its folder goes, when a track can't be written, before the
     /// disk is full, and after Oatcake has been gone for ten minutes.
     @Test func recorderStopsByItself() {

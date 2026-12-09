@@ -14,9 +14,9 @@ public enum RecorderFile {
     public static let status = "status.json"
     /// Written by the recorder as it finishes.
     public static let meta = "meta.json"
-    /// Written by Oatcake: the microphone to record. Re-read once a second.
+    /// Written by Oatcake: the microphone to record. Looked at once a second, and read when it has changed.
     public static let mic = "mic.json"
-    /// Written by Oatcake: whether the recording is paused. Re-read five times a second.
+    /// Written by Oatcake: whether the recording is paused. Looked at five times a second, and read when it has changed.
     public static let pause = "pause.json"
     /// The recorder's process ID, while it runs.
     public static let pid = "recorder.pid"

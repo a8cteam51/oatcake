@@ -250,6 +250,61 @@ public enum CaptureCheck {
     }
 }
 
+// MARK: - Files Oatcake writes
+
+/// What the file system says about a file without opening it: which file it is, how big, and when it
+/// was last written. Oatcake replaces pause.json and mic.json whole (a new file renamed into place),
+/// and any other way of writing one changes its size or modification time, so a file whose stamp is
+/// the same as last time has the same contents.
+public struct FileStamp: Equatable, Sendable {
+    let device: Int32
+    let inode: UInt64
+    let size: Int64
+    /// Modification and status-change times, to the nanosecond.
+    let modified: Int, modifiedNanoseconds: Int, changed: Int, changedNanoseconds: Int
+
+    /// nil when there's no such file (or it can't be looked at).
+    public init?(path: String) {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        size = info.st_size
+        modified = info.st_mtimespec.tv_sec
+        modifiedNanoseconds = info.st_mtimespec.tv_nsec
+        changed = info.st_ctimespec.tv_sec
+        changedNanoseconds = info.st_ctimespec.tv_nsec
+    }
+}
+
+/**
+ * A file the recorder looks at again and again (pause.json five times a second, mic.json and
+ * owner.pid every second) and only reads when it has changed: looking costs one `stat`, reading and
+ * decoding it ten times that. `read` gives what the file says, nil when there's no file or it can't
+ * be read, as reading it every time would.
+ */
+public struct WatchedFile<Value: Sendable>: Sendable {
+    public let path: String
+    private let decode: @Sendable (Data) -> Value?
+    private var last: (stamp: FileStamp, value: Value?)?
+
+    public init(path: String, decode: @escaping @Sendable (Data) -> Value?) {
+        self.path = path
+        self.decode = decode
+    }
+
+    public mutating func read() -> Value? {
+        guard let stamp = FileStamp(path: path) else {
+            last = nil
+            return nil
+        }
+        if let last, last.stamp == stamp { return last.value }
+        let value = FileManager.default.contents(atPath: path).flatMap(decode)
+        last = (stamp, value)
+        return value
+    }
+}
+
 // MARK: - Stopping by itself
 
 /// What the recorder sees in its once-a-second look around.
@@ -299,6 +354,19 @@ public struct RecorderWatch: Sendable {
     private var ownerGoneSince: Date?
 
     public init() {}
+
+    /**
+     * Whether to ask again how much space is free. The answer takes milliseconds (macOS works out
+     * what it could clear for an important write), far more than the rest of the look, so with plenty
+     * free it's asked every ten seconds: the tracks take 640 KB in that time, and something else
+     * would have to write half a gigabyte a second to get from there to the minimum unseen. With
+     * less than 5 GB free, or when the last answer couldn't be had, it's asked every second.
+     */
+    public static func spaceLookDue(lastAsked: Date?, lastFree: Int64?, now: Date) -> Bool {
+        guard let lastAsked, let lastFree, lastFree >= 5_000_000_000 else { return true }
+        // At the tenth look, which a timer's jitter can bring a moment early; a clock put back counts as due, not as never.
+        return !(0..<9.5).contains(now.timeIntervalSince(lastAsked))
+    }
 
     public mutating func look(at surroundings: RecorderSurroundings, now: Date = Date()) -> Verdict {
         guard surroundings.folderExists else { return .abandon }

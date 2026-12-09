@@ -4,11 +4,11 @@
 // Usage: oatcake-recorder --out <dir> --ask <socket>   record until SIGINT or SIGTERM
 //        oatcake-recorder --list-inputs               print the input devices as JSON
 // Writes 16 kHz mono PCM16 to <dir>/mic.pcm and <dir>/system.pcm, status.json
-// once a second, and meta.json on stop. Reads <dir>/mic.json every second for the
-// chosen input, so it can be changed mid-call, and <dir>/pause.json five times a
-// second: while that says paused, the audio that arrives is thrown away and nothing
-// is written to either track. The files' names and shapes are RecorderContract's,
-// which Oatcake reads them with.
+// once a second, and meta.json on stop. Looks at <dir>/mic.json every second for the
+// chosen input, so it can be changed mid-call, and at <dir>/pause.json five times a
+// second (reading each only when it has changed): while that says paused, the audio
+// that arrives is thrown away and nothing is written to either track. The files'
+// names and shapes are RecorderContract's, which Oatcake reads them with.
 //
 // It records only for Oatcake: before anything is captured it asks, on the socket it
 // was given, whether Oatcake wants this recording, having checked by code signature
@@ -489,23 +489,25 @@ guard requestMicAccess() else {
     fail("Microphone access is off. Turn on Oatcake in System Settings › Privacy & Security › Microphone.")
 }
 
+// The files Oatcake writes are looked at often and read only when they've changed (WatchedFile).
+// The main queue is the only one that touches them.
+
 /// The app writes {"uid": "<device UID>"} to mic.json to choose an input (null = the Mac's).
-func wantedMic() -> String? {
-    guard let data = FileManager.default.contents(atPath: "\(outDir)/\(RecorderFile.mic)") else { return nil }
-    return (try? JSONDecoder().decode(MicRequest.self, from: data))?.uid
-}
+var micFile = WatchedFile(path: "\(outDir)/\(RecorderFile.mic)") { try? JSONDecoder().decode(MicRequest.self, from: $0) }
+@MainActor func wantedMic() -> String? { micFile.read()?.uid }
 
 /// The app writes {"paused": true} to pause.json to pause the recording, and false to carry on.
 /// nil when there's no saying (no file yet, or one that can't be read): the recording stays as it is.
-func wantsPause() -> Bool? {
-    guard let data = FileManager.default.contents(atPath: "\(outDir)/\(RecorderFile.pause)") else { return nil }
-    return (try? JSONDecoder().decode(PauseRequest.self, from: data))?.paused
+var pauseFile = WatchedFile(path: "\(outDir)/\(RecorderFile.pause)") { try? JSONDecoder().decode(PauseRequest.self, from: $0) }
+@MainActor func wantsPause() -> Bool? { pauseFile.read()?.paused }
+
+var ownerFile = WatchedFile(path: "\(outDir)/\(RecorderFile.owner)") { data -> pid_t? in
+    pid_t(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0 > 1 ? $0 : nil }
 }
 
 /// Whether the Oatcake that owns this recording is still running. True when there's no saying.
-func ownerIsRunning() -> Bool {
-    guard let text = try? String(contentsOfFile: "\(outDir)/\(RecorderFile.owner)", encoding: .utf8),
-          let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 else { return true }
+@MainActor func ownerIsRunning() -> Bool {
+    guard let pid = ownerFile.read() else { return true }
     // A process ID given out again to another program isn't Oatcake still running.
     return isRunning(pid, program: ProgramName.app)
 }
@@ -515,6 +517,18 @@ func ownerIsRunning() -> Bool {
 /// write you asked for, so a disk that only looks full doesn't stop the call.
 func freeSpace() -> Int64? {
     (try? URL(fileURLWithPath: outDir).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+}
+
+/// The last answer freeSpace gave, and when it was asked (RecorderWatch.spaceLookDue says how often).
+var lastFree: Int64?
+var spaceAskedAt: Date?
+@MainActor func freeSpaceByNow() -> Int64? {
+    let now = Date()
+    if RecorderWatch.spaceLookDue(lastAsked: spaceAskedAt, lastFree: lastFree, now: now) {
+        lastFree = freeSpace()
+        spaceAskedAt = now
+    }
+    return lastFree
 }
 
 let system = SystemAudioCapture(track: systemTrack)
@@ -570,7 +584,7 @@ statusTimer.schedule(deadline: .now() + 1, repeating: 1)
 statusTimer.setEventHandler { MainActor.assumeIsolated {
     // Oatcake quitting stops the recorder itself; the ten minutes are for an Oatcake that crashed and wasn't opened again.
     let seen = RecorderSurroundings(folderExists: folderExists(), writeFailure: micTrack.writer.failure ?? systemTrack.writer.failure,
-                                    ownerIsRunning: ownerIsRunning(), freeSpace: freeSpace())
+                                    ownerIsRunning: ownerIsRunning(), freeSpace: freeSpaceByNow())
     switch watch.look(at: seen) {
     case .carryOn:
         break
