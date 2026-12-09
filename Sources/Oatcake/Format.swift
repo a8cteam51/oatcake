@@ -24,12 +24,6 @@ func ownerLabel(_ owner: String, _ myName: String) -> String { isMe(owner, myNam
 let todoChangedMessage = "That to-do has changed in its meeting since this list was read, so it wasn’t ticked. The list has been read again."
 
 
-/// The title to show: meeting.json's, or the folder name without its date.
-func meetingTitle(_ node: TreeNode) -> String {
-    if let t = node.title, !t.isEmpty { return t }
-    return node.name.replacingOccurrences(of: #"^\d{4}-\d{2}-\d{2} \d{4} "#, with: "", options: .regularExpression)
-}
-
 /// What the middle column lists: a folder's own meetings, or every meeting for the top level.
 func listedIn(_ folder: TreeNode?) -> [TreeNode] {
     guard let folder else { return [] }

@@ -623,7 +623,7 @@ public final class Meetings: @unchecked Sendable {
         for meeting in tree.allMeetings {
             guard let dir = try? resolveInside(root, meeting.path), let file = fileInside(root, dir, "todo.md"),
                   FileManager.default.exists(file) else { continue }
-            out.append(MeetingTodos(path: meeting.path, title: meeting.title ?? meeting.name, startedAt: meeting.startedAt, todo: readText(file)))
+            out.append(MeetingTodos(path: meeting.path, title: meetingTitle(meeting), startedAt: meeting.startedAt, todo: readText(file)))
         }
         // To-dos added on the To-dos page itself live in the Meetings folder's own todo.md.
         if let own = fileInside(root, root.standardizedFileURL, "todo.md"), FileManager.default.exists(own) { out.insert(MeetingTodos(path: "", title: "To-dos", startedAt: nil, todo: readText(own)), at: 0) }
@@ -682,8 +682,7 @@ public func latestMeeting(titled title: String, series: String? = nil, in tree: 
     if let series, let same = latest(tree.allMeetings.filter { sameSeries($0.series, series) }) { return same }
     let key = loose(title)
     guard !key.isEmpty else { return nil }
-    let named = { (m: TreeNode) in m.title ?? withoutFolderDate(m.name) }
-    return latest(tree.allMeetings.filter { loose(named($0)) == key && (series == nil || $0.series == nil) })
+    return latest(tree.allMeetings.filter { loose(meetingTitle($0)) == key && (series == nil || $0.series == nil) })
 }
 
 /// The summary template a call with this title starts with: the one its series' latest saved meeting
@@ -736,9 +735,20 @@ public func safeName(_ name: String) -> String {
         .replacingOccurrences(of: #"^[.\s]+"#, with: "", options: .regularExpression).trimmed)
 }
 
-/// A meeting's title: the one in meeting.json, or its folder's name without the date it starts with.
+/// The title a meeting goes by wherever it's shown or named: the one in meeting.json, or, when that
+/// has none or a blank one, its folder's name without the date it starts with ("Planning" for
+/// "2026-11-05 1400 Planning").
+public func meetingTitle(_ title: String?, folder name: String) -> String {
+    if let title, !title.trimmed.isEmpty { return title }
+    return withoutFolderDate(name)
+}
+
+/// The title a meeting in the tree goes by (meetingTitle(_:folder:)).
+public func meetingTitle(_ node: TreeNode) -> String { meetingTitle(node.title, folder: node.name) }
+
+/// The title a meeting goes by (meetingTitle(_:folder:)), from its path and its meeting.json.
 func titleOfMeeting(_ rel: String, _ meta: MeetingMeta) -> String {
-    meta.title ?? withoutFolderDate((rel as NSString).lastPathComponent)
+    meetingTitle(meta.title, folder: (rel as NSString).lastPathComponent)
 }
 
 /// The date and time a meeting's folder name starts with: "2026-11-05 1400 ".

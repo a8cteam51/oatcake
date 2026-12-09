@@ -368,6 +368,25 @@ import Testing
         #expect(Set(meetings.allTodos().map(\.path)) == ["", "Team/2026-11-09 1000 Weekly sync", "2026-11-11 0900 Later"])
     }
 
+    /// A meeting with no title in meeting.json, or a blank one, goes by its folder's name without the
+    /// date it starts with, wherever it's shown: the meeting list, the To-dos page, and what Ask, a
+    /// summary and Reminders are given. Ask has the date from `startedAt`, after the title.
+    @Test func anUntitledMeetingGoesByItsFolderName() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try meetings.write("Team/2026-11-05 1400 Planning", .todo, "- [ ] Book the room — Jane Doe\n")
+        try meetings.write("2026-11-06 0900 Retro", .todo, "- [ ] Send the notes — John Smith\n",
+                           meta: #"{"title":" ","startedAt":"2026-11-06T09:00:00.000Z"}"#)
+        try meetings.write("2026-11-07 1000 Launch", .todo, "- [ ] Ship it\n", meta: #"{"title":"Launch plan"}"#)
+        let library = Meetings(root: meetings.root)
+        let tree = library.tree()
+        #expect(tree.allMeetings.map(meetingTitle).sorted() == ["Launch plan", "Planning", "Retro"])
+        #expect(library.allTodos(in: tree).map(\.title).sorted() == ["Launch plan", "Planning", "Retro"])
+        let retro = try library.read("2026-11-06 0900 Retro").meta
+        #expect(titleOfMeeting("2026-11-06 0900 Retro", retro) == "Retro")
+        #expect(heading(2, "2026-11-06 0900 Retro", retro) == "[M2] Retro · Fri, Nov 6, 2026")
+    }
+
     @Test func fileOperations() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

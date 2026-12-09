@@ -133,7 +133,7 @@ a summary template and has been tagged:
 
 | Key | Type | What it is | Set by | Yours to change? |
 | --- | --- | --- | --- | --- |
-| `title` | string | The meeting's title. A change made here doesn't rename its folder. | The save (the title in Who's who); **Rename…**; the importers | Yes |
+| `title` | string | The meeting's title. A change made here doesn't rename its folder. Without one, or with a blank one, the meeting goes by its folder's name without the date: `Weekly sync`. | The save (the title in Who's who); **Rename…**; the importers | Yes |
 | `startedAt` | string (time) | When the call started; for a meeting carried on, when its first part did. | The save; the importers | No |
 | `endedAt` | string (time) | When it ended; for a meeting carried on, when its last part did. | The save; **Carry On Recording**; the Quill importer | No |
 | `participants` | array of strings | Who was in it, by the names its transcript uses: on a call, you first, then the others in the order they first spoke, with a voice nobody named as `Voice 2` and so on, and never `Several people`. The People page and Ask go by it. | The save; **Check who's who…**; **Rename People…**; **Carry On Recording**; the Quill importer | Yes |
