@@ -634,6 +634,36 @@ import Testing
         #expect(meetings.tree().find(rel)?.kind == .folder)
     }
 
+    /// A tree as it's read finds a node by its path at once, and finds what looking through it level
+    /// by level finds; a tree changed afterwards is looked through.
+    @Test func findGivesWhatTheTreeHas() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        for rel in ["2026-11-01 0900 Kickoff", "Team/2026-11-09 1000 Weekly sync", "Team/2026-11-02 1000 Weekly sync",
+                    "Team/Leads/2026-11-03 1100 Leads sync", "Team 2/2026-11-04 1200 Café opening", "Clients/Acme/2026-11-05 1300 Pricing"] {
+            try folder.write(rel, .summary, "Agreed.\n")
+        }
+        try FileManager.default.createDirectory(at: folder.root.appendingPathComponent("Empty/Inside"), withIntermediateDirectories: true)
+        let tree = Meetings(root: folder.root).tree()
+        // The same tree with its children set again, which leaves it to look level by level.
+        var walked = tree
+        walked.children = tree.children
+        #expect(walked == tree)
+        let paths = ([tree] + tree.allFolders + tree.allMeetings).map(\.path)
+        #expect(paths.count == 14)
+        let near = ["Team/", "Team//2026-11-09 1000 Weekly sync", "Te", "Team/Leads/", "Team/2026-11-09 1000 Weekly sync/summary.md",
+                    "team", "Nowhere/2026-11-01 0900 Kickoff", "/Team", "Team 2/2026-11-04 1200 Cafe\u{301} opening"]
+        for path in paths + near {
+            #expect(tree.find(path) == walked.find(path), "\(path)")
+        }
+        #expect(paths.allSatisfy { tree.find($0)?.path == $0 })
+        // Changed after it was read: what's gone isn't found.
+        var changed = tree
+        changed.children.removeAll { $0.name == "Team" }
+        #expect(changed.find("Team/Leads/2026-11-03 1100 Leads sync") == nil && changed.find("Team") == nil)
+        #expect(changed.find("Clients/Acme/2026-11-05 1300 Pricing")?.kind == .meeting)
+    }
+
     /**
      * On a disk that keeps a file's modified time to the second (an external drive, a network share),
      * a second change within that second leaves the time as it was. What's kept of a meeting's files

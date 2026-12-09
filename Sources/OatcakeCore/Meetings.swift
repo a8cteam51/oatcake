@@ -10,7 +10,8 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     /// Path relative to the Meetings folder ("" for the root).
     public var path: String
     public var kind: Kind
-    public var children: [TreeNode] = []
+    /// A change to them leaves `index` behind: it no longer says what they hold.
+    public var children: [TreeNode] = [] { didSet { index = PathIndex() } }
     /// Meetings only, from meeting.json.
     public var title: String?
     public var summaryTemplate: String?
@@ -30,6 +31,9 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     public var tags: [String] = []
     /// The summary's first line of prose.
     public var preview = ""
+    /// Every node below, by path, for a tree as Meetings.tree reads it: finding one needn't look
+    /// through each level in turn, and search finds its results in the tree a couple of thousand at a time.
+    var index = PathIndex()
     public var id: String { path }
 
     public var subfolders: [TreeNode] { children.filter { $0.kind == .folder } }
@@ -37,6 +41,7 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
 
     public func find(_ path: String) -> TreeNode? {
         if self.path == path { return self }
+        if !index.nodes.isEmpty { return index.nodes[path] }
         for child in children {
             if child.kind == .folder, path == child.path || path.hasPrefix(child.path + "/") { return child.find(path) }
             if child.path == path { return child }
@@ -49,6 +54,30 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
 
     /// Every folder below this one, depth first.
     public var allFolders: [TreeNode] { subfolders.flatMap { [$0] + $0.allFolders } }
+
+    /// The same tree, with every node below it in `index`. Each path is there once (a folder's
+    /// meetings and folders each have their own name), so it finds what looking level by level finds.
+    func indexed() -> TreeNode {
+        var nodes: [String: TreeNode] = [:]
+        func add(_ node: TreeNode) {
+            for child in node.children {
+                if nodes[child.path] == nil { nodes[child.path] = child }
+                add(child)
+            }
+        }
+        add(self)
+        var tree = self
+        tree.index = PathIndex(nodes: nodes)
+        return tree
+    }
+}
+
+/// TreeNode.index. Two trees are the same whatever their indexes hold, as an index only says again
+/// what their children say.
+struct PathIndex: Hashable, Sendable {
+    var nodes: [String: TreeNode] = [:]
+    static func == (_: PathIndex, _: PathIndex) -> Bool { true }
+    func hash(into hasher: inout Hasher) {}
 }
 
 /// What meeting.json holds: every key Oatcake writes there, as saving and the importers write this.
@@ -233,7 +262,7 @@ public final class Meetings: @unchecked Sendable {
             }
             return TreeNode(name: name, path: rel, kind: .folder, children: children)
         }
-        let tree = walk("") ?? TreeNode(name: root.lastPathComponent, path: "", kind: .folder)
+        let tree = (walk("") ?? TreeNode(name: root.lastPathComponent, path: "", kind: .folder)).indexed()
         // What was kept for meetings that have gone (renamed, moved, in the Trash) goes too.
         let inMeeting = { (file: String) in found.contains((file as NSString).deletingLastPathComponent) }
         lock.withLock {
