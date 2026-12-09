@@ -98,6 +98,8 @@ struct MeetingView: View {
     /// edited, not each time the view is redrawn.
     @ViewState private var transcriptLines: [TranscriptLine] = []
     @ViewState private var rows: [Row] = []
+    /// What Copy and Share take, kept until what it's made from changes (shareText).
+    @ViewState var lastShareText = LastResult<ShareSource, String>()
     /// The speakers Rename speakers… offers: only in a transcript Oatcake wrote.
     @ViewState var speakers: [MeetingSpeaker] = []
     /// The call's topics and where each starts (chapters.md): none in a meeting that has no chapters.
