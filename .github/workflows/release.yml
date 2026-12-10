@@ -48,7 +48,25 @@ jobs:
             exit 1
           fi
 
-      - run: swift test
+      # Built first, so the five minutes below are the tests' own.
+      - run: swift build --build-tests
+
+      # As the Test workflow runs them: one at a time (side by side on the runner's three cores they
+      # starve each other), with a data folder of their own, and stopped after five minutes with a
+      # note of where they're stuck.
+      - name: Run the tests
+        env:
+          OATCAKE_DATA_DIR: ${{ runner.temp }}/oatcake-data
+        run: |
+          swift test --no-parallel & tests=$!
+          for _ in $(seq 1 60); do kill -0 "$tests" 2>/dev/null || break; sleep 5; done
+          if kill -0 "$tests" 2>/dev/null; then
+            echo "::error::The tests were still running after five minutes."
+            for helper in $(pgrep -f 'swiftpm-testing-helper|xctest'); do sudo sample "$helper" 3 2>/dev/null | sed -n '1,400p'; done
+            kill "$tests"
+            exit 1
+          fi
+          wait "$tests"
 
       - name: Build
         run: |
