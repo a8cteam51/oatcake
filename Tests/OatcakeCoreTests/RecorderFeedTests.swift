@@ -112,7 +112,7 @@ import Testing
                             break
                         }
                         if !waits { break }
-                        sched_yield()
+                        await Task.yield()
                     }
                 }
                 done.value.store(true, ordering: .releasing)
@@ -134,7 +134,7 @@ import Testing
                         if !intact { damaged += 1 }
                     }) {}
                     if finished, !any { return (seqs, damaged) }
-                    if !any { sched_yield() }
+                    if !any { await Task.yield() }
                 }
             }
             let kept = await putter.value
@@ -178,7 +178,7 @@ import Testing
                     if !intact { damaged += 1 }
                 }) {}
                 if finished, !any { return (seqs, damaged) }
-                if !any { sched_yield() }
+                if !any { await Task.yield() }
             }
         }
         var kept: [[Int]] = []
