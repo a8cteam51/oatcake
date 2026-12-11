@@ -818,7 +818,13 @@ final class RecordingController {
     var noticedCallEvent: CalendarEvent? { calendar.currentEvent(unless: recordedEventIDs) }
 
     /// The calendar events recorded since launch, and those of the recordings still waiting to be saved.
-    private var recordedEventIDs: Set<String> { Set(recordedEvents.values).union(Recordings.list().compactMap(\.eventId)) }
+    /// Not the event of the call on the screen whose recorder never started: nothing of it is being
+    /// recorded, so a new call during it is counted down to and recorded under it, taking its place.
+    private var recordedEventIDs: Set<String> {
+        let unrecorded = recorderFailure != nil ? live?.id : nil
+        return Set(recordedEvents.filter { $0.key != unrecorded }.values)
+            .union(Recordings.list().filter { $0.id != unrecorded }.compactMap(\.eventId))
+    }
 
     /// "On a call?", with Start recording, for a call nothing is recording.
     private func offer(app: String) {
