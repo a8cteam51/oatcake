@@ -141,6 +141,9 @@ private struct TestRow: View {
     @Environment(AppModel.self) private var model
     let missing: String?
     @ViewState private var running = false
+    /// What the check says while it waits its turn for Oatcake's own model, which works for one job at
+    /// a time (ModelServer): nil when it isn't waiting.
+    @ViewState private var waiting: String?
     @ViewState private var result: (ok: Bool, detail: String)?
 
     var body: some View {
@@ -148,18 +151,28 @@ private struct TestRow: View {
             Button(running ? "Testing…" : "Test") { Task { await test() } }.disabled(running || missing != nil)
         } label: {
             Text("Check it works")
-            Text(missing ?? (running ? "Asking the model for a one-word reply…" : result?.detail ?? "Sends one short request with these settings."))
+            Text(missing ?? (running ? waiting ?? "Asking the model for a one-word reply…" : result?.detail ?? "Sends one short request with these settings."))
                 .foregroundStyle(result?.ok == false && missing == nil ? Color.red : Color.secondary)
         }
     }
 
     private func test() async {
         running = true
+        waiting = nil
         let started = Date()
         let llm = model.config.llm
+        // Behind a summary that has the model, it says so, as Ask does, with what that's doing.
+        let job = ModelJob { wait in
+            Task { @MainActor in
+                switch wait {
+                case .behind(let doing): waiting = (doing.map { "\(waitingForModelStep), which is \($0)" } ?? waitingForModelStep) + "…"
+                case .over: waiting = nil
+                }
+            }
+        }
         do {
             let check = try await withThrowingTaskGroup(of: ModelCheck.self) { group in
-                group.addTask { try await checkModel(llm) }
+                group.addTask { try await ModelJob.$current.withValue(job) { try await checkModel(llm) } }
                 group.addTask {
                     try await Task.sleep(for: .seconds(120))
                     throw OatcakeError("No reply after two minutes")
@@ -179,6 +192,7 @@ private struct TestRow: View {
             result = (false, String(explainModelError(error.localizedDescription).prefix(300)))
         }
         running = false
+        waiting = nil
     }
 }
 
