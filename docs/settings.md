@@ -184,7 +184,8 @@ or removed.
   chosen model straight away rather than at your first call (**Try again** after one failed, with
   the reason under it), **Stop** stops a download, **Remove…**
   deletes it (or **Remove partial download…**), each asking first, and **Test** asks it for one word
-  (waiting its turn, and saying so, while a summary or another job has the model).
+  (waiting its turn, and saying so, while a summary or another job has the model: its two minutes,
+  and the time it reports, start when its turn comes).
   When Oatcake has no copy of its own and Ollama has the identical file, the row says **Using
   Ollama's copy** of the model and shows the file's full path, rather than offering a download;
   **Checking the copy in Ollama…** shows while Oatcake reads the file to make sure it's identical

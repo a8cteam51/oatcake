@@ -159,10 +159,11 @@ private struct TestRow: View {
     private func test() async {
         running = true
         waiting = nil
-        let started = Date()
+        let clock = CheckClock()
         let llm = model.config.llm
         // Behind a summary that has the model, it says so, as Ask does, with what that's doing.
         let job = ModelJob { wait in
+            clock.waited(wait)
             Task { @MainActor in
                 switch wait {
                 case .behind(let doing): waiting = (doing.map { "\(waitingForModelStep), which is \($0)" } ?? waitingForModelStep) + "…"
@@ -173,15 +174,23 @@ private struct TestRow: View {
         do {
             let check = try await withThrowingTaskGroup(of: ModelCheck.self) { group in
                 group.addTask { try await ModelJob.$current.withValue(job) { try await checkModel(llm) } }
+                // Two minutes of its own: a wait for its turn doesn't count, as a model that works
+                // can be behind a summary for longer than that.
                 group.addTask {
-                    try await Task.sleep(for: .seconds(120))
-                    throw OatcakeError("No reply after two minutes")
+                    while true {
+                        guard let spent = clock.spent else {
+                            try await Task.sleep(for: .seconds(1))
+                            continue
+                        }
+                        if spent >= 120 { throw OatcakeError("No reply after two minutes") }
+                        try await Task.sleep(for: .seconds(120 - spent))
+                    }
                 }
                 let first = try await group.next()!
                 group.cancelAll()
                 return first
             }
-            let time = String(format: "%.1f", Date().timeIntervalSince(started))
+            let time = String(format: "%.1f", clock.spent ?? 0)
             switch check {
             case .replied(let reply):
                 result = (true, "Working: replied “\(reply.trimmed.prefix(40))” in \(time) s.")
@@ -194,6 +203,29 @@ private struct TestRow: View {
         running = false
         waiting = nil
     }
+}
+
+/// Check it works's own time: from when it started, or from when its wait for the model ended
+/// (ModelJob's `.over`), so that a wait behind a summary counts neither against its two minutes nor
+/// in the time it reports. Told of the wait on the model's queue, read on the check's task.
+private final class CheckClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var from = Date()
+    private var queued = false
+
+    func waited(_ wait: ModelWait) {
+        lock.withLock {
+            switch wait {
+            case .behind: queued = true
+            case .over:
+                queued = false
+                from = Date()
+            }
+        }
+    }
+
+    /// Seconds of its own so far: nil while it waits its turn.
+    var spent: TimeInterval? { lock.withLock { queued ? nil : Date().timeIntervalSince(from) } }
 }
 
 /// Settings › Models: whether the chosen model is on this Mac, with its download or removal.
