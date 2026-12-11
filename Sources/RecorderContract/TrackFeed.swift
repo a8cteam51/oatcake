@@ -187,17 +187,22 @@ public final class ChunkProducer: @unchecked Sendable {
             return
         }
         let frames = audio.count / bytesPerFrame
+        // Taken rather than read: what was dropped is carried by one chunk, or filled as the recording
+        // finishes (takeDropped), never both.
+        let droppedBefore = droppedSince.exchange(0, ordering: .relaxed)
         let chunk = AudioChunk(generation: generation, frames: frames, bytes: audio.count, sampleTime: sampleTime, hostTime: hostTime,
-                               arrived: arrived, droppedBefore: droppedSince.load(ordering: .relaxed),
-                               misfitBefore: misfitSince.load(ordering: .relaxed))
+                               arrived: arrived, droppedBefore: droppedBefore, misfitBefore: misfitSince.load(ordering: .relaxed))
         if ring.put(chunk, audio) {
-            droppedSince.store(0, ordering: .relaxed)
             misfitSince.store(false, ordering: .relaxed)
         } else {
-            droppedSince.add(frames, ordering: .relaxed)
+            droppedSince.add(droppedBefore + frames, ordering: .relaxed)
             droppedFrames.add(frames, ordering: .relaxed)
         }
     }
+
+    /// The writer, as the recording finishes: frames dropped since the last chunk that went in, which
+    /// no chunk will carry now. Taken, so they're filled once.
+    func takeDropped() -> Int { droppedSince.exchange(0, ordering: .relaxed) }
 
     /// The IO block was handed something that isn't in this capture's format (a list of buffers of
     /// another shape): it isn't kept, and the track is lined up by the clock at the next buffer that is.
@@ -255,6 +260,7 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     private let ring: AudioRing
     private let lock = NSLock()
     private var starts: [(producer: ChunkProducer, format: Format)] = []
+    private var closed = false
     // The writer side's own.
     private var trail = BufferTrail()
     private var lastGeneration: Int?
@@ -291,8 +297,14 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     /// Seconds of audio there was no room for, in every start of the capture.
     public var dropped: Double { lock.withLock { starts.reduce(0) { $0 + $1.producer.dropped } } }
 
-    /// The recording is finishing: what arrives from now on isn't kept.
-    public func close() { lock.withLock { starts.forEach { $0.producer.close() } } }
+    /// The recording is finishing: what arrives from now on isn't kept, and the next drain fills what
+    /// was lost at the end.
+    public func close() {
+        lock.withLock {
+            closed = true
+            starts.forEach { $0.producer.close() }
+        }
+    }
 
     /**
      * The writer: takes every chunk in the ring, oldest first, and writes it to the track through
@@ -345,6 +357,14 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             // converter that changes the rate can hold a sliver back and give it with the next.
             if !gave { owed.dropped += Double(chunk.frames) / rate }
         }) {}
+        // Finishing: no chunk will come now to carry what was dropped since the last one, or what's
+        // owed, so it's filled at the end, as it would have been before another chunk.
+        if let generation = lastGeneration,
+           let following = lock.withLock({ closed && starts.indices.contains(generation) ? starts[generation].producer : nil }) {
+            owed.dropped += Double(following.takeDropped()) / following.sampleRate
+            writer.fill(skipped: owed.skipped, dropped: owed.dropped)
+            owed = (0, 0)
+        }
         let misfits = lock.withLock { starts.reduce(0) { $0 + $1.producer.misfitCount } }
         if misfits != misfitsSeen {
             misfitsSeen = misfits

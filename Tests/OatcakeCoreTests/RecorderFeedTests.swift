@@ -362,6 +362,39 @@ import Testing
         #expect(feed.writer.elapsed == 0.4)
     }
 
+    /// What there was no room for in the last moments, with no chunk after it to carry it, is filled
+    /// with silence as the recording finishes, as earlier drops are before the next chunk; so is a last
+    /// chunk that couldn't be converted. Once.
+    @Test func whatsLostAtTheEndIsFilled() {
+        let (feed, file, zero) = self.feed(capacity: 2 * (header + 3_200))
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        capture.put(1, frame: 0)
+        _ = drain(feed, zero, at: 0.15)
+        // The writer falls behind at the very end: two buffers wait, the third has no room, and the
+        // recording finishes.
+        capture.put(2, frame: 1_600)
+        capture.put(3, frame: 3_200)
+        capture.put(4, frame: 4_800)
+        feed.close()
+        _ = drain(feed, zero, at: 0.35)
+        #expect(feed.dropped == 0.1)
+        #expect(file.samples.count == 6_400 && file.samples[1_600..<4_800].allSatisfy { $0 != 0 } && file.samples[4_800...].allSatisfy { $0 == 0 })
+        _ = drain(feed, zero, at: 0.4)
+        #expect(file.samples.count == 6_400 && feed.writer.elapsed == 0.4)
+
+        // A last chunk the converter makes nothing of (here, the one of 9s).
+        let (other, otherFile, _) = self.feed()
+        let last = Capture(producer: other.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        last.put(1, frame: 0)
+        last.put(9, frame: 1_600)
+        other.close()
+        _ = other.drain(at: HostMoment(ticks: zero.0 + ticks(0.25), date: zero.1.addingTimeInterval(0.25))) { _, _, audio, emit in
+            let samples = audio.bindMemory(to: Int16.self)
+            if samples.first != 9 { emit(samples) }
+        }
+        #expect(otherFile.samples.count == 3_200 && otherFile.samples[1_600...].allSatisfy { $0 == 0 })
+    }
+
     /// A new start of the capture is lined up by the clock, as a change of source always has been;
     /// buffers that didn't fit are too. Stamps that go back say the format should be looked at, as
     /// do buffers left out, once each.

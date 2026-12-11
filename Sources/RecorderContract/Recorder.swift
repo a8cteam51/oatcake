@@ -139,13 +139,7 @@ public final class TrackWriter: @unchecked Sendable {
                         samplesWritten = expected
                     }
                 } else if skipped > 0 || dropped > 0 {
-                    // Exactly as long as what didn't come, by the device's own count: not by when the
-                    // buffers happened to arrive, which wavers by more than a short skip lasts.
-                    let lost = Int((skipped * Double(recorderSampleRate)).rounded())
-                    let missing = lost + Int((dropped * Double(recorderSampleRate)).rounded())
-                    try output.write(Data(count: missing * 2))
-                    samplesWritten += missing
-                    skippedSamples += lost
+                    try writeLost(skipped: skipped, dropped: dropped)
                 }
             } else {
                 _firstBufferAt = heard
@@ -159,6 +153,30 @@ public final class TrackWriter: @unchecked Sendable {
         } catch {
             // Most likely a full disk. The recorder's next look sees this and finishes with what's there.
             _failure = error.localizedDescription
+        }
+    }
+
+    /// Silence for what was lost, exactly as long as the device's own count says: not by when the
+    /// buffers happened to arrive, which wavers by more than a short skip lasts. Under the lock.
+    private func writeLost(skipped: Double, dropped: Double) throws {
+        let lost = Int((skipped * Double(recorderSampleRate)).rounded())
+        let missing = lost + Int((dropped * Double(recorderSampleRate)).rounded())
+        try output.write(Data(count: missing * 2))
+        samplesWritten += missing
+        skippedSamples += lost
+    }
+
+    /// What was lost after the last buffer, with none to come after it (the recording is finishing):
+    /// filled with silence as it would have been before another. Not before the first buffer, while
+    /// paused, or where the next buffer would have been lined up by the clock instead.
+    public func fill(skipped: Double, dropped: Double) {
+        lock.withLock {
+            guard !closed, _failure == nil, !clock.isPaused, !gapPending, _firstBufferAt != nil, skipped > 0 || dropped > 0 else { return }
+            do {
+                try writeLost(skipped: skipped, dropped: dropped)
+            } catch {
+                _failure = error.localizedDescription
+            }
         }
     }
 
