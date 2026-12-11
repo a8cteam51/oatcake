@@ -22,11 +22,17 @@ final class Library {
 
     private(set) var meetings: Meetings
     var tree: TreeNode? {
-        didSet { tags = tree.map(tagsInUse) ?? [] }
+        didSet {
+            tags = tree.map(tagsInUse) ?? []
+            meetingCount = tree?.allMeetings.count ?? 0
+        }
     }
     /// Every tag the meetings have (tagsInUse), worked out when the tree is read rather than each time
     /// a tag being typed is completed from them.
     private(set) var tags: [String] = []
+    /// How many meetings there are, in every folder: All meetings' count in the sidebar. Counted when
+    /// the tree is read, not each time the sidebar is drawn (a click on a meeting, the half-minute tick).
+    private(set) var meetingCount = 0
     /// What changed in the Meetings folder, as the latest read to find a change found it. What shows
     /// some meetings' files reads them again when it touches them (MeetingsChange.touches); search,
     /// which reads them all, goes again for any.
@@ -386,9 +392,12 @@ final class Library {
         }
     }
 
-    /// The file being imported as a recording, by the title it will have, and how far converting it
-    /// has got (0 to 1). Kept here as `importing` is, and for the sidebar, which shows it meanwhile.
-    var importingRecording: (title: String, fraction: Double)?
+    /// The file being imported as a recording, by the title it will have. Kept here as `importing` is,
+    /// and for the sidebar, which shows it meanwhile.
+    var importingRecording: String?
+    /// How far converting it has got (0 to 1). Kept apart from it: what only asks whether there's an
+    /// import (the sidebar, the menus) isn't drawn again at each step of one.
+    var importFraction = 0.0
 
     /// One import at a time, of whichever kind.
     var isImporting: Bool { importing != nil || importingRecording != nil }
@@ -406,13 +415,14 @@ final class Library {
         panel.allowedContentTypes = [.audio, .movie]
         guard !isImporting, panel.runModal() == .OK, let url = panel.url else { return }
         let title = importedTitle(of: url)
-        importingRecording = (title, 0)
+        importFraction = 0
+        importingRecording = title
         defer { importingRecording = nil }
         do {
             _ = try await Task.detached {
                 // On the main queue, in order, as the import reports from its background task.
                 try await OatcakeCore.importRecording(url, folder: folder, progress: { fraction in
-                    DispatchQueue.main.async { self.importingRecording?.fraction = fraction }
+                    DispatchQueue.main.async { if self.importingRecording != nil { self.importFraction = fraction } }
                 })
             }.value
             // What Settings goes on saying, so in words that stay true once it has been transcribed and saved.

@@ -63,7 +63,7 @@ struct SidebarView: View {
             // progress too, which only JobRows does.
             if !model.jobs.pending.isEmpty || model.library.importingRecording != nil {
                 Section("Who’s who") {
-                    if let importing = model.library.importingRecording { importingRow(importing.title, importing.fraction) }
+                    if let title = model.library.importingRecording { ImportingRow(title: title) }
                     JobRows()
                 }
             }
@@ -73,7 +73,7 @@ struct SidebarView: View {
                     HStack {
                         Label("All meetings", systemImage: "tray.full")
                         Spacer()
-                        let count = tree.allMeetings.count
+                        let count = model.library.meetingCount
                         if count > 0 { Text("\(count)").foregroundStyle(.secondary).monospacedDigit().accessibilityLabel(meetingCount(count)) }
                     }
                     .tag(SidebarItem.folder(""))
@@ -347,19 +347,6 @@ struct SidebarView: View {
             .padding(.trailing, headerButtonInset)
         }
     }
-
-    /// A file being imported as a recording. Nothing to open yet: once it's whole, its recording's
-    /// row takes this one's place.
-    private func importingRow(_ title: String, _ fraction: Double) -> some View {
-        HStack(spacing: 9) {
-            ProgressView().controlSize(.mini).frame(width: 14)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).lineLimit(1)
-                Text("Importing · \(Int(fraction * 100))%").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
 }
 
 /// A name or title that couldn't be used (the note at the bottom of the window says why) is asked for
@@ -521,6 +508,25 @@ private struct LiveRow: View {
                     .font(.caption).foregroundStyle(recording || failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).monospacedDigit()
             }
         }
+    }
+}
+
+/// A file being imported as a recording. Nothing to open yet: once it's whole, its recording's row
+/// takes this one's place. A view of its own, as it reads how far the import has got, which changes a
+/// hundred times in one: the rest of the sidebar isn't drawn again each time.
+private struct ImportingRow: View {
+    @Environment(AppModel.self) private var model
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 9) {
+            ProgressView().controlSize(.mini).frame(width: 14)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).lineLimit(1)
+                Text("Importing · \(Int(model.library.importFraction * 100))%").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
