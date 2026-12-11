@@ -94,9 +94,9 @@ final class RecordingController {
     /// The recorder said so itself (it couldn't use the microphone, say). Otherwise the failure is
     /// only that nothing has been heard from it, which a recorder that's slow to start can still put right.
     private var failureIsFinal = false
-    /// When the recorder was launched (`open` had returned), which its quarter of a minute to get
-    /// going counts from; nil while it's being launched.
-    private var launchedAt: Date?
+    /// When Oatcake began launching the recorder, which its quarter of a minute to get going counts
+    /// from: `open` included, so a launch that hangs ends as a recorder that never answers does.
+    private var launchedAt = Date()
     /// Since when the microphone, and the call audio, have had nothing in them; nil while there's sound.
     var micQuietSince: Date?
     var callQuietSince: Date?
@@ -260,11 +260,12 @@ final class RecordingController {
     /// Starts the recorder without holding up the window: `open` can take a while. If it can't be
     /// started, the live screen says so as for a recorder that never got going.
     private func launch(_ rec: Recording, socket: String) {
-        launchedAt = nil
+        // Its quarter of a minute starts now, not once `open` has returned: one that hangs is a recorder
+        // that never answered (RecorderCheck), not "Starting…" for as long as it hangs.
+        launchedAt = Date()
         Task {
             do {
                 try await Recordings.launchRecorder(rec, socket: socket)
-                if live?.id == rec.id { launchedAt = Date() }
             } catch {
                 guard live?.id == rec.id, !endingLive else { return }
                 recorderFailure = error.localizedDescription

@@ -9,12 +9,12 @@ import Foundation
  * Is the recorder still there? It stops by itself when the disk fills or Oatcake has been gone a
  * while, it can crash, and it can fail to start (no microphone permission). A recorder still on its
  * way up isn't running yet either, so only a status that has moved on, or a quarter of a minute of
- * nothing since it was launched, counts as not having started. (While macOS asks about the
+ * nothing since Oatcake began launching it, counts as not having started. (While macOS asks about the
  * microphone or system audio, the recorder is running: it says who it is before it asks.)
  */
 public enum RecorderCheck {
-    /// How long a recorder that still says it's starting has, from when it was launched, before it
-    /// counts as not having started.
+    /// How long a recorder that still says it's starting has, from when Oatcake began launching it,
+    /// before it counts as not having started.
     public static let patience: TimeInterval = 15
 
     /// What a look at the recording's folder found.
@@ -74,9 +74,11 @@ public enum RecorderCheck {
     }
 
     /// The latest look, every couple of seconds while a call is live (not while Oatcake is stopping
-    /// it: the recorder going is expected then). `launchedAt`: when the recorder was launched, nil
-    /// while it's being launched (`open` can take a while, and that isn't the recorder's doing).
-    public static func look(failure: Failure, launchedAt: Date?, seen: Seen, at now: Date) -> Step? {
+    /// it: the recorder going is expected then). `launchedAt`: when Oatcake began launching the
+    /// recorder. `open` can take a while, and the quarter of a minute counts that too, so a launch
+    /// that hangs ends as a recorder that never answers does: one that gets there after all is
+    /// recording after all.
+    public static func look(failure: Failure, launchedAt: Date, seen: Seen, at now: Date) -> Step? {
         if failure == .final { return nil }
         if seen.running {
             // A recorder that turns up late is recording after all.
@@ -90,7 +92,7 @@ public enum RecorderCheck {
         // Nothing was recorded. One taken for not having started that then says why it failed has
         // had the last word.
         if failure == .unheard { return seen.status.state == .error ? .failedAfterAll(reason: seen.status.error) : nil }
-        guard seen.status.state != .starting || launchedAt.map({ now.timeIntervalSince($0) > patience }) == true else { return nil }
+        guard seen.status.state != .starting || now.timeIntervalSince(launchedAt) > patience else { return nil }
         return .didNotStart(reason: seen.status.state == .error ? seen.status.error : nil, final: seen.status.state != .starting)
     }
 }

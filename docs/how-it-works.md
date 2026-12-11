@@ -388,10 +388,10 @@ that cuts out room noise is silent whenever you aren't talking); the call's scre
 so for as long as the mic is silent. The recorder stops by itself before the disk is full (with
 100 MB left), so there's room to finish and process the call. If the recorder stops or never starts
 (no permission, a full disk), Oatcake notices (within a couple of seconds once it stops, or 15
-seconds after it was launched if it hasn't started; time spent on macOS's permission questions
-isn't counted), says so the same two ways, in the recorder's words when it gave a reason, and keeps
-and processes whatever was recorded, by a recorder that started late and was gone again by the next
-look too. A
+seconds after it began launching it if it hasn't started, however long macOS takes to launch it;
+time spent on macOS's permission questions isn't counted), says so the same two ways, in the
+recorder's words when it gave a reason, and keeps and processes whatever was recorded, by a
+recorder that started late and was gone again by the next look too. A
 recorder that's stopped part-way still leaves where each track starts, so the two stay lined up;
 when it couldn't, Who's who says your lines may be out of step with the call's. Stop asks
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft

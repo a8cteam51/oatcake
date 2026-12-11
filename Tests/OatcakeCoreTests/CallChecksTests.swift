@@ -24,7 +24,7 @@ import Testing
     /// minute a recorder has to start is only for one that has recorded nothing.
     @Test func recorderThatStops() {
         func look(_ seen: RecorderCheck.Seen, launched: Date? = nil) -> RecorderCheck.Step? {
-            RecorderCheck.look(failure: .none, launchedAt: launched, seen: seen, at: start)
+            RecorderCheck.look(failure: .none, launchedAt: launched ?? start, seen: seen, at: start)
         }
         for state in Self.states {
             #expect(look(recorder(running: true, state, error: "The disk is full.", finished: true, audio: true), launched: at(-3600)) == nil)
@@ -42,24 +42,26 @@ import Testing
         #expect(look(recorder(.recording, audio: true)) == .stoppedPartWay(reason: nil))
     }
 
-    /// Nothing recorded, and no recorder: one still starting has a quarter of a minute from when it
-    /// was launched, and all the time it needs while it's being launched. A status that has moved on
-    /// means it isn't going to start, straight away: in the recorder's words when it failed and said
-    /// why. A status left saying it's recording, by a recorder that has gone without recording
-    /// anything, counts as moved on.
+    /// Nothing recorded, and no recorder: one still starting has a quarter of a minute from when
+    /// Oatcake began launching it, however long `open` takes over that (a launch that hangs ends as a
+    /// recorder that never answers does, and one that gets there late is recording after all:
+    /// recorderThatTurnsUpLate). A status that has moved on means it isn't going to start, straight
+    /// away: in the recorder's words when it failed and said why. A status left saying it's
+    /// recording, by a recorder that has gone without recording anything, counts as moved on.
     @Test func recorderThatDoesNotStart() {
-        func look(_ seen: RecorderCheck.Seen, launched: Double? = 0, at now: Double) -> RecorderCheck.Step? {
-            RecorderCheck.look(failure: .none, launchedAt: launched.map(at), seen: seen, at: at(now))
+        func look(_ seen: RecorderCheck.Seen, launched: Double = 0, at now: Double) -> RecorderCheck.Step? {
+            RecorderCheck.look(failure: .none, launchedAt: at(launched), seen: seen, at: at(now))
         }
         #expect(look(recorder(.starting), at: 2) == nil)
         #expect(look(recorder(.starting), at: 15) == nil)
         #expect(look(recorder(.starting), at: 15.001) == .didNotStart(reason: nil, final: false))
-        #expect(look(recorder(.starting), launched: nil, at: 3600) == nil)
+        #expect(look(recorder(.starting), at: 3600) == .didNotStart(reason: nil, final: false))
+        #expect(look(recorder(.starting), launched: 3590, at: 3600) == nil)
         let denied = "Oatcake isn’t allowed to use the microphone."
         #expect(look(recorder(.error, error: denied), at: 0) == .didNotStart(reason: denied, final: true))
-        #expect(look(recorder(.error), launched: nil, at: 0) == .didNotStart(reason: nil, final: true))
+        #expect(look(recorder(.error), at: 0) == .didNotStart(reason: nil, final: true))
         #expect(look(recorder(.stopped, error: denied), at: 0) == .didNotStart(reason: nil, final: true))
-        #expect(look(recorder(.recording), launched: nil, at: 0) == .didNotStart(reason: nil, final: true))
+        #expect(look(recorder(.recording), at: 0) == .didNotStart(reason: nil, final: true))
     }
 
     /// A call taken for one whose recorder didn't start only because nothing had been heard from it:
