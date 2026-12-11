@@ -694,6 +694,8 @@ private struct LiveBrief: View {
     let most: CGFloat
     /// The brief's whole height, as laid out in its scroll view.
     @ViewState private var height: CGFloat = 0
+    /// Taller than its room and not scrolled to its end.
+    @ViewState private var moreBelow = false
 
     /// A calendar call's is its event's, kept by it (PrepNotes.key), whichever folder it went in. One
     /// with no event has the brief Record a call wrote for the folder it's in.
@@ -730,6 +732,15 @@ private struct LiveBrief: View {
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - 1 } action: { moreBelow = $1 }
+                        // With more below, what shows of it fades out at the bottom rather than stopping
+                        // part-way through a line, so it reads as more to scroll to.
+                        .mask {
+                            VStack(spacing: 0) {
+                                Rectangle()
+                                LinearGradient(colors: [.black, moreBelow ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                            }
+                        }
                         .frame(height: min(max(height, 1), most))
                     }
                 }
