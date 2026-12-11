@@ -84,18 +84,23 @@ import Testing
         }
     }
 
-    /// Today's behaviour, pinned so that changing it is a choice: while a call is taken for one whose
-    /// recorder didn't start (nothing heard from it), a recorder that came and went between two looks,
-    /// leaving audio or a meta.json, isn't noticed. The call goes on saying it couldn't be recorded,
-    /// and its folder is thrown away when it's closed; if its status says it failed, that's taken as
-    /// the last word.
-    @Test func lateRecorderThatComesAndGoesIsNotNoticed() {
+    /// While a call is taken for one whose recorder didn't start (nothing heard from it), a recorder
+    /// that turns up late, records and goes again between two looks is noticed by what it left: a
+    /// meta.json, it stopped by itself; audio without one, it stopped part-way; either way in its
+    /// own words if its status gives any, and what it recorded is processed rather than thrown away
+    /// with the call's folder when it's closed. Only one that left nothing and says it failed has
+    /// had the last word.
+    @Test func lateRecorderThatComesAndGoesIsNoticed() {
         func look(_ seen: RecorderCheck.Seen) -> RecorderCheck.Step? {
             RecorderCheck.look(failure: .unheard, launchedAt: at(0), seen: seen, at: at(60))
         }
-        #expect(look(recorder(.recording, audio: true)) == nil)
-        #expect(look(recorder(.stopped, finished: true, audio: true)) == nil)
-        #expect(look(recorder(.error, error: "The disk is full.", finished: true, audio: true)) == .failedAfterAll(reason: "The disk is full."))
+        let full = "The disk is full."
+        #expect(look(recorder(.recording, audio: true)) == .stoppedPartWay(reason: nil))
+        #expect(look(recorder(.error, error: full, audio: true)) == .stoppedPartWay(reason: full))
+        #expect(look(recorder(.stopped, finished: true, audio: true)) == .stoppedByItself(reason: nil))
+        #expect(look(recorder(.error, error: full, finished: true, audio: true)) == .stoppedByItself(reason: full))
+        #expect(look(recorder(.stopped, finished: true)) == .stoppedByItself(reason: nil))
+        #expect(look(recorder(.error, error: full)) == .failedAfterAll(reason: full))
     }
 
     /// What a look at the recording's folder reads: no status.json yet, or one caught mid-write, is

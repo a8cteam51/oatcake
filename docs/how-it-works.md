@@ -335,7 +335,9 @@ and the points start nearer the edge, in line with the field. The recorder is a 
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
-first if you've typed notes. The recording starts when the first audio arrives, and so do the
+first if you've typed notes. Neither throws away audio: if some has arrived after all (a recorder
+that started late), the call ends as one whose recorder stopped by itself, and what was recorded is
+transcribed, with your notes. The recording starts when the first audio arrives, and so do the
 call's clock and every time in it: time spent on macOS's questions isn't in the transcript, the
 saved audio or the meeting's start time, and a point typed before then is stamped 00:00.
 
@@ -388,7 +390,8 @@ so for as long as the mic is silent. The recorder stops by itself before the dis
 (no permission, a full disk), Oatcake notices (within a couple of seconds once it stops, or 15
 seconds after it was launched if it hasn't started; time spent on macOS's permission questions
 isn't counted), says so the same two ways, in the recorder's words when it gave a reason, and keeps
-and processes whatever was recorded. A
+and processes whatever was recorded, by a recorder that started late and was gone again by the next
+look too. A
 recorder that's stopped part-way still leaves where each track starts, so the two stay lined up;
 when it couldn't, Who's who says your lines may be out of step with the call's. Stop asks
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft

@@ -77,22 +77,21 @@ public enum RecorderCheck {
     /// it: the recorder going is expected then). `launchedAt`: when the recorder was launched, nil
     /// while it's being launched (`open` can take a while, and that isn't the recorder's doing).
     public static func look(failure: Failure, launchedAt: Date?, seen: Seen, at now: Date) -> Step? {
-        switch failure {
-        case .final:
-            return nil
-        case .unheard:
-            // A recorder that turns up late is recording after all. One that then says why it failed
-            // has had the last word.
-            if seen.running { return .startedAfterAll }
-            return seen.status.state == .error ? .failedAfterAll(reason: seen.status.error) : nil
-        case .none:
-            guard !seen.running else { return nil }
-            if seen.finished { return .stoppedByItself(reason: seen.status.error) }
-            if seen.hasAudio { return .stoppedPartWay(reason: seen.status.error) }
-            // Nothing was recorded.
-            guard seen.status.state != .starting || launchedAt.map({ now.timeIntervalSince($0) > patience }) == true else { return nil }
-            return .didNotStart(reason: seen.status.state == .error ? seen.status.error : nil, final: seen.status.state != .starting)
+        if failure == .final { return nil }
+        if seen.running {
+            // A recorder that turns up late is recording after all.
+            return failure == .unheard ? .startedAfterAll : nil
         }
+        // Gone, leaving something recorded: what it left says how it ended, and what it recorded is
+        // processed. That's so for one taken for not having started too, which can turn up, record and
+        // go again between two looks: otherwise its audio would go with the call's folder.
+        if seen.finished { return .stoppedByItself(reason: seen.status.error) }
+        if seen.hasAudio { return .stoppedPartWay(reason: seen.status.error) }
+        // Nothing was recorded. One taken for not having started that then says why it failed has
+        // had the last word.
+        if failure == .unheard { return seen.status.state == .error ? .failedAfterAll(reason: seen.status.error) : nil }
+        guard seen.status.state != .starting || launchedAt.map({ now.timeIntervalSince($0) > patience }) == true else { return nil }
+        return .didNotStart(reason: seen.status.state == .error ? seen.status.error : nil, final: seen.status.state != .starting)
     }
 }
 

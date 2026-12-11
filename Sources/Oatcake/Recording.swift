@@ -413,18 +413,21 @@ final class RecordingController {
         case .stoppedByItself, .stoppedPartWay:
             let watching = selection == .live
             let notesError = saveLiveNotes(rec.id)
+            // One taken for not having started was late, and has been and gone: this takes the place of
+            // the notification that said it couldn't start.
+            let id = recorderFailure == nil ? "recorder-stopped" : "recorder-failed"
             // Without a meta.json it went mid-recording: one is written from the audio that's there.
             Recordings.finishInterrupted(rec)
             active.removeValue(forKey: rec.id)
             liveEnded(rec, watching: watching)
             switch step {
             case .stoppedByItself(let reason):
-                Reminders.say("Recording stopped", reason ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: "recorder-stopped")
+                Reminders.say("Recording stopped", reason ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: id)
                 sayEnded("Recording stopped", notesError: notesError)
             case .stoppedPartWay(let reason):
                 Reminders.say("Recording stopped unexpectedly",
                               reason ?? "Recording stopped part-way through “\(rec.title)”. What was recorded is being transcribed. Start recording again to carry on with the call.",
-                              id: "recorder-stopped")
+                              id: id)
                 sayEnded("Recording stopped unexpectedly", notesError: notesError)
             default:
                 break
@@ -580,13 +583,16 @@ final class RecordingController {
     }
 
     /// Cancel before any audio arrived (or Close, when the recorder never started): stop the recorder
-    /// and throw the recording away.
+    /// and throw the recording away. Unless audio turned up after all (keepIfRecorded): then the call
+    /// ends as one whose recorder stopped by itself does.
     func cancelRecording(hasNotes: Bool) {
         let cancel = { [self] in
             guard let rec = live, !endingLive else { return }
             endingLive = true
             defer { endingLive = false }
+            let watching = selection == .live
             await stopRecorder(rec)
+            if keepIfRecorded(rec, watching: watching) { return }
             // The call is over here whether or not its folder could be deleted: left "live" with its
             // recorder gone, it would be announced a moment later as a recording that had stopped.
             let discarded = Result { try Recordings.discard(rec.id) }
@@ -606,6 +612,22 @@ final class RecordingController {
                                     ok: "Cancel recording", cancel: "Keep waiting", action: cancel))
     }
 
+    /**
+     * A call being put away unrecorded (Cancel, Close), once its recorder has been stopped: has audio
+     * turned up in its folder after all (a recorder that was late, or the first audio arriving as
+     * Cancel was chosen)? Audio is never thrown away without the question Stop asks, so then it's kept
+     * and transcribed, with the notes typed for it, as a recording whose recorder stopped by itself is
+     * (stopRecorder has written its meta.json from the audio that's there). True when it was kept;
+     * false when the folder can go.
+     */
+    private func keepIfRecorded(_ rec: Recording, watching: Bool) -> Bool {
+        guard Recordings.hasAudio(rec) else { return false }
+        let notesError = saveLiveNotes(rec.id)
+        liveEnded(rec, watching: watching)
+        sayEnded("Some of “\(rec.title)” was recorded after all, so it’s being transcribed", notesError: notesError)
+        return true
+    }
+
     /// Never leave the recorder (or the language model) running behind a closed app.
     func stopAllRecorders() {
         if let live { saveLiveNotes(live.id) }
@@ -615,8 +637,9 @@ final class RecordingController {
             if !Recordings.isRunning(rec) { Recordings.cancelStart(rec) }
             Recordings.stop(rec)
             // A call that couldn't be recorded is thrown away, as Close would: left behind, its empty
-            // folder would come back at the next launch as a recording to process.
-            if rec.id == live?.id, recorderFailure != nil { try? Recordings.discard(rec.id) }
+            // folder would come back at the next launch as a recording to process. Not one with audio
+            // after all: the next launch processes that.
+            if rec.id == live?.id, recorderFailure != nil, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
         }
         ModelServer.stopLeftover()
     }
