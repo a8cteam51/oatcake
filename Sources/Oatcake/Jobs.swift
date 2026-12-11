@@ -511,7 +511,8 @@ final class Jobs {
     func takeUpWhatWasLeft() {
         let root = config.meetingsRoot
         Task {
-            let (parts, runs) = await offTaskThreads { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
+            // In the background: nothing on screen waits for it.
+            let (parts, runs) = await offTaskThreads(priority: .utility) { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
             for (meeting, part) in parts { writeSummary(meeting, carriedOn: CarriedOnJob(part: part)) }
             for (meeting, recordings) in runs { queueAfterSave(recordings, near: meeting) }
         }
@@ -791,7 +792,8 @@ final class Jobs {
             await withCheckedContinuation { done in tidying.async { done.resume() } }
             let config = config
             // Off the task threads: a meeting that has moved is looked for through the whole Meetings folder.
-            let turn = await offTaskThreads { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
+            // In the background, as the clear-up before it is: nothing on screen waits for it.
+            let turn = await offTaskThreads(priority: .utility) { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
             do {
                 guard let command = try turn.get() else { return }
                 if let problem = await OatcakeCore.runAfterSave(command, runner: AfterSaveProcess()) { toast(problem, isError: true) }
