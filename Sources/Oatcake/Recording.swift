@@ -114,8 +114,11 @@ final class RecordingController {
 
     /// Recorders running now, by recording ID.
     private var active: [String: Recording] = [:]
-    /// Calendar events recorded since launch, kept after their recordings are saved and tidied away.
-    private var recordedEvents = Set<String>()
+    /// Calendar events recorded since launch, by recording ID, kept after their recordings are saved
+    /// and tidied away. A recording thrown away with nothing in it (Cancel, Close, or a new call taking
+    /// its place) wasn't a recording of its event, which can be recorded again; one of the same event
+    /// kept earlier still counts.
+    private var recordedEvents: [String: String] = [:]
     private var liveHelper: ChildProcess.Handle?
     /// The recording whose live transcript helper is running or on its way up. A second helper for the
     /// same recording would say every line again.
@@ -258,7 +261,7 @@ final class RecordingController {
         if let failed { replace(failed) }
         withdrawOffer()
         active[rec.id] = rec
-        if let eventId = options.eventId { recordedEvents.insert(eventId) }
+        if let eventId = options.eventId { recordedEvents[rec.id] = eventId }
         // The prep is in the call's notes now.
         if !options.prep.isEmpty { try? PrepNotes.save(options.eventId, []) }
         began(options.eventId)
@@ -609,6 +612,7 @@ final class RecordingController {
             // recorder gone, it would be announced a moment later as a recording that had stopped.
             let discarded = Result { try Recordings.discard(rec.id) }
             liveNotes.removeValue(forKey: rec.id)
+            recordedEvents.removeValue(forKey: rec.id)
             // Unless a call started meanwhile has taken its place (startRecording): the screen is that call's.
             if live?.id == rec.id {
                 endLive()
@@ -640,6 +644,7 @@ final class RecordingController {
             await stopRecorder(rec)
             guard !keepIfRecorded(rec, watching: false) else { return }
             try? Recordings.discard(rec.id)
+            recordedEvents.removeValue(forKey: rec.id)
             refresh()
         }
     }
@@ -813,7 +818,7 @@ final class RecordingController {
     var noticedCallEvent: CalendarEvent? { calendar.currentEvent(unless: recordedEventIDs) }
 
     /// The calendar events recorded since launch, and those of the recordings still waiting to be saved.
-    private var recordedEventIDs: Set<String> { recordedEvents.union(Recordings.list().compactMap(\.eventId)) }
+    private var recordedEventIDs: Set<String> { Set(recordedEvents.values).union(Recordings.list().compactMap(\.eventId)) }
 
     /// "On a call?", with Start recording, for a call nothing is recording.
     private func offer(app: String) {
