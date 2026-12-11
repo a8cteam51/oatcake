@@ -44,15 +44,34 @@ import Testing
         }
     }
 
-    /// Today's behaviour, which isn't right: a time in code is linked like any other, so the code
-    /// shows the link's Markdown; one inside a longer link's text makes a link inside a link (which
-    /// Markdown reads as the inner link, with the outer one's brackets as text); and a reference
-    /// definition named like a time stops being one.
+    /// A time in code is left as it is: a link there would show its Markdown. So is one in a longer
+    /// link's text or address, where it would make a link inside a link (which Markdown reads as the
+    /// inner link, with the outer one's brackets as text), and a reference link named like a time:
+    /// its definition and the links that use it.
     @Test func timesInCodeAndInLinks() {
-        #expect(linkStamps("`[12:34]`") == "`[12:34](oatcake-stamp:12:34)`")
-        #expect(linkStamps("```\n[12:34] Jane Doe: Hello.\n```") == "```\n[12:34](oatcake-stamp:12:34) Jane Doe: Hello.\n```")
-        #expect(linkStamps("[see [12:34]](x)") == "[see [12:34](oatcake-stamp:12:34)](x)")
-        #expect(linkStamps("[12:34]: https://example.com") == "[12:34](oatcake-stamp:12:34): https://example.com")
+        for text in ["`[12:34]`", "``a `[12:34]` b``", "`one\n[12:34] two`", "```\n[12:34] Jane Doe: Hello.\n```", "~~~ text\n[12:34]\n~~~",
+                     "- Notes:\n\n  ```\n  [12:34] Jane Doe: Hello.\n  ```", "> ```\n> [12:34]\n> ```", "````\n[12:34]\n```\n[12:35]\n````",
+                     "[see [12:34]](x)", "![at [12:34]](https://example.com/a.png)", "[a](https://example.com/[12:34])",
+                     "[12:34]: https://example.com", "See [the slides][12:34].\n\n[12:34]: <https://example.com/slides> \"Slides\"",
+                     "[12:34]\n\n[12:34]: https://example.com"] {
+            #expect(linkStamps(text) == text)
+        }
+        // Outside the code and the links beside them, times are linked as ever.
+        #expect(linkStamps("`[12:34]` at [12:35]") == "`[12:34]` at [12:35](oatcake-stamp:12:35)")
+        #expect(linkStamps("```\n[12:34]\n````\n[12:35]") == "```\n[12:34]\n````\n[12:35](oatcake-stamp:12:35)")
+        #expect(linkStamps("[see](x) [12:34]") == "[see](x) [12:34](oatcake-stamp:12:34)")
+        // A backtick with no partner in its paragraph is only a backtick, and an escaped one opens nothing.
+        #expect(linkStamps("It's `[12:34]") == "It's `[12:34](oatcake-stamp:12:34)")
+        #expect(linkStamps("`a\n\n[12:34]`") == "`a\n\n[12:34](oatcake-stamp:12:34)`")
+        #expect(linkStamps("\\`[12:34]`") == "\\`[12:34](oatcake-stamp:12:34)`")
+        // A link that isn't finished is no link, so a time in its brackets is linked.
+        #expect(linkStamps("[see [12:34]](x") == "[see [12:34](oatcake-stamp:12:34)](x")
+        // A line that only looks like a reference link's definition, with no address after it, is a
+        // time: Markdown would hide the line ("[12:34]: Agreed." defines "12:34" as "Agreed.").
+        #expect(linkStamps("[12:34]: Agreed.") == "[12:34](oatcake-stamp:12:34): Agreed.")
+        #expect(linkStamps("- [12:34]: https://example.com") == "- [12:34](oatcake-stamp:12:34): https://example.com")
+        // An escaped bracket opens no time.
+        #expect(linkStamps("\\[12:34]") == "\\[12:34]")
     }
 
     /// A link to a meeting as an answer writes it (meetingHref, with or without a time) gives back
@@ -127,15 +146,31 @@ import Testing
         }
     }
 
-    /// Today's behaviour, which isn't what the comment on answerMarkdown promises: these web links
-    /// are left as Markdown links, so they're drawn as links (with their address hidden), though a
-    /// click on one does nothing in Ask or a brief. And an image keeps its "!" in front of its text.
-    @Test func webLinksAnswersMiss() {
-        for text in ["[Jane's [draft]](https://example.com)", "[t](https://example.com \"Title\")", "[t](<https://example.com>)",
-                     "<https://example.com>", "[the notes][1]\n\n[1]: https://example.com"] {
-            #expect(answer(text) == text)
-        }
-        #expect(answer("![chart](https://example.com/p.png)") == "!chart (https://example.com/p.png)")
+    /// Every other way Markdown writes a web link is text too: brackets in its text, a title, the
+    /// address in angle brackets or on its own in them, a reference link, and an image, which loses
+    /// its "!". Otherwise they'd be drawn as links with their address hidden, which a click on in Ask
+    /// or a brief does nothing with.
+    @Test func everyKindOfWebLinkIsText() {
+        #expect(answer("[Jane's [draft]](https://example.com)") == "Jane's [draft] (https://example.com)")
+        #expect(answer("[t](https://example.com \"Title\")") == "t (https://example.com)")
+        #expect(answer("[t](https://example.com 'Title') [u](https://example.org (Title))") == "t (https://example.com) u (https://example.org)")
+        #expect(answer("[t](<https://example.com>)") == "t (https://example.com)")
+        #expect(answer("See <https://example.com>.") == "See https://example.com.")
+        #expect(answer("<javascript:alert(1)>") == "javascript:alert(1)")
+        #expect(answer("![chart](https://example.com/p.png)") == "chart (https://example.com/p.png)")
+        // A reference link in each of its forms. The definition stays: it's never shown.
+        #expect(answer("[the notes][1]\n\n[1]: https://example.com") == "the notes (https://example.com)\n\n[1]: https://example.com")
+        #expect(answer("[The Notes][] and [the notes], again\n\n[the  notes]: <https://example.com> \"Notes\"")
+                == "The Notes (https://example.com) and the notes (https://example.com), again\n\n[the  notes]: <https://example.com> \"Notes\"")
+        // One that names no definition is no link, and an escaped "!" is no image.
+        #expect(answer("[the notes][2] and [3]\n\n[1]: https://example.com") == "[the notes][2] and [3]\n\n[1]: https://example.com")
+        #expect(answer("\\![x](https://example.com)") == "\\!x (https://example.com)")
+        // A link inside another's text is the link, as Markdown has it, and the outer brackets stay text
+        // once it's gone. A link round an address in angle brackets is a link, and shown as text whole.
+        #expect(answer("[a [b](https://b.example) c](https://c.example)") == "\\[a b (https://b.example) c](https://c.example)")
+        #expect(answer("[see <https://a.example>](https://b.example)") == "see <https://a.example> (https://b.example)")
+        // A reference link to a meeting reads as the meeting does.
+        #expect(answer("[Sync][m]\n\n[m]: Team/2026-10-29%201630%20Leads%20sync") == "[Leads sync · 29 Oct][m]\n\n[m]: Team/2026-10-29%201630%20Leads%20sync")
     }
 
     /// A link to a meeting that the model wrote itself reads as the meeting's title and date; one
