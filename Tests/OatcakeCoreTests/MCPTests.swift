@@ -511,11 +511,11 @@ struct MCPTests {
 
     /**
      * search_meetings keeps each document folded between searches, until its file changes. It finds
-     * what it did when it read and folded every file for every search (`before`, below: the path, the
-     * title and the documents joined and folded, every word in them): over many made-up searches of a
-     * made-up library, with to-dos on and off, searched again from what's kept, and again after
-     * changes by another program within the same second, in place or written whole and renamed into
-     * place, and after files are removed, made unreadable or replaced by a link.
+     * what it did when it read and folded every file for every search (`readAsBefore` and `before`,
+     * below: the path, the title and the documents joined and folded, every word in them): over many
+     * made-up searches of a made-up library, with to-dos on and off, searched again from what's kept,
+     * and again after changes by another program within the same second, in place or written whole
+     * and renamed into place, and after files are removed, made unreadable or replaced by a link.
      */
     @Test func searchFindsAsBeforeAndWhatChanged() async throws {
         let folder = TestMeetings()
@@ -549,9 +549,11 @@ struct MCPTests {
         // Every meeting, in the order searches give them, with its title.
         let listed = ((mcp.call("browse_meetings", [:])?["meetings"] as? [[String: Any]]) ?? []).map { ($0["path"] as? String ?? "", $0["title"] as? String ?? "") }
         #expect(listed.count == 40)
-        @Sendable func before(_ query: String, todos: Bool) -> [String] {
-            let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
-            return listed.filter { path, title in
+        // Every meeting as the search before saw it, with to-dos or without. Read once for each pass
+        // below, not for each search as that search did: the library changes between passes, never
+        // during one, so what it would have read is the same.
+        @Sendable func readAsBefore(todos: Bool) -> [(path: String, haystack: String)] {
+            listed.map { path, title in
                 let dir = folder.root.appendingPathComponent(path)
                 let documents = ["summary", "transcript", "notes", "todo"].filter { todos || $0 != "todo" }.compactMap { name -> String? in
                     let file = dir.appendingPathComponent(name + ".md")
@@ -560,15 +562,21 @@ struct MCPTests {
                     let text = String(decoding: data, as: UTF8.self)
                     return name == "summary" ? withoutYourNotes(text) : text
                 }
-                let haystack = ([path, title] + documents).joined(separator: "\n").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-                return words.allSatisfy { haystack.contains($0) }
-            }.map(\.0)
+                return (path, ([path, title] + documents).joined(separator: "\n").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
+            }
+        }
+        @Sendable func before(_ query: String, in library: [(path: String, haystack: String)]) -> [String] {
+            let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
+            return library.filter { _, haystack in words.allSatisfy { haystack.contains($0) } }.map(\.path)
         }
         func compare(_ when: String) async {
             // Hundreds of searches of the whole made-up library, each made again the old way: on a
             // thread of their own, not one of the few Swift's tasks share.
             let searched = await offTaskThreads {
-                queries.flatMap { query in [true, false].map { todos in (query, todos, found(query, todos: todos), before(query, todos: todos)) } }
+                let withTodos = readAsBefore(todos: true), withoutTodos = readAsBefore(todos: false)
+                return queries.flatMap { query in
+                    [true, false].map { todos in (query, todos, found(query, todos: todos), before(query, in: todos ? withTodos : withoutTodos)) }
+                }
             }
             var hits = 0
             for (query, todos, now, before) in searched {
