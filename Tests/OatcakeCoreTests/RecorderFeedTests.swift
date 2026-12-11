@@ -6,7 +6,8 @@ import Testing
 /// How audio gets from Core Audio's IO thread to a track (TrackFeed): the ring, the capture's side of
 /// it, and the writer's.
 @Suite struct RecorderFeedTests {
-    private let header = MemoryLayout<AudioChunk>.size
+    /// What a chunk with no audio takes up in the ring: its header.
+    private let header = AudioRing.space(for: 0)
 
     /// A track's file, in memory.
     private final class Memory: TrackOutput {
@@ -36,22 +37,24 @@ import Testing
     /// Empty, a chunk in and out, and full: a chunk goes in whole or not at all, and one that doesn't
     /// fit leaves what's there as it was.
     @Test func ringFillsAndEmpties() throws {
-        let ring = AudioRing(capacity: 3 * header + 90)
+        // A chunk takes a whole number of 16-byte steps: 30 bytes of audio take 32.
+        #expect(AudioRing.space(for: 30) == header + 32 && AudioRing.space(for: 32) == header + 32 && header % 16 == 0)
+        let ring = AudioRing(capacity: 3 * (header + 32))
         #expect(take(ring) == nil && ring.used == 0)
-        #expect(put(ring, 1, 30) && ring.used == header + 30)
+        #expect(put(ring, 1, 30) && ring.used == header + 32)
         let first = try #require(take(ring))
         #expect(first.seq == 1 && first.bytes == bytes(1, 30) && first.chunk.bytes == 30 && first.chunk.frames == 30)
         #expect(take(ring) == nil && ring.used == 0)
 
         // Two chunks, and a third that's a byte too big for what's left: refused, and nothing of it written.
-        #expect(put(ring, 2, 30) && put(ring, 3, 30))
-        #expect(!put(ring, 4, 31) && ring.used == 2 * header + 60)
+        #expect(put(ring, 2, 32) && put(ring, 3, 30))
+        #expect(!put(ring, 4, 33) && ring.used == 2 * (header + 32))
         // One that fills it exactly goes in.
-        #expect(put(ring, 5, 30) && ring.used == ring.capacity)
+        #expect(put(ring, 5, 32) && ring.used == ring.capacity)
         #expect(!put(ring, 6, 0))
-        for seq in [2, 3, 5] {
+        for (seq, count) in [(2, 32), (3, 30), (5, 32)] {
             let next = try #require(take(ring))
-            #expect(next.seq == seq && next.bytes == bytes(seq, 30))
+            #expect(next.seq == seq && next.bytes == bytes(seq, count))
         }
         #expect(take(ring) == nil)
         // A chunk bigger than the whole ring never goes in; one with no audio does.
@@ -87,6 +90,23 @@ import Testing
         }
         #expect(take(ring) == nil && ring.used == 0)
         #expect(seq > 2_500, "only \(seq) chunks went round")
+    }
+
+    /// Every chunk's audio comes out 16-byte aligned, whatever the sizes of the chunks before it and
+    /// wherever it wraps round: the converter reads it in place as 32-bit floats.
+    @Test func ringKeepsAudioAligned() {
+        let ring = AudioRing(capacity: 1_000)
+        var taken = 0
+        var misaligned = 0
+        for round in 0..<500 {
+            // Odd sizes and even, so where each starts would drift if records weren't kept to whole steps.
+            for n in 0..<3 { _ = put(ring, round * 3 + n, (round * 7 + n * 13) % 61 + 1) }
+            while ring.take({ _, audio in
+                taken += 1
+                if let start = audio.baseAddress, Int(bitPattern: start) % 16 != 0 { misaligned += 1 }
+            }) {}
+        }
+        #expect(taken == 1_500 && misaligned == 0)
     }
 
     /// One thread putting and another taking, as the IO thread and the writer do: everything the putter

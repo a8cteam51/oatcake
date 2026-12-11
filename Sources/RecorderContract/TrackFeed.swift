@@ -47,6 +47,10 @@ public struct AudioChunk: Equatable, Sendable {
  * Should a second thread put while one already is (a capture's old start still finishing its last
  * cycle as the new one begins), its chunk is refused as if there were no room, rather than either
  * waiting for the other.
+ *
+ * Each chunk and its audio take a whole number of 16-byte steps, in memory that starts on one and is a
+ * whole number of them long, so every chunk's audio starts on a 16-byte boundary: the converter reads
+ * it in place as 32-bit floats, which mustn't straddle one.
  */
 public final class AudioRing: @unchecked Sendable {
     public let capacity: Int
@@ -55,13 +59,19 @@ public final class AudioRing: @unchecked Sendable {
     private let putCount = Atomic<Int>(0)
     private let takenCount = Atomic<Int>(0)
     private let putting = Atomic<Bool>(false)
-    private static let header = MemoryLayout<AudioChunk>.size
+    private static let step = 16
+    private static func whole(_ bytes: Int) -> Int { (bytes + step - 1) / step * step }
+    private static let header = whole(MemoryLayout<AudioChunk>.size)
     /// Where a chunk whose audio runs past the end of the storage is put back together. The taker's own.
     private var joined = UnsafeMutableRawBufferPointer(start: nil, count: 0)
 
+    /// Bytes a chunk with `audio` bytes of audio takes up in the ring.
+    public static func space(for audio: Int) -> Int { header + whole(audio) }
+
+    /// `capacity` is rounded up to a whole number of 16-byte steps.
     public init(capacity: Int) {
-        self.capacity = capacity
-        storage = .allocate(byteCount: capacity, alignment: 16)
+        self.capacity = Self.whole(capacity)
+        storage = .allocate(byteCount: self.capacity, alignment: Self.step)
         // Written through once now, so the system has given it real memory before the audio thread first touches it.
         storage.initializeMemory(as: UInt8.self, repeating: 0, count: capacity)
     }
@@ -79,7 +89,7 @@ public final class AudioRing: @unchecked Sendable {
     public func put(_ chunk: AudioChunk, _ audio: UnsafeRawBufferPointer) -> Bool {
         var chunk = chunk
         chunk.bytes = audio.count
-        let size = Self.header + audio.count
+        let size = Self.space(for: audio.count)
         guard putting.compareExchange(expected: false, desired: true, ordering: .acquiring).exchanged else { return false }
         defer { putting.store(false, ordering: .releasing) }
         let put = putCount.load(ordering: .relaxed)
@@ -106,14 +116,14 @@ public final class AudioRing: @unchecked Sendable {
         } else {
             if joined.count < chunk.bytes {
                 joined.deallocate()
-                joined = .allocate(byteCount: chunk.bytes, alignment: 16)
+                joined = .allocate(byteCount: chunk.bytes, alignment: Self.step)
             }
             let audio = UnsafeMutableRawBufferPointer(rebasing: joined[..<chunk.bytes])
             copy(out: audio, from: taken + Self.header)
             body(chunk, UnsafeRawBufferPointer(audio))
         }
         // Releasing: the putter can't write over the audio until `body` is done with it.
-        takenCount.store(taken + Self.header + chunk.bytes, ordering: .releasing)
+        takenCount.store(taken + Self.space(for: chunk.bytes), ordering: .releasing)
         return true
     }
 
