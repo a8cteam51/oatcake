@@ -108,9 +108,6 @@ private let codeSpan = try! NSRegularExpression(pattern: "(`+)[^`\\n][^\\n]*?\\1
 
 /// Between times that go together: "[12:34]–[15:00]", "[12:34], [15:02]", "[12:34] and [15:02]".
 private let betweenTimes = try! NSRegularExpression(pattern: #"^[ \t]*(?:[,;&–—-]|and|to)?[ \t]*$"#)
-/// A word before a time that only said where it was: "at [12:34]", "(see [12:34])", "from [12:34] to [15:00]".
-private let wordForTime = try! NSRegularExpression(pattern: #"(?:^|(?<=[\s(]))(?:at|around|from|between|see)[ \t]+$"#,
-                                                   options: .caseInsensitive)
 /// What can come before a line's words: its indent, a heading's #s, a quote's >, a list's marker (as
 /// Markdown writes it, or as the window draws it) and a to-do's box.
 private let lineOpening = try! NSRegularExpression(pattern: #"^[ \t]*(?:#{1,6}[ \t]+)?(?:>[ \t]*)*(?:(?:[-*+•◦]|\d+[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?$"#)
@@ -137,10 +134,12 @@ private func codeRanges(_ markdown: String) -> [NSRange] {
  * What to cut from `text` to take out the times at `times` (each a time's whole Markdown, or a link
  * the window drew), so that what's left reads as if they'd never been there. Times side by side, or
  * with only a dash, a comma or "and" between them, go as one. With each goes what only held it:
- * brackets round it, a word that only said where it was ("at", "see"), the comma or dash before it at
- * the end of a point, and its space. One that opens a line takes the space or separator after it
- * instead, so a list's marker, a to-do's box and a heading's #s stay as they were. Pure, so the
- * window's own text can be cut by it as Markdown is (withoutTimes).
+ * brackets with nothing else in them, the comma or dash before it at the end of a point, and its
+ * space. One that opens a line takes the space or separator after it instead, so a list's marker, a
+ * to-do's box and a heading's #s stay as they were. Words are the writer's and stay, even one that
+ * only pointed at the time ("at [12:34]" leaves "at"): the model ends each point with its time, so
+ * only a line edited by hand reads that way, and a word left over does less harm than one taken
+ * that was meant. Pure, so the window's own text can be cut by it as Markdown is (withoutTimes).
  */
 public func timeCuts(_ text: String, at times: [NSRange]) -> [NSRange] {
     let ns = text as NSString
@@ -163,22 +162,14 @@ public func timeCuts(_ text: String, at times: [NSRange]) -> [NSRange] {
         var lineStart = 0, lineEnd = 0
         ns.getLineStart(&lineStart, end: nil, contentsEnd: &lineEnd, for: group)
         var start = group.location, end = NSMaxRange(group)
-        // "(at [12:34])": the word, then the brackets round both.
-        var widened = true
-        while widened {
-            widened = false
-            if let word = match(wordForTime, lineStart, start) {
-                start = word.location
-                widened = true
-            }
+        // Brackets with only the time in them, "([12:34])" or "( [12:34] )", go with it.
+        while true {
             var before = start, after = end
             while before > lineStart, isSpace(before - 1) { before -= 1 }
             while after < lineEnd, isSpace(after) { after += 1 }
-            if before > lineStart, after < lineEnd, ns.character(at: before - 1) == 0x28, ns.character(at: after) == 0x29 {
-                start = before - 1
-                end = after + 1
-                widened = true
-            }
+            guard before > lineStart, after < lineEnd, ns.character(at: before - 1) == 0x28, ns.character(at: after) == 0x29 else { break }
+            start = before - 1
+            end = after + 1
         }
         if match(lineOpening, lineStart, start) != nil {
             end += match(separatorAfter, end, lineEnd)?.length ?? 0
@@ -187,7 +178,7 @@ public func timeCuts(_ text: String, at times: [NSRange]) -> [NSRange] {
         } else {
             while start > lineStart, isSpace(start - 1) { start -= 1 }
         }
-        // Two times a word apart ("[12:34] at [15:00]") can each reach into the other's cut.
+        // Two times apart that aren't one group ("[12:34]: [15:00]") can each reach into the other's cut.
         if let last = cuts.last, start <= NSMaxRange(last) {
             cuts[cuts.count - 1] = NSUnionRange(last, NSRange(location: start, length: end - start))
         } else {

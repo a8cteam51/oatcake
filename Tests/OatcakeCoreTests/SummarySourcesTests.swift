@@ -40,17 +40,21 @@ import Testing
         // Plain, an hour in, and made a link of by the window.
         #expect(withoutTimes("## Deck\n- Acme want March. [00:09]\n- Agreed. [1:02:03]\n- Booked. [12:34](oatcake-stamp:12:34)\n")
                 == "## Deck\n- Acme want March.\n- Agreed.\n- Booked.\n")
-        // Several together: in one pair of brackets, side by side, as a range either way, from one to another.
+        // Several together: in one pair of brackets, side by side, as a range either way.
         #expect(withoutTimes("- Deck and budget. [00:04, 01:05]") == "- Deck and budget.")
         #expect(withoutTimes("- Pricing [12:34–15:00] took longest.") == "- Pricing took longest.")
         #expect(withoutTimes("- Pricing. [12:34]–[15:00]; [16:00] and [17:00] [18:00]") == "- Pricing.")
-        #expect(withoutTimes("- Pricing ran from [12:34] to [15:00].") == "- Pricing ran.")
+        #expect(withoutTimes("- Pricing ran long. [12:34] to [15:00]") == "- Pricing ran long.")
 
-        // Brackets round it, a word that only said where it was, a dash or a comma before it at the end.
+        // Brackets with nothing else in them, a dash or a comma before it at the end.
         #expect(withoutTimes("- Acme want March ([00:09]).") == "- Acme want March.")
-        #expect(withoutTimes("- Acme raised it (at [00:09]) and again ( [00:20] ) later.") == "- Acme raised it and again later.")
-        #expect(withoutTimes("- Acme raised it at [00:09] and Jane agreed.") == "- Acme raised it and Jane agreed.")
-        #expect(withoutTimes("- Budget (see [01:05]) agreed — [01:05]") == "- Budget agreed")
+        #expect(withoutTimes("- Acme raised it ([00:09]) and again ( [00:20] ) later.") == "- Acme raised it and again later.")
+        // Words are the writer's and stay, even one that only pointed at the time, and so do the
+        // brackets round them: the model ends each point with its time, so only a line edited by hand
+        // reads this way, and a word left over does less harm than one taken that was meant.
+        #expect(withoutTimes("- Look at [12:34] for the detail.") == "- Look at for the detail.")
+        #expect(withoutTimes("- The gap between [12:34] and [15:00] was lunch.") == "- The gap between was lunch.")
+        #expect(withoutTimes("- Budget (see [01:05]) agreed — [01:05]") == "- Budget (see) agreed")
         #expect(withoutTimes("- Agreed, [00:09].\n- (Jane Doe, [00:10])") == "- Agreed.\n- (Jane Doe)")
         // A to-do keeps its box, owner and due date.
         #expect(withoutTimes("- [ ] Send Acme the deck — Jane Smith — due Fri, Nov 6 — [12:34]\n- [x] Book the room — [00:09]")
@@ -58,7 +62,7 @@ import Testing
         // A time that opens a line (a note, a chapter) goes with the space or separator after it.
         #expect(withoutTimes("- [00:12] Acme want March\n  - [12:40] Voice 2 to check\n[12:41] Lunch\n1. [12:42] — Venue\n### [12:43] Pricing\n> [12:44]: Quote")
                 == "- Acme want March\n  - Voice 2 to check\nLunch\n1. Venue\n### Pricing\n> Quote")
-        #expect(withoutTimes("At [00:09], Jane Doe said yes.") == "Jane Doe said yes.")
+        #expect(withoutTimes("[00:09], Jane Doe said yes.") == "Jane Doe said yes.")
 
         // What isn't a summary's time stays: in code, a web link's text, a to-do's box, escaped, a
         // clock time, a link to another meeting at a time. A line that loses nothing is left as it is.

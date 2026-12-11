@@ -259,9 +259,10 @@ without the switch.
 - **Include times when copying or sharing** (on to start with): what **Copy Summary** and
   **Share** give, a meeting dragged into another app as text, and text selected in a summary and
   copied or dragged out keep each point's time in the call, and each to-do's. Turned off, they're
-  left out, with what only held them (their brackets, an "at" or a dash before one, the space or
-  separator after one that opens a line), so the summary is ready to paste into a post or a mail
-  for people who weren't on the call. The summary in Oatcake still shows them, to click, and
+  left out, with what only held them (brackets with nothing else in them, a dash before one, the
+  space or separator after one that opens a line), so the summary is ready to paste into a post or
+  a mail for people who weren't on the call. Words stay, even one that only pointed at a time
+  ("at" in a line you wrote yourself). The summary in Oatcake still shows them, to click, and
   `summary.md` keeps them. A time in code stays, and Copy and Share on the other tabs are as they
   were: the transcript and your notes keep their times, and a
   [draft for sharing](how-it-works.md#draft-for-sharing) is written from the summary without them.
