@@ -121,6 +121,18 @@ import Testing
         #expect(notes == [NoteLine(stamp: "03:09", text: "Budget agreed"), NoteLine(stamp: nil, text: "Prep question")])
     }
 
+    /// My notes shows every line of notes.md with something on it, in order: a point as a note, and
+    /// any other line (a paragraph typed in, say) as it's written. Only a file with nothing in it has
+    /// no notes to show. An older file's title block isn't shown, as it isn't from any file.
+    @Test func noteRowsKeepParagraphs() {
+        let md = "Agreed to ship in March.\n\n- [03:09] Budget agreed\n  Jane Smith to send the deck.  \n- Prep question\n- **Date:** as written\n- \n"
+        #expect(noteRows(md) == [.plain("Agreed to ship in March."), .note(NoteLine(stamp: "03:09", text: "Budget agreed")),
+                                 .plain("Jane Smith to send the deck."), .note(NoteLine(stamp: nil, text: "Prep question")), .plain("- **Date:** as written")])
+        #expect(noteRows("Only a paragraph, no points.") == [.plain("Only a paragraph, no points.")])
+        #expect(noteRows("# Weekly sync\n- **Date:** 5 Nov 2026\n\n- [00:12] Acme want March\n") == [.note(NoteLine(stamp: "00:12", text: "Acme want March"))])
+        #expect(noteRows("\n  \n- \n").isEmpty)
+    }
+
     @Test func previews() {
         #expect(previewOf("# Title\n- **Date:** x\n\n## Summary\n- Updates \\& **Welcomes** [12:34] [link](http://x)") == "Updates & Welcomes link")
         #expect(forReading("## Summary\nBody") == "Body")

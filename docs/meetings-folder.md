@@ -308,7 +308,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   `- ` on its own for prep, written before the call; `- [added] ` for one an app added after the
   call, over MCP.
 - A line that isn't a list item isn't a note, and nor is one whose text starts like a transcript
-  line (`**Name:**`).
+  line (`**Name:**`). **My notes** shows such a line as it's written, where it is among the notes.
 - `notes.md` is yours. Oatcake writes it at the save, and after that only adds lines to its end:
   for a part carried on (timed on the meeting's clock), and for an app over MCP.
 
