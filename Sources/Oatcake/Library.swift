@@ -40,6 +40,9 @@ final class Library {
     /// What macOS has told of since the last read began, by path in the Meetings folder, for the
     /// next read; nil when anything may have changed.
     @ObservationIgnored private var told: Set<String>? = []
+    /// The folders macOS has said were renamed or moved within the Meetings folder since the last read
+    /// began, and where to, in the order it said, for that read to follow the open meeting.
+    @ObservationIgnored private var renamed: [Renamed] = []
     /// Every meeting's to-dos as last read, and what's worked out from them when they're read (not
     /// each time something that shows them is redrawn): each to-do as an item, and the sidebar's counts.
     private(set) var todoMeetings: [MeetingTodos] = []
@@ -67,12 +70,13 @@ final class Library {
         meetings = Meetings(root: root)
         // Its tree can't be held up against the other folder's to say what changed.
         told = nil
+        renamed = []
         watchMeetings()
     }
 
     // Keep the sidebar in step with Finder, and with the folder itself being moved, renamed or put back.
     func watchMeetings() {
-        watcher = FolderWatcher(meetings.root) { [weak self] changed in
+        watcher = FolderWatcher(meetings.root, renamed: { [weak self] in self?.renamed += $0 }) { [weak self] changed in
             self?.tell(changed)
             self?.refresh()
         }
@@ -95,10 +99,11 @@ final class Library {
         told = told.flatMap { told in changed.map { told.union($0) } }
     }
 
-    /// What macOS has told of since the last read began, for the read starting now.
-    func takeTold() -> Set<String>? {
-        defer { told = [] }
-        return told
+    /// What macOS has told of since the last read began, for the read starting now: what changed,
+    /// and the folders renamed or moved.
+    func takeTold() -> (changed: Set<String>?, renamed: [Renamed]) {
+        defer { (told, renamed) = ([], []) }
+        return (told, renamed)
     }
 
     /// What a read of the Meetings folder found: the tree, when it isn't the one already shown, what

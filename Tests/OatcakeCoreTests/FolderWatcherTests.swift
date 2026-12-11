@@ -99,6 +99,53 @@ import Testing
         _ = watcher
     }
 
+    /// A folder renamed or moved within the folder is told with where it went, once; one moved out of
+    /// it isn't, as there's nowhere in it to say.
+    @Test func aFolderRenamedWithinIsToldWithWhereItWent() async throws {
+        let dir = try await folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let told = Told()
+        let renamed = Locked<[Renamed]>([])
+        let watcher = FolderWatcher(dir, renamed: { renamed.value += $0 }) { told.tell($0) }
+        let fm = FileManager.default
+        #expect(try await tells(told) {
+            try fm.moveItem(at: dir.appendingPathComponent("Team/2026-11-09 1000 Weekly sync"), to: dir.appendingPathComponent("Team/2026-11-10 1000 Weekly sync"))
+        })
+        #expect(renamed.value == [Renamed(from: "Team/2026-11-09 1000 Weekly sync", to: "Team/2026-11-10 1000 Weekly sync")])
+        renamed.value = []
+        #expect(try await tells(told) { try fm.moveItem(at: dir.appendingPathComponent("Team"), to: dir.appendingPathComponent("Clients")) })
+        #expect(renamed.value == [Renamed(from: "Team", to: "Clients")])
+        renamed.value = []
+        let outside = dir.deletingLastPathComponent().appendingPathComponent("oatcake-watch-out-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: outside) }
+        #expect(try await tells(told) { try fm.moveItem(at: dir.appendingPathComponent("Clients"), to: outside) })
+        #expect(renamed.value.isEmpty)
+        _ = watcher
+    }
+
+    /// A rename's two halves are told one after the other with the same file ID: only those pair up.
+    @Test func renamesArePairedByTheirFileID() {
+        let folder = FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsDir)
+        let file = FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsFile)
+        func event(_ path: String, _ flags: FSEventStreamEventFlags = folder, id: UInt64? = 7) -> FolderWatcher.Event {
+            FolderWatcher.Event(path: path, flags: flags, fileID: id)
+        }
+        #expect(FolderWatcher.renamed([event("/Meetings/Team"), event("/Meetings/Clients")], in: "/Meetings") == [Renamed(from: "Team", to: "Clients")])
+        // Two folders, each moved in or out of the folder once, one after the other.
+        #expect(FolderWatcher.renamed([event("/Meetings/Team", id: 7), event("/Meetings/Clients", id: 8)], in: "/Meetings").isEmpty)
+        #expect(FolderWatcher.renamed([event("/Meetings/Team", id: nil), event("/Meetings/Clients", id: nil)], in: "/Meetings").isEmpty)
+        // An atomic write's temporary file put in place is a file renamed, not a folder.
+        #expect(FolderWatcher.renamed([event("/Meetings/Team/.summary.md.1.tmp", file), event("/Meetings/Team/summary.md", file)], in: "/Meetings").isEmpty)
+        // Out of the folder, or the folder itself.
+        #expect(FolderWatcher.renamed([event("/Meetings/Team"), event("/Other/Team")], in: "/Meetings").isEmpty)
+        #expect(FolderWatcher.renamed([event("/Meetings"), event("/Meetings 2")], in: "/Meetings").isEmpty)
+        // A folder renamed twice: each in turn, with whatever else was told around them.
+        let modified = FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
+        #expect(FolderWatcher.renamed([event("/Meetings/Team/summary.md", modified), event("/Meetings/A"), event("/Meetings/B"),
+                                       event("/Meetings/B"), event("/Meetings/C"), event("/Meetings/C/summary.md", modified)], in: "/Meetings")
+                == [Renamed(from: "A", to: "B"), Renamed(from: "B", to: "C")])
+    }
+
     /// What macOS can't name one change at a time, or the folder itself moving, is always told.
     @Test func whatCantBeNamedIsTold() {
         let flags = [kFSEventStreamEventFlagMustScanSubDirs, kFSEventStreamEventFlagUserDropped, kFSEventStreamEventFlagKernelDropped,
