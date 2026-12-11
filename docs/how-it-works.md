@@ -556,7 +556,7 @@ hears it (not with SenseVoice). The call audio is split into
 voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerprints, VBx
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the
-speech models and its whole call), the others waiting their turn; the helper stops when Oatcake
+speech models), the others waiting their turn; the helper stops when Oatcake
 quits, and the analysis starts again from the beginning next time. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
 dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is

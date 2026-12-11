@@ -96,8 +96,8 @@ final class Jobs {
     private var helpers: [String: ChildProcess.Handle] = [:]
     private var analyses: [String: Task<Void, Never>] = [:]
     private var autoStarted = Set<String>()
-    /// One analysis helper at a time: each loads the speech models and its whole call, so several at
-    /// once (recordings left from before a quit, back-to-back calls) would hold several of each.
+    /// One analysis helper at a time: each loads the speech models, so several at once (recordings
+    /// left from before a quit, back-to-back calls) would hold several copies of them.
     private var helperBusy = false
     private var helperQueue: [CheckedContinuation<Void, Never>] = []
     /// One at a time: two clear-ups at once could both be writing the same meeting's audio.
