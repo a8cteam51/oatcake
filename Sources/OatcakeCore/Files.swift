@@ -8,6 +8,8 @@ public enum Paths {
     public static let models = data.appendingPathComponent("models", isDirectory: true)
     public static let recordings = data.appendingPathComponent("recordings", isDirectory: true)
     public static let voiceprints = data.appendingPathComponent("voiceprints.json")
+    /// The pairs of people Find Duplicates isn't to list again (CheckedDuplicates).
+    public static let checkedDuplicates = data.appendingPathComponent("checked-duplicates.json")
     /// Photos and public profiles from Gravatar for the people with an email address (gravatarPeople), while
     /// Settings › People has Gravatar turned on (AvatarCache).
     public static let avatars = data.appendingPathComponent("avatars", isDirectory: true)
