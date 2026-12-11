@@ -63,7 +63,7 @@ import Testing
         // What isn't a summary's time stays: in code, a web link's text, a to-do's box, escaped, a
         // clock time, a link to another meeting at a time. A line that loses nothing is left as it is.
         let kept = "- `[12:34]` and ``[0:01]``, [12:34](https://example.com), \\[12:34\\] at 12:34, [Sync](Team/2026-11-05#12:34)\n"
-            + "- [ ] Open  — and a dash -\n\n```\n[00:09] log line\n```\n"
+            + "- [ ] Open  — and a dash -\n\n## Carried on at 15:10\n\n```\n[00:09] log line\n```\n"
         #expect(withoutTimes(kept) == kept)
         #expect(withoutTimes("- Pricing `[12:34]` came up. [12:35]") == "- Pricing `[12:34]` came up.")
     }
