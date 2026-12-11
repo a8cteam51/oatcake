@@ -281,6 +281,23 @@ import Testing
         #expect(looks(&check, call(["Slack"]), 6, 600) == [6: [.withdrawCountdown]] && check.callSeen)
     }
 
+    /// A call whose recorder didn't start, still on its screen, isn't being recorded: it holds up
+    /// nothing. A call noticed meanwhile is answered and, counted down to, recorded (the new recording
+    /// takes its place), and the failed call isn't taken for a recording that has had the calling app.
+    /// Its recorder turning up after all makes it a recording like any other: that calls a countdown off.
+    @Test func callWhoseRecorderDidNotStartHoldsNothingUp() {
+        var check = CallCheck()
+        #expect(looks(&check, call(["Zoom"], failed: true), 0, 4) == [4: [.answer(app: "Zoom")]])
+        check.noticed.countDown(at: at(4))
+        #expect(looks(&check, call(["Zoom"], failed: true), 6, 14) == [14: [.withdrawCountdown, .record(app: "Zoom")]])
+        // Not counted as a recording that has had the call, either.
+        #expect(!check.callSeen)
+        check = CallCheck()
+        _ = looks(&check, call(["Zoom"], failed: true), 0, 4)
+        check.noticed.countDown(at: at(4))
+        #expect(looks(&check, call(["Zoom"]), 6, 600) == [6: [.withdrawCountdown]] && check.callSeen)
+    }
+
     /// "On a call?" goes once no calling app has had the microphone for a quarter of a minute, and
     /// before one ever has: at every look from then on, before anything else that look does.
     @Test func offerGoesOnceTheCallIsOver() {

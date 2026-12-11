@@ -100,12 +100,13 @@ public enum RecorderCheck {
 /**
  * Is there a call? Every couple of seconds Oatcake looks at which calling apps have the microphone
  * (CallDetector). A call that starts while nothing is being recorded is offered, or recorded unless
- * you say no, as Settings › General says (NoticedCall, Config.answer). A recording that has had a
- * calling app on the microphone, once that app has let go and the call audio has been quiet for a
- * quarter of a minute, says the call seems to have ended and stops half a minute after that, unless
- * you choose Keep recording or the call comes back. Music still playing, or a call you're only muted
- * on, keeps it going. A paused recording stays paused, however quiet it is: the quarter of a minute
- * starts again at Resume.
+ * you say no, as Settings › General says (NoticedCall, Config.answer). A call whose recorder didn't
+ * start isn't being recorded, though its screen is still up: the recording started for the new call
+ * takes its place. A recording that has had a calling app on the microphone, once that app has let
+ * go and the call audio has been quiet for a quarter of a minute, says the call seems to have ended
+ * and stops half a minute after that, unless you choose Keep recording or the call comes back. Music
+ * still playing, or a call you're only muted on, keeps it going. A paused recording stays paused,
+ * however quiet it is: the quarter of a minute starts again at Resume.
  */
 public struct CallCheck: Sendable {
     /// How long a recorded call has seemed over before the warning that recording is about to stop.
@@ -138,7 +139,7 @@ public struct CallCheck: Sendable {
         public var recording: Bool
         /// The recorder's state, as its last status said.
         public var recorder: RecorderStatus.State
-        /// The recorder didn't start: nothing is being recorded.
+        /// The recorder didn't start: nothing is being recorded, and a call is answered as if none were live.
         public var recorderFailed: Bool
         /// The recording is paused, or Pause has been chosen.
         public var paused: Bool
@@ -184,14 +185,17 @@ public struct CallCheck: Sendable {
     /// starts is on). What it does to the call's notifications and the recording, in order.
     public mutating func look(_ seen: Seen, at now: Date) -> [Effect] {
         var effects: [Effect] = []
+        // A call whose recorder didn't start isn't being recorded: left on its screen, it would otherwise
+        // hold up every call after it.
+        let recording = seen.recording && !seen.recorderFailed
         // Stop recording part-way through a call, or say Don't record, and it isn't offered, or
         // counted down to, again.
-        let step = noticed.look(onMic: !seen.apps.isEmpty, recording: seen.recording, at: now)
+        let step = noticed.look(onMic: !seen.apps.isEmpty, recording: recording, at: now)
         // Called off: the calling app let go, or a recording was started some other way.
         if step == .cancel { effects.append(.withdrawCountdown) }
         if noticed.isOver(at: now) { effects.append(.withdrawOffer) }
         guard let app = seen.apps.first else {
-            guard seen.recording, callSeen, seen.autoStop, !seen.keepsRecording, !seen.recorderFailed,
+            guard recording, callSeen, seen.autoStop, !seen.keepsRecording,
                   seen.recorder == .recording, !seen.paused, seen.callAudioQuiet else {
                 return effects + notOver()
             }
@@ -206,7 +210,7 @@ public struct CallCheck: Sendable {
             return effects
         }
         effects += notOver()
-        if seen.recording {
+        if recording {
             if !seen.paused { callSeen = true }
         } else if step == .start {
             effects += [.withdrawCountdown, .record(app: app)]
