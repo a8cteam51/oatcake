@@ -517,7 +517,7 @@ struct MCPTests {
      * changes by another program within the same second, in place or written whole and renamed into
      * place, and after files are removed, made unreadable or replaced by a link.
      */
-    @Test func searchFindsAsBeforeAndWhatChanged() throws {
+    @Test func searchFindsAsBeforeAndWhatChanged() async throws {
         let folder = TestMeetings()
         defer { folder.remove() }
         var seed: UInt64 = 322
@@ -543,13 +543,13 @@ struct MCPTests {
         }
         let mcp = try MeetingMCP(root: folder.root, approved: nil)
         let queries = vocabulary + (0..<40).map { _ in words(1 + next(3)) } + ["Team", "Leads 2026-11", "10 2026", "zzqxv"]
-        func found(_ query: String, todos: Bool) -> [String] {
+        @Sendable func found(_ query: String, todos: Bool) -> [String] {
             ((mcp.call("search_meetings", ["query": query], todos: todos)?["meetings"] as? [[String: Any]]) ?? []).compactMap { $0["path"] as? String }
         }
         // Every meeting, in the order searches give them, with its title.
         let listed = ((mcp.call("browse_meetings", [:])?["meetings"] as? [[String: Any]]) ?? []).map { ($0["path"] as? String ?? "", $0["title"] as? String ?? "") }
         #expect(listed.count == 40)
-        func before(_ query: String, todos: Bool) -> [String] {
+        @Sendable func before(_ query: String, todos: Bool) -> [String] {
             let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
             return listed.filter { path, title in
                 let dir = folder.root.appendingPathComponent(path)
@@ -564,20 +564,22 @@ struct MCPTests {
                 return words.allSatisfy { haystack.contains($0) }
             }.map(\.0)
         }
-        func compare(_ when: String) {
+        func compare(_ when: String) async {
+            // Hundreds of searches of the whole made-up library, each made again the old way: on a
+            // thread of their own, not one of the few Swift's tasks share.
+            let searched = await offTaskThreads {
+                queries.flatMap { query in [true, false].map { todos in (query, todos, found(query, todos: todos), before(query, todos: todos)) } }
+            }
             var hits = 0
-            for query in queries {
-                for todos in [true, false] {
-                    let now = found(query, todos: todos)
-                    #expect(now == before(query, todos: todos), "\(when): \(query), to-dos \(todos)")
-                    hits += now.count
-                }
+            for (query, todos, now, before) in searched {
+                #expect(now == before, "\(when): \(query), to-dos \(todos)")
+                hits += now.count
             }
             #expect(hits > 100, "\(when)")
         }
         // Read, then from what's kept.
-        compare("first")
-        compare("kept")
+        await compare("first")
+        await compare("kept")
 
         // Changed by another program within the same second, as on a disk that keeps the time to the second.
         let second = timespec(tv_sec: 1_793_000_000, tv_nsec: 0)
@@ -591,7 +593,7 @@ struct MCPTests {
                 if FileManager.default.fileExists(atPath: file.path) { sameSecond(file) }
             }
         }
-        compare("same second")
+        await compare("same second")
         let outside = folder.root.deletingLastPathComponent().appendingPathComponent("oatcake-outside-\(UUID().uuidString).md")
         try "zeppelin outside".write(to: outside, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: outside) }
@@ -624,7 +626,7 @@ struct MCPTests {
                 try FileManager.default.createSymbolicLink(at: file, withDestinationURL: outside)
             }
         }
-        compare("changed")
+        await compare("changed")
         #expect(!found("zebra", todos: true).isEmpty && !found("gnu", todos: true).isEmpty)
         // A meeting moved elsewhere is found there.
         let moved = paths[0], to = "Design/2026-12-01 1000 Moved"
