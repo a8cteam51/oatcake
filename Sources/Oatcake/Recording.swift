@@ -139,8 +139,12 @@ final class RecordingController {
     private var callOnMic = false
     /// Keep recording was chosen: this recording doesn't stop by itself any more.
     private var keepsRecording = false
-    /// The recording is being stopped or cancelled, so the recorder going is expected.
-    private var endingLive = false
+    /// The recording being stopped or cancelled, so its recorder going is expected. Kept by ID: a new
+    /// call can take the place of one whose recorder never started while Close is still putting that
+    /// one away, and the new call isn't being ended.
+    private var endingID: String?
+    /// The call on the screen is being stopped or cancelled.
+    private var endingLive: Bool { endingID != nil && endingID == live?.id }
     private var micSilence = MicSilence()
     private var callSilence = CallSilence()
     /// A look at the calling apps is under way: it's made off the main thread, and can take longer than the timer.
@@ -575,8 +579,8 @@ final class RecordingController {
     @discardableResult
     func stopLive(saying: String? = nil) async -> Bool {
         guard let rec = live, !endingLive else { return false }
-        endingLive = true
-        defer { endingLive = false }
+        endingID = rec.id
+        defer { if endingID == rec.id { endingID = nil } }
         let watching = selection == .live
         let notesError = saveLiveNotes(rec.id)
         await stopRecorder(rec)
@@ -603,8 +607,8 @@ final class RecordingController {
     func cancelRecording(hasNotes: Bool) {
         let cancel = { [self] in
             guard let rec = live, !endingLive else { return }
-            endingLive = true
-            defer { endingLive = false }
+            endingID = rec.id
+            defer { if endingID == rec.id { endingID = nil } }
             let watching = selection == .live
             await stopRecorder(rec)
             if keepIfRecorded(rec, watching: watching) { return }
