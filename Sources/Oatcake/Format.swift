@@ -45,16 +45,31 @@ func newestIn(_ folder: TreeNode?, _ count: Int) -> [TreeNode] {
 // MARK: - People
 
 private let hues = SwatchColour.allCases.map(\.hue)
+/// The colours Oatcake gave, by first name (firstNameKey).
 private let colorsKey = "personColors"
-/// Colours you chose, by full name: apart from the first-name colours above, which a one-word name
-/// ("Jane") would otherwise share with everyone of that first name.
+/// Colours you chose, by full name (personKey): apart from the first-name colours above, which a
+/// one-word name ("Jane") would otherwise share with everyone of that first name.
 private let chosenColorsKey = "personChosenColors"
 /// Bumped when you choose someone's colour, so avatars already on screen take it straight away.
 let colorsChangedKey = "personColorsChanged"
 
-/// The first-name key a colour is remembered under, and the full name's, for a colour you chose.
-private func firstNameKey(_ name: String) -> String { (name.trimmed.split(separator: " ").first.map(String.init) ?? name).lowercased() }
-private func fullNameKey(_ name: String) -> String { name.trimmed.lowercased() }
+/**
+ * Colours kept by an earlier version, under names as they were written (in lower case), are kept
+ * under the keys above instead, so "José Smith" and "Jose Smith" have one: run at launch. Where two
+ * spellings each had a colour, one is kept (rekeyed). Once that's done there's nothing to change.
+ */
+func rekeyColors() {
+    var changed = false
+    for (key, by) in [(colorsKey, firstNameKey), (chosenColorsKey, personKey)] as [(String, (String) -> String)] {
+        guard let kept = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] else { continue }
+        let folded = rekeyed(kept, by: by)
+        if folded != kept {
+            UserDefaults.standard.set(folded, forKey: key)
+            changed = true
+        }
+    }
+    if changed { UserDefaults.standard.set(UserDefaults.standard.integer(forKey: colorsChangedKey) + 1, forKey: colorsChangedKey) }
+}
 
 extension SwatchColour {
     var swatch: Color { oklch(0.55, 0.15, hue) }
@@ -63,14 +78,14 @@ extension SwatchColour {
 /// The colour you chose for someone on the People page (an index into the palette), if you did.
 func chosenColor(_ name: String) -> Int? {
     let chosen = (UserDefaults.standard.dictionary(forKey: chosenColorsKey) as? [String: Int]) ?? [:]
-    return chosen[fullNameKey(name)].flatMap { hues.indices.contains($0) ? $0 : nil }
+    return chosen[personKey(name)].flatMap { hues.indices.contains($0) ? $0 : nil }
 }
 
 /// Chooses someone's colour (nil: back to the one Oatcake gave them). It's kept under their full
 /// name, ahead of the one their first name has, so two people called Jane can have different colours.
 func chooseColor(_ index: Int?, for name: String) {
     var chosen = (UserDefaults.standard.dictionary(forKey: chosenColorsKey) as? [String: Int]) ?? [:]
-    chosen[fullNameKey(name)] = index
+    chosen[personKey(name)] = index
     UserDefaults.standard.set(chosen, forKey: chosenColorsKey)
     UserDefaults.standard.set(UserDefaults.standard.integer(forKey: colorsChangedKey) + 1, forKey: colorsChangedKey)
 }

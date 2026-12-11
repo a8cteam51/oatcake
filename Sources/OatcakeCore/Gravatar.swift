@@ -229,10 +229,11 @@ public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [Ca
  * (today's and tomorrow's) and to those of the last day, so Who's who still has them once the call
  * is over. You're among them, under your name, when an invite lists you by it. Not rooms, and not
  * anyone who declined. A voice's address is the only one for its name, whatever an invite lists
- * under it. A name only invites have is here once for each address listed under it: which of them
- * is that person's can't be told, so nobody of that name is shown a photo (photoAddresses). They're
- * still asked about, so the name Gravatar has for an address stays known and what's kept for it
- * isn't cleared and fetched again. `names` are Gravatar's names for addresses, for attendeeName.
+ * under it; names are told apart as personKey has them. A name only invites have is here once for
+ * each address listed under it: which of them is that person's can't be told, so nobody of that
+ * name is shown a photo (photoAddresses). They're still asked about, so the name Gravatar has for an
+ * address stays known and what's kept for it isn't cleared and fetched again. `names` are
+ * Gravatar's names for addresses, for attendeeName.
  */
 public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: Date, names: [String: String] = [:],
                            calendar: Calendar = .current) -> [GravatarPerson] {
@@ -240,7 +241,7 @@ public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: D
     var voiced = Set<String>()
     var listed = Set<[String]>()
     for voice in voices {
-        guard let email = inviteEmail(voice.email)?.lowercased(), voiced.insert(voice.name.trimmed.lowercased()).inserted else { continue }
+        guard let email = inviteEmail(voice.email)?.lowercased(), voiced.insert(personKey(voice.name)).inserted else { continue }
         people.append(GravatarPerson(name: voice.name, email: email))
     }
     let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) ?? now
@@ -248,20 +249,21 @@ public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: D
     for event in events.filter({ !$0.allDay && $0.endDate > since && $0.startDate < end }).sorted(by: { $0.startDate < $1.startDate }) {
         for a in event.attendees where a.declined != true && a.resource != true {
             let name = attendeeName(a, names: names)
-            guard let email = inviteEmail(a.email)?.lowercased(), !voiced.contains(name.trimmed.lowercased()),
-                  listed.insert([name.trimmed.lowercased(), email]).inserted else { continue }
+            guard let email = inviteEmail(a.email)?.lowercased(), !voiced.contains(personKey(name)),
+                  listed.insert([personKey(name), email]).inserted else { continue }
             people.append(GravatarPerson(name: name, email: email))
         }
     }
     return people
 }
 
-/// Whose photo and profile are shown under each name (trimmed, in lower case): the one address
-/// listed under it. A name two addresses are listed under has none: an invite can list anyone's
-/// address under a name, and showing the first seen would show one person's photo as another's.
+/// Whose photo and profile are shown under each name, as people are told apart by it (personKey,
+/// so "José Smith" and "Jose Smith" have one): the one address listed under it. A name two addresses
+/// are listed under has none: an invite can list anyone's address under a name, and showing the first
+/// seen would show one person's photo as another's.
 public func photoAddresses(_ people: [GravatarPerson]) -> [String: String] {
     var claimed: [String: Set<String>] = [:]
-    for person in people { claimed[person.name.trimmed.lowercased(), default: []].insert(person.email) }
+    for person in people { claimed[personKey(person.name), default: []].insert(person.email) }
     return claimed.compactMapValues { $0.count == 1 ? $0.first : nil }
 }
 

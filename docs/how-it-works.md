@@ -145,7 +145,8 @@ the rest:
   time it sees it, so a colour you choose is kept for the full name, and two people called Jane
   can have different ones. **Use the colour Oatcake gave them** goes back to that. Renaming
   someone takes their chosen colour with them, and so does merging them into someone who hasn't
-  one.
+  one. Colours and photos go by names as people are told apart, whatever their capitals and
+  accents, so "José Smith" and "Jose Smith" share theirs.
 - **Rename…**, for a voice Oatcake recognises ("John" to "John Smith"), changes the name it
   suggests from now on.
 - **Merge Into** (once Oatcake recognises two or more) makes two voices one person, under the name

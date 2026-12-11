@@ -152,6 +152,23 @@ import Testing
         #expect(isMe(" john ", "John Doe") && isMe("JOHN DOE", "John Doe") && !isMe("John Smith", "John Doe") && !isMe("", "John Doe") && !isMe("John", ""))
     }
 
+    /// An avatar's colour is kept as people are told apart: the one Oatcake gives under the first
+    /// name, and one you choose under the whole name (personKey), whatever the accents and capitals,
+    /// so "José Smith" and "Jose Smith" have one. What was kept under a name as written, in lower case,
+    /// is kept under its key instead: the first spelling's in alphabetical order, where two had one.
+    @Test func coloursAreKeptAsPeopleAreToldApart() {
+        #expect(firstNameKey("José Smith") == firstNameKey("jose") && firstNameKey(" JOSÉ ") == "jose" && firstNameKey(" ") == "")
+        #expect(personKey("José Smith") == personKey("JOSE SMITH (Acme)"))
+        let given = ["josé": 3, "jane": 1, "renée": 5, "renee": 7]
+        #expect(rekeyed(given, by: firstNameKey) == ["jose": 3, "jane": 1, "renee": 7])
+        let chosen = ["josé smith": 4, "jane doe (acme)": 2, "jane doe": 9, "joe bloggs": 0]
+        let kept = rekeyed(chosen, by: personKey)
+        #expect(kept == ["jose smith": 4, "jane doe": 9, "joe bloggs": 0])
+        #expect(kept[personKey("Jose Smith")] == 4 && kept[personKey("José Smith")] == 4)
+        // Kept so already, nothing changes.
+        #expect(rekeyed(kept, by: personKey) == kept && rekeyed([String: Int](), by: personKey).isEmpty)
+    }
+
     @Test func todosAreLeftOutWhenTheyAreTurnedOff() throws {
         let (folder, tree, items) = try library()
         defer { folder.remove() }

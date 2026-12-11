@@ -382,6 +382,8 @@ final class AppModel {
             UserDefaults.standard.set(true, forKey: keychainMoveDone)
         }
         Secrets.forgetRetired()
+        // Avatars' colours, kept by earlier versions under names as they were written.
+        rekeyColors()
         // The recording permissions given to earlier versions are withdrawn, to be asked for again by
         // this one (Recordings.withdrawEarlierPermissions). Once, and only by a copy whose signature
         // says which versions it stands for: a development build's doesn't. Tried again at the next

@@ -14,8 +14,29 @@ public func plainName(_ name: String) -> String {
 /// A name as people are told apart by it: case, accents, the space around it and a note in brackets
 /// after it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doé who owns a to-do in
 /// another. Nothing else is folded away: "John" and "John Smith" are two people until one of them is
-/// renamed. Only compared, never saved: a voice is saved under its name as written.
+/// renamed. A voice is saved under its name as written; a colour you choose for someone is kept
+/// under this (Format.swift, in the app).
 public func personKey(_ name: String) -> String { foldedForSearch(plainName(name)) }
+
+/// A first name as personKey compares names: "jose" for "José Smith". The colour Oatcake gives
+/// someone is kept under it, so "Jose" and "José Smith" share it (a colour you choose is kept
+/// under personKey, the whole name).
+public func firstNameKey(_ name: String) -> String {
+    foldedForSearch(name.trimmed.split(separator: " ").first.map(String.init) ?? "")
+}
+
+/**
+ * What was kept under names as they were written (an avatar's colour, kept by the app under the name
+ * in lower case before names were compared as personKey compares them), kept under the key each name
+ * has now (`key`: personKey or firstNameKey), so what "José Smith" had is found for "Jose Smith".
+ * Where two spellings each had their own, the first in alphabetical order's is kept, so it's always
+ * the same one. Kept under these keys already, nothing changes.
+ */
+public func rekeyed<Value>(_ kept: [String: Value], by key: (String) -> String) -> [String: Value] {
+    var rekeyed: [String: Value] = [:]
+    for name in kept.keys.sorted() where rekeyed[key(name)] == nil { rekeyed[key(name)] = kept[name] }
+    return rekeyed
+}
 
 /**
  * The labels a transcript gives lines that aren't one person's: "Several people" (a voice more than
