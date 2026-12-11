@@ -34,6 +34,14 @@ import Testing
         #expect(!said.value)
     }
 
+    /// A helper started just as Oatcake went is launchd's (process 1) from its first look, so its
+    /// parent never changes: Oatcake has gone all the same.
+    @Test func helperStartedAfterItsParentWent() {
+        #expect(parentHasGone(from: 1, now: 1))
+        #expect(parentHasGone(from: 4_321, now: 1))
+        #expect(!parentHasGone(from: 4_321, now: 4_321))
+    }
+
     /// The system's tools are run with their output read, their failures said, and a limit on how long they get.
     @Test func runsTools() throws {
         #expect(try runCapturing("/bin/echo", ["hello"]) == "hello\n")
