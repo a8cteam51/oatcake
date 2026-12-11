@@ -289,10 +289,10 @@ public struct Config: Codable, Equatable, Sendable {
     /// with its summary (Tags.swift). Off, none are shown or suggested; the tags and suggestions in
     /// each meeting.json are left as they are, so turning it on again brings them back.
     public var tagsEnabled = true
-    /// Settings › Summaries › Include times when copying or sharing: what Copy Summary, Share and a
-    /// meeting dragged out as text give keeps each point's and each to-do's time in the call. Off,
-    /// they're left out (withoutTimes), for a post or a mail to people who weren't on the call; the
-    /// summary shown and summary.md keep them.
+    /// Settings › Summaries › Include times when copying or sharing: what Copy Summary, Share, a
+    /// meeting dragged out as text and text copied from a summary give keeps each point's and each
+    /// to-do's time in the call. Off, they're left out (withoutTimes), for a post or a mail to people
+    /// who weren't on the call; the summary shown and summary.md keep them.
     public var timesWhenSharing = true
     /// Settings › To-dos › Add my to-dos to Reminders: the to-dos that are yours from each call saved
     /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.

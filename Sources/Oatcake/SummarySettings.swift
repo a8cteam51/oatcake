@@ -40,7 +40,7 @@ extension SettingsView {
             }
             Toggle(isOn: bind(\.timesWhenSharing)) {
                 Text("Include times when copying or sharing")
-                Text("Copy Summary, Share and a meeting dragged into another app give each point and to-do with its time in the call. Turned off, the times are left out, ready to post for people who weren’t there; the summary still shows them, and summary.md keeps them.")
+                Text("Copy Summary, Share, a meeting dragged into another app and text copied from a summary give each point and to-do with its time in the call. Turned off, the times are left out, ready to post for people who weren’t there; the summary still shows them, and summary.md keeps them.")
             }
         } header: {
             Text("Summary")
