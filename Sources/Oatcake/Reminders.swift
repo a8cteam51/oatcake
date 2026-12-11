@@ -65,7 +65,9 @@ enum Reminders {
     }
 
     /// Whether a notification from Oatcake would be seen now: it's allowed, as banners or alerts. Not
-    /// asked for here: a countdown nobody can see is one nobody can say no to.
+    /// asked for here: a countdown nobody can see is one nobody can say no to. The menu bar item counts
+    /// down too, but isn't always on screen either (the menu bar hides over a full-screen app, and an
+    /// item that doesn't fit in it isn't shown), so a countdown still needs the notification.
     static func canBeSeen() async -> Bool {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         return settings.authorizationStatus == .authorized && settings.alertStyle != .none

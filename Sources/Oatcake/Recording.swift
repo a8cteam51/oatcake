@@ -125,7 +125,16 @@ final class RecordingController {
     private var liveRunNamesVoices = false
     /// The call a calling app is on, whether it has been answered (offered, or counted down to), and
     /// the countdown to recording it.
-    private var noticedCall = NoticedCall()
+    private var noticedCall = NoticedCall() {
+        didSet {
+            // The menu bar shows a countdown while there is one, however it started or ended. Once the
+            // change in hand is done: a countdown that has run out is followed straight away by its
+            // recording, which the item shows next, without going back to what it showed before in between.
+            if noticedCall.countingDown != oldValue.countingDown { Task { updateMenuBar() } }
+        }
+    }
+    /// What the menu bar shows during the countdown: when it ends, and the call it's for.
+    private var countdownShown: MenuBarContent?
     /// "On a call?" is up, to be taken back once the call is over or a recording starts.
     private var offerUp = false
     /// Whether the recording in progress has had a calling app on the microphone, and since when it
@@ -697,8 +706,9 @@ final class RecordingController {
 
     /**
      * Settings › General › When a call starts › Record unless I say no: a notification says the call
-     * will be recorded in a few seconds, with Don't record, and the looks every couple of seconds
-     * record it once that time is up (NoticedCall). Only if the notification would be seen: without
+     * will be recorded in a few seconds, with Don't record, the menu bar item counts the seconds
+     * down with Don't Record in its menu, and the looks every couple of seconds record it once that
+     * time is up (NoticedCall). Only if the notification would be seen (Reminders.canBeSeen): without
      * it nobody could say no, so the call is offered instead, which shows nothing either unless
      * notifications are allowed (the offer asks for them the first time, as it always has).
      */
@@ -706,12 +716,15 @@ final class RecordingController {
         guard await Reminders.canBeSeen() else { return offer(app: app) }
         // A recording may have been started while that was being found out.
         guard live == nil else { return }
-        noticedCall.countDown(at: Date())
-        Reminders.countdown(app: app, event: noticedCallEvent?.title)
+        let now = Date()
+        let event = noticedCallEvent?.title
+        countdownShown = .countdown(endsAt: now.addingTimeInterval(NoticedCall.countdown), app: app, event: event)
+        noticedCall.countDown(at: now)
+        Reminders.countdown(app: app, event: event)
     }
 
-    /// Don't record, from the countdown's notification, or When a call starts changed while it was
-    /// up: nothing is recorded or written, and the call isn't offered or counted down to again.
+    /// Don't record, from the countdown's notification or the menu bar, or When a call starts changed
+    /// while it was up: nothing is recorded or written, and the call isn't offered or counted down to again.
     func callOffCountdown() {
         guard noticedCall.countingDown else { return }
         noticedCall.callOff()
@@ -910,14 +923,19 @@ final class RecordingController {
 
     // MARK: - Menu bar
 
-    /// The menu bar shows the call being recorded (with Stop); otherwise, with a calendar connected and
-    /// the setting on, the time until the next call; otherwise, with Run in the background on, just
-    /// Oatcake's icon, so that Oatcake can be reopened with its window closed.
+    /// The menu bar shows the call being recorded (with Stop); otherwise the countdown to recording one
+    /// (with Don't Record); otherwise, with a calendar connected and the setting on, the time until
+    /// the next call; otherwise, with Run in the background on, just Oatcake's icon, so that Oatcake
+    /// can be reopened with its window closed.
     func updateMenuBar() {
         // A call that couldn't be recorded isn't shown as one that is.
         if let live, recorderFailure == nil {
             menuBar.show(.recording(title: live.title, elapsed: status.state == .recording ? status.elapsed ?? 0 : nil, paused: paused,
                                     asking: pauseAsk != nil ? true : nil))
+        } else if noticedCall.countingDown, let countdownShown {
+            // Whatever the settings say about the item, as for a recording: it's a way to say no that a
+            // Focus or a shared screen doesn't hold back, as they can the notification.
+            menuBar.show(countdownShown)
         } else if config.menuBarNextCall && calendar.hasCalendars {
             let now = Date()
             menuBar.show(.upcoming(calendar.events.filter { !$0.allDay && $0.endDate > now }))
