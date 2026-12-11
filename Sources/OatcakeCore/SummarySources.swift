@@ -106,8 +106,9 @@ private let codeBlock = try! NSRegularExpression(pattern: "^[ \\t]*(```|~~~)[^\\
                                                  options: [.anchorsMatchLines, .dotMatchesLineSeparators])
 private let codeSpan = try! NSRegularExpression(pattern: "(`+)[^`\\n][^\\n]*?\\1")
 
-/// Between times that go together: "[12:34]–[15:00]", "[12:34], [15:02]", "[12:34] and [15:02]".
-private let betweenTimes = try! NSRegularExpression(pattern: #"^[ \t]*(?:[,;&–—-]|and|to)?[ \t]*$"#)
+/// Between times that go together: "[12:34]–[15:00]", "[12:34], [15:02]", "[12:34] and [15:02]". To
+/// the very end (\z, not $, which also matches before a line break): times on two lines aren't one group.
+private let betweenTimes = try! NSRegularExpression(pattern: #"^[ \t]*(?:[,;&–—-]|and|to)?[ \t]*\z"#)
 /// What can come before a line's words: its indent, a heading's #s, a quote's >, a list's marker (as
 /// Markdown writes it, or as the window draws it) and a to-do's box.
 private let lineOpening = try! NSRegularExpression(pattern: #"^[ \t]*(?:#{1,6}[ \t]+)?(?:>[ \t]*)*(?:(?:[-*+•◦]|\d+[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?$"#)

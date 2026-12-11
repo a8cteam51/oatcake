@@ -43,6 +43,8 @@ import Testing
         // Several together: in one pair of brackets, side by side, as a range either way.
         #expect(withoutTimes("- Deck and budget. [00:04, 01:05]") == "- Deck and budget.")
         #expect(withoutTimes("- Pricing [12:34–15:00] took longest.") == "- Pricing took longest.")
+        // A time ending one line and one opening the next aren't one group: the lines stay apart.
+        #expect(withoutTimes("- Agreed. [00:09]\n[00:10] Jane Doe said yes.") == "- Agreed.\nJane Doe said yes.")
         #expect(withoutTimes("- Pricing. [12:34]–[15:00]; [16:00] and [17:00] [18:00]") == "- Pricing.")
         #expect(withoutTimes("- Pricing ran long. [12:34] to [15:00]") == "- Pricing ran long.")
 
