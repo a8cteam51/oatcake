@@ -97,14 +97,15 @@ public struct PersonCount: Equatable, Sendable {
 /**
  * The people who took part in `meetings`, each with how many of them, the most first and A–Z among
  * equals: Ask's pop-up and a folder's page rank them this way. A name is written as it's first met,
- * so the meetings' order decides the spelling. `me` is left out: nearly every meeting is yours.
+ * so the meetings' order decides the spelling. `me` is left out: nearly every meeting is yours. So
+ * is a label that isn't one person ("Voice 2", isAPerson), which is someone different in each meeting.
  */
 public func peopleByMeetings(_ meetings: [TreeNode], besides me: String) -> [PersonCount] {
     var people: [String: PersonCount] = [:]
     for meeting in meetings {
         // Once for a meeting, however often its meeting.json lists them.
         var seen: Set<String> = [personKey(me), ""]
-        for name in meeting.participants where seen.insert(personKey(name)).inserted {
+        for name in meeting.participants where isAPerson(name) && seen.insert(personKey(name)).inserted {
             people[personKey(name), default: PersonCount(name: name.trimmed, meetings: 0)].meetings += 1
         }
     }
