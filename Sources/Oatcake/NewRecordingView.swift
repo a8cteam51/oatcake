@@ -716,7 +716,7 @@ struct NewRecordingView: View {
                     if brief?.writing == false, brief?.error == nil {
                         HStack(spacing: 10) {
                             Button("Write it again") { writeBrief() }.disabled(briefSources.isEmpty).controlSize(grown(.regular))
-                            Text("Kept until the call, or until you quit Oatcake. It isn’t carried into the call’s notes.")
+                            Text("Shown during the call too, and kept until it’s over or you quit Oatcake. It isn’t carried into the call’s notes.")
                                 .font(.scaled(.caption1, textScale)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }

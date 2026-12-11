@@ -16,6 +16,8 @@ struct LiveView: View {
     /// Where the field's time is, from the screen's leading edge, as laid out: the points start there
     /// too, so their times and words line up with the field's. The design's figure until then.
     @ViewState private var notesInset: CGFloat = 190
+    /// The notes' column, as laid out: the brief at its top takes no more than a third of it.
+    @ViewState private var notesHeight: CGFloat = 600
     /// The line with the keyboard: the field, or one of the points above it.
     @FocusState private var focus: NoteFocus?
     /// As last laid out, to bring the recording's state and buttons along to the live transcript
@@ -59,10 +61,12 @@ struct LiveView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     actions.padding(.trailing, 24).padding(.top, 16)
+                    LiveBrief(rec: rec, inset: notesInset, most: notesHeight / 3)
                     LiveNotes(rec: rec, focus: $focus, inset: notesInset)
                     LiveMicWarning(inset: notesInset)
                     LiveDownloadLine(inset: notesInset)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { notesHeight = $0 }
                 if transcriptShown {
                     Divider()
                     LiveTranscriptPane(rec: rec, knownVoices: knownVoices).frame(width: sidePanelWidth(in: paneWidth))
@@ -670,6 +674,89 @@ let timeGap: CGFloat = 10
         let next = lines.indices.contains(i - 1) ? lines[i - 1] : lines[i + 1]
         update(lines.filter { $0.id != line.id }, focus: focusValue(of: next))
         return .handled
+    }
+}
+
+/**
+ * The call's brief, asked for before it on Home or Record a call, at the top of the notes: what was
+ * agreed last time and what's still open, to hand during the call. Nothing writes one here. One
+ * still being written says so, as on Record a call, and is shown when it's ready; one that couldn't
+ * be written isn't shown at all. It folds away to its heading, and stays folded for the next call
+ * too. Open, it takes no more than `most` of the column and scrolls within that, so the notes below
+ * keep their room.
+ */
+private struct LiveBrief: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("liveBriefShown") private var shown = true
+    let rec: Recording
+    /// Where the notes' times start: the brief starts there too.
+    let inset: CGFloat
+    let most: CGFloat
+    /// The brief's whole height, as laid out in its scroll view.
+    @ViewState private var height: CGFloat = 0
+
+    /// A calendar call's is its event's, kept by it (PrepNotes.key), whichever folder it went in. One
+    /// with no event has the brief Record a call wrote for the folder it's in.
+    private var brief: CallBrief? {
+        guard let brief = model.briefs[rec.eventId] else { return nil }
+        return rec.eventId != nil || brief.folder == rec.folder ? brief : nil
+    }
+
+    var body: some View {
+        let brief = brief
+        Group {
+            if let brief, brief.writing || brief.text != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button { shown.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(shown ? 90 : 0))
+                            BriefLabel(sources: brief.sources)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(shown ? "Hide the brief" : "Show the brief")
+                    .accessibilityValue(shown ? "Shown" : "Hidden")
+                    if shown {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if brief.writing { writing(brief) }
+                                // One text, so a drag selects all of it (BriefText).
+                                if let text = brief.text { BriefText(text: text) }
+                            }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(height: min(max(height, 1), most))
+                    }
+                }
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.leading, inset)
+                .padding(.trailing, 24)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // VoiceOver hears nothing of a brief arriving unless it's told, as on Record a call. One that
+        // couldn't be written isn't shown here, so it isn't said either.
+        .onChange(of: brief?.writing) { was, writing in
+            if was == true, writing == false, self.brief?.error == nil { announce("Brief ready") }
+        }
+    }
+
+    /// As Record a call says it.
+    private func writing(_ brief: CallBrief) -> some View {
+        Notice(tone: .blue) {
+            Text(brief.waitingForModel ? "Waiting for the language model…" : "Writing the brief…").fontWeight(.semibold)
+            if let status = model.downloads.modelDownloadStatus {
+                Text("\(status). The brief is written as soon as it’s here.")
+            } else if brief.text != nil {
+                Text("The brief that’s here stays until the new one is ready.")
+            }
+        }
     }
 }
 
