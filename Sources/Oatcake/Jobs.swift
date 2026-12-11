@@ -233,9 +233,13 @@ final class Jobs {
                 await ModelJob.$current.withValue(asking) { await suggestNames(rec.dir, config: config) }
             }
         }
-        // Settings › General › After a call: saved now, rather than waiting under Needs review. Still
-        // counted as being analysed meanwhile, so Who's who can't open and save it a second time.
-        if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled, config.afterCall != .review { await autoSave(id) }
+        // Settings › General › After a call: saved now, rather than waiting under Needs review. Left to
+        // wait, it's saved now too when there's nobody in it to name. Still counted as being analysed
+        // meanwhile, so Who's who can't open and save it a second time.
+        var saved = false
+        if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled {
+            if config.afterCall != .review { await autoSave(id) } else { saved = await saveIfEveryoneKnown(id) }
+        }
         if outcome?.done == true { Recordings.lastStepDone(rec) }
         analysing.remove(id)
         analyses.removeValue(forKey: id)
@@ -247,7 +251,29 @@ final class Jobs {
         if let outcome { apply(id, outcome) }
         // Waiting under Needs review. Away from Oatcake (its window closed, say) the Dock badge may
         // not be there to see, so it's said.
-        if outcome?.done == true, config.afterCall == .review, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
+        if outcome?.done == true, config.afterCall == .review, !saved, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
+    }
+
+    /// After a call left to wait for Who's who: a call whose voices are all accounted for
+    /// (everyoneAccountedFor) is saved now, as Who's who saves it when it's opened and saved as it is,
+    /// so its voices are remembered and its summary is written. It's said as a call saved by itself is.
+    /// Returns whether it was saved; one that can't be waits under Who's who as usual, and says why.
+    private func saveIfEveryoneKnown(_ id: String) async -> Bool {
+        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec),
+              let decisions = everyoneAccountedFor(analysis, myName: config.myName) else { return false }
+        let folder = rec.folder ?? ""
+        do {
+            let (path, addedTo) = try await saveRecording(rec, decisions: decisions, folder: folder, title: rec.title)
+            reviewDrafts.removeValue(forKey: id)
+            toast(addedTo.map { "Added to the end of “\($0)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
+            refresh()
+            // Watching it being processed: on to the meeting, where its summary arrives.
+            if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: .summary))) }
+            return true
+        } catch {
+            toast("Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
+            return false
+        }
     }
 
     /// Saves a processed recording as a meeting without stopping at who's who: a voice Oatcake
@@ -452,9 +478,9 @@ final class Jobs {
         app.confirm(question)
     }
 
-    /// Saves a reviewed recording as a meeting and starts writing its summary. Returns the meeting's
-    /// path, and when it was added to the end of a meeting there already (Carry On Recording), that
-    /// meeting's title as it is now.
+    /// Saves a reviewed recording as a meeting and starts writing its summary: Who's who's Save, and a
+    /// call with nobody in it to name (saveIfEveryoneKnown). Returns the meeting's path, and when it was
+    /// added to the end of a meeting there already (Carry On Recording), that meeting's title as it is now.
     func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
         saving += 1

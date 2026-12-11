@@ -135,7 +135,8 @@ public struct LlmConfig: Codable, Equatable, Sendable {
 
 /// What happens to a recording once it has been processed.
 public enum AfterCall: String, Codable, CaseIterable, Sendable {
-    /// It waits under Needs review until who's who has been checked and it's saved (as it always has).
+    /// It waits under Needs review until who's who has been checked and it's saved (as it always has),
+    /// unless every voice in it is accounted for (everyoneAccountedFor): then it's saved as Who's who would.
     case review
     /// It's saved straight away, the voices Oatcake is sure it recognised under their names and the rest as
     /// "Voice 1", "Voice 2"… (they can be named later), then summarised.

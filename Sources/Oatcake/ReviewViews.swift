@@ -80,7 +80,7 @@ struct ProcessingView: View {
                         ProgressView(value: (Double(n - 1) + within) / 5)
                     }
                 }
-                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who."
+                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who, or be saved when it’s done if Oatcake already knows every voice in it."
                     : rec.carriesOn != nil ? "it’ll be added to the end of “\(rec.title)” when it’s done."
                     : "it’ll be saved to \(folderPath(rec.folder ?? "")) when it’s done."
                 Text(downloading
@@ -270,6 +270,7 @@ struct ReviewView: View {
             if model.jobs.reviewDrafts[rec.id] == nil {
                 // As it opens, with nothing changed yet: not through `draft`, which would count it as an edit.
                 // A voice Oatcake recognises as you starts merged into you, which Undo on your card takes back.
+                // A call with nobody to name is saved as this starts (everyoneAccountedFor): keep the two alike.
                 let myName = model.config.myName
                 model.jobs.reviewDrafts[rec.id] = ReviewDraft(title: rec.title, folder: rec.folder ?? "", voices: Dictionary(uniqueKeysWithValues: a.speakers.map {
                     ($0.id, recognisedAsYou($0, myName: myName) ? Voice(name: "", into: me) : Voice(name: $0.suggestion?.name ?? ""))
