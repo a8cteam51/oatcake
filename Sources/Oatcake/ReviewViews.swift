@@ -38,7 +38,9 @@ struct ProcessingView: View {
         let step = progress?.waiting == true ? "Waiting for another call to be transcribed"
             : progress?.waitingForModel == true ? "Waiting for the language model" : stage?.title ?? "Starting"
         let n = stage?.number ?? 1
-        let within = progress?.fraction ?? (stage?.isStep == true ? 0.5 : 0.1)
+        // As far as the analysis has said into the stage it's at now, not one it was at before.
+        let said = model.jobs.fractions[rec.id].flatMap { stage != nil && $0.stage == stage ? $0.fraction : nil }
+        let within = said ?? (stage?.isStep == true ? 0.5 : 0.1)
         // The first recording on a Mac fetches the speech models before anything can be transcribed.
         let downloading = stage == .downloadingModels
         VStack(alignment: .leading, spacing: 18) {
