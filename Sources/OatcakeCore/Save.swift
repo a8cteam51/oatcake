@@ -688,6 +688,19 @@ private let mergeTask = """
     Join these notes into one summary of the whole meeting. A topic that was returned to later is written up once, and every decision, number and date is kept, with who it belongs to.
     """
 
+/**
+ * The request that joins a long call's notes on each part into one summary: the system message, and
+ * the meeting's head, the notes and the summary's task (`task`, with what it says about times). And
+ * the window it needs, sized as each part's requests are: the system message and the prompt, with
+ * room for the reply (`room`) and 200 to spare for the chat's own markup.
+ */
+func joinRequest(head: String, notes: [String], task: String, room: Int) -> (messages: [ChatMessage], tokens: Int) {
+    let joined = notes.enumerated().map { "Notes on part \($0 + 1) of \(notes.count):\n\($1)" }.joined(separator: "\n\n")
+    let prompt = "\(head)\n\nThe meeting was long, so notes were written on each part of it in turn. Here they are, in order.\n\n\(joined)\n\n\(mergeTask)\n\(task)"
+    return ([ChatMessage("system", notesSystem), ChatMessage("user", prompt)],
+            LocalModels.tokens(in: notesSystem) + LocalModels.tokens(in: prompt) + room + 200)
+}
+
 /// The shape the to-dos come back in. The model's server holds the reply to it.
 let todosSchema = #"{"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"task":{"type":"string"},"owner":{"type":["string","null"]},"due":{"type":["string","null"]},"at":{"type":["string","null"]}},"required":["task","owner","due","at"]}}},"required":["todos"]}"#
 
@@ -787,11 +800,9 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var summary = summaries.first ?? ""
     if summaries.count > 1, only != .todos {
         // The parts' notes have their times: there's no transcript here to take others from.
-        let mergedTask = timed ? summaryTask + "\n" + mergeTimesFormat : summaryTask
-        let joined = summaries.enumerated().map { "Notes on part \($0 + 1) of \(summaries.count):\n\($1)" }.joined(separator: "\n\n")
-        let prompt = "\(head)\n\nThe meeting was long, so notes were written on each part of it in turn. Here they are, in order.\n\n\(joined)\n\n\(mergeTask)\n\(mergedTask)"
-        summary = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + room) { model, _ in
-            summaryBody(try await model.complete([system, ChatMessage("user", prompt)], think: reasoning.summary, maxTokens: room))
+        let join = joinRequest(head: head, notes: summaries, task: timed ? summaryTask + "\n" + mergeTimesFormat : summaryTask, room: room)
+        summary = try await withModel(config.llm, tokens: join.tokens) { model, _ in
+            summaryBody(try await model.complete(join.messages, think: reasoning.summary, maxTokens: room))
         }
     }
     // Everyone is they/them: a he or she from the model is a guess from a name (theyThem). A time

@@ -517,6 +517,19 @@ import Testing
         }
     }
 
+    /// The request that joins a long call's notes on each part is sized as the others are: the system
+    /// message and the prompt it sends, with room for the reply and 200 to spare. Sized without the
+    /// system message and the 200, the window started for one of Oatcake's own models could be too
+    /// small for it.
+    @Test func joiningThePartsIsSizedAsTheOthersAre() {
+        let join = joinRequest(head: "Meeting: Planning\nParticipants: Jane Doe", notes: ["## This quarter\n- Agreed. [00:30]", "## Next quarter\n- Agreed. [40:00]"],
+                               task: defaultSummaryInstructions + "\n" + mergeTimesFormat, room: replyTokens)
+        #expect(join.messages.map(\.role) == ["system", "user"])
+        #expect(join.messages[1].content.contains("Notes on part 1 of 2:\n## This quarter\n- Agreed. [00:30]\n\nNotes on part 2 of 2:\n## Next quarter"))
+        let sent = LocalModels.tokens(in: join.messages[0].content) + LocalModels.tokens(in: join.messages[1].content)
+        #expect(join.tokens == sent + replyTokens + 200)
+    }
+
     /// To-dos turned off: only the summary is asked for, and the meeting's todo.md is left as it was.
     @Test func noTodosWhenTurnedOff() async throws {
         let meetings = TestMeetings()
