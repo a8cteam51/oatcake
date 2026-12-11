@@ -154,8 +154,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     let keptTranscript = kept == nil ? "" : try fileInside(config.meetingsRoot, out, MeetingFile.transcript.rawValue).map(readTextIfThere) ?? ""
     var pieces = kept == nil ? [(line: String?, text: String)]([(nil, "")]) : transcriptParts(keptTranscript)
     let keptPart = part > 0 ? kept?.carriedOn?.dropFirst(part - 1).first : nil
-    let at = part == 0 ? 0 : keptPart?.at ?? carriedOnStart(kept ?? MeetingMeta(), transcript: keptTranscript,
-                                                           afterAudio: fileInside(config.meetingsRoot, out, "audio.m4a").flatMap(audioTakesAPartFrom))
+    let at = part == 0 ? 0 : keptPart?.at ?? carriedOnStart(kept ?? MeetingMeta(), transcript: keptTranscript, afterAudio: meetingAudioTakesAPartFrom(
+        kept ?? MeetingMeta(), audio: fileInside(config.meetingsRoot, out, "audio.m4a"), recordings: rec.dir.deletingLastPathComponent()))
     // Its unnamed voices are numbered on from the parts before it, "Voice 1" there being someone else,
     // as Who's who numbers them (voiceNumbersFrom).
     let firstVoice = highestVoiceNumber(in: pieces.prefix(part).map(\.text).joined(separator: "\n\n"))

@@ -215,8 +215,9 @@ ended:
 
 A part starts where the meeting before it ended, rounded up to a whole second: here 3,898 seconds
 in (`1:04:58`). With the call's audio kept, it's also an eighth to a fifth of a second or more
-after the end of `audio.m4a` as it then is, so sometimes the whole second after: the part's audio
-is joined onto what's there without that being made again. Its lines in the transcript, its notes,
+after the end of `audio.m4a`, or of where it will end once the audio of the parts before it that's
+still to go on the end is there, so sometimes the whole second after: the part's audio is joined
+onto what's there without that being made again. Its lines in the transcript, its notes,
 its chapters and its audio in `audio.m4a` all count from the meeting's start, so the first thing
 said in it is at `[1:04:58]` or later.
 

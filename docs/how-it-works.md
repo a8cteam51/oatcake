@@ -973,9 +973,10 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   copied as it is rather than made again, so it loses nothing however many parts follow, and adding
   a part takes as long as the part does, not the whole meeting. That needs an eighth to a fifth of
   a second between the end of the audio so far and the part, so a part starts no earlier than that
-  (now and then the whole second after the one it would have started at). The whole file is made
-  again only when there isn't that room after all (a part saved before the audio of the one before
-  it was in the folder), or `audio.m4a` isn't as Oatcake wrote it.
+  (now and then the whole second after the one it would have started at), also when it's saved
+  before the audio of the parts before it is in the folder: it starts after where that will end.
+  The whole file is made again only when there isn't that room after all (a part an earlier
+  version started too close), or `audio.m4a` isn't as Oatcake wrote it.
 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.

@@ -131,14 +131,32 @@ public func voiceNumbersFrom(_ rec: Recording, meetingsRoot: URL) -> Int {
  * meeting.json says (its `length`, which a call that was paused or carried on has; otherwise its end
  * less its start, which is about what its audio.m4a runs to), rounded up to a whole second. Never at or
  * before the transcript's last line, which a meeting.json that has lost its times would give. And,
- * with the meeting's audio kept, never before `afterAudio` (audioTakesAPartFrom, a moment after its
- * audio.m4a ends): the part's audio is then joined onto what's there as it is (joinAudio), and audio
- * that runs a little past the clock (the two can differ) isn't cut to make way for the part.
+ * with the meeting's audio kept, never before `afterAudio` (meetingAudioTakesAPartFrom, a moment after
+ * its audio.m4a ends, or will once the parts' audio still to come is on it): the part's audio is then
+ * joined onto what's there as it is (joinAudio), and audio that runs a little past the clock (the two
+ * can differ) isn't cut to make way for the part.
  */
 func carriedOnStart(_ meta: MeetingMeta, transcript: String, afterAudio: Double? = nil) -> Double {
     let recorded = meta.length ?? parseISO(meta.endedAt).flatMap { end in parseISO(meta.startedAt).map { end.timeIntervalSince($0) } }
     let last = parseTranscript(transcript).map(\.at).max().map { $0 + 1 } ?? 0
     return max(recorded ?? 0, last, afterAudio ?? 0).rounded(.up)
+}
+
+/**
+ * Where a part carried on can start for its audio to be joined onto the meeting's (audioTakesAPartFrom),
+ * once the audio of every part before it is there. The meeting's audio.m4a (`audio`) is what's there
+ * now; a part's own waits in its recording's folder (in `recordings`) until the tidy after its save
+ * puts it on the end, or tries again when it couldn't. A part saved meanwhile goes after where that
+ * will end, rather than so close that the whole file has to be made again. Nil with no audio, kept
+ * or waiting.
+ */
+func meetingAudioTakesAPartFrom(_ meta: MeetingMeta, audio: URL?, recordings: URL) -> Double? {
+    let waiting = meta.recordings.enumerated().compactMap { index, id -> Double? in
+        let start = meta.span(ofPart: index).from
+        guard start.isFinite, let dir = try? Recordings.dir(id, recordings: recordings) else { return nil }
+        return audioTakesAPartFrom(after: dir, at: start)
+    }
+    return (waiting + [audio.flatMap(audioTakesAPartFrom)].compactMap { $0 }).max()
 }
 
 // MARK: - The summary in parts
