@@ -53,7 +53,8 @@ import Testing
                      "- Notes:\n\n  ```\n  [12:34] Jane Doe: Hello.\n  ```", "> ```\n> [12:34]\n> ```", "````\n[12:34]\n```\n[12:35]\n````",
                      "[see [12:34]](x)", "![at [12:34]](https://example.com/a.png)", "[a](https://example.com/[12:34])",
                      "[12:34]: https://example.com", "See [the slides][12:34].\n\n[12:34]: <https://example.com/slides> \"Slides\"",
-                     "[12:34]\n\n[12:34]: https://example.com"] {
+                     "[12:34]\n\n[12:34]: https://example.com", "[see [12:34]][ref]\n\n[ref]: https://example.com",
+                     "[see [12:34]][The  Ref]\n\n[the ref]: <https://example.com>", "[12:34][ref]\n\n[ref]: https://example.com"] {
             #expect(linkStamps(text) == text)
         }
         // Outside the code and the links beside them, times are linked as ever.
@@ -64,8 +65,10 @@ import Testing
         #expect(linkStamps("It's `[12:34]") == "It's `[12:34](oatcake-stamp:12:34)")
         #expect(linkStamps("`a\n\n[12:34]`") == "`a\n\n[12:34](oatcake-stamp:12:34)`")
         #expect(linkStamps("\\`[12:34]`") == "\\`[12:34](oatcake-stamp:12:34)`")
-        // A link that isn't finished is no link, so a time in its brackets is linked.
+        // A link that isn't finished is no link, so a time in its brackets is linked, as it is in a
+        // reference to a label nothing defines.
         #expect(linkStamps("[see [12:34]](x") == "[see [12:34](oatcake-stamp:12:34)](x")
+        #expect(linkStamps("[see [12:34]][ref]") == "[see [12:34](oatcake-stamp:12:34)][ref]")
         // A line that only looks like a reference link's definition, with no address after it, is a
         // time: Markdown would hide the line ("[12:34]: Agreed." defines "12:34" as "Agreed.").
         #expect(linkStamps("[12:34]: Agreed.") == "[12:34](oatcake-stamp:12:34): Agreed.")

@@ -9,22 +9,29 @@ public let stampScheme = "oatcake-stamp"
 
 /**
  * Turns [12:34] into a link to that moment. Not in code, where the link's Markdown would show; not
- * in a longer link's text or address, where it would make a link inside a link; and not a reference
- * link named like a time, written on a line of its own ("[12:34]: https://…") and used elsewhere,
- * which stays the link it was written as. A line like one with no address after it ("[12:34]:
- * Agreed.") is a time: as a definition, Markdown would hide it.
+ * in a longer link's text or address, inline or a reference to a definition ("[see [12:34]][ref]"),
+ * where it would make a link inside a link; and not a reference link named like a time, written on
+ * a line of its own ("[12:34]: https://…") and used elsewhere, which stays the link it was written
+ * as. A line like one with no address after it ("[12:34]: Agreed.") is a time: as a definition,
+ * Markdown would hide it.
  */
 public func linkStamps(_ markdown: String) -> String {
     let text = Markup(markdown)
     let count = text.bytes.count
     // Where a time is left as it is: code, then the text and target of each link.
     var left = text.code()
+    // Reference links' definitions, by label; one named like a time only with an address after it.
+    var definitions: [String: String] = [:]
     var named = Set<String>()
     for line in text.lines where line.lowerBound < count && !left[line.lowerBound] {
-        guard let definition = text.definition(line), text.timeEnd(at: definition.label.lowerBound - 1) == definition.label.upperBound,
-              definition.angled || text.string(definition.address).range(of: #"^[a-z][a-z0-9+.-]*:\S"#, options: [.regularExpression, .caseInsensitive]) != nil
-        else { continue }
-        named.insert(text.string(definition.label))
+        guard let definition = text.definition(line) else { continue }
+        let label = text.string(definition.label), address = text.string(definition.address)
+        if text.timeEnd(at: definition.label.lowerBound - 1) == definition.label.upperBound {
+            guard definition.angled || address.range(of: #"^[a-z][a-z0-9+.-]*:\S"#, options: [.regularExpression, .caseInsensitive]) != nil
+            else { continue }
+            named.insert(label)
+        }
+        if definitions[labelKey(label)] == nil { definitions[labelKey(label)] = address }
     }
     var opens: [Int] = []
     var i = 0
@@ -40,9 +47,10 @@ public func linkStamps(_ markdown: String) -> String {
         case .openBracket:
             opens.append(i)
         case .closeBracket:
-            if let open = opens.popLast(), let target = text.target(from: i + 1) {
-                for k in (open + 1)..<target.end { left[k] = true }
-                i = target.end
+            if let open = opens.popLast(), let link = text.link(open, i, defined: definitions) {
+                // Its own "[" too: a time that is a link's whole text ("[12:34][ref]") is that link's.
+                for k in open..<link.end { left[k] = true }
+                i = link.end
                 continue
             }
         default:
@@ -140,19 +148,7 @@ public func answerMarkdown(_ markdown: String, now: Date = Date(), locale: Local
                 continue
             }
         case .closeBracket:
-            guard let open = opens.popLast() else { break }
-            let words = text.string((open + 1)..<i)
-            var found: (end: Int, address: String, reference: String?)?
-            if let target = text.target(from: i + 1) {
-                found = (target.end, text.string(target.address), nil)
-            } else if let close = text.labelEnd(from: i + 1) {
-                // [text][label], or [text][] for the text as its label.
-                let label = close == i + 2 ? words : text.string((i + 2)..<close)
-                found = definitions[labelKey(label)].map { (close + 1, $0, label) }
-            } else if let address = definitions[labelKey(words)] {
-                found = (i + 1, address, words)
-            }
-            guard let found else { break }
+            guard let open = opens.popLast(), let found = text.link(open, i, defined: definitions) else { break }
             let image = isImage(open)
             links.append(MarkdownLink(whole: (image ? open - 1 : open)..<found.end, text: (open + 1)..<i, address: found.address,
                                       reference: found.reference, image: image))
@@ -428,6 +424,24 @@ private struct Markup {
             j += bytes[j] == .backslash ? 2 : 1
         }
         return self[j] == .closeBracket && j - i <= 1_000 ? j : nil
+    }
+
+    /**
+     * The link whose text is between the "[" at `open` and the "]" at `close`, when they make one:
+     * an inline link, or a reference to a definition (`defined`: their addresses, by labelKey) as
+     * "[text][label]", "[text][]" or "[text]". Where it ends, where it goes, and a reference's label.
+     */
+    func link(_ open: Int, _ close: Int, defined: [String: String]) -> (end: Int, address: String, reference: String?)? {
+        if let target = target(from: close + 1) { return (target.end, string(target.address), nil) }
+        // Most Markdown has no definitions, and every time in brackets would otherwise be looked up.
+        guard !defined.isEmpty else { return nil }
+        let words = string((open + 1)..<close)
+        if let end = labelEnd(from: close + 1) {
+            // A label that names nothing makes no link, and the text before it is then no link either.
+            let label = end == close + 2 ? words : string((close + 2)..<end)
+            return defined[labelKey(label)].map { (end + 1, $0, label) }
+        }
+        return defined[labelKey(words)].map { (close + 1, $0, words) }
     }
 
     /**
