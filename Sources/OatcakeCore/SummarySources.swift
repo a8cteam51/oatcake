@@ -93,11 +93,121 @@ func checkedTimes(_ summary: String, in transcript: String, keeping kept: Set<Do
     }.joined(separator: "\n")
 }
 
+// MARK: - A summary without its times
+
+/// A time as it's taken out of a summary: in brackets, several in one pair ("[12:34–15:00]",
+/// "[12:34, 15:02]"), or made a link of by the window. Not the text of a web link.
+private let timeToken = try! NSRegularExpression(
+    pattern: "\\[\(stampForm)(?:\\s*(?:,|;|&|and|to|–|—|-)\\s*\(stampForm))*\\](?:\\(\(stampScheme):[^)\\s]*\\)|(?!\\())")
+
+/// Code, where a time is part of what's quoted and stays: a fenced block (to the end of the text when
+/// it isn't closed), and a span in backticks.
+private let codeBlock = try! NSRegularExpression(pattern: "^[ \\t]*(```|~~~)[^\\n]*\\n.*?(?:^[ \\t]*\\1[ \\t]*$|\\z)",
+                                                 options: [.anchorsMatchLines, .dotMatchesLineSeparators])
+private let codeSpan = try! NSRegularExpression(pattern: "(`+)[^`\\n][^\\n]*?\\1")
+
+/// Between times that go together: "[12:34]–[15:00]", "[12:34], [15:02]", "[12:34] and [15:02]".
+private let betweenTimes = try! NSRegularExpression(pattern: #"^[ \t]*(?:[,;&–—-]|and|to)?[ \t]*$"#)
+/// A word before a time that only said where it was: "at [12:34]", "(see [12:34])", "from [12:34] to [15:00]".
+private let wordForTime = try! NSRegularExpression(pattern: #"(?:^|(?<=[\s(]))(?:at|around|from|between|see)[ \t]+$"#,
+                                                   options: .caseInsensitive)
+/// What can come before a line's words: its indent, a heading's #s, a quote's >, a list's marker (as
+/// Markdown writes it, or as the window draws it) and a to-do's box.
+private let lineOpening = try! NSRegularExpression(pattern: #"^[ \t]*(?:#{1,6}[ \t]+)?(?:>[ \t]*)*(?:(?:[-*+•◦]|\d+[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?$"#)
+/// After a time that opens a line: its space, and what set it off from the words ("[12:34] — Venue").
+private let separatorAfter = try! NSRegularExpression(pattern: #"^[ \t]*(?:[,;:—–-][ \t]*)?"#)
+/// After a time that ends a point: nothing, or the point's closing punctuation.
+private let endOfPoint = try! NSRegularExpression(pattern: #"^[ \t]*(?:[).,;:!?]|$)"#)
+/// Before a time that ends a point: a comma, or a dash with a space before it ("Jane Doe — [12:34]").
+private let separatorBefore = try! NSRegularExpression(pattern: #"(?:[ \t]*[,;]|[ \t]+[—–-])[ \t]*$"#)
+
+/// Where Markdown has code: its fenced blocks, and the spans in backticks outside them.
+private func codeRanges(_ markdown: String) -> [NSRange] {
+    let whole = NSRange(markdown.startIndex..., in: markdown)
+    let blocks = codeBlock.matches(in: markdown, range: whole).map(\.range)
+    var outside: [NSRange] = [], from = 0
+    for block in blocks + [NSRange(location: whole.length, length: 0)] {
+        outside.append(NSRange(location: from, length: block.location - from))
+        from = NSMaxRange(block)
+    }
+    return blocks + outside.flatMap { codeSpan.matches(in: markdown, range: $0).map(\.range) }
+}
+
+/**
+ * What to cut from `text` to take out the times at `times` (each a time's whole Markdown, or a link
+ * the window drew), so that what's left reads as if they'd never been there. Times side by side, or
+ * with only a dash, a comma or "and" between them, go as one. With each goes what only held it:
+ * brackets round it, a word that only said where it was ("at", "see"), the comma or dash before it at
+ * the end of a point, and its space. One that opens a line takes the space or separator after it
+ * instead, so a list's marker, a to-do's box and a heading's #s stay as they were. Pure, so the
+ * window's own text can be cut by it as Markdown is (withoutTimes).
+ */
+public func timeCuts(_ text: String, at times: [NSRange]) -> [NSRange] {
+    let ns = text as NSString
+    /// Where `regex` matches between `from` and `to`, which its ^ and $ are held to.
+    func match(_ regex: NSRegularExpression, _ from: Int, _ to: Int) -> NSRange? {
+        regex.firstMatch(in: text, range: NSRange(location: from, length: to - from))?.range
+    }
+    func isSpace(_ at: Int) -> Bool { at >= 0 && at < ns.length && (ns.character(at: at) == 0x20 || ns.character(at: at) == 0x09) }
+
+    var groups: [NSRange] = []
+    for time in times.sorted(by: { $0.location < $1.location }) {
+        if let last = groups.last, time.location >= NSMaxRange(last), match(betweenTimes, NSMaxRange(last), time.location) != nil {
+            groups[groups.count - 1] = NSUnionRange(last, time)
+        } else {
+            groups.append(time)
+        }
+    }
+    var cuts: [NSRange] = []
+    for group in groups {
+        var lineStart = 0, lineEnd = 0
+        ns.getLineStart(&lineStart, end: nil, contentsEnd: &lineEnd, for: group)
+        var start = group.location, end = NSMaxRange(group)
+        // "(at [12:34])": the word, then the brackets round both.
+        var widened = true
+        while widened {
+            widened = false
+            if let word = match(wordForTime, lineStart, start) {
+                start = word.location
+                widened = true
+            }
+            var before = start, after = end
+            while before > lineStart, isSpace(before - 1) { before -= 1 }
+            while after < lineEnd, isSpace(after) { after += 1 }
+            if before > lineStart, after < lineEnd, ns.character(at: before - 1) == 0x28, ns.character(at: after) == 0x29 {
+                start = before - 1
+                end = after + 1
+                widened = true
+            }
+        }
+        if match(lineOpening, lineStart, start) != nil {
+            end += match(separatorAfter, end, lineEnd)?.length ?? 0
+        } else if match(endOfPoint, end, lineEnd) != nil, let separator = match(separatorBefore, lineStart, start) {
+            start = separator.location
+        } else {
+            while start > lineStart, isSpace(start - 1) { start -= 1 }
+        }
+        // Two times a word apart ("[12:34] at [15:00]") can each reach into the other's cut.
+        if let last = cuts.last, start <= NSMaxRange(last) {
+            cuts[cuts.count - 1] = NSUnionRange(last, NSRange(location: start, length: end - start))
+        } else {
+            cuts.append(NSRange(location: start, length: end - start))
+        }
+    }
+    return cuts
+}
+
 /// A summary without its times, for a reader they mean nothing to: someone who wasn't on the call
-/// (a draft for sharing), or the model writing from summaries alone (a brief), which would cite
-/// them as if it had read the transcript.
+/// (a draft for sharing, and Copy and Share with Include Times When Copying or Sharing turned off),
+/// or the model writing from summaries alone (a brief), which would cite them as if it had read the
+/// transcript. A time in code is quoted, not cited, and stays.
 public func withoutTimes(_ summary: String) -> String {
-    summary.components(separatedBy: "\n").map { row in line(row) { _ in nil } }.joined(separator: "\n")
+    let code = codeRanges(summary)
+    let times = timeToken.matches(in: summary, range: NSRange(summary.startIndex..., in: summary)).map(\.range)
+        .filter { time in !code.contains { NSIntersectionRange($0, time).length > 0 } }
+    let out = NSMutableString(string: summary)
+    for cut in timeCuts(summary, at: times).reversed() { out.deleteCharacters(in: cut) }
+    return out as String
 }
 
 // MARK: - Your notes
