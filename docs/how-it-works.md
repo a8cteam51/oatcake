@@ -322,7 +322,9 @@ out, doesn't pass through **Record a call**, so it takes the template Oatcake wo
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
 everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
-under it, and beside the title the recording's state and clock, **Transcript**, **Pause** and **Stop**. During the call, type each point into the field at the bottom and press Return: it's
+under it, and **Ask** at the toolbar's other end. The recording's state and clock, **Transcript**, **Pause** and **Stop** end where the
+[live transcript](#live-transcript)'s column starts, or just before **Ask** when the transcript isn't beside the notes. In a window too
+narrow for that, they follow the title. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
 where it is. Until the first point, a line just above the field says how it works. The field is
