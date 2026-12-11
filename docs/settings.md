@@ -256,6 +256,14 @@ without the switch.
   `meeting.json` are left as they are, so turning it back on brings them back. `tag:` typed in
   search still finds the meetings tagged, and [other apps](#other-apps-local-mcp-server) are still
   given each meeting's tags.
+- **Include times when copying or sharing** (on to start with): what **Copy Summary** and
+  **Share** give, and a meeting dragged into another app as text, keeps each point's time in the
+  call, and each to-do's. Turned off, they're left out, with what only held them (their brackets, an
+  "at" or a dash before one, the space or separator after one that opens a line), so the summary is
+  ready to paste into a post or a mail for people who weren't on the call. The summary in Oatcake
+  still shows them, to click, and `summary.md` keeps them. A time in code stays, and Copy and Share
+  on the other tabs are as they were: the transcript and your notes keep their times, and a
+  [draft for sharing](how-it-works.md#draft-for-sharing) is written without any.
 - **Summary templates:** other summary instructions, each with a name, for the meetings that need a
   different summary (a one-to-one you lead, one with your own lead, a team meeting). **Add
   template** starts one as a copy of the summary instructions; change its name and instructions in

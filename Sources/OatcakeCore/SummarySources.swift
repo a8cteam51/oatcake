@@ -198,7 +198,7 @@ public func timeCuts(_ text: String, at times: [NSRange]) -> [NSRange] {
 }
 
 /// A summary without its times, for a reader they mean nothing to: someone who wasn't on the call
-/// (a draft for sharing, and Copy and Share with Include Times When Copying or Sharing turned off),
+/// (a draft for sharing, and Copy and Share with Include times when copying or sharing turned off),
 /// or the model writing from summaries alone (a brief), which would cite them as if it had read the
 /// transcript. A time in code is quoted, not cited, and stays.
 public func withoutTimes(_ summary: String) -> String {

@@ -38,6 +38,10 @@ extension SettingsView {
                 Text("Tags")
                 Text("Each meeting can be tagged under its title, and each summary comes with up to three tags suggested for it, which you add or dismiss. Turned off, tags and suggestions are hidden and none are asked for; saved ones stay in each meeting’s meeting.json.")
             }
+            Toggle(isOn: bind(\.timesWhenSharing)) {
+                Text("Include times when copying or sharing")
+                Text("Copy Summary, Share and a meeting dragged into another app give each point and to-do with its time in the call. Turned off, the times are left out, ready to post for people who weren’t there; the summary still shows them, and summary.md keeps them.")
+            }
         } header: {
             Text("Summary")
         } footer: {

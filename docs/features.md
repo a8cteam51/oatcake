@@ -194,8 +194,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Reading and editing](how-it-works.md#reading-and-editing), [Summaries](settings.md#summaries)
 - Play and pause a saved call recording, and jump to a time from the slider or the transcript.
   [Listening to the recording](how-it-works.md#listening-to-the-recording)
-- **Copy** and **Share**, formatted for documents and mail and as Markdown.
-  [Reading and editing](how-it-works.md#reading-and-editing)
+- **Copy** and **Share**, formatted for documents and mail and as Markdown, with the summary's
+  times in the call or without them. [Reading and editing](how-it-works.md#reading-and-editing),
+  [Summaries](settings.md#summaries)
 - Web links in a summary or draft show their whole address under the pointer, and ask before
   opening when their text isn't their address. [Reading and editing](how-it-works.md#reading-and-editing),
   [Security](security.md)

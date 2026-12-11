@@ -16,10 +16,14 @@ struct MeetingItem: Codable, Transferable {
     var folder: URL
     /// The Meetings folder, so the summary given as text is read only if it's really inside it.
     var root: URL
+    /// The summary given as text keeps its times in the call (Settings › Summaries › Include times
+    /// when copying or sharing), as Copy and Share do.
+    var times: Bool
 
-    init(_ path: String, in root: URL) {
+    init(_ path: String, in root: URL, times: Bool) {
         self.path = path
         self.root = root
+        self.times = times
         folder = root.appendingPathComponent(path, isDirectory: true)
     }
 
@@ -28,7 +32,8 @@ struct MeetingItem: Codable, Transferable {
         ProxyRepresentation { $0.folder }
         DataRepresentation(exportedContentType: .utf8PlainText) { item in
             // Dropped into another app, so without its "Your notes" section, as Copy and Share leave it out.
-            Data(withoutYourNotes(forReading(fileInside(item.root, item.folder, MeetingFile.summary.rawValue).map(readText) ?? "")).trimmed.utf8)
+            let summary = withoutYourNotes(forReading(fileInside(item.root, item.folder, MeetingFile.summary.rawValue).map(readText) ?? ""))
+            return Data((item.times ? summary : withoutTimes(summary)).trimmed.utf8)
         }
     }
 }
@@ -299,7 +304,7 @@ struct SidebarView: View {
             Spacer()
             if let date = meetingDate(m) { Text(compactDate(date)).foregroundStyle(.secondary).monospacedDigit() }
         }
-        .draggable(MeetingItem(m.path, in: model.library.meetings.root))
+        .draggable(MeetingItem(m.path, in: model.library.meetings.root, times: model.config.timesWhenSharing))
     }
 
     private var todosRow: some View {
@@ -603,7 +608,7 @@ private struct FolderRow: View {
         .padding(.leading, CGFloat(depth) * 14)
         .background(RoundedRectangle(cornerRadius: 5).fill(dropTarget == node.path ? Color.accentColor.opacity(0.25) : .clear).padding(-3))
         .tag(SidebarItem.folder(node.path))
-        .draggable(MeetingItem(node.path, in: model.library.meetings.root))
+        .draggable(MeetingItem(node.path, in: model.library.meetings.root, times: model.config.timesWhenSharing))
         .dropDestination(for: MeetingItem.self) { items, _ in
             guard !items.isEmpty else { return false }
             model.library.move(items.map(\.path), into: node.path)
