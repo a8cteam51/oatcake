@@ -164,7 +164,7 @@ only **Show Meetings** and **Choose Colour…**.
 
 **Find Duplicates…**, in the **⋯** menu in the toolbar, looks for one person listed under two
 names: a name that's a single word ("John") and the one other person whose name starts with that
-word ("John Smith"). Case and a note in brackets don't count. A first name that starts several
+word ("John Smith"). Case, accents and a note in brackets don't count. A first name that starts several
 people's names is left alone, as the names can't say which of them is meant. When Oatcake has
 fingerprints of both voices, they decide: a pair whose voices are as close as Oatcake needs to
 recognise someone is listed as the same voice too, and one whose voices are further apart isn't

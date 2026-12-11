@@ -177,9 +177,11 @@ struct PeopleView: View {
         let merged = change {
             try mergeVoice(voice.name, into: into.name)
             carryChosenColor(from: voice.name, to: into.name)
-            try CheckedDuplicates.add(pair)
         }
-        if merged { duplicates?.removeAll { $0.id == pair.id } }
+        guard merged else { return }
+        // Merged, it goes from the list whatever happens next: its Merge… would now find no voice to merge.
+        duplicates?.removeAll { $0.id == pair.id }
+        do { try CheckedDuplicates.add(pair) } catch { model.toast(error.localizedDescription, isError: true) }
     }
 
     /// Not the same person, in Find Duplicates: remembered, so the pair isn't listed again.
