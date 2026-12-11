@@ -263,6 +263,9 @@ final class AppModel {
     /// Photos and profiles from Gravatar for the people with an email address, for Avatar and a person's page:
     /// empty while Settings › People has Gravatar off.
     let photos = PersonPhotos()
+    /// Counts the times the voices Oatcake recognises may have changed (a call saved, a speaker
+    /// renamed), for the People page to read them again then, not at every change in the Meetings folder.
+    private(set) var voicesChanged = 0
     /// Turning off "Let other apps read my meetings", or "Let other apps add to my meetings", couldn't
     /// be saved, so apps can still do what it allowed.
     private(set) var mcpOffNotSaved = false
@@ -313,7 +316,10 @@ final class AppModel {
                               selection: { [unowned self] in self.selection },
                               select: { [unowned self] in self.selection = $0 },
                               showFolder: { [unowned self] in self.backToMeetings() },
-                              peopleChanged: { [unowned self] in self.photos.refresh() },
+                              peopleChanged: { [unowned self] in
+                                  self.voicesChanged += 1
+                                  self.photos.refresh()
+                              },
                               gravatarNames: { [unowned self] in self.photos.names })
         photos.config = { [unowned self] in self.config }
         photos.events = { [unowned self] in self.calendar.events }
