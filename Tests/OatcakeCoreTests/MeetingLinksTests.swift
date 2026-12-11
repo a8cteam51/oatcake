@@ -166,9 +166,15 @@ import Testing
         #expect(answer("[the notes][2] and [3]\n\n[1]: https://example.com") == "[the notes][2] and [3]\n\n[1]: https://example.com")
         #expect(answer("\\![x](https://example.com)") == "\\!x (https://example.com)")
         // A link inside another's text is the link, as Markdown has it, and the outer brackets stay text
-        // once it's gone. A link round an address in angle brackets is a link, and shown as text whole.
+        // once it's gone.
         #expect(answer("[a [b](https://b.example) c](https://c.example)") == "\\[a b (https://b.example) c](https://c.example)")
-        #expect(answer("[see <https://a.example>](https://b.example)") == "see <https://a.example> (https://b.example)")
+        // What a link's text has in it is shown the same way: an address in angle brackets, an image, a
+        // link in an image's text. So is what's in the text of a link that stays as it was written.
+        #expect(answer("[see <https://a.example>](https://b.example)") == "see https://a.example (https://b.example)")
+        #expect(answer("[![x](https://a.example/p.png)](https://b.example)") == "x (https://a.example/p.png) (https://b.example)")
+        #expect(answer("![a [b](https://b.example) c](https://c.example/p.png)") == "a b (https://b.example) c (https://c.example/p.png)")
+        #expect(answer("![a [z [b](https://b.example) c](https://c.example/p.png)") == "a \\[z b (https://b.example) c (https://c.example/p.png)")
+        #expect(answer("[see <https://a.example>](a/2026-10-29%201630%20X#12:34)") == "[see https://a.example](a/2026-10-29%201630%20X#12:34)")
         // A reference link to a meeting reads as the meeting does.
         #expect(answer("[Sync][m]\n\n[m]: Team/2026-10-29%201630%20Leads%20sync") == "[Leads sync · 29 Oct][m]\n\n[m]: Team/2026-10-29%201630%20Leads%20sync")
     }

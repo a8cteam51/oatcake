@@ -95,10 +95,10 @@ public func meetingStamp(from url: URL) -> String? {
  * Ask's answers come from a model that has read whatever was said on your calls, so a web link in
  * one is shown as plain text rather than made clickable, however Markdown writes it: inline, with a
  * title or its address in angle brackets, as a reference to a definition, as an address alone in
- * angle brackets, or as an image (which loses its "!"). Links to meetings open in Oatcake. One the
- * model wrote itself reads "Leads sync · Oct 29", like dates elsewhere, whatever its text was; the
- * ones Oatcake made from the model's citations (they carry a time) keep theirs. `now` and `locale`
- * are for that date (meetingLinkText).
+ * angle brackets, or as an image (which loses its "!"), and in another link's text too. Links to
+ * meetings open in Oatcake. One the model wrote itself reads "Leads sync · Oct 29", like dates
+ * elsewhere, whatever its text was; the ones Oatcake made from the model's citations (they carry a
+ * time) keep theirs. `now` and `locale` are for that date (meetingLinkText).
  */
 public func answerMarkdown(_ markdown: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
     let text = Markup(markdown)
@@ -167,13 +167,14 @@ public func answerMarkdown(_ markdown: String, now: Date = Date(), locale: Local
         }
         i += 1
     }
-    var outermost: [MarkdownLink] = []
-    for link in links.sorted(by: { $0.whole.lowerBound < $1.whole.lowerBound }) where link.whole.lowerBound >= (outermost.last?.whole.upperBound ?? 0) {
-        outermost.append(link)
-    }
+    let sorted = links.sorted { $0.whole.lowerBound < $1.whole.lowerBound }
+    /// What a link is shown as instead of what was written, or nil to keep that: a web link as its
+    /// text and its address, and what a link to a meeting says.
     func written(_ link: MarkdownLink) -> String? {
-        let words = text.string(link.text), href = link.address
+        let href = link.address
         if href.range(of: #"^[a-z][a-z0-9+.-]*:"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            // Its text as it's shown: an address in angle brackets in it, or an image, is text too.
+            let words = shown(link.text)
             return words == href ? words : "\(words) (\(href))"
         }
         guard !link.image, let url = URL(string: href), meetingStamp(from: url) == nil, let rel = meetingPath(from: url),
@@ -181,16 +182,31 @@ public func answerMarkdown(_ markdown: String, now: Date = Date(), locale: Local
         // Only its text changes: where it goes stays as it was written.
         return link.reference.map { "[\(label)][\($0)]" } ?? "[\(label)]" + text.string((link.text.upperBound + 1)..<link.whole.upperBound)
     }
-    var edits = unopened.filter { open in !outermost.contains { $0.whole.contains(open) } }.map { (range: $0..<$0, with: "\\") }
-    for link in outermost {
-        if let replacement = written(link) { edits.append((link.whole, replacement)) }
+    /// What's in `range` as it's shown: each link in it as `written` has it (one kept as it was written
+    /// has what's in its text shown in turn), and each "[" that opens no link escaped.
+    func shown(_ range: Range<Int>) -> String {
+        var first = 0, last = sorted.count
+        while first < last {
+            let middle = (first + last) / 2
+            if sorted[middle].whole.lowerBound < range.lowerBound { first = middle + 1 } else { last = middle }
+        }
+        var edits: [(range: Range<Int>, with: String)] = []
+        var taken: [Range<Int>] = []
+        for link in sorted[first...] {
+            guard link.whole.lowerBound < range.upperBound else { break }
+            guard link.whole.lowerBound >= (taken.last?.upperBound ?? range.lowerBound), link.whole.upperBound <= range.upperBound else { continue }
+            taken.append(link.whole)
+            edits.append(written(link).map { (link.whole, $0) } ?? (link.text, shown(link.text)))
+        }
+        edits += unopened.filter { open in range.contains(open) && !taken.contains { $0.contains(open) } }.map { ($0..<$0, "\\") }
+        var out = "", done = range.lowerBound
+        for edit in edits.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
+            out += text.string(done..<edit.range.lowerBound) + edit.with
+            done = edit.range.upperBound
+        }
+        return out + text.string(done..<range.upperBound)
     }
-    var out = "", done = 0
-    for edit in edits.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
-        out += text.string(done..<edit.range.lowerBound) + edit.with
-        done = edit.range.upperBound
-    }
-    return out + text.string(done..<count)
+    return shown(0..<count)
 }
 
 /// A link in Markdown, as answerMarkdown finds it: where it is, its text, where it goes, and the
