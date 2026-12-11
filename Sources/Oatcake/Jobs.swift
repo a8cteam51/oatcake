@@ -246,6 +246,7 @@ final class Jobs {
         // Discarded while it ran: nothing to report.
         guard Recordings.get(id) != nil else {
             progress.removeValue(forKey: id)
+            fractions.removeValue(forKey: id)
             return
         }
         if let outcome { apply(id, outcome) }
@@ -452,6 +453,7 @@ final class Jobs {
             reviewDrafts.removeValue(forKey: rec.id)
             Reminders.withdrawReadyToCheck(rec.id)
             progress.removeValue(forKey: rec.id)
+            fractions.removeValue(forKey: rec.id)
             app.showFolder()
             toast(imported ? "Recording discarded" : "Call discarded")
             refresh()
