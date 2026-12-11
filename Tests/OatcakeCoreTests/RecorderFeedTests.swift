@@ -341,7 +341,8 @@ import Testing
     }
 
     /// A chunk that gives no samples (its conversion failed) doesn't take the silence owed before it
-    /// with it: what was skipped ahead of it is filled before the next chunk that does give some.
+    /// with it, and doesn't leave the track short by its own length: both are filled with silence
+    /// before the next chunk that does give some. Its own length isn't counted as skipped or dropped.
     @Test func silenceOwedOutlastsAChunkThatGivesNothing() {
         let (feed, file, zero) = self.feed()
         let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
@@ -351,11 +352,14 @@ import Testing
         capture.put(2, frame: 3_200)
         _ = feed.drain(at: HostMoment(ticks: zero.0 + ticks(0.35), date: zero.1.addingTimeInterval(0.35))) { _, _, _, _ in }
         #expect(file.samples.count == 1_600 && feed.writer.skipped == 0)
-        // The next one is written, after the silence for the tenth that was skipped.
+        // The next one is written, after the silence for the tenth that was skipped and the tenth that
+        // couldn't be converted.
         capture.put(3, frame: 4_800)
         _ = drain(feed, zero, at: 0.45)
-        #expect(feed.writer.skipped == 0.1)
-        #expect(file.samples.count == 4_800 && file.samples[1_600..<3_200].allSatisfy { $0 == 0 } && file.samples[3_200...].allSatisfy { $0 == 3 })
+        #expect(feed.writer.skipped == 0.1 && feed.dropped == 0)
+        #expect(file.samples.count == 6_400 && file.samples[1_600..<4_800].allSatisfy { $0 == 0 } && file.samples[4_800...].allSatisfy { $0 == 3 })
+        // The track is as long as the device's count says the call was.
+        #expect(feed.writer.elapsed == 0.4)
     }
 
     /// A new start of the capture is lined up by the clock, as a change of source always has been;

@@ -260,7 +260,8 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     private var lastGeneration: Int?
     private var misfitsSeen = 0
     /// Seconds of silence owed to the track for what was skipped or dropped before chunks that gave no
-    /// samples (the converter failed, say): filled before the next that does.
+    /// samples (the converter failed, say), and for those chunks themselves: filled before the next
+    /// that does. A chunk that gave nothing is owed as dropped audio is, which no key counts.
     private var owed = (skipped: 0.0, dropped: 0.0)
 
     /// 4 MiB holds more than 20 seconds of a 48 kHz mono capture in 32-bit floats, more than 5 of an
@@ -331,12 +332,18 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             let arrived = now.date(of: chunk.arrived)
             owed.skipped += skipped
             owed.dropped += dropped
+            var gave = false
             convert(chunk, start.format, audio) { samples in
+                gave = true
                 writer.append(samples, at: arrived, skipped: owed.skipped, dropped: owed.dropped)
                 // Filled once, before the first samples this chunk gives. A chunk that gives none
                 // leaves it owed to the next that does.
                 owed = (0, 0)
             }
+            // Nothing at all from it (its conversion failed): its own length is owed too, or the track
+            // would come up short by it. A chunk that gives an empty buffer isn't one of these: a
+            // converter that changes the rate can hold a sliver back and give it with the next.
+            if !gave { owed.dropped += Double(chunk.frames) / rate }
         }) {}
         let misfits = lock.withLock { starts.reduce(0) { $0 + $1.producer.misfitCount } }
         if misfits != misfitsSeen {

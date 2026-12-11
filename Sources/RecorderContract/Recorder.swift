@@ -96,7 +96,8 @@ public final class TrackWriter: @unchecked Sendable {
 
     /// `now` is when the buffer arrived, which is when its last sample was heard. `skipped` is how much
     /// audio should have come just before it and never did (BufferTrail), and `dropped` how much came
-    /// but there was no room for (ChunkProducer): both are filled with silence.
+    /// but couldn't be kept (there was no room for it, ChunkProducer, or it couldn't be converted):
+    /// both are filled with silence. Only `skipped` is counted here.
     public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date(), skipped: Double = 0, dropped: Double = 0) {
         lock.lock()
         defer { lock.unlock() }
