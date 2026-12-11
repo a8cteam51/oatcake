@@ -417,14 +417,17 @@ final class RecordingController {
             Recordings.finishInterrupted(rec)
             active.removeValue(forKey: rec.id)
             liveEnded(rec, watching: watching)
-            if case .stoppedByItself(let reason) = step {
+            switch step {
+            case .stoppedByItself(let reason):
                 Reminders.say("Recording stopped", reason ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: "recorder-stopped")
                 sayEnded("Recording stopped", notesError: notesError)
-            } else {
+            case .stoppedPartWay(let reason):
                 Reminders.say("Recording stopped unexpectedly",
-                              "Recording stopped part-way through “\(rec.title)”. What was recorded is being transcribed. Start recording again to carry on with the call.",
+                              reason ?? "Recording stopped part-way through “\(rec.title)”. What was recorded is being transcribed. Start recording again to carry on with the call.",
                               id: "recorder-stopped")
                 sayEnded("Recording stopped unexpectedly", notesError: notesError)
+            default:
+                break
             }
         case .didNotStart(let reason, let final):
             let why = reason ?? couldntStart

@@ -65,8 +65,8 @@ public enum RecorderCheck {
         /// processed. `reason`: why, in its words, if its status says.
         case stoppedByItself(reason: String?)
         /// It went part-way through without finishing (it crashed, or was killed): what was
-        /// recorded is processed.
-        case stoppedPartWay
+        /// recorded is processed. `reason`: why, in its words, if its status says.
+        case stoppedPartWay(reason: String?)
         /// It hasn't started, and nothing was recorded. `reason`: why, in its words, if it failed and
         /// said so. `final`: its status has moved on from starting, so it isn't going to; otherwise
         /// it may yet turn up.
@@ -88,7 +88,7 @@ public enum RecorderCheck {
         case .none:
             guard !seen.running else { return nil }
             if seen.finished { return .stoppedByItself(reason: seen.status.error) }
-            if seen.hasAudio { return .stoppedPartWay }
+            if seen.hasAudio { return .stoppedPartWay(reason: seen.status.error) }
             // Nothing was recorded.
             guard seen.status.state != .starting || launchedAt.map({ now.timeIntervalSince($0) > patience }) == true else { return nil }
             return .didNotStart(reason: seen.status.state == .error ? seen.status.error : nil, final: seen.status.state != .starting)

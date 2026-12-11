@@ -19,8 +19,8 @@ import Testing
     static let states: [RecorderStatus.State] = [.starting, .recording, .stopped, .error]
 
     /// A recorder that's running is left alone, whatever its status says. One that has gone, having
-    /// written meta.json, stopped by itself, in its own words if its status gives any; one that went
-    /// without, leaving audio, stopped part-way. Either way it's straight away: the quarter of a
+    /// written meta.json, stopped by itself; one that went without, leaving audio, stopped part-way.
+    /// Either way in its own words if its status gives any, and straight away: the quarter of a
     /// minute a recorder has to start is only for one that has recorded nothing.
     @Test func recorderThatStops() {
         func look(_ seen: RecorderCheck.Seen, launched: Date? = nil) -> RecorderCheck.Step? {
@@ -35,11 +35,11 @@ import Testing
         // Finished counts whether or not anything was recorded, and whatever the status left says.
         #expect(look(recorder(.starting, finished: true)) == .stoppedByItself(reason: nil))
         #expect(look(recorder(.recording, finished: true)) == .stoppedByItself(reason: nil))
-        // Gone without finishing: stopped part-way, whatever its status says. Today, words in a status
-        // it left aren't passed on.
+        // Gone without finishing: stopped part-way, whatever its status says, in the words it left.
         for state in Self.states {
-            #expect(look(recorder(state, error: full, audio: true)) == .stoppedPartWay)
+            #expect(look(recorder(state, error: full, audio: true)) == .stoppedPartWay(reason: full))
         }
+        #expect(look(recorder(.recording, audio: true)) == .stoppedPartWay(reason: nil))
     }
 
     /// Nothing recorded, and no recorder: one still starting has a quarter of a minute from when it
@@ -121,7 +121,7 @@ import Testing
         #expect(look() == .didNotStart(reason: nil, final: true))
         try writeAtomic(file(RecorderFile.systemTrack), Data([0, 0]))
         #expect(RecorderCheck.Seen(rec).hasAudio)
-        #expect(look() == .stoppedPartWay)
+        #expect(look() == .stoppedPartWay(reason: nil))
         try writeAtomic(file(RecorderFile.meta), "{}")
         #expect(RecorderCheck.Seen(rec).finished)
         #expect(look() == .stoppedByItself(reason: nil))
