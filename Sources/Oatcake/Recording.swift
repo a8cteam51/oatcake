@@ -472,9 +472,11 @@ final class RecordingController {
         (status.systemLevel ?? 0) < 0.001 || Date().timeIntervalSince(Reminders.lastSound) < 6
     }
 
-    /// Said when nothing could be recorded, unless the recorder said why.
+    /// Said when nothing could be recorded, unless the recorder said why. Not a guess at permissions:
+    /// a recorder that's refused the microphone says so itself, so one that says nothing crashed or
+    /// never got going.
     private var couldntStart: String {
-        "Oatcake couldn’t start recording. Check that it’s allowed in System Settings › Privacy & Security › Microphone and Screen & System Audio Recording, then start again."
+        "The recorder stopped, or never got going, before it started recording. Start recording again to try once more."
     }
 
     // MARK: - Pausing
