@@ -7,7 +7,8 @@
 // once a second, and meta.json on stop. Looks at <dir>/mic.json every second for the
 // chosen input, so it can be changed mid-call, and at <dir>/pause.json five times a
 // second (reading each only when it has changed): while that says paused, the audio
-// that arrives is thrown away and nothing is written to either track. The files'
+// that arrives is thrown away and nothing is written to either track. Time the Mac
+// sleeps is left out of both tracks and the clock, as a pause is. The files'
 // names and shapes are RecorderContract's, which Oatcake reads them with.
 //
 // It records only for Oatcake: before anything is captured it asks, on the socket it
@@ -54,8 +55,9 @@ final class Track: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var doubtSaidAt = Date.distantPast
 
-    init(path: String) throws {
-        feed = TrackFeed(writer: TrackWriter(output: try TrackFile(path: path)))
+    /// `asleep`: SleepClock.asleep as the recording starts, which the time the Mac sleeps is counted from.
+    init(path: String, asleep: Double) throws {
+        feed = TrackFeed(writer: TrackWriter(output: try TrackFile(path: path)), asleep: asleep)
     }
 
     /// A capture is starting in `format`: its IO block hands over the first buffer of each cycle
@@ -134,9 +136,9 @@ extension ChunkProducer {
 
 /// Everything the Mac plays, via a global process tap on an aggregate device.
 /// Checked once a second, as the microphone is: it's started again when its audio stops arriving
-/// (the Mac slept with its lid closed, say) or its format changes (headphones connected), with the
-/// time that took filled with silence, so the call stays lined up with your track. A change of
-/// format is looked at the moment Core Audio says so, too (PropertyWatch).
+/// or its format changes (headphones connected), with the time that took filled with silence, so the
+/// call stays lined up with your track. (Time the Mac slept isn't filled: TrackFeed.drain leaves it
+/// out.) A change of format is looked at the moment Core Audio says so, too (PropertyWatch).
 final class SystemAudioCapture: @unchecked Sendable {
     private let track: Track
     private var tapID = AudioObjectID(0)
@@ -605,11 +607,14 @@ try? "\(getpid())".write(toFile: "\(outDir)/\(RecorderFile.pid)", atomically: tr
 
 /// Only for a recording that never gets any audio: the times of one that does start with its first (RecordingStart).
 let launchedAt = Date()
+/// How long the Mac had slept before the recording: what it sleeps from now on is left out of the
+/// tracks (by the writer) and of the recording's clock (by the main queue), each counting from here.
+let asleepAtStart = SleepClock.asleep
 let micTrack: Track
 let systemTrack: Track
 do {
-    micTrack = try Track(path: "\(outDir)/\(RecorderFile.micTrack)")
-    systemTrack = try Track(path: "\(outDir)/\(RecorderFile.systemTrack)")
+    micTrack = try Track(path: "\(outDir)/\(RecorderFile.micTrack)", asleep: asleepAtStart)
+    systemTrack = try Track(path: "\(outDir)/\(RecorderFile.systemTrack)", asleep: asleepAtStart)
 } catch {
     fail("cannot create audio files in \(outDir): \(error)")
 }
@@ -700,12 +705,22 @@ mic.check()
 var clock = RecordingClock()
 let iso = ISO8601DateFormatter()
 
+/// Time the Mac slept is left out of the recording's clock as the writer leaves it out of the tracks'
+/// (TrackFeed.drain), the two looking for themselves: so it's looked for before the clock is read or
+/// paused, as the writer looks before it writes. A sleep while paused is left out by the pause, here
+/// and in the tracks alike.
+var sleeps = SleepWatch(asleep: asleepAtStart)
+@MainActor func leaveOutSleep() {
+    if let slept = sleeps.look(asleep: SleepClock.asleep) { clock.leaveOut(slept) }
+}
+
 /// Pauses the recording or carries on with it. The captures stay open either way, so the tracks
 /// can't lose their place to a device that's slow to start again: while paused, the tracks throw
 /// away what arrives. Both are told the same moment, so the same stretch is missing from each. On
 /// the writer queue, once it has written what arrived before now: that's from before the pause (or,
 /// resuming, from during it).
 @MainActor func setPaused(_ paused: Bool) {
+    leaveOutSleep()
     let now = Date()
     if paused { clock.pause(at: now) } else { clock.resume(at: now) }
     writerQueue.sync {
@@ -736,6 +751,7 @@ let iso = ISO8601DateFormatter()
 
 /// The offsets and pauses go in every status too, so a recorder that's killed or crashes still leaves them.
 @MainActor func writeStatus() {
+    leaveOutSleep()
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
     writeJSON(RecorderStatus(state: .recording, elapsed: start.elapsed(by: clock, at: Date()),
                              micLevel: Double(micTrack.writer.takePeak()), systemLevel: Double(systemTrack.writer.takePeak()),

@@ -460,6 +460,73 @@ import Testing
         #expect(feed.writer.pauses == [0.2])
     }
 
+    // MARK: - Sleep
+
+    /// `awake` seconds of the host clock after `zero`, the Mac having slept `slept` seconds before then:
+    /// the host clock stands still while it sleeps, and the Mac's clock doesn't.
+    private func moment(_ zero: (UInt64, Date), awake: Double, slept: Double = 0) -> HostMoment {
+        HostMoment(ticks: zero.0 + ticks(awake), date: zero.1.addingTimeInterval(awake + slept), asleep: slept)
+    }
+
+    /// The Mac sleeps for a minute mid-call. Waking, the call audio's device starts its count again and
+    /// the microphone is started again: the moment each takes to come back is filled with silence, as a
+    /// change of source is, but the minute isn't, in either track. The two stay in step, and where the
+    /// Mac slept is marked in each as a pause is.
+    @Test func aSleepIsLeftOutOfBothTracks() {
+        let zero = (ticks(5_000), Date(timeIntervalSince1970: 1_000))
+        let callFile = Memory(), youFile = Memory()
+        let call = TrackFeed<Void>(writer: TrackWriter(output: callFile)), you = TrackFeed<Void>(writer: TrackWriter(output: youFile))
+        /// Both, as the recorder's writer drains them: at the same moment.
+        func drainBoth(awake: Double, slept: Double = 0) {
+            for feed in [call, you] {
+                _ = feed.drain(at: moment(zero, awake: awake, slept: slept)) { _, _, audio, emit in emit(audio.bindMemory(to: Int16.self)) }
+            }
+        }
+        let callCapture = Capture(producer: call.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        let youCapture = Capture(producer: you.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        for n in 0..<5 {
+            callCapture.put(1, frame: n * 1_600)
+            youCapture.put(1, frame: n * 1_600)
+        }
+        drainBoth(awake: 0.55)
+        // One more buffer of the call audio arrives, and the Mac sleeps before it's written.
+        callCapture.put(2, frame: 8_000)
+        // Awake again: the call audio's count starts afresh, and the microphone has been started again.
+        let callAgain = Capture(producer: callCapture.producer, zero: zero.0 + ticks(0.8), ticks: ticks)
+        callAgain.put(3, frame: 0, halfASampleLate: true)
+        let youAgain = Capture(producer: you.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0 + ticks(0.8), ticks: ticks)
+        youAgain.put(3, frame: 0, halfASampleLate: true)
+        drainBoth(awake: 0.95, slept: 60)
+
+        #expect(callFile.samples.count == 12_800 && youFile.samples.count == 12_800,
+                "call \(callFile.samples.count), you \(youFile.samples.count)")
+        #expect(callFile.samples[8_000..<9_600].allSatisfy { $0 == 2 } && callFile.samples[9_600..<11_200].allSatisfy { $0 == 0 }
+            && callFile.samples[11_200...].allSatisfy { $0 == 3 })
+        #expect(youFile.samples[..<8_000].allSatisfy { $0 == 1 } && youFile.samples[8_000..<11_200].allSatisfy { $0 == 0 }
+            && youFile.samples[11_200...].allSatisfy { $0 == 3 })
+        #expect(call.writer.pauses == [0.5] && you.writer.pauses == [0.5])
+        #expect(call.writer.skipped == 0 && you.writer.skipped == 0)
+        let start = RecordingStart(mic: you.writer, system: call.writer)
+        #expect(start.micOffset == 0 && start.systemOffset == 0)
+
+        // A second sleep, after which both captures carry on as if nothing happened (their counts follow
+        // on): written straight on, nothing filled, and marked again.
+        callAgain.put(4, frame: 1_600)
+        youAgain.put(4, frame: 1_600)
+        drainBoth(awake: 1.05, slept: 60 + 600)
+        #expect(callFile.samples.count == 14_400 && youFile.samples.count == 14_400)
+        #expect(call.writer.pauses == [0.5, 0.8] && you.writer.pauses == [0.5, 0.8])
+
+        // A third, after which each device counts the moment it took to come back: lined up by the
+        // clock like the first, not filled and counted as a skipped cycle.
+        callAgain.put(5, frame: 4_800, halfASampleLate: true)
+        youAgain.put(5, frame: 4_800, halfASampleLate: true)
+        drainBoth(awake: 1.25, slept: 60 + 600 + 60)
+        #expect(callFile.samples.count == 17_600 && youFile.samples.count == 17_600)
+        #expect(callFile.samples[14_400..<16_000].allSatisfy { $0 == 0 } && youFile.samples[14_400..<16_000].allSatisfy { $0 == 0 })
+        #expect(call.writer.pauses == [0.5, 0.8, 0.9] && call.writer.skipped == 0 && you.writer.skipped == 0)
+    }
+
     /// A host-clock stamp told by the Mac's clock, before and after the moment it's told from.
     @Test func hostMomentsTellTheTime() {
         let now = HostMoment(ticks: ticks(100), date: Date(timeIntervalSince1970: 1_000))

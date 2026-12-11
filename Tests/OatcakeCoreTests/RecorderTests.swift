@@ -233,6 +233,72 @@ import Testing
         #expect(putBack.elapsed(since: start, at: at(20)) == 20 && putBack.elapsed(since: start, at: start.addingTimeInterval(-5)) == 0)
     }
 
+    /// How long the Mac slept is told by its own count of time asleep, which grows by exactly that much
+    /// and by nothing else: less than a second isn't a sleep, and each sleep is found once.
+    @Test func sleepsAreFoundByTheMacsCount() {
+        var watch = SleepWatch(asleep: 100)
+        // Looked at again and again, as the recorder's writer does: the readings it's given, and what it found.
+        func looks(_ readings: [Double]) -> [Double?] { readings.map { watch.look(asleep: $0) } }
+        // Not moved; then the two clocks read a moment apart; then an hour asleep, found once.
+        let found = looks([100, 100.25, 3_700.25, 3_700.25])
+        #expect(found == [nil, nil, 3_600, nil])
+        // A reading somehow behind changes nothing, and isn't taken for a sleep when it catches up.
+        let behind = looks([3_000, 3_700.25, 3_701.5])
+        #expect(behind == [nil, nil, 1.25])
+        // With no reading to start from, the first look only takes note.
+        var fresh = SleepWatch()
+        let first = [fresh.look(asleep: 50), fresh.look(asleep: 80)]
+        #expect(first == [nil, 30])
+        // The Mac's own count, read twice a moment apart: it hasn't slept in between.
+        let before = SleepClock.asleep
+        #expect(before >= 0 && SleepClock.asleep - before < SleepWatch.shortest)
+    }
+
+    /// Time the Mac slept is left out of the recording's clock and a track's, as a pause's is: a track
+    /// lined up by the clock after it isn't put that far on, and it's marked where a pause is. Not again
+    /// while paused, and before a track has any audio it only moves where the track starts.
+    @Test func sleepIsLeftOutAsAPauseIs() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        let half = [Int16](repeating: 7, count: 8_000)
+
+        var clock = RecordingClock()
+        let leftOut = clock.leaveOut(3_600)
+        #expect(leftOut && clock.elapsed(since: start, at: at(3_610)) == 10)
+        clock.pause(at: at(3_610))
+        let leftOutWhilePaused = clock.leaveOut(600)
+        #expect(!leftOutWhilePaused)
+        clock.resume(at: at(4_300))
+        #expect(clock.elapsed(since: start, at: at(4_310)) == 20)
+
+        let file = Memory()
+        let track = TrackWriter(output: file)
+        append(track, half, at: at(0.5))
+        append(track, half, at: at(1))
+        // An hour asleep, then the capture started again: its first audio is a second and a half (by
+        // the recording's clock) after the last before the sleep. A second of silence, not an hour.
+        #expect(track.leaveOut(3_600))
+        track.markGap()
+        append(track, half, at: at(3_603))
+        #expect(file.samples.count == 40_000 && file.samples[16_000..<32_000].allSatisfy { $0 == 0 } && file.samples[32_000...].allSatisfy { $0 == 7 })
+        #expect(track.pauses == [1] && track.skipped == 0)
+        // Paused, and asleep while paused: the pause leaves it out, once.
+        track.pause(at: at(3_603))
+        #expect(!track.leaveOut(600))
+        track.resume(at: at(4_300))
+        append(track, half, at: at(4_300.5))
+        #expect(file.samples.count == 48_000 && track.pauses == [1, 2.5])
+
+        // Before a track has any audio: where it starts is told by the recording's clock, so the other
+        // track's offset doesn't take in the sleep. Nothing is marked in a track that's still empty.
+        let call = TrackWriter(output: Memory()), you = TrackWriter(output: Memory())
+        append(call, half, at: at(0.5))
+        for track in [call, you] { track.leaveOut(3_600) }
+        append(you, half, at: at(3_601))
+        let both = RecordingStart(mic: you, system: call)
+        #expect(both.micOffset == 0.5 && both.systemOffset == 0 && call.pauses == [0.5] && you.pauses.isEmpty)
+    }
+
     /// A capture is started again when it isn't running, when its device or format has changed, and
     /// when two seconds go by without audio (three are allowed after it starts).
     @Test func capturesAreRestarted() {

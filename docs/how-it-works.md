@@ -343,8 +343,8 @@ Pick the microphone from the menu at the end of the strip, on Record a call and 
 or in Settings › General: "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's unplugged,
 then the Mac's input until it's back. Changing mic mid-call carries on recording, with the switch
 filled with silence so your track stays lined up with the call. The call audio is watched the same
-way: if it stops arriving (the Mac slept with its lid closed) or its format changes (headphones
-connected), it's started again, with the gap filled with silence. A change of format on the same
+way: if it stops arriving or its format changes (headphones connected), it's started again, with
+the gap filled with silence. A change of format on the same
 device, for either track (a Bluetooth headset going over to its call mode, a new sample rate), is
 acted on the moment macOS reports it, and audio that doesn't fit the format a track was started
 with is left out as silence rather than recorded garbled. When the Mac is too busy for a
@@ -366,6 +366,14 @@ transcript, the chapters, your notes and the player is a time in the recording, 
 and a meeting's length under its title is the time recorded. Nothing marks where a pause was, but
 the saved transcript starts a new paragraph there. (One stretch of speech that the speech model
 heard as one line across a pause stays one line.)
+
+A Mac that sleeps during a recording (its lid closed, say) is treated as if the recording had been
+paused for as long as it slept: nothing of that time is in either track or on the call's clock,
+the transcript starts a new paragraph there, and the recording carries on by itself when the Mac
+wakes. The recorder tells how long it slept from the Mac's own count of time asleep, so a sleep of
+any length is left out exactly, and nothing heard before or after it is thrown away. The moment the
+microphone or the call audio takes to come back after waking is filled with silence, as after a
+change of microphone, so the two stay lined up.
 
 Pausing doesn't close the microphone or the call audio: the recorder keeps both open, so they're
 there the moment you resume and the tracks can't fall out of step, and throws away what arrives

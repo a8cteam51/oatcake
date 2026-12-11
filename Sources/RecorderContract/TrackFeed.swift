@@ -229,17 +229,20 @@ public final class ChunkProducer: @unchecked Sendable {
     public var misfitCount: Int { misfits.load(ordering: .relaxed) }
 }
 
-/// A moment by both of the Mac's clocks, to tell from a chunk's host-clock stamp when it arrived by the other.
+/// A moment by both of the Mac's clocks, to tell from a chunk's host-clock stamp when it arrived by the
+/// other, and how long the Mac had slept by then (SleepClock).
 public struct HostMoment: Sendable {
     public var ticks: UInt64
     public var date: Date
+    public var asleep: Double
 
-    public init(ticks: UInt64, date: Date) {
+    public init(ticks: UInt64, date: Date, asleep: Double = 0) {
         self.ticks = ticks
         self.date = date
+        self.asleep = asleep
     }
 
-    public static var now: HostMoment { HostMoment(ticks: mach_absolute_time(), date: Date()) }
+    public static var now: HostMoment { HostMoment(ticks: mach_absolute_time(), date: Date(), asleep: SleepClock.asleep) }
 
     /// When something stamped `ticks` happened, by the Mac's clock.
     public func date(of ticks: UInt64) -> Date {
@@ -269,13 +272,19 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     /// samples (the converter failed, say), and for those chunks themselves: filled before the next
     /// that does. A chunk that gave nothing is owed as dropped audio is, which no key counts.
     private var owed = (skipped: 0.0, dropped: 0.0)
+    private var sleep: SleepWatch
+    /// After the Mac has slept: the host clock when that was found, until a chunk that arrived after
+    /// then (so after waking, for certain) has been taken.
+    private var wokeBy: UInt64?
 
     /// 4 MiB holds more than 20 seconds of a 48 kHz mono capture in 32-bit floats, more than 5 of an
     /// eight-channel one: what's taken a few times a second needs only a sliver of it, and the rest is
-    /// there for a disk that stalls.
-    public init(writer: TrackWriter, capacity: Int = 4 << 20) {
+    /// there for a disk that stalls. `asleep` is SleepClock.asleep as the recording starts, which the
+    /// first drain otherwise takes note of.
+    public init(writer: TrackWriter, capacity: Int = 4 << 20, asleep: Double? = nil) {
         self.writer = writer
         ring = AudioRing(capacity: capacity)
+        sleep = SleepWatch(asleep: asleep)
     }
 
     /// The main queue, as a capture starts: what its IO block puts with the producer returned is read
@@ -311,12 +320,14 @@ public final class TrackFeed<Format>: @unchecked Sendable {
      * `convert`, which is given the chunk, its format and its audio and hands back 16 kHz mono
      * samples (as often as it has any). Before a chunk, the track is lined up by the clock when it's
      * from a new start of the capture or comes after buffers that were left out; what a cycle the
-     * Mac skipped, or what there was no room for, is filled with silence. `now` tells the chunks'
-     * host-clock stamps by the Mac's clock. Says whether the format should be looked at now: the
-     * stamps went back or changed rate (BufferGap.restarted), or buffers didn't fit it.
+     * Mac skipped, or what there was no room for, is filled with silence. Time the Mac slept is left
+     * out of the track (SleepWatch), as a pause is, before anything heard after it is written. `now`
+     * tells the chunks' host-clock stamps by the Mac's clock. Says whether the format should be looked
+     * at now: the stamps went back or changed rate (BufferGap.restarted), or buffers didn't fit it.
      */
     public func drain(at now: HostMoment, convert: (AudioChunk, Format, UnsafeRawBufferPointer, (UnsafeBufferPointer<Int16>) -> Void) -> Void) -> Bool {
         var doubt = false
+        if let slept = sleep.look(asleep: now.asleep), writer.leaveOut(slept) { wokeBy = now.ticks }
         while ring.take({ chunk, audio in
             guard let start = lock.withLock({ starts.indices.contains(chunk.generation) ? starts[chunk.generation] : nil }) else { return }
             let rate = start.producer.sampleRate
@@ -331,8 +342,9 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             } else if chunk.misfitBefore {
                 writer.markGap()
             }
-            switch trail.follow(BufferTime(sampleTime: chunk.sampleTime, hostTime: chunk.hostTime.map(HostClock.seconds),
-                                           frames: chunk.frames, sampleRate: rate)) {
+            let gap = trail.follow(BufferTime(sampleTime: chunk.sampleTime, hostTime: chunk.hostTime.map(HostClock.seconds),
+                                              frames: chunk.frames, sampleRate: rate))
+            switch gap {
             case .missing(let missing):
                 // What there was no room for shows in the stamps too: only the rest was skipped.
                 skipped = max(0, missing - dropped)
@@ -341,6 +353,10 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             case .none:
                 break
             }
+            // Waking, a device takes a moment to come back, and counts it or starts its count again:
+            // either way it's lined up by the clock, which has the sleep left out, so only that moment
+            // is filled (and not counted as skipped). One whose count follows straight on is written on.
+            if wokeBy != nil, gap != .none { writer.markGap() }
             let arrived = now.date(of: chunk.arrived)
             owed.skipped += skipped
             owed.dropped += dropped
@@ -356,6 +372,8 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             // would come up short by it. A chunk that gives an empty buffer isn't one of these: a
             // converter that changes the rate can hold a sliver back and give it with the next.
             if !gave { owed.dropped += Double(chunk.frames) / rate }
+            // One that arrived after the sleep was found is from after waking: the capture is back.
+            if let woke = wokeBy, chunk.arrived > woke { wokeBy = nil }
         }) {}
         // Finishing: no chunk will come now to carry what was dropped since the last one, or what's
         // owed, so it's filled at the end, as it would have been before another chunk.
