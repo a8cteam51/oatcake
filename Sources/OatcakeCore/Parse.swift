@@ -113,17 +113,28 @@ private func noteLine(_ line: String) -> NoteLine? {
 public enum NoteRow: Equatable, Sendable {
     /// A note, as parseNotes reads it.
     case note(NoteLine)
-    /// Any other line, trimmed: a paragraph typed in, say, or a Granola import's heading.
+    /// A markdown heading (`## Action items`, as a Granola import's notes can have), without its marks.
+    case heading(String)
+    /// Any other line, trimmed: a paragraph typed in, say.
     case plain(String)
 }
 
+/// A markdown heading: its marks, and any it closes with, either side of its words (group 1).
+private let noteHeading = try! NSRegularExpression(pattern: #"^#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$"#)
+/// A line that's only a rule (`---`, `***`, `___`, spaced or not): markdown's, not words.
+private let noteRule = try! NSRegularExpression(pattern: #"^([-*_])(?:[ \t]*\1){2,}[ \t]*$"#)
+
 /// Every line of notes.md that has anything on it, in order: nothing in the file is left out of view,
-/// whichever of its lines are notes. An older file's title block is left out, as from any file
-/// (stripHeader), and so is a point with nothing after its dash.
+/// whichever of its lines are notes. A heading is shown without its marks. An older file's title
+/// block is left out, as from any file (stripHeader), and so are a rule, an empty heading and a
+/// point with nothing after its dash.
 public func noteRows(_ markdown: String) -> [NoteRow] {
     stripHeader(markdown).components(separatedBy: "\n").compactMap { raw in
-        if let note = noteLine(raw) { return .note(note) }
         let line = raw.trimmed
+        // Before the points: "- - -" is a rule, not a point that says "- -".
+        if firstMatch(noteRule, line) != nil { return nil }
+        if let note = noteLine(raw) { return .note(note) }
+        if let heading = firstMatch(noteHeading, line) { return heading[1].map(\.trimmed).flatMap { $0.isEmpty ? nil : .heading($0) } }
         return line.isEmpty || line == "-" || line == "*" ? nil : .plain(line)
     }
 }

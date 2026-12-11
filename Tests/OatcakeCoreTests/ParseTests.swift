@@ -133,6 +133,15 @@ import Testing
         #expect(noteRows("\n  \n- \n").isEmpty)
     }
 
+    @Test func noteRowsShowHeadingsWithoutMarksAndLeaveOutRules() {
+        // As a Granola import's notes can be: headings over their points, a rule between parts.
+        let md = "## Action items\n- Jane Smith to send the deck\n\n---\n\n### Next time  ##\n- [04:10] Pricing\n***\n_ _ _\n#\n#hashtag, not a heading\n- - -\n"
+        #expect(noteRows(md) == [.heading("Action items"), .note(NoteLine(stamp: nil, text: "Jane Smith to send the deck")),
+                                 .heading("Next time"), .note(NoteLine(stamp: "04:10", text: "Pricing")),
+                                 .plain("#hashtag, not a heading")])
+        #expect(noteRows("---\n***\n## \n").isEmpty)
+    }
+
     @Test func previews() {
         #expect(previewOf("# Title\n- **Date:** x\n\n## Summary\n- Updates \\& **Welcomes** [12:34] [link](http://x)") == "Updates & Welcomes link")
         #expect(forReading("## Summary\nBody") == "Body")
