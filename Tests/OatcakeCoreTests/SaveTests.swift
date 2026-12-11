@@ -301,11 +301,18 @@ import Testing
         #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("B", "Jane Smith", .transcript)]), myName: "John Doe") == nil)
         #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("B", nil)]), myName: "John Doe") == nil)
         #expect(everyoneAccountedFor(call([voice("A", " ", .live)]), myName: "John Doe") == nil)
-        // You: your microphone, with nobody else heard; and with several people on it, the voice
-        // recognised as you, which Who's who starts merged into you, as close as the match is.
-        #expect(everyoneAccountedFor(call([]), myName: "John Doe") == [:])
-        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("C", "john doe", score: 0.65, microphone: true)], mine: false), myName: "John Doe")
+        // You: with several people on your microphone, the voice recognised as you, which Who's who
+        // starts merged into you; only as sure a match as anyone else's, though Who's who merges a
+        // weaker one too.
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("C", "john doe", score: 0.85, microphone: true)], mine: false), myName: "John Doe")
             == ["A": .name("Jane Doe"), "C": .merge(into: me)])
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("C", "john doe", score: 0.65, microphone: true)], mine: false), myName: "John Doe") == nil)
+        // Nobody heard but you: it waits, so Who's who's notice that no other voices were heard (the call
+        // audio may not have been allowed) is seen. It goes by what that notice goes by. A microphone
+        // several people were on, with only you told apart on it, has a card, so neither says so.
+        #expect(call([]).noOtherVoicesHeard && everyoneAccountedFor(call([]), myName: "John Doe") == nil)
+        let onlyMe = call([voice("C", "John Doe", microphone: true)], mine: false)
+        #expect(!onlyMe.noOtherVoicesHeard && everyoneAccountedFor(onlyMe, myName: "John Doe") == ["C": .merge(into: me)])
         // Nothing heard at all: it waits, so it can be checked.
         #expect(everyoneAccountedFor(call([], mine: false), myName: "John Doe") == nil)
     }

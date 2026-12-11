@@ -31,7 +31,7 @@ Settings, with **Open notification settings**.
   transcript doesn't load the voice models: about 180 MB less memory during a call, and a little
   less CPU. It can only be changed while **Live transcript** is on.
 - **After a call:** wait for you to check who's who (the default; a call in which Oatcake already
-  knows every voice is saved straight away, see
+  knows the other voices is saved straight away, see
   [When everyone is known](how-it-works.md#when-everyone-is-known)), or save each call once it's
   transcribed, with a summary or with the transcript only (see
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).

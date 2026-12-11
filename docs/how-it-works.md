@@ -616,19 +616,21 @@ with).
 ### When everyone is known
 
 With **After a call** left to wait for you (Settings › General, the default), a call doesn't stop
-here when there's nobody in it to name: every voice in it is one you named during the call, one
-Oatcake is sure it recognises from before (the same closer match that
-[saving without Who's who](#saving-without-whos-who) asks for), or you (your microphone, or a voice
-recognised as you, which this screen would start merged into you). It's saved as soon as it's
-transcribed, as if you'd opened Who's who and pressed **Save** without changing anything: in the
-folder and under the title it was recorded with, its voices remembered and the invite's email
-addresses kept as a save here keeps them, and its summary and to-dos written. A note says where it
-was saved, as for a call saved by itself, and no notification says it's ready to check. A file you
+here when there's nobody in it to name: every voice in it besides your microphone is one you named
+during the call, or one Oatcake is sure it recognises from before (the same closer match that
+[saving without Who's who](#saving-without-whos-who) asks for), you included (a voice it's that sure
+is you, which this screen would start merged into you). It's saved as soon as it's transcribed, as
+if you'd opened Who's who and pressed **Save** without changing anything: in the folder and under
+the title it was recorded with, its voices remembered and the invite's email addresses kept as a
+save here keeps them, and its summary and to-dos written. A note says where it was saved, as for a
+call saved by itself, and no notification says it's ready to check. A file you
 [imported](importing.md#an-audio-or-video-file) goes by the same rule, with nobody in it taken to be
 you but a voice recognised as you. A name guessed from the conversation, or a match that isn't sure
-enough, means the call waits here as usual, and so does a call in which no speech was found. One
-that can't be saved (the [Meetings folder](meetings-folder.md#where-it-is) isn't there, say) waits
-here too, with a note saying why.
+enough (to you as well), means the call waits here as usual. So does a call in which no voice was
+heard but yours, so that this screen's note that no other voices were heard is seen, and one in
+which no speech was found. One that can't be saved (the
+[Meetings folder](meetings-folder.md#where-it-is) isn't there, say) waits here too, with a note
+saying why.
 
 ### Saving without Who's who
 

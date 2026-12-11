@@ -80,7 +80,7 @@ struct ProcessingView: View {
                         ProgressView(value: (Double(n - 1) + within) / 5)
                     }
                 }
-                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who, or be saved when it’s done if Oatcake already knows every voice in it."
+                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who, or be saved when it’s done if Oatcake already knows the other voices in it."
                     : rec.carriesOn != nil ? "it’ll be added to the end of “\(rec.title)” when it’s done."
                     : "it’ll be saved to \(folderPath(rec.folder ?? "")) when it’s done."
                 Text(downloading
@@ -398,7 +398,8 @@ struct ReviewView: View {
                 }
             }
             if !error.isEmpty { Notice(tone: .red) { Text(error) } }
-            if analysis.speakers.isEmpty {
+            // A call like this waits here rather than being saved by itself (everyoneAccountedFor), so this is seen.
+            if analysis.noOtherVoicesHeard {
                 Notice(tone: .amber) {
                     if imported {
                         Text("No voices were heard").fontWeight(.semibold)
