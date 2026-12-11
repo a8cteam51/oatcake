@@ -7,8 +7,11 @@ import Foundation
 /// note typed with the name in Who's who or Rename People, not part of it: a meeting's header has
 /// always left them out, and so do avatars' initials. A name that is nothing but brackets stays as it is.
 public func plainName(_ name: String) -> String {
-    let plain = name.trimmed.replacingOccurrences(of: #"\s*\(.*\)$"#, with: "", options: .regularExpression).trimmed
-    return plain.isEmpty ? name.trimmed : plain
+    let trimmed = name.trimmed
+    // Most names have no note: they're compared often (personKey, isMe), and the pattern is slower to try.
+    guard trimmed.hasSuffix(")") else { return trimmed }
+    let plain = trimmed.replacingOccurrences(of: #"\s*\(.*\)$"#, with: "", options: .regularExpression).trimmed
+    return plain.isEmpty ? trimmed : plain
 }
 
 /// A name as people are told apart by it: case, accents, the space around it and a note in brackets
@@ -66,10 +69,12 @@ public func carriedOnAttendees(_ participants: [String], myName: String) -> [Str
     return participants.filter { $0 != me && isAPerson($0) }
 }
 
-/// Is this owner you? "John" counts for "John Smith".
+/// Is this owner you? "John" counts for "John Smith". Names are told apart as personKey has them,
+/// so "Jose" is you when you're José Smith.
 public func isMe(_ owner: String?, _ myName: String) -> Bool {
-    guard let owner = owner?.trimmed.lowercased(), !owner.isEmpty, !myName.isEmpty else { return false }
-    return [myName.lowercased(), (myName.split(separator: " ").first.map(String.init) ?? myName).lowercased()].contains(owner)
+    let me = personKey(myName)
+    guard let owner = owner.map(personKey), !owner.isEmpty, !me.isEmpty else { return false }
+    return owner == me || owner == me.split(separator: " ").first.map(String.init)
 }
 
 /// Whether a to-do with this owner is `person`'s. Yours are the ones the To-dos page lists under

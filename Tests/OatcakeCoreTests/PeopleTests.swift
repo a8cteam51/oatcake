@@ -152,6 +152,16 @@ import Testing
         #expect(isMe(" john ", "John Doe") && isMe("JOHN DOE", "John Doe") && !isMe("John Smith", "John Doe") && !isMe("", "John Doe") && !isMe("John", ""))
     }
 
+    /// You're told apart from others as anyone is (personKey): whatever the accents, as well as the
+    /// capitals, and with a note in brackets after the name set aside. So "Jose" owns your to-dos
+    /// when Settings has you as José Smith, under Mine as on your own page.
+    @Test func youAreYouWhateverTheAccents() {
+        #expect(isMe("Jose Smith", "José Smith") && isMe("josé", "Jose Smith") && isMe(" JOSÉ SMITH ", "Jose Smith"))
+        #expect(isMe("José Smith (Acme)", "José Smith") && isMe("Jose", "José Smith (Acme)"))
+        #expect(!isMe("Josefina", "José Smith") && !isMe("Jose Doe", "José Smith") && !isMe("Jose", " ") && !isMe("(Acme)", "José Smith"))
+        #expect(owns("José Smith", todoOwnedBy: "jose", myName: "José Smith"))
+    }
+
     /// An avatar's colour is kept as people are told apart: the one Oatcake gives under the first
     /// name, and one you choose under the whole name (personKey), whatever the accents and capitals,
     /// so "José Smith" and "Jose Smith" have one. What was kept under a name as written, in lower case,
