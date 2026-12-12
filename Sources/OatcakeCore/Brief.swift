@@ -78,7 +78,8 @@ public func suggestedFolder(forCall title: String, recurring: Bool, series: Stri
         let parent = (earlier.path as NSString).deletingLastPathComponent
         return parent.isEmpty ? .topLevel : .existing(parent)
     }
-    return recurring ? .new(newFolderName(forCall: title)) : .topLevel
+    // Not the People folder, which is people's notes' (Meetings.folderForEvent leaves it out too).
+    return recurring && !isPeopleFolder(newFolderName(forCall: title)) ? .new(newFolderName(forCall: title)) : .topLevel
 }
 
 /// What a call with no title is called.
@@ -104,9 +105,10 @@ public func newFolderName(forCall title: String) -> String {
  * while that's blank, so a one-off call can still go in a folder of its own.
  */
 public func newFolderChoice(event: (title: String, suggested: CallFolder)?, typedTitle: String) -> String? {
-    guard let event else { return newFolderName(forCall: typedTitle.trimmed.isEmpty ? untitledMeeting : typedTitle) }
-    if case .existing = event.suggested { return nil }
-    return newFolderName(forCall: event.title)
+    if case .existing = event?.suggested { return nil }
+    let name = newFolderName(forCall: event?.title ?? (typedTitle.trimmed.isEmpty ? untitledMeeting : typedTitle))
+    // None named like the People folder, where people's notes are kept.
+    return isPeopleFolder(name) ? nil : name
 }
 
 /**

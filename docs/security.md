@@ -89,6 +89,13 @@
   The section is recognised by its heading and runs to the end of the summary, so text you add
   below it is treated as your notes too, and a section whose heading you rename is part of the
   summary again. A meeting's folder dragged out, or opened in another app, has all its files.
+- Your notes on people are kept in the Meetings folder, one Markdown file a person in its `People`
+  folder (see [The Meetings folder](meetings-folder.md#peoples-notes)), so they go wherever the
+  meetings go: a Meetings folder that's synced (iCloud Drive, Dropbox) or shared takes them with it,
+  and anyone who can read the folder can read them. Nothing is given them: not the language model,
+  Search or the MCP server, which leaves the `People` folder out. Oatcake writes a file
+  only over what it read, never through a link out of the Meetings folder, and never over one it
+  can't read.
 - Updates are installed only from a `latest.json` signed with Oatcake's release key, only if the
   zip matches its checksum, and only if the new app carries the running app's code-signing
   identity (see [Updates](updates.md)).

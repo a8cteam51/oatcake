@@ -120,7 +120,22 @@ what their public Gravatar profile says, under their avatar, when Oatcake has th
 and **Show photos and profiles from Gravatar** is on in [Settings › People](settings.md#people):
 the name on it, job title and company, location, bio and verified accounts, as one piece of text
 to select and copy. An account's link has its address as its text, and opens as a summary's links
-do. Names match whatever their capitals and accents ("Jane Doé" is Jane Doe, under the spelling
+do.
+
+Under the profile are your notes on them, from their file in the `People` folder at the top of the
+Meetings folder (`People/Jane Smith.md`; [The Meetings folder](meetings-folder.md#peoples-notes)
+has the details). **Read**, at the top right, shows the profile and the notes as one piece of text,
+so one drag selects both. **Edit** shows the whole file as Markdown, saved 600 ms after you stop
+typing and as you leave the page. It's written only over the file as it was when it was read: if it
+changed meanwhile (in Finder, another editor, a sync), what you typed goes beside it as
+`Jane Smith (your version).md`, and Oatcake says so. A change made elsewhere shows a moment later,
+and typing that isn't saved yet stays on screen. A file that's there but can't be read (an iCloud
+file not downloaded yet, say) is said to be unreadable, and isn't written over. When a sync has left
+two files for one person, both show, newest first, with a line saying there's a copy to tidy up.
+Oatcake makes a file holding only `## Notes` for everyone with a page, at launch and when someone
+new turns up, and never writes over one that's there; delete one and it's made again, empty.
+
+Names match whatever their capitals and accents ("Jane Doé" is Jane Doe, under the spelling
 of the newest meeting they were in), and a note in brackets after one is set aside, as it is under
 a meeting's title ("Jane Doe (Acme)" is Jane Doe). Otherwise "John" and "John Smith" are two people
 until one is put right, with [Rename People](#rename-people) in a meeting. Your own page
@@ -130,12 +145,17 @@ isn't one person ("Voice 2") has no page.
 ### People
 
 **People**, in the sidebar under To-dos (and in the **Go** menu), lists everyone named in a saved
-meeting and everyone whose voice Oatcake recognises, you among them. Each row has how many
+meeting, everyone whose voice Oatcake recognises and anyone with a file of notes in the `People`
+folder, you among them. Each row has how many
 meetings they were in, when the last one was, how many of their to-dos are open, and their email
 address if Oatcake has one. A waveform at the end of a row marks a voice Oatcake recognises: point
 at it for how many calls it knows that voice from. Whoever you met most recently comes first;
 the **Most recent first** menu in the toolbar lists them **By name** instead. Someone Oatcake
-recognises who is in no saved meeting is listed too, with "No saved meetings".
+recognises who is in no saved meeting is listed too, with "No saved meetings", and so is someone you
+made a file of notes for in Finder before you met them.
+
+A `People` folder at the top of the Meetings folder that already holds meetings isn't taken over:
+it stays a folder of meetings, notes are off, and the page says to rename that folder.
 
 Click a row for that person's page. The **⋯** menu at the end of a row (or a right-click) has
 the rest:
@@ -148,7 +168,9 @@ the rest:
   one. Colours and photos go by names as people are told apart, whatever their capitals and
   accents, so "José Smith" and "Jose Smith" share theirs.
 - **Rename…**, for a voice Oatcake recognises ("John" to "John Smith"), changes the name it
-  suggests from now on.
+  suggests from now on. Their file of notes is renamed with it (`John.md` to `John Smith.md`),
+  unless there's a file for the new name already: then both stay, and Oatcake says so. While saved
+  meetings have the old name it keeps a page, and so a new, empty file.
 - **Merge Into** (once Oatcake recognises two or more) makes two voices one person, under the name
   you pick from its menu: both sets of fingerprints are kept, up to the 10 newest, and it asks
   first. Renaming to a name that's already there does the same.
