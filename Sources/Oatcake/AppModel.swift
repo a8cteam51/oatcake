@@ -451,6 +451,7 @@ final class AppModel {
         recording.startChecks()
         recording.menuBar.stop = { [weak self] in self?.stopFromMenuBar() }
         recording.menuBar.pause = { [weak self] paused in self?.recording.setPaused(paused) }
+        recording.menuBar.dontRecord = { [weak self] in self?.recording.callOffCountdown() }
         recording.menuBar.open = { [weak self] in self?.showWindow() }
         recording.menuBar.record = { [weak self] in self?.newRecording() }
         recording.menuBar.settings = { [weak self] in self?.showSettings() }

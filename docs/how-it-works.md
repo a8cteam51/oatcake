@@ -267,8 +267,8 @@ notices and times get an edge of their own. An error's symbol is an octagon, not
 triangle, so the two differ in more than colour. VoiceOver reads out each note at the bottom of
 the window (an error's note goes when you press it) and says when an answer in Ask or a brief on
 Record a call or Home is ready, and
-the menu bar item says the time until the next call, how long a call has been recorded, or that
-its recording is paused.
+the menu bar item says the time until the next call, how long a call has been recorded, that
+its recording is paused, or how long until a call is recorded.
 
 By default, closing the window keeps Oatcake running in the background, checking for calls and
 sending reminders. It stops appearing as a running app in the Dock and stays in the menu bar.
@@ -565,7 +565,10 @@ for 15 seconds; **Start recording** pressed after its call is over (from Notific
 after Oatcake was quit) opens Record a call instead of recording whatever is on then. With
 **Record unless I say no**, the
 notification says **Oatcake will start recording in 10 seconds**, with **Don't record**. Press
-it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, at Oatcake's next
+it, and nothing is recorded or written. The menu bar item counts the seconds down too, with
+**Don't Record** at the top of its menu, which does the same ([The menu bar](#the-menu-bar)):
+Oatcake draws it, so it's there when a Focus, or a screen being shared, holds the notification
+back. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
 would record it, without Oatcake coming in front of it. The calling app letting go of the
 microphone first, or a recording started another way (Record a call, a reminder), calls the
@@ -576,8 +579,10 @@ recorded is transcribed as after any Stop (before any audio has arrived it's **C
 the call's screen: there's nothing to keep). Clicking it shows the call's screen. Nobody clicked
 to start this recording, so tell the people on the call: the screen asks you to, as it does for
 every recording (below). The countdown is only shown, and the call only recorded, when Oatcake's
-notifications are allowed and shown as banners or alerts: otherwise nobody could say no, and the
-call is offered instead, which also needs notifications. A call during a calendar event you've
+notifications are allowed and shown as banners or alerts: the menu bar isn't always on screen
+(macOS hides it over a full-screen app until the pointer goes to the top of the screen), so it
+can't be the only way to say no. Otherwise the call is offered instead, which also needs
+notifications. A call during a calendar event you've
 ignored, or left out as not a call ([Calendars](settings.md#calendars)), is never counted down
 to: it's offered instead, and so is one during an event that has been recorded already, which may
 be the call you've just stopped, joined again. Each call is offered or counted down to once:
@@ -604,7 +609,11 @@ While a call is being recorded the menu bar shows its running time, with **Pause
 **Stop Recording…** (which asks first) in its menu. While it's paused, the red dot gives way to a
 pause sign and the word **Paused**, beside the time recorded so far, and the menu has **Resume
 Recording**. Until the recorder has done what you chose, the menu says **Pausing…** or
-**Resuming…**, greyed out. When not recording, the Oatcake icon is there if **Run in the
+**Resuming…**, greyed out. While a call is counted down to (**Record unless I say no**), it shows
+a red ring and the seconds left (**Recording in 8s**), with **Don't Record** at the top of its
+menu and what's about to be recorded under it, whatever the settings below say, as during a
+recording. When the countdown is called off it goes back to what it showed before; when it runs
+out, to the recording. When not recording, the Oatcake icon is there if **Run in the
 background** is on or calendar details are shown. **Show my next call in the menu bar** in Settings
 › Calendars › Reminders adds the time until your next call and lists up to six calls today and
 tomorrow (click one to open its Record a call screen). The menu offers **Record a Call…** when not

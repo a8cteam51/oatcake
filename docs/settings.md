@@ -43,8 +43,9 @@ Settings, with **Open notification settings**.
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).
 - **When a call starts:** **Do nothing**, **Offer to record** (to start with: a notification with
   **Start recording**), or **Record unless I say no** (a notification says recording starts in 10
-  seconds, with **Don't record**; during a calendar event you've ignored or left out, it only
-  offers, and without notifications nothing is recorded, as nobody could say no). Settings saved
+  seconds, with **Don't record**, and the menu bar counts the seconds down, with **Don't Record**
+  in its menu; during a calendar event you've ignored or left out, it only offers, and without
+  notifications nothing is recorded, as the menu bar isn't always on screen to say no). Settings saved
   while this was the **Offer to record when a call starts** switch keep what it said: on is the
   offer, off is nothing. See [Calls are noticed](how-it-works.md#calls-are-noticed).
 - **Stop recording when the call ends** (on to start with): see

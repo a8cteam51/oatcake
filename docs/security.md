@@ -237,8 +237,12 @@
   (`Sources/OatcakeCore/CallDetector.swift`), without listening to it. With **Record unless I say
   no** (Settings › General › When a call starts; **Offer to record** to start with), it records a
   call that nobody clicked to record: a notification says so 10 seconds before, with **Don't
-  record**, and another once it's recording, with **Stop**. It does this only while Oatcake's
-  notifications are allowed and shown as banners or alerts, so that there's a way to say no, and
+  record**, and another once it's recording, with **Stop**. The menu bar item counts those 10
+  seconds down too, with **Don't Record** at the top of its menu: Oatcake draws the item itself,
+  so a Focus, or a screen being shared, which can hold the notification back, doesn't hide it.
+  The item isn't always on screen either (macOS hides the menu bar over a full-screen app until
+  the pointer goes to the top of the screen, and leaves out an item that doesn't fit in it), so
+  Oatcake does this only while its notifications are allowed and shown as banners or alerts, and
   never during a calendar event you've ignored or left out, or one recorded already: those calls
   are offered instead (see [Calls are noticed](how-it-works.md#calls-are-noticed)).
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives
