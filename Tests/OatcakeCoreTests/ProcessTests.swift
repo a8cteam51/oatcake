@@ -42,23 +42,39 @@ import Testing
         #expect(!parentHasGone(from: 4_321, now: 4_321))
     }
 
+    /**
+     * runCapturing, and how long it took, on a thread of its own: it holds the thread it's called on
+     * until the tool has finished, and in a test that would be one of the few Swift's tasks share, which
+     * the tests running beside it are waiting for. Timed there, so a busy machine that's slow to give
+     * the test back a thread doesn't count.
+     */
+    private func timedRun(_ executable: String, _ arguments: [String], timeout: TimeInterval = toolTimeout) async -> (output: Result<String, any Error>, took: TimeInterval) {
+        await offTaskThreads {
+            let started = Date()
+            let output = Result { try runCapturing(executable, arguments, timeout: timeout) }
+            return (output, Date().timeIntervalSince(started))
+        }
+    }
+
     /// The system's tools are run with their output read, their failures said, and a limit on how long they get.
-    @Test func runsTools() throws {
-        #expect(try runCapturing("/bin/echo", ["hello"]) == "hello\n")
-        #expect(throws: OatcakeError("false exited 1")) { try runCapturing("/usr/bin/false", []) }
+    @Test func runsTools() async throws {
+        #expect(try await timedRun("/bin/echo", ["hello"]).output.get() == "hello\n")
+        let failed = await timedRun("/usr/bin/false", [])
+        #expect(throws: OatcakeError("false exited 1")) { try failed.output.get() }
         // What the tool said on its way out is the message.
-        #expect(throws: OatcakeError.self) { try runCapturing("/bin/ls", ["/no/such/folder"]) }
-        let started = Date()
-        #expect(throws: OatcakeError("sleep took too long and was stopped.")) { try runCapturing("/bin/sleep", ["30"], timeout: 0.3) }
+        let missing = await timedRun("/bin/ls", ["/no/such/folder"])
+        #expect(throws: OatcakeError.self) { try missing.output.get() }
+        let slept = await timedRun("/bin/sleep", ["30"], timeout: 0.3)
+        #expect(throws: OatcakeError("sleep took too long and was stopped.")) { try slept.output.get() }
         // Before the sleep would have ended by itself, with room for a busy build machine.
-        #expect(Date().timeIntervalSince(started) < 25)
+        #expect(slept.took < 25)
     }
 
     /// A tool that won't stop when it's asked to is stopped outright a few seconds later, and the wait
     /// for it ends even when something it started still holds its output open: here a `sleep` it
     /// left behind, which would hold it for 20 seconds. Without the outright stop the tool would go on
     /// for ever. What the tests start is stopped by its process ID.
-    @Test func aToolThatWontStopIsStopped() throws {
+    @Test func aToolThatWontStopIsStopped() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-tool-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let pids = dir.appendingPathComponent("pids")
@@ -66,15 +82,15 @@ import Testing
             stopStarted(pids)
             try? FileManager.default.removeItem(at: dir)
         }
-        var started = Date()
         let stubborn = "trap '' TERM; echo $$ >> '\(pids.path)'; sleep 20 & echo $! >> '\(pids.path)'; while true; do wait; done"
-        #expect(throws: OatcakeError("sh took too long and was stopped.")) { try runCapturing("/bin/sh", ["-c", stubborn], timeout: 0.3) }
-        #expect(Date().timeIntervalSince(started) < 15)
+        let stopped = await timedRun("/bin/sh", ["-c", stubborn], timeout: 0.3)
+        #expect(throws: OatcakeError("sh took too long and was stopped.")) { try stopped.output.get() }
+        #expect(stopped.took < 15)
 
         // Finished, with what it started still holding its output: what it printed is what it gives.
-        started = Date()
-        #expect(try runCapturing("/bin/sh", ["-c", "sleep 20 & echo $! >> '\(pids.path)'; echo started"]) == "started\n")
-        #expect(Date().timeIntervalSince(started) < 15)
+        let finished = await timedRun("/bin/sh", ["-c", "sleep 20 & echo $! >> '\(pids.path)'; echo started"])
+        #expect(try finished.output.get() == "started\n")
+        #expect(finished.took < 15)
     }
 
     /// Twice as many at once as there are processor cores, each from a task. Every thread Swift's tasks

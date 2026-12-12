@@ -103,6 +103,19 @@ extension SettingsView {
         }
     }
 
+    /// Search by meaning: whether its model is here (or on its way), and how far it has got through
+    /// the meetings.
+    @ViewBuilder var meaningSection: some View {
+        Section {
+            MeaningRow()
+        } header: {
+            Text("Search by meaning")
+        } footer: {
+            Text("Ask and search find the meetings a question or search is about, even when they use other words. \(LocalModels.embedding.title) reads each meeting’s summary and transcript on this Mac, and what it works out from them stays in Oatcake’s own folder.")
+                .settingsHint()
+        }
+    }
+
     /**
      * One of Oatcake's models comes with the reasoning switches that suited it in Oatcake's tests,
      * which replace the ones set before: Settings says which changed. A server of your own keeps
@@ -226,6 +239,67 @@ private final class CheckClock: @unchecked Sendable {
 
     /// Seconds of its own so far: nil while it waits its turn.
     var spent: TimeInterval? { lock.withLock { queued ? nil : Date().timeIntervalSince(from) } }
+}
+
+/// Settings › Models › Search by meaning: its model's download, and then how far it has got
+/// reading the meetings. Nothing to choose: it comes with Oatcake's own language model.
+private struct MeaningRow: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let _ = model.downloads.modelsVersion
+        let embedding = LocalModels.embedding
+        let indexing = model.meaning
+        if let fraction = model.downloads.modelDownloads[embedding.id] {
+            LabeledContent {
+                Button("Stop") { model.downloads.stopModelDownload(embedding) }
+            } label: {
+                Text("Downloading \(embedding.title)")
+                ProgressView(value: fraction).accessibilityLabel("Download progress")
+                Text("\(Int(fraction * 100))% of \(embedding.downloadSize). It carries on from here if it’s stopped.")
+            }
+        } else if LocalModels.isDownloaded(embedding) || indexing.available {
+            let read = indexing.indexed.map { "\($0) meeting\($0 == 1 ? "" : "s") read" }
+            switch indexing.status {
+            case .working(let done, let of):
+                LabeledContent {} label: {
+                    Text("Reading your meetings")
+                    ProgressView(value: Double(done), total: Double(max(of, 1))).accessibilityLabel("Meetings read")
+                    Text("\(done) of \(of). Those read so far are already found by their meaning.")
+                }
+            case .waitingForCall:
+                LabeledContent {} label: {
+                    Text("Waiting for the call to end")
+                    Text("\(read.map { "\($0) so far. " } ?? "")The rest are read once the call ends. During a call, Ask and search find meetings by their words.")
+                }
+            case .failed(let why):
+                LabeledContent {} label: {
+                    Text("Couldn’t read your meetings")
+                    Text("\(why) It tries again in ten minutes, or when a meeting changes.").foregroundStyle(Color.red)
+                }
+            case .upToDate:
+                LabeledContent {} label: {
+                    Text("\(embedding.title) is on this Mac")
+                    Text("\(embedding.downloadSize), in Oatcake’s own folder\(read.map { ". \($0)" } ?? ""). A meeting is read again when it changes.")
+                }
+            }
+        } else if model.downloads.chosenModel == nil {
+            // A server of your own: nothing is fetched for it, and there's no switch to fetch it anyway.
+            LabeledContent {} label: {
+                Text("Ask and search find meetings by their words")
+                Text("Search by meaning comes with Oatcake’s own language models, and downloads with them.")
+            }
+        } else {
+            let error = model.downloads.modelDownloadErrors[embedding.id]
+            LabeledContent {
+                Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(embedding) }
+            } label: {
+                Text("\(embedding.title) isn’t downloaded yet")
+                Text(error ?? "\(embedding.downloadSize), from Hugging Face. It downloads by itself once the language model is here; until then Ask and search find meetings by their words.")
+                    .foregroundStyle(error == nil ? Color.secondary : Color.red)
+            }
+        }
+    }
 }
 
 /// Settings › Models: whether the chosen model is on this Mac, with its download or removal.

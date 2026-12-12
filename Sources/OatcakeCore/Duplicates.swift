@@ -32,14 +32,16 @@ public struct PossibleDuplicate: Identifiable, Equatable, Sendable {
  * "John" with "John Smith". Case, accents and a note in brackets don't count, as with personKey. A
  * word that starts several people's names ("John Smith" and "John Doe") pairs with none of them, as
  * the names can't say which is meant; nor does one of two voices listed under one name with different
- * notes in brackets. Close spellings and email addresses aren't used.
+ * notes in brackets. Close spellings and email addresses aren't used. You (`myName`) are never one of
+ * a pair, under your name or your first name alone, as isMe has it: a "John" in some meeting isn't
+ * offered against you when you're John Doe.
  *
  * When Oatcake has fingerprints of both voices, they decide: as close as Oatcake needs to recognise
  * someone (matchThreshold, between the closest two of their fingerprints) and the pair is listed as the
  * same voice; further apart and it isn't listed at all. When either has none (saved meetings don't
  * keep fingerprints), the names alone decide.
  */
-public func possibleDuplicates(among people: [PersonSummary], fingerprints: [String: [[Float]]], checked: Set<[String]>) -> [PossibleDuplicate] {
+public func possibleDuplicates(among people: [PersonSummary], myName: String, fingerprints: [String: [[Float]]], checked: Set<[String]>) -> [PossibleDuplicate] {
     let byKey = Dictionary(grouping: people) { personKey($0.name) }
     let words = byKey.keys.reduce(into: [String: [Substring]]()) { $0[$1] = $1.split(whereSeparator: \.isWhitespace) }
     // The names of more than one word, by their first.
@@ -49,6 +51,7 @@ public func possibleDuplicates(among people: [PersonSummary], fingerprints: [Str
         guard let fuller = byFirstWord[key], fuller.count == 1, let others = byKey[fuller[0]],
               rows.count == 1, others.count == 1 else { continue }
         let (short, full) = (rows[0], others[0])
+        if isMe(short.name, myName) || isMe(full.name, myName) { continue }
         var sameVoice = false
         if let a = short.voice.flatMap({ fingerprints[$0.name] }), let b = full.voice.flatMap({ fingerprints[$0.name] }), !a.isEmpty, !b.isEmpty {
             guard closestScore(a, b) >= matchThreshold else { continue }
@@ -69,11 +72,11 @@ private func closestScore(_ a: [[Float]], _ b: [[Float]]) -> Float {
 /// Find Duplicates…: the pairs to list now, from the People page's list, the voiceprints and the pairs
 /// already checked. Reads both files, so it's run off the main thread. Throws when the file of checked
 /// pairs is there and can't be read (CheckedDuplicates.load).
-public func findDuplicates(among people: [PersonSummary], voiceprints: URL = Paths.voiceprints,
+public func findDuplicates(among people: [PersonSummary], myName: String, voiceprints: URL = Paths.voiceprints,
                            checked: URL = Paths.checkedDuplicates) throws -> [PossibleDuplicate] {
     let done = try CheckedDuplicates.load(checked)
     let prints = Voiceprints.load(voiceprints).people.mapValues { $0.samples.map(\.embedding) }
-    return possibleDuplicates(among: people, fingerprints: prints, checked: done)
+    return possibleDuplicates(among: people, myName: myName, fingerprints: prints, checked: done)
 }
 
 /**

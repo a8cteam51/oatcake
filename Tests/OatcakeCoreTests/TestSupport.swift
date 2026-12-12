@@ -186,13 +186,18 @@ func wordCount(_ text: String) -> Int { text.split { !$0.isLetter && !$0.isNumbe
 /**
  * Runs `body` while another writer changes `file` as the MCP server, another process, would: it takes
  * the lock on the Meetings folder `root` through its own handle (holdingFolderLock), reads the file,
- * and writes back what `change` makes of what it read once `body` is over or has had half a second.
- * A change in `body` that waits its turn for the lock is still waiting then, so it lands after the
- * other writer's and keeps it. One that doesn't wait is over first, which fails the test whatever
- * the files say. The half second only bounds how long a change that waits is kept waiting (well
- * inside the two seconds after which holdingFolderLock goes ahead anyway), and it's counted from
- * when `body` starts, so a busy machine that's slow to start it doesn't let a change that doesn't
- * wait through.
+ * and writes back what `change` makes of what it read once the change in `body` is seen waiting for
+ * the lock, or is over, or has had a second. A change that waits its turn for the lock is still
+ * waiting then, so it lands after the other writer's and keeps it. One that doesn't wait is over
+ * first, which fails the test whatever the files say.
+ * It's seen waiting by the folder being open twice in this process (openHandles): holdingFolderLock
+ * keeps it open while it waits. Looked for every couple of milliseconds and needed for a fiftieth of
+ * a second on end, so a quick look at the folder (listing it) isn't taken for it. On a quick machine a
+ * change that waits is let go within a few hundredths of a second: it holds Meetings' own lock while
+ * it waits, and every other test's change waits for that. The second only bounds a change that's
+ * never seen waiting (well inside the two seconds after which holdingFolderLock goes ahead anyway),
+ * and it's counted from when `body` starts, so a busy machine that's slow to start it doesn't let a
+ * change that doesn't wait through.
  * On GCD's threads: the writers block, and Swift's own threads mustn't.
  */
 func whileAnotherProcessChanges(_ file: URL, in root: URL, _ change: @escaping @Sendable (String) -> String,
@@ -208,8 +213,16 @@ func whileAnotherProcessChanges(_ file: URL, in root: URL, _ change: @escaping @
                     let read = readText(file)
                     holding.signal()
                     started.wait()
-                    wentAhead.value = finished.wait(timeout: .now() + 0.5) == .success
+                    let giveUp = DispatchTime.now() + 1
+                    var over = false, seenWaiting = 0
+                    while !over, seenWaiting < 10, DispatchTime.now() < giveUp {
+                        over = finished.wait(timeout: .now() + .milliseconds(2)) == .success
+                        // Its own handle on the folder, and one more while the change waits for the lock.
+                        seenWaiting = openHandles(on: root) > 1 ? seenWaiting + 1 : 0
+                    }
                     try? writeAtomic(file, change(read))
+                    // Over at any time while the lock was held.
+                    wentAhead.value = over || finished.wait(timeout: .now()) == .success
                 }
             }
             holding.wait()
@@ -222,6 +235,21 @@ func whileAnotherProcessChanges(_ file: URL, in root: URL, _ change: @escaping @
     }
     #expect(!wentAhead, "It was done while another process held the lock on the Meetings folder.", sourceLocation: sourceLocation)
     try result.get()
+}
+
+/// How many handles this process has open on `folder`, known by its device and inode.
+func openHandles(on folder: URL) -> Int {
+    var wanted = stat(), info = stat()
+    guard stat(folder.path, &wanted) == 0 else { return 0 }
+    let size = MemoryLayout<proc_fdinfo>.stride
+    let needed = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, nil, 0)
+    guard needed > 0 else { return 0 }
+    // With room for a few opened since.
+    var open = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(needed) / size + 16)
+    let listed = Int(proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, &open, Int32(open.count * size))) / size
+    return open.prefix(max(listed, 0)).filter {
+        $0.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) && fstat($0.proc_fd, &info) == 0 && info.st_dev == wanted.st_dev && info.st_ino == wanted.st_ino
+    }.count
 }
 
 /// For whileAnotherProcessChanges: meeting.json with `change` made to it, its other keys kept.

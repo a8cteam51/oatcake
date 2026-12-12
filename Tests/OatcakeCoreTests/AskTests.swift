@@ -331,7 +331,7 @@ import Testing
      * text: here over many made-up questions on a made-up library, from Home and beside a meeting,
      * with to-dos on and off.
      */
-    @Test func otherMeetingsAsBeforeOnePass() throws {
+    @Test func otherMeetingsAsBeforeOnePass() async throws {
         let meetings = TestMeetings()
         defer { meetings.remove() }
         var seed: UInt64 = 322
@@ -377,8 +377,11 @@ import Testing
             let open = next(3) == 0 ? nil : all[next(all.count)].path
             let others = all.filter { $0.path != open }
             let tokens = next(2) == 0 ? 2_000 : 6_000, todos = next(4) > 0
-            let now = otherMeetings(lib, others: others, besides: open, phrases: phrases, tokens: tokens, todos: todos)
-            let before = beforeOnePass(lib, others: others, besides: open, phrases: phrases, tokens: tokens, todos: todos)
+            // Each reads the whole made-up library: on a thread of its own, not one of the few Swift's tasks share.
+            let (now, before) = await offTaskThreads {
+                (otherMeetings(lib, others: others, besides: open, phrases: phrases, tokens: tokens, todos: todos),
+                 beforeOnePass(lib, others: others, besides: open, phrases: phrases, tokens: tokens, todos: todos))
+            }
             #expect(now.map { "\($0.path)\n\($0.text)" } == before.map { "\($0.path)\n\($0.text)" }, "\(phrases), open: \(open ?? "none")")
             if !now.isEmpty { answered += 1 }
         }

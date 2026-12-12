@@ -60,13 +60,14 @@ final class AskChat {
         open = true
     }
 
-    func send(_ question: String, meeting: String?, config: Config, downloads: ModelDownloads, meetings: Meetings) {
+    func send(_ question: String, meeting: String?, config: Config, downloads: ModelDownloads, meetings: Meetings, meaning: MeaningSearch? = nil) {
         // Shown first, so a question asked from the menu with the column closed starts on its scope.
         show(meetingOpen: meeting != nil)
         // As it is now: the menu may be changed while the model is still on its way.
         let scope = scope
         run(question, downloads: downloads) { history, step, _ in
-            try await OatcakeCore.ask(config, meeting: meeting, question: question, history: history, meetings: meetings, scope: scope, onStep: step)
+            try await OatcakeCore.ask(config, meeting: meeting, question: question, history: history, meetings: meetings, scope: scope,
+                                      meaning: meaning, onStep: step)
         }
     }
 

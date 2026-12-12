@@ -54,6 +54,14 @@
   listening on that port (one that couldn't take the port says so and stops instead). A model
   server of your own has to be at a local address, and a redirect from it isn't followed (see
   [Language model](models.md#language-model)).
+- Search by meaning's model (EmbeddingGemma 2) is downloaded and checked the same way, and run by
+  a second llama.cpp server from the same build, started and checked the same way, on its own port
+  with its own key. It's given the text of each meeting's summary and transcript, and of a question
+  or search, and gives back only numbers. What it works out goes in `meaning-index.bin` in
+  Oatcake's data folder, which only your user account can read: it's worked out from what was
+  said on your calls, so treat it as you would them (numbers like these can give away some of what
+  the text was about).
+  Nothing about it is written in the Meetings folder (see [Search by meaning](models.md#search-by-meaning)).
 - What's said on a call ends up in front of the model, so its replies are treated as text from a
   stranger: a suggested name is only offered if it was said in the call, to-dos, chapters,
   suggested tags and Ask's first step are held to a fixed shape, a chapter's time is kept only as
@@ -141,8 +149,9 @@
   is saved (above) is given the meeting's folder, to do with as it's written to. An app you've let
   read your meetings over MCP (Settings › Storage › Other apps, off to start with) can do as it
   likes with what it reads, including sending it to an online model. What does go out, and why:
-  - **Models:** the speech models and the language model are downloaded once each, from Hugging
-    Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
+  - **Models:** the speech models, the language model and, with Oatcake's own language model,
+    search by meaning's model are downloaded once each, from Hugging Face at fixed revisions (see
+    [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
     Oatcake fetches the newest release's `latest.json` from GitHub (see [Updates](updates.md)).
   - **Calendar feeds:** a calendar added by its private address is fetched from that address when

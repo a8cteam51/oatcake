@@ -331,7 +331,8 @@ import Testing
 
     /// Suggestions are kept in meeting.json, with its other keys, until each is added or dismissed: adding
     /// one tags the meeting with it (spelt as the library spells it) and takes it out of the suggestions,
-    /// in one change. None the meeting has is kept, and a dismissed one can be suggested again.
+    /// in one change. A later summary's take their place. None the meeting has is kept, and a dismissed
+    /// one can be suggested again.
     @Test func suggestionsKeptUntilAddedOrDismissed() throws {
         let folder = TestMeetings()
         defer { folder.remove() }
@@ -343,12 +344,13 @@ import Testing
 
         try meetings.suggestTags(rel, ["renewal", "Budget", "Hiring"])
         #expect(try meetings.read(rel).meta.suggestedTags == ["Budget", "Hiring"])
-        // A later summary's go after those still there, each once.
-        try meetings.suggestTags(rel, ["budget", "Launch"])
-        #expect(try meetings.read(rel).meta.suggestedTags == ["Budget", "Hiring", "Launch"])
+        // A later summary's take the place of those still there, so they don't pile up; the meeting's
+        // tags are left as they are.
+        try meetings.suggestTags(rel, ["Launch", "budget", "Hiring"])
+        #expect(try meetings.read(rel).meta.suggestedTags == ["Launch", "budget", "Hiring"] && meetings.read(rel).meta.tags == ["Renewal"])
 
         let added = try meetings.addSuggestedTag(rel, "Hiring", spelledAs: ["hiring"])
-        #expect(added.tags == ["Renewal", "hiring"] && added.suggested == ["Budget", "Launch"])
+        #expect(added.tags == ["Renewal", "hiring"] && added.suggested == ["Launch", "budget"])
         let dismissed = try meetings.dismissSuggestedTag(rel, "BUDGET")
         #expect(dismissed.tags == ["Renewal", "hiring"] && dismissed.suggested == ["Launch"])
         var meta = try stored()
@@ -381,34 +383,19 @@ import Testing
         try folder.write(rel, .summary, "Agreed.", meta: #"{"title":"Acme renewal","tags":["Renewal"]}"#)
         let meetings = Meetings(root: folder.root)
         let file = folder.root.appendingPathComponent(rel).appendingPathComponent("meeting.json")
-        let root = folder.root
-        let after = await withCheckedContinuation { (done: CheckedContinuation<MeetingMeta?, Never>) in
-            DispatchQueue.global().async {
-                let holding = DispatchSemaphore(value: 0)
-                let other = DispatchGroup()
-                DispatchQueue.global().async(group: other) {
-                    holdingFolderLock(root) {
-                        let read = readText(file)
-                        holding.signal()
-                        usleep(150_000)
-                        try? writeAtomic(file, read.replacingOccurrences(of: #"["Renewal"]"#, with: #"["Renewal","Budget"]"#))
-                    }
-                }
-                holding.wait()
-                writeSuggestedTags(["Budget", "Pricing"], meetings: meetings, meeting: rel)
-                other.wait()
-                done.resume(returning: tryJSON(MeetingMeta.self, file))
-            }
+        try await whileAnotherProcessChanges(file, in: folder.root, { $0.replacingOccurrences(of: #"["Renewal"]"#, with: #"["Renewal","Budget"]"#) }) {
+            writeSuggestedTags(["Budget", "Pricing"], meetings: meetings, meeting: rel)
         }
         // The tag added over MCP stays, and isn't suggested.
+        let after = tryJSON(MeetingMeta.self, file)
         #expect(after?.tags == ["Renewal", "Budget"] && after?.suggestedTags == ["Pricing"])
     }
 
     /**
      * Writing a summary asks a fourth thing of the same transcript: tags, given the library's to reuse
      * but the meeting's own. They're kept as suggestions, spelt as the library spells them, and the
-     * meeting's tags don't change. Regenerate Summary asks again and adds new ones after those still
-     * there; Regenerate To-dos doesn't ask.
+     * meeting's tags don't change. Regenerate Summary asks again, and its suggestions take the place of
+     * those still there; Regenerate To-dos doesn't ask, and a summary that wasn't asked leaves them.
      */
     @Test func summarySuggestsTags() async throws {
         let meetings = TestMeetings()
@@ -441,15 +428,28 @@ import Testing
 
         // Regenerate To-dos asks for none.
         let todos = try await draftSummary(config, meeting: rel, only: .todos)
-        #expect(todos.suggestedTags.isEmpty && asked().count == 1)
-        // Regenerate Summary asks again: a new one goes after those still there.
-        try store.dismissSuggestedTag(rel, "Contracts")
-        tags.value = #"{"tags":["Renewal","Pricing"]}"#
+        #expect(todos.suggestedTags == nil && asked().count == 1)
+        // Regenerate Summary asks again: its suggestions take the place of those still there. One the
+        // meeting was tagged with while the model wrote isn't suggested, and its tags stay as they are.
+        tags.value = #"{"tags":["Pricing","Contracts"]}"#
         let again = try await draftSummary(config, meeting: rel, only: .summary)
-        #expect(asked().count == 2 && again.suggestedTags == ["Renewal", "Pricing"])
+        #expect(asked().count == 2 && again.suggestedTags == ["Pricing", "Contracts"])
+        try store.addTag(rel, "contracts")
         try writeRegenerated(.summary, again, config: config, meeting: rel, previous: files.summary)
         files = try store.read(rel)
-        #expect(files.meta.suggestedTags == ["Renewal", "Pricing"] && files.meta.tags == ["Acme"])
+        #expect(files.meta.suggestedTags == ["Pricing"] && files.meta.tags == ["Acme", "contracts"])
+        // A summary that wasn't asked for tags (Change Summary…) leaves those still there.
+        var changed = SummaryDraft(summary: "## Renewal\n- Changed.\n", todo: "")
+        changed.addsYourNotes = false
+        try writeRegenerated(.summary, changed, config: config, meeting: rel, previous: files.summary)
+        files = try store.read(rel)
+        #expect(files.summary == changed.summary && files.meta.suggestedTags == ["Pricing"])
+        // A new summary that suggests none leaves none.
+        tags.value = #"{"tags":[]}"#
+        let none = try await draftSummary(config, meeting: rel, only: .summary)
+        try writeRegenerated(.summary, none, config: config, meeting: rel, previous: files.summary)
+        files = try store.read(rel)
+        #expect(none.suggestedTags == [] && files.meta.suggestedTags == nil && files.meta.tags == ["Acme", "contracts"])
     }
 
     /// Tags turned off: none are asked for, and the tags and suggestions a meeting has are left as they are.
@@ -469,12 +469,13 @@ import Testing
     }
 
     /// The summary and its to-dos never wait on or fail for the tags: a request for them that fails, or
-    /// a reply that isn't the JSON asked for, only means there are no suggestions.
+    /// a reply that isn't the JSON asked for, only means there are no new suggestions, and those still
+    /// there stay. A reply with no tags that can be suggested is none.
     @Test func summarySurvivesFailedTags() async throws {
         let meetings = TestMeetings()
         defer { meetings.remove() }
         let rel = "2026-11-09 1000 Acme renewal"
-        try meetings.write(rel, .transcript, Self.transcript, meta: #"{"title":"Acme renewal","participants":["John Doe","Jane Doe"]}"#)
+        try meetings.write(rel, .transcript, Self.transcript, meta: #"{"title":"Acme renewal","participants":["John Doe","Jane Doe"],"suggestedTags":["Pricing"]}"#)
         let store = Meetings(root: meetings.root)
         let failing = try await StandIn { request in
             request.messages.user.contains(#"{"tags":"#) ? StandIn.Response(status: 500, body: Data("out of memory".utf8)) : .chat(Self.reply(request, tags: ""))
@@ -485,16 +486,19 @@ import Testing
         try await writeSummary(config, meeting: rel)
         var files = try store.read(rel)
         #expect(failing.requests.count == 4 && files.summary.hasPrefix("## Renewal") && files.todo.hasPrefix("- [ ] Send the new price list"))
-        #expect(files.meta.suggestedTags == nil)
+        #expect(files.meta.suggestedTags == ["Pricing"])
 
-        // Replies that aren't the tags asked for: prose, other JSON, tags of the wrong type, nothing usable.
-        for unread in ["Sure! Renewal and pricing.", #"{"todos":[]}"#, #"{"tags":"renewal"}"#, #"{"tags":["none",""]}"#] {
+        // Replies that aren't the tags asked for: prose, other JSON, tags of the wrong type; then one with
+        // nothing usable, which leaves no suggestions.
+        let replies: [(String, [String]?)] = [("Sure! Renewal and pricing.", ["Pricing"]), (#"{"todos":[]}"#, ["Pricing"]),
+                                              (#"{"tags":"renewal"}"#, ["Pricing"]), (#"{"tags":["none",""]}"#, nil)]
+        for (unread, left) in replies {
             for file in ["summary.md", "todo.md"] { try FileManager.default.removeItem(at: meetings.root.appendingPathComponent(rel).appendingPathComponent(file)) }
             let server = try await StandIn.model { Self.reply($0, tags: unread) }
             config.llm.own.baseUrl = server.address + "/v1"
             try await writeSummary(config, meeting: rel)
             files = try store.read(rel)
-            #expect(files.summary.hasPrefix("## Renewal") && files.todo.hasPrefix("- [ ] Send the new price list") && files.meta.suggestedTags == nil)
+            #expect(files.summary.hasPrefix("## Renewal") && files.todo.hasPrefix("- [ ] Send the new price list") && files.meta.suggestedTags == left)
         }
     }
 
