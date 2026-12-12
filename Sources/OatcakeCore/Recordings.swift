@@ -157,15 +157,6 @@ public enum Recordings {
         try writeAtomic(dir.appendingPathComponent(RecorderFile.pause), try JSONEncoder().encode(PauseRequest(paused: paused)))
     }
 
-    /// Where each track of the recording in `dir` was paused, in seconds into the track: from
-    /// meta.json once it's over, from the recorder's status until then. nil when neither can be read.
-    static func pauses(in dir: URL) -> (mic: [Double], system: [Double])? {
-        if let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)) {
-            return (meta.micPauses ?? [], meta.systemPauses ?? [])
-        }
-        return tryJSON(RecorderStatus.self, dir.appendingPathComponent(RecorderFile.status)).map { ($0.micPauses ?? [], $0.systemPauses ?? []) }
-    }
-
     public struct StartOptions: Sendable {
         /// The calendar event this call was started from.
         public var eventId: String?

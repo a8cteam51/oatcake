@@ -179,7 +179,7 @@ func appendAudio(recording dir: URL, to file: URL, at start: Double) throws {
  * to be made again.
  */
 func joinAudio(recording dir: URL, to file: URL, at start: Double) throws -> Bool {
-    // carriedOnStart starts a part where audio that was there when it was saved lets it be joined (audioTakesAPartFrom).
+    // carriedOnStart starts a part where the audio before it lets it be joined, there or still to come (meetingAudioTakesAPartFrom).
     let part = try PartTracks(dir, at: start)
     defer { part.close() }
     let fm = FileManager.default
@@ -241,6 +241,20 @@ func audioTakesAPartFrom(_ file: URL) -> Double? {
     let ends = Double(audio.length) / audio.processingFormat.sampleRate
     guard let packets = try? AacPackets(reading: file), (try? packets.isOatcakes) == true, let count = try? packets.packets else { return ends }
     return max(ends, Double(count) * Double(AacPackets.frames) / Double(sampleRate))
+}
+
+/**
+ * audioTakesAPartFrom for the meeting's audio once a part's, still in its recording's folder, has
+ * gone on the end of it from `start` seconds into the meeting (appendAudio): joined on or made again
+ * whole, the file is then AAC as Oatcake writes it to the end of that part, so its packets hold the
+ * priming and every sample to there, the last packet padded out. Nil when the part has no audio.
+ */
+func audioTakesAPartFrom(after dir: URL, at start: Double) -> Double? {
+    guard let part = try? PartTracks(dir, at: start) else { return nil }
+    part.close()
+    let frames = Int(AacPackets.frames)
+    let packets = (AacPackets.priming + part.total + frames - 1) / frames
+    return Double(packets * frames) / Double(sampleRate)
 }
 
 /// The AAC packet of silence the encoder makes, the same every time it's given nothing but silence.
@@ -352,6 +366,8 @@ private struct PartTracks {
 private final class AacPackets {
     /// Samples in each AAC packet.
     static let frames: AVAudioFrameCount = 1024
+    /// Samples of nothing the encoder puts before a stream's first: its priming (joinAudio).
+    static let priming = 2_112
     private let file: AudioFileID
     private var open = true
 

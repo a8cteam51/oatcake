@@ -767,7 +767,7 @@ a long file scrolls inside it; on Summary, the to-dos' box grows with its to-dos
 scrolls. In a window too short for them, the page scrolls. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
 formatting. A line of the transcript that isn't something someone said at a time (one you added in
-**Edit**, say) shows as plain text where it is. If the file changes while you type (its summary
+**Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s). If the file changes while you type (its summary
 arrives, or it's edited in another app), Oatcake doesn't save over it: it shows the file as it is
 now and keeps what you typed beside it, as `summary (your version).md` and so on, and says so.
 Everything else that can be done to the meeting is in
@@ -1024,9 +1024,10 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   copied as it is rather than made again, so it loses nothing however many parts follow, and adding
   a part takes as long as the part does, not the whole meeting. That needs an eighth to a fifth of
   a second between the end of the audio so far and the part, so a part starts no earlier than that
-  (now and then the whole second after the one it would have started at). The whole file is made
-  again only when there isn't that room after all (a part saved before the audio of the one before
-  it was in the folder), or `audio.m4a` isn't as Oatcake wrote it.
+  (now and then the whole second after the one it would have started at), also when it's saved
+  before the audio of the parts before it is in the folder: it starts after where that will end.
+  The whole file is made again only when there isn't that room after all (a part an earlier
+  version started too close), or `audio.m4a` isn't as Oatcake wrote it.
 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.

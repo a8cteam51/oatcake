@@ -590,6 +590,51 @@ import Testing
         #expect(abs(try duration(audio) - 5) < 0.2 && silence < 0.01 && three > 0.2)
     }
 
+    /// A part saved before the audio of the part before it is in the meeting's folder (the tidy after
+    /// that part's save hasn't run, or couldn't keep it and tries again) starts where it would with that
+    /// audio there: where it can be joined on, which is where that audio's packets will end. Started
+    /// too close to them, the whole file was made again.
+    @Test func aPartStartsAfterAudioStillToCome() throws {
+        let place = Place()
+        defer { place.remove() }
+        var config = place.config
+        config.keepAudio = true
+        let first = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:00:02.000Z",
+                                        lines: [Line(speaker: me, start: 0, end: 1, text: "One.")], tone: (2, 440, 0.25))
+        let rel = try place.save(config, first)
+        let audio = place.meetings.appendingPathComponent(rel).appendingPathComponent("audio.m4a")
+        let second = try place.recording("2026-11-10T14-10-00-000Z", from: "2026-11-10T14:10:00.000Z", to: "2026-11-10T14:10:01.000Z",
+                                         lines: [Line(speaker: me, start: 0, end: 1, text: "Two.")],
+                                         carriesOn: CarryOn(meeting: rel, recording: first.id), tone: (1.6, 880, 0.5))
+        try place.save(config, second)
+        // The first part's audio runs to the 2 seconds the call did, and isn't in the folder yet: as in
+        // audioCarriesOn, where it is, the part starts at the next whole second.
+        #expect(!FileManager.default.fileExists(atPath: audio.path))
+        #expect(try Meetings(root: place.meetings).read(rel).meta.carriedOn?.first?.at == 3)
+        // And a third part, saved before either's audio is there, starts after the second's.
+        let third = try place.recording("2026-11-10T14-20-00-000Z", from: "2026-11-10T14:20:00.000Z", to: "2026-11-10T14:20:01.000Z",
+                                        lines: [Line(speaker: me, start: 0, end: 1, text: "Three.")],
+                                        carriesOn: CarryOn(meeting: rel, recording: first.id), tone: (1, 660, 0.5))
+        try place.save(config, third)
+        #expect(try Meetings(root: place.meetings).read(rel).meta.carriedOn?.map(\.at) == [3, 5])
+
+        // Each part can be joined onto the audio before it where it starts, as it is. At 2 seconds,
+        // where the second part started before, it couldn't be.
+        let soFar = place.tmp.appendingPathComponent("so-far.m4a")
+        try exportAudio(recording: first.dir, to: soFar)
+        let tooSoon = place.tmp.appendingPathComponent("too-soon.m4a")
+        try FileManager.default.copyItem(at: soFar, to: tooSoon)
+        #expect(try !joinAudio(recording: second.dir, to: tooSoon, at: 2))
+        #expect(try joinAudio(recording: second.dir, to: soFar, at: 3))
+        // Where the audio would end was where it does.
+        #expect(audioTakesAPartFrom(soFar) == audioTakesAPartFrom(after: second.dir, at: 3))
+        #expect(try joinAudio(recording: third.dir, to: soFar, at: 5))
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        #expect(abs(try duration(audio) - 6) < 0.2)
+        let (one, two, three) = (try loudness(audio, 0.5, 1.5), try loudness(audio, 3.2, 4.4), try loudness(audio, 5.2, 5.8))
+        #expect(one > 0.1 && two > one * 1.5 && three > one * 1.5)
+    }
+
     /// A meeting.json that's JSON, with a key that isn't as Oatcake writes it (changed by hand, or by
     /// another tool): what can be read of it is read, and what can't isn't written over. Its parts are
     /// still found, so a part's audio goes on the end of the meeting's; naming its voices later, or
