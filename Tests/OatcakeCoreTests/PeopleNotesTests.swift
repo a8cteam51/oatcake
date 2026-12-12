@@ -248,16 +248,49 @@ import Testing
         let notes = PeopleNotes(root: folder.root)
         _ = notes.make(for: ["Jane Smith", "John Doe"])
         var edits = PeopleNoteEdits()
-        edits.typed("## Notes\n\nA", in: "Jane Smith.md", before: "## Notes\n")
-        edits.typed("## Notes\n\nAb", in: "Jane Smith.md", before: "## Notes\n\nA")
-        edits.typed("## Notes\n\nTall.\n", in: "John Doe.md", before: "## Notes\n")
-        #expect(edits.text(in: "Jane Smith.md") == "## Notes\n\nAb")
+        edits.typed("## Notes\n\nA", in: "Jane Smith.md", before: "## Notes\n", under: folder.root)
+        edits.typed("## Notes\n\nAb", in: "Jane Smith.md", before: "## Notes\n\nA", under: folder.root)
+        edits.typed("## Notes\n\nTall.\n", in: "John Doe.md", before: "## Notes\n", under: folder.root)
+        #expect(edits.text(in: "Jane Smith.md", under: folder.root) == "## Notes\n\nAb" && edits.isWaiting(under: folder.root))
         try "## Notes\n\nChanged in Finder.\n".write(to: people(folder).appendingPathComponent("John Doe.md"), atomically: true, encoding: .utf8)
         let outcomes = edits.save(to: notes)
         #expect(outcomes == [.setAside("John Doe.md", "John Doe (your version).md")])
         #expect(edits.waiting.isEmpty)
         #expect(text(people(folder).appendingPathComponent("Jane Smith.md")) == "## Notes\n\nAb")
         #expect(text(people(folder).appendingPathComponent("John Doe.md")) == "## Notes\n\nChanged in Finder.\n")
+    }
+
+    /// Typing is kept with the Meetings folder it was typed in. After another is chosen, what couldn't
+    /// be saved isn't written into, beside or over the file of that name in the new one, nor shown
+    /// there; it's still there to be asked about on quitting, and goes back where it was typed once
+    /// its folder is chosen again.
+    @Test func typingStaysWithItsMeetingsFolder() throws {
+        let old = TestMeetings(), new = TestMeetings()
+        defer { old.remove(); new.remove() }
+        let before = PeopleNotes(root: old.root), after = PeopleNotes(root: new.root)
+        _ = before.make(for: ["Jane Smith"])
+        _ = after.make(for: ["Jane Smith"])
+        let file = people(old).appendingPathComponent("Jane Smith.md")
+        var edits = PeopleNoteEdits()
+        edits.typed("## Notes\n\nTyped in the old one.\n", in: "Jane Smith.md", before: "## Notes\n", under: old.root)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        #expect(edits.save(to: before).count == 1 && edits.hasFailed)
+
+        // Another Meetings folder chosen.
+        #expect(edits.save(to: after).isEmpty)
+        #expect(listed(new) == ["Jane Smith.md"] && text(people(new).appendingPathComponent("Jane Smith.md")) == "## Notes\n")
+        #expect(edits.text(in: "Jane Smith.md", under: new.root) == nil && !edits.isWaiting(under: new.root))
+        #expect(edits.hasFailed && edits.text(in: "Jane Smith.md", under: old.root) == "## Notes\n\nTyped in the old one.\n")
+        #expect(edits.hasFailed(under: old.root) && !edits.hasFailed(under: new.root))
+        // Typing in the new one is its own.
+        edits.typed("## Notes\n\nTyped in the new one.\n", in: "Jane Smith.md", before: "## Notes\n", under: new.root)
+        #expect(edits.save(to: after).isEmpty && text(people(new).appendingPathComponent("Jane Smith.md")) == "## Notes\n\nTyped in the new one.\n")
+
+        // The old one chosen again, and its file readable: it's written there.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        #expect(edits.save(to: before).isEmpty && !edits.hasFailed && edits.waiting.isEmpty)
+        #expect(text(file) == "## Notes\n\nTyped in the old one.\n")
     }
 
     /// Renaming a voice renames its person's file, unless the new name has notes already: then both

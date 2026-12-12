@@ -601,7 +601,8 @@ final class AppModel {
         return outcomes
     }
 
-    /// Writes the people's notes typed and waiting to be saved, as saveEdits does a meeting's.
+    /// Writes the people's notes typed and waiting to be saved, as saveEdits does a meeting's: those
+    /// typed in this Meetings folder. One typed in another waits until that's chosen again.
     @discardableResult
     func saveNoteEdits() -> [PeopleNoteEdits.Outcome] {
         let outcomes = noteEdits.save(to: PeopleNotes(root: library.meetings.root))
@@ -1145,6 +1146,8 @@ final class AppModel {
         if let title = library.importingRecording { work.append(.importingRecording(title: title)) }
         // Typed, and kept nowhere that outlasts Oatcake.
         if let title = notesOfCallNotRecorded { work.append(.unrecordedNotes(title: title)) }
+        // People's notes in any Meetings folder: one typed in a folder chosen before this waits for it,
+        // and isn't kept anywhere that outlasts Oatcake.
         if edits.hasFailed(in: library.meetings) || noteEdits.hasFailed { work.append(.failedEdits) }
         // Not while an update is under way: it said so before it started, and its quit isn't asked again.
         if updater.installing == nil, jobs.hasNamesTyped { work.append(.namesTyped) }

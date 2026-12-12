@@ -399,10 +399,12 @@ Ask about the offsite venue.
   capitals and accents, so `jane smith.md` is Jane Smith's.
 - **The file is yours.** After making it, Oatcake writes only what you type on the person's page,
   and only over the file as it was when it was read: if it changed meanwhile, what you typed goes
-  beside it as `Jane Smith (your version).md`. Oatcake never writes over a file that's there under
-  any spelling, and makes none while a file that can't be read, iCloud's placeholder for one, or a
-  folder stands in its place, or while the People folder can't be written. Saving takes the lock
-  ([below](#changing-it)).
+  beside it as `Jane Smith (your version).md`. Typing that couldn't be saved stays with the
+  Meetings folder it was typed in: choose another and it's neither written nor shown there, but
+  kept for when that one's chosen again, and quitting asks first. Oatcake never writes over a file
+  that's there under any spelling, and makes none while a file that can't be read, iCloud's
+  placeholder for one, or a folder stands in its place, or while the People folder can't be
+  written. Saving takes the lock ([below](#changing-it)).
 - **Two files for one person**, such as a sync's `Jane Smith (conflicted copy).md`, both show on
   their page, newest first, with a line saying there's a copy to tidy up. Nothing is merged or
   deleted. iCloud's `Jane Smith 2.md` is a person of its own.

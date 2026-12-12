@@ -353,9 +353,17 @@ public struct PeopleNotes: Sendable {
     }
 }
 
-/// People's notes typed on their page and not written yet, by file name in the People folder. The app
-/// keeps them, not the page, so quitting writes them too (as MeetingEdits does a meeting's).
+/// People's notes typed on their page and not written yet, by the Meetings folder they were typed in
+/// and file name in its People folder. The app keeps them, not the page, so quitting writes them too
+/// (as MeetingEdits does a meeting's).
 public struct PeopleNoteEdits: Equatable, Sendable {
+    public struct Key: Hashable, Sendable {
+        /// The Meetings folder it was typed in, by its path.
+        public var root: String
+        /// Its file in that folder's People folder: "Jane Smith.md".
+        public var file: String
+    }
+
     public struct Edit: Equatable, Sendable {
         public var text: String
         /// The file as it was before this was typed: it's only written over while it's still that.
@@ -364,7 +372,7 @@ public struct PeopleNoteEdits: Equatable, Sendable {
         public var failed = false
     }
 
-    /// How saving went for an edit that wasn't simply written.
+    /// How saving went for an edit that wasn't simply written, by its file's name.
     public enum Outcome: Equatable, Sendable {
         /// Its file had changed since it was read, so the edit went beside it under this name instead.
         case setAside(String, String)
@@ -372,40 +380,60 @@ public struct PeopleNoteEdits: Equatable, Sendable {
         case failed(String, String)
     }
 
-    public private(set) var waiting: [String: Edit] = [:]
+    public private(set) var waiting: [Key: Edit] = [:]
 
     public init() {}
 
-    /// What's typed into a file now. `before` is the text it showed until this: what's on disk, unless
-    /// an edit to it was waiting already (then that edit's `loaded` stays).
-    public mutating func typed(_ text: String, in file: String, before: String) {
-        if waiting[file] == nil {
-            waiting[file] = Edit(text: text, loaded: before)
+    private static func key(_ file: String, _ root: URL) -> Key { Key(root: root.standardizedFileURL.path, file: file) }
+
+    /// What's typed into a file in the Meetings folder at `root` now. `before` is the text it showed
+    /// until this: what's on disk, unless an edit to it was waiting already (then that edit's `loaded` stays).
+    public mutating func typed(_ text: String, in file: String, before: String, under root: URL) {
+        let key = Self.key(file, root)
+        if waiting[key] == nil {
+            waiting[key] = Edit(text: text, loaded: before)
         } else {
-            waiting[file]?.text = text
+            waiting[key]?.text = text
         }
     }
 
-    public func text(in file: String) -> String? { waiting[file]?.text }
+    /// What's waiting to be written to a file of the Meetings folder at `root`: none typed in another.
+    public func text(in file: String, under root: URL) -> String? { waiting[Self.key(file, root)]?.text }
 
-    /// Some edit couldn't be written the last time it was tried.
+    public func isWaiting(under root: URL) -> Bool {
+        let root = root.standardizedFileURL.path
+        return waiting.keys.contains { $0.root == root }
+    }
+
+    /// Some edit couldn't be written the last time it was tried, in any Meetings folder: one typed in a
+    /// folder no longer chosen waits for it, and quitting would lose it.
     public var hasFailed: Bool { waiting.values.contains(where: \.failed) }
 
-    /// Writes what's waiting. Whatever is written stops waiting, and so does an edit whose file has
-    /// changed since it was read: that goes beside it (PeopleNotes.setAside). One that can't be
-    /// written waits, marked as failed.
+    /// Some edit typed in the Meetings folder at `root` couldn't be written the last time it was tried.
+    public func hasFailed(under root: URL) -> Bool {
+        let root = root.standardizedFileURL.path
+        return waiting.contains { $0.key.root == root && $0.value.failed }
+    }
+
+    /**
+     * Writes what's waiting in the Meetings folder `notes` is for: none typed in another, which waits
+     * until that's chosen again. Whatever is written stops waiting, and so does an edit whose file has
+     * changed since it was read: that goes beside it (PeopleNotes.setAside). One that can't be written
+     * waits, marked as failed.
+     */
     @discardableResult
     public mutating func save(to notes: PeopleNotes) -> [Outcome] {
+        let root = notes.root.standardizedFileURL.path
         var outcomes: [Outcome] = []
-        for (file, edit) in waiting.sorted(by: { $0.key < $1.key }) {
+        for (key, edit) in waiting.sorted(by: { $0.key.file < $1.key.file }) where key.root == root {
             do {
-                if try !notes.write(file, edit.text, ifUnchangedFrom: edit.loaded) {
-                    outcomes.append(.setAside(file, try notes.setAside(file, edit.text)))
+                if try !notes.write(key.file, edit.text, ifUnchangedFrom: edit.loaded) {
+                    outcomes.append(.setAside(key.file, try notes.setAside(key.file, edit.text)))
                 }
-                waiting.removeValue(forKey: file)
+                waiting.removeValue(forKey: key)
             } catch {
-                waiting[file]?.failed = true
-                outcomes.append(.failed(file, error.localizedDescription))
+                waiting[key]?.failed = true
+                outcomes.append(.failed(key.file, error.localizedDescription))
             }
         }
         return outcomes

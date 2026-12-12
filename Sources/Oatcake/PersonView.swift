@@ -188,7 +188,7 @@ struct PersonView: View {
     /// What's typed is kept by the app (AppModel.noteEdits) and saved 600 ms after the last keystroke,
     /// and straight away on leaving the page or switching to Read.
     private func typed(_ text: String, in file: String) {
-        model.noteEdits.typed(text, in: file, before: self.text(in: file))
+        model.noteEdits.typed(text, in: file, before: self.text(in: file), under: model.library.meetings.root)
         if let at = notes?.files.firstIndex(where: { $0.file.name == file }) {
             notes?.files[at].text = text
         } else if let shown = shownFiles.first, shown.file.name == file {
@@ -205,9 +205,11 @@ struct PersonView: View {
 
     private func flush() {
         saveTask?.cancel()
-        guard !model.noteEdits.waiting.isEmpty else { return }
+        let root = model.library.meetings.root
+        guard model.noteEdits.isWaiting(under: root) else { return }
         let outcomes = model.saveNoteEdits()
-        if model.noteEdits.hasFailed {
+        // Not one typed in another Meetings folder, chosen before this one: that waits for it.
+        if model.noteEdits.hasFailed(under: root) {
             status = .failed
         } else if !outcomes.isEmpty {
             // A file had changed meanwhile, so what was typed went beside it (saveNoteEdits says so):
@@ -234,7 +236,7 @@ struct PersonView: View {
             guard at == loads else { return }
             notes = (read.0, read.1.map { shown in
                 var shown = shown
-                if shown.text != nil, let typed = model.noteEdits.text(in: shown.file.name) { shown.text = typed }
+                if shown.text != nil, let typed = model.noteEdits.text(in: shown.file.name, under: root) { shown.text = typed }
                 return shown
             })
         }
