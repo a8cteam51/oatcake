@@ -6,9 +6,9 @@ import OatcakeCore
 import SwiftUI
 
 struct JobProgress: Equatable {
-    /// Where the analysis has got to; nil before it has said ("Starting").
+    /// Where the analysis has got to; nil before it has said ("Starting"). How far into the stage it
+    /// is, is kept apart (Jobs.fractions).
     var stage: AnalysisStage?
-    var fraction: Double?
     var error: String?
     /// What kind of failure `error` is.
     var failure: AnalysisFailure?
@@ -38,6 +38,10 @@ final class Jobs {
     /// Recordings saved as meetings without checking who's who, whose voices can still be named.
     var unchecked: [Recording] = []
     var progress: [String: JobProgress] = [:]
+    /// How far each recording is into the stage it's at (0 to 1), as the analysis last said, and that
+    /// stage. Kept apart from `progress`: it changes many times a stage, and only the recording's own
+    /// screen shows it, so the rows under Who's who, which show the step, aren't drawn again for each.
+    var fractions: [String: (stage: AnalysisStage, fraction: Double)] = [:]
     /// What's kept by a meeting's path, or holds one: summaries and drafts being written, why they
     /// failed, what Try again asks for, and Who's who's screens (JobBook says what each is). Kept in
     /// the core, where a test checks that all of it follows a rename or move, and read and written here
@@ -246,6 +250,7 @@ final class Jobs {
         // Discarded while it ran: nothing to report.
         guard Recordings.get(id) != nil else {
             progress.removeValue(forKey: id)
+            fractions.removeValue(forKey: id)
             return
         }
         if let outcome { apply(id, outcome) }
@@ -394,11 +399,15 @@ final class Jobs {
     private func apply(_ id: String, _ p: AnalysisProgress) {
         if p.done == true {
             progress.removeValue(forKey: id)
+            fractions.removeValue(forKey: id)
             refresh()
         } else if let error = p.error {
             progress[id] = JobProgress(stage: progress[id]?.stage, error: error, failure: p.failure ?? .other)
         } else if let stage = p.stage {
-            progress[id] = JobProgress(stage: stage, fraction: p.fraction)
+            fractions[id] = p.fraction.map { (stage, $0) }
+            // Written only when it changes: what reads it is drawn again for any write.
+            let now = JobProgress(stage: stage)
+            if progress[id] != now { progress[id] = now }
         }
         updateBadge()
     }
@@ -470,6 +479,7 @@ final class Jobs {
             reviewDrafts.removeValue(forKey: rec.id)
             Reminders.withdrawReadyToCheck(rec.id)
             progress.removeValue(forKey: rec.id)
+            fractions.removeValue(forKey: rec.id)
             app.showFolder()
             toast(imported ? "Recording discarded" : "Call discarded")
             refresh()
@@ -529,7 +539,8 @@ final class Jobs {
     func takeUpWhatWasLeft() {
         let root = config.meetingsRoot
         Task {
-            let (parts, runs) = await offTaskThreads { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
+            // In the background: nothing on screen waits for it.
+            let (parts, runs) = await offTaskThreads(priority: .utility) { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
             for (meeting, part) in parts { writeSummary(meeting, carriedOn: CarriedOnJob(part: part)) }
             for (meeting, recordings) in runs { queueAfterSave(recordings, near: meeting) }
         }
@@ -809,7 +820,8 @@ final class Jobs {
             await withCheckedContinuation { done in tidying.async { done.resume() } }
             let config = config
             // Off the task threads: a meeting that has moved is looked for through the whole Meetings folder.
-            let turn = await offTaskThreads { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
+            // In the background, as the clear-up before it is: nothing on screen waits for it.
+            let turn = await offTaskThreads(priority: .utility) { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
             do {
                 guard let command = try turn.get() else { return }
                 if let problem = await OatcakeCore.runAfterSave(command, runner: AfterSaveProcess()) { toast(problem, isError: true) }

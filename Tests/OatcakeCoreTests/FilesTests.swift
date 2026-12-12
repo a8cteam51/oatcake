@@ -82,4 +82,10 @@ import Testing
         #expect(readText(file.appendingPathExtension("missing")) == "")
         #expect(parseISO("2026-11-05T14:00:02.682Z") != nil && parseISO("2026-11-05T14:00:02Z") != nil && parseISO("soon") == nil && parseISO(nil) == nil)
     }
+
+    /// Work handed to offTaskThreads runs as work someone is waiting for, unless it asks for less.
+    @Test func offTaskThreadsRunsAtThePriorityAskedFor() async {
+        #expect(await offTaskThreads { qos_class_self() } == QOS_CLASS_USER_INITIATED)
+        #expect(await offTaskThreads(priority: .utility) { qos_class_self() } == QOS_CLASS_UTILITY)
+    }
 }

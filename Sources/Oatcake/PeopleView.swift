@@ -99,11 +99,11 @@ struct PeopleView: View {
         }
         // Read off the main thread, and again when a meeting is saved: that's when a voice is learnt.
         // A read overtaken by a newer one (its task cancelled) isn't shown: it can finish after it.
-        .task(id: model.library.change.version) {
+        .task(id: model.voicesChanged) {
             let read = await offTaskThreads { knownVoices() }
             if !Task.isCancelled { voices = read }
         }
-        .onChange(of: Source(disk: model.library.change.version, voices: voices, me: model.config.myName, todos: todos), initial: true) {
+        .onChange(of: Source(tree: model.library.tree, items: model.library.todoItems, voices: voices, me: model.config.myName, todos: todos), initial: true) {
             // A label like "Voice 2" is someone different in each meeting, so it isn't a person here.
             everyone = people(in: model.library.tree, voices: voices ?? [], items: model.library.todoItems, myName: model.config.myName, todos: todos)
                 .filter { isAPerson($0.name) }
@@ -194,10 +194,12 @@ struct PeopleView: View {
         }
     }
 
-    /// What the list is worked out from. A to-do ticked or a meeting saved changes the Meetings
-    /// folder, which is read again and counted in `disk`.
+    /// What the list is worked out from: not every change in the Meetings folder (a transcript
+    /// edited), only one to the tree, which has who was in each meeting, or to the to-dos. Each is
+    /// set again only when a read finds it different, so comparing them is quick until then.
     private struct Source: Equatable {
-        var disk: Int
+        var tree: TreeNode?
+        var items: [TodoItem]
         var voices: [KnownVoice]?
         var me: String
         var todos: Bool

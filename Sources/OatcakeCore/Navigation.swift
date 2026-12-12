@@ -9,6 +9,20 @@ public func remapped(_ path: String, from: String, to: String) -> String {
     path == from ? to : path.hasPrefix(from + "/") ? to + path.dropFirst(from.count) : path
 }
 
+/// The renames of those macOS told of (FolderWatcher, in the order it told them) that took the
+/// meeting at `path` somewhere else, its own or a folder's it was in, for it to follow them as it
+/// follows one made in Oatcake. None when `tree` (as read since) hasn't a meeting where they took it:
+/// it went on somewhere macOS didn't say (out of the Meetings folder, say), or isn't a meeting there.
+public func renames(of path: String, in renamed: [Renamed], to tree: TreeNode) -> [Renamed] {
+    var now = path
+    var taken: [Renamed] = []
+    for rename in renamed where now == rename.from || now.hasPrefix(rename.from + "/") {
+        now = remapped(now, from: rename.from, to: rename.to)
+        taken.append(rename)
+    }
+    return tree.find(now)?.kind == .meeting ? taken : []
+}
+
 /// The folder at `path` if the tree still has it, or else the nearest folder above it that it has
 /// ("", the Meetings folder itself, at worst).
 public func nearestFolder(_ path: String, in tree: TreeNode) -> String {

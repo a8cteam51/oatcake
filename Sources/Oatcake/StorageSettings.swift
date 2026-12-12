@@ -265,7 +265,7 @@ private struct RecordingImportRow: View {
         } label: {
             Text("Import a recording")
             if let importing {
-                ProgressView(value: importing.fraction) { Text("Importing “\(importing.title)”…").foregroundStyle(.secondary) }
+                ProgressView(value: model.library.importFraction) { Text("Importing “\(importing)”…").foregroundStyle(.secondary) }
             } else {
                 let outcome = model.library.importOutcomes[Library.recordingImport]
                 Text(outcome?.text ?? "Pick an audio or video file, such as a voice memo or a call recorded in another app. It’s transcribed like a call, and you name its voices in Who’s who. The file itself isn’t changed or moved.")

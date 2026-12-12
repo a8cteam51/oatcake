@@ -916,8 +916,10 @@ or meeting that can't be created or renamed (another already has the name, say) 
 again with what you typed, and the note at the bottom of the window says why. A call being
 recorded, transcribed or checked for a folder you rename or move in Oatcake is saved where the
 folder is now, rather than making the old one again. Finder and
-the app stay in step: a folder or meeting that goes from Finder while it's open gives way to the
-nearest folder that's still there. The meeting list's width drags, like the sidebar's.
+the app stay in step: an open meeting renamed or moved in Finder, or in a folder that is, stays
+open where it went, with anything typed in it, as long as it's still in the Meetings folder.
+Otherwise a folder or meeting that goes from Finder while it's open gives way to the nearest
+folder that's still there. The meeting list's width drags, like the sidebar's.
 
 ### Tags
 

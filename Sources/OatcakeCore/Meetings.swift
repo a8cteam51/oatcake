@@ -867,13 +867,16 @@ func withoutFolderDate(_ name: String) -> String {
     name.replacingOccurrences(of: folderDate, with: "", options: .regularExpression)
 }
 
+/// A meeting folder's name: its date, a time or not, and its title. Made once: a link to a meeting
+/// is worked out each time an answer in Ask with one in it is drawn (meetingLinkText).
+private let meetingFolderName = try! NSRegularExpression(pattern: #"^(\d{4})-(\d\d)-(\d\d)(?: \d{4})? (.+)$"#)
+
 /// "Team 51 – Leads sync · 29 Oct" for the folder "…/2026-10-29 1630 Team 51 – Leads sync": what a
 /// link to a meeting reads as, its date written as the Mac's region writes one (and with its year
 /// when that isn't this one). nil for a folder that isn't named like a meeting.
 public func meetingLinkText(_ rel: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
     let name = rel.split(separator: "/").last.map(String.init) ?? rel
-    let regex = try! NSRegularExpression(pattern: #"^(\d{4})-(\d\d)-(\d\d)(?: \d{4})? (.+)$"#)
-    guard let m = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+    guard let m = meetingFolderName.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
           let year = Range(m.range(at: 1), in: name).flatMap({ Int(name[$0]) }),
           let month = Range(m.range(at: 2), in: name).flatMap({ Int(name[$0]) }),
           let day = Range(m.range(at: 3), in: name).flatMap({ Int(name[$0]) }),

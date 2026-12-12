@@ -40,9 +40,8 @@ public func freeSpace(at folder: URL) -> Int64? {
  * written). The file itself is only read. `progress` is told how far it has got, from 0 to 1.
  */
 public func importRecording(_ file: URL, folder: String = "", recordings: URL = Paths.recordings,
-                            longest: TimeInterval = longestImport, freeSpace: (URL) -> Int64? = freeSpace(at:), now: Date = Date(),
+                            longest: TimeInterval = longestImport, freeSpace: @escaping @Sendable (URL) -> Int64? = freeSpace(at:), now: Date = Date(),
                             progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Recording {
-    let fm = FileManager.default
     let name = file.lastPathComponent
     let unreadable = OatcakeError("Oatcake couldn’t read “\(name)”. It may be damaged, or not an audio or video file that macOS can play.")
     let silent = OatcakeError("“\(name)” has no sound in it, so there’s nothing to transcribe.")
@@ -61,59 +60,59 @@ public func importRecording(_ file: URL, folder: String = "", recordings: URL = 
     guard seconds <= longest else {
         throw OatcakeError("“\(name)” is longer than \(Int(longest / 3600)) hours, the most Oatcake imports as one meeting. Split it into shorter files and import each one.")
     }
-    // With the same margin a recording stops at, for what processing and saving it write afterwards.
-    let needed = Int64(seconds * Double(sampleRate)) * 2 + RecorderWatch.minimumFreeSpace
-    if let free = freeSpace(recordings), free < needed {
-        let room = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
-        throw OatcakeError("There isn’t room on this Mac to import “\(name)”: it needs about \(room) free. Make some space, then import it again.")
-    }
-
-    let dir = recordings.appendingPathComponent(unfinishedImport + UUID().uuidString.prefix(8), isDirectory: true)
-    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-    do {
-        // Reading the file waits on AVFoundation a piece at a time, for as long as the file takes. That
-        // wait is made on a thread of its own: on one of the few threads Swift's tasks share, a long
-        // import would hold up whatever else was waiting for one (with as many imports as threads,
-        // everything).
-        let source = Unchecked((asset: asset, tracks: tracks))
-        let bytes = try await offTaskThreads {
-            Result {
-                try writeCallAudio(of: source.value.asset, tracks: source.value.tracks, to: dir, name: name, seconds: seconds,
-                                   unreadable: unreadable, silent: silent, progress: progress)
+    // From here on it all waits for the disk: the room it needs, reading the file (which waits on
+    // AVFoundation a piece at a time, for as long as the file takes) and the small writes that make
+    // it a recording. That's done on a thread of its own: on one of the few threads Swift's tasks
+    // share, a long import would hold up whatever else was waiting for one (with as many imports as
+    // threads, everything).
+    let source = Unchecked((asset: asset, tracks: tracks))
+    return try await offTaskThreads {
+        Result {
+            // With the same margin a recording stops at, for what processing and saving it write afterwards.
+            let needed = Int64(seconds * Double(sampleRate)) * 2 + RecorderWatch.minimumFreeSpace
+            if let free = freeSpace(recordings), free < needed {
+                let room = ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)
+                throw OatcakeError("There isn’t room on this Mac to import “\(name)”: it needs about \(room) free. Make some space, then import it again.")
             }
-        }.get()
+            let fm = FileManager.default
+            let dir = recordings.appendingPathComponent(unfinishedImport + UUID().uuidString.prefix(8), isDirectory: true)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            do {
+                let bytes = try writeCallAudio(of: source.value.asset, tracks: source.value.tracks, to: dir, name: name, seconds: seconds,
+                                               unreadable: unreadable, silent: silent, progress: progress)
+                // Analysis reads both tracks, and takes one that's missing for damage, not for silence.
+                guard fm.createFile(atPath: dir.appendingPathComponent(RecorderFile.micTrack).path, contents: nil) else {
+                    throw OatcakeError("Oatcake couldn’t make a recording from “\(name)”.")
+                }
+                let dates = try? file.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+                // To the millisecond, as times are written: what's returned is the recording as it reads back.
+                func written(_ date: Date) -> Date { parseISO(isoString(date)) ?? date }
+                let startedAt = written(dates?.creationDate ?? dates?.contentModificationDate ?? now)
+                let endedAt = written(startedAt.addingTimeInterval(Double(bytes / 2) / Double(sampleRate)))
+                // Both tracks start with the recording. No `interrupted`: nothing here is a guess.
+                try writeAtomic(dir.appendingPathComponent(RecorderFile.meta),
+                                try encodeJSON(RecorderMeta(startedAt: isoString(startedAt), endedAt: isoString(endedAt), micOffset: 0, systemOffset: 0)))
+                let title = importedTitle(of: file)
+                try writeAtomic(dir.appendingPathComponent("call.json"),
+                                try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), imported: true)))
 
-        // Analysis reads both tracks, and takes one that's missing for damage, not for silence.
-        guard fm.createFile(atPath: dir.appendingPathComponent(RecorderFile.micTrack).path, contents: nil) else {
-            throw OatcakeError("Oatcake couldn’t make a recording from “\(name)”.")
+                // Named for when it was imported, as a recording is for when it started: two imports of files
+                // made at the same moment are still two recordings.
+                var stamp = now
+                func place() -> (id: String, dir: URL) {
+                    let id = isoString(stamp).replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
+                    return (id, recordings.appendingPathComponent(id, isDirectory: true))
+                }
+                while fm.exists(place().dir) { stamp = stamp.addingTimeInterval(0.001) }
+                let (id, final) = place()
+                try fm.moveItem(at: dir, to: final)
+                return Recording(id: id, dir: final, title: title, folder: folder, startedAt: startedAt, endedAt: endedAt, state: .recorded, imported: true)
+            } catch {
+                try? fm.removeItem(at: dir)
+                throw error
+            }
         }
-        let dates = try? file.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
-        // To the millisecond, as times are written: what's returned is the recording as it reads back.
-        func written(_ date: Date) -> Date { parseISO(isoString(date)) ?? date }
-        let startedAt = written(dates?.creationDate ?? dates?.contentModificationDate ?? now)
-        let endedAt = written(startedAt.addingTimeInterval(Double(bytes / 2) / Double(sampleRate)))
-        // Both tracks start with the recording. No `interrupted`: nothing here is a guess.
-        try writeAtomic(dir.appendingPathComponent(RecorderFile.meta),
-                        try encodeJSON(RecorderMeta(startedAt: isoString(startedAt), endedAt: isoString(endedAt), micOffset: 0, systemOffset: 0)))
-        let title = importedTitle(of: file)
-        try writeAtomic(dir.appendingPathComponent("call.json"),
-                        try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), imported: true)))
-
-        // Named for when it was imported, as a recording is for when it started: two imports of files
-        // made at the same moment are still two recordings.
-        var stamp = now
-        func place() -> (id: String, dir: URL) {
-            let id = isoString(stamp).replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
-            return (id, recordings.appendingPathComponent(id, isDirectory: true))
-        }
-        while fm.exists(place().dir) { stamp = stamp.addingTimeInterval(0.001) }
-        let (id, final) = place()
-        try fm.moveItem(at: dir, to: final)
-        return Recording(id: id, dir: final, title: title, folder: folder, startedAt: startedAt, endedAt: endedAt, state: .recorded, imported: true)
-    } catch {
-        try? fm.removeItem(at: dir)
-        throw error
-    }
+    }.get()
 }
 
 /// Something handed to another thread that the compiler can't see is safe to hand over: here, an

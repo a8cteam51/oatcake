@@ -228,6 +228,25 @@ import Testing
         #expect((freeSpace(at: tmp.appendingPathComponent("not/made/yet")) ?? 0) > 0)
     }
 
+    /// What an import asks of the disk once the file's length is known (the room it needs, then the
+    /// recording's folder and files) waits on a thread of its own, not on one of the few that Swift's
+    /// tasks share. The room is asked first, so where that's asked is where the writes after it are made.
+    @Test func diskWorkIsOffTaskThreads() async throws {
+        let (tmp, recordings) = try workspace()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let file = tmp.appendingPathComponent("Weekly sync.wav")
+        try tone(file, seconds: 1)
+        // The dispatch queue it was asked on: Swift's shared threads are its "cooperative" ones.
+        let askedOn = Locked<String?>(nil)
+        _ = try await importRecording(file, recordings: recordings, freeSpace: { _ in
+            askedOn.value = String(cString: __dispatch_queue_get_label(nil))
+            return nil
+        })
+        let queue = try #require(askedOn.value)
+        #expect(!queue.contains("cooperative"), "asked on \(queue)")
+        #expect(contents(recordings).count == 1)
+    }
+
     /// An import that Oatcake quit in the middle of is never listed as a recording, and is cleared away.
     @Test func unfinishedImportsAreClearedAway() async throws {
         let (tmp, recordings) = try workspace()
