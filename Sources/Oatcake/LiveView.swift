@@ -867,17 +867,29 @@ private struct LiveNotes: View {
                 }
             }
             .frame(width: timeColumn(textScale), alignment: .leading)
-            NoteField(line: line, editing: editing)
+            NoteField(line: line, focusValue: .point(line.id), textScale: textScale, editing: editing)
         }
     }
 }
 
-/// One line of the notes to type in: a point, or the field's own line.
-private struct NoteField: View {
+/// One line of the notes to type in: a point, or the field's own line. Which of them it is comes from
+/// the view that lays it out, not from the notes: asking them read every line, so each key typed in
+/// one line drew every line's field again.
+private struct NoteField: View, Equatable {
     let line: LiveLine
+    let focusValue: NoteFocus
     var placeholder = ""
+    /// From the view laying it out, not an @AppStorage of its own: compared here, Bigger Text draws it
+    /// again, which it didn't as its own setting once the field was Equatable.
+    let textScale: Double
     let editing: NoteEditing
-    @AppStorage(TextScale.key) private var textScale = 1.0
+
+    /// Drawn again only when what it shows changes, so anything the body comes to read is passed in
+    /// and goes in here too. Not `editing`: it's the same for every line of a call, but SwiftUI can't
+    /// tell, and drew the field again each time the view laying it out was drawn.
+    nonisolated static func == (a: NoteField, b: NoteField) -> Bool {
+        a.line == b.line && a.focusValue == b.focusValue && a.placeholder == b.placeholder && a.textScale == b.textScale
+    }
 
     var body: some View {
         TextField(placeholder, text: Binding(get: { line.text }, set: { editing.setText($0, of: line) }))
@@ -885,7 +897,7 @@ private struct NoteField: View {
             .font(.system(size: 14 * TextScale.clamped(textScale)))
             // Only the field has a placeholder, so each says what it is.
             .accessibilityLabel(line.prep ? "Prep note" : line.at.map { "Note at \(clock($0))" } ?? "New note")
-            .focused(editing.focus, equals: editing.focusValue(of: line))
+            .focused(editing.focus, equals: focusValue)
             .onSubmit { editing.returnPressed(on: line) }
             .onKeyPress(.upArrow) { editing.move(from: line, by: -1) }
             .onKeyPress(.downArrow) { editing.move(from: line, by: 1) }
@@ -1061,6 +1073,7 @@ private struct LiveEntry: View {
     let rec: Recording
     var focus: FocusState<NoteFocus?>.Binding
     @Binding var notesInset: CGFloat
+    @AppStorage(TextScale.key) private var textScale = 1.0
 
     var body: some View {
         let editing = NoteEditing(recording: model.recording, id: rec.id, focus: focus)
@@ -1075,7 +1088,7 @@ private struct LiveEntry: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(liveSpace)).minX } action: { notesInset = $0 }
         } words: {
             if let line {
-                NoteField(line: line, placeholder: "Type a point, then Return", editing: editing)
+                NoteField(line: line, focusValue: .entry, placeholder: "Type a point, then Return", textScale: textScale, editing: editing)
             } else {
                 Spacer()
             }
