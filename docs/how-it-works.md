@@ -219,10 +219,15 @@ Recording….
 ⌘N opens **Record a call**, and ⌥⌘F (or the search button over the meeting list) opens search over
 the window. It finds meetings by their title, folder, summary, to-dos, notes and transcript as you
 type, with the words marked; one found by its text shows the line with them. Meetings with every
-word in their title or folder come first, then the rest, each newest first. It says
-**Searching…** until every meeting's text has been looked through, then how many it found. ↑ and
-↓ choose a meeting, Return or a click opens it on the tab where the words are, with them in Find and
-marked, and Escape or a click outside closes search. Search keeps its words and results: open it
+word in their title or folder come first, then the rest, each newest first. Once
+[search by meaning](models.md#search-by-meaning)'s model is on your Mac, up to five more follow
+under **Close in meaning**: meetings without the words that are about what they mean, closest
+first, each with the line its closest part starts with. None shows when nothing else is close
+enough, and none during a call. When only those are found, the count says **No meetings with
+these words**. It says **Searching…** until every meeting's text has been looked through, then how
+many it found. ↑ and ↓ choose a meeting, Return or a click opens it on the tab where the words are,
+with them in Find and marked (one close in meaning opens at its closest part, with nothing
+marked), and Escape or a click outside closes search. Search keeps its words and results: open it
 again and ↓ goes on to the next. ⌘F finds words on the tab you're reading, marked wherever they are;
 on the transcript, ⌘G and ⇧⌘G step through the lines with every word. After following a link (a
 to-do's, a citation in Ask or in a brief, a search result, a person's name), or opening a meeting
@@ -1077,7 +1082,16 @@ If the question reaches beyond the open call, the model chooses up to four phras
 meetings for, and Oatcake gives it up to five that match them best. A word few meetings have counts
 for more than one most of them have, a meeting that says it more often counts for more, and a long
 meeting needs to say it more often than a short one. Meetings in the same folder as the open call
-count for more. From Home it searches the whole library without favouring a folder. Search results
+count for more. From Home it searches the whole library without favouring a folder. Once
+[search by meaning](models.md#search-by-meaning)'s model is on your Mac, every meeting the question
+may draw on is placed by how close it is in meaning to the question as well as by those phrases'
+words, so a meeting that talks about the same thing in other words can be read too, and one that
+has the words still comes first when it's about the question as well. One found by its meaning
+alone is given the part of its transcript nearest the question. A conversation's first question
+from Home is then looked for by its own words, without the model choosing phrases first, so the
+answer starts a few seconds sooner; a follow-up still has the model choose them, as its own words
+often leave out what it's about. Until the model is here, and during a call, it's by the words
+alone. Search results
 include summaries, to-dos and matching transcript lines, with an equal share of the room each
 ([Language model](models.md#language-model) says how much). Where a meeting doesn't fit its
 share, its matching lines and open to-dos come first, then its done to-dos, and its summary is

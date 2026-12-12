@@ -98,6 +98,11 @@ final class AppModel {
     let recording: RecordingController
     let jobs: Jobs
     let downloads: ModelDownloads
+    /// Search by meaning's index, kept up to date with the Meetings folder.
+    let meaning = MeaningIndexing()
+    /// Search by meaning, for Ask and search: not while a call is recorded, when its model isn't run
+    /// and they find meetings by their words, as they always have.
+    var meaningSearch: MeaningSearch? { recording.isRecording ? nil : .shared }
     let calendar: CalendarController
     /// The Reminders app's lists, for your to-dos (Settings › To-dos).
     let reminders = MacReminders()
@@ -328,6 +333,9 @@ final class AppModel {
         jobs.app = app
         downloads.app = app
         calendar.app = app
+        meaning.isRecording = { [unowned self] in self.recording.isRecording }
+        meaning.library = { [unowned self] in self.library.tree.map { (self.library.meetings, $0.allMeetings) } }
+        downloads.arrived = { [unowned self] model in if model == LocalModels.embedding { self.meaning.modelArrived() } }
         library.whenMoved = { [unowned self] from, to in self.moved(from: from, to: to) }
         // What Ask answered during the call now links to the meeting it was saved as.
         jobs.callSaved = { [unowned self] recording, meeting, start in self.ask.callSaved(recording, as: meeting, after: start) }
@@ -402,8 +410,12 @@ final class AppModel {
                 if Recordings.withdrawEarlierPermissions(of: id) { UserDefaults.standard.set(true, forKey: "earlierPermissionsWithdrawn") }
             } }
         }
-        // A language model left running by a copy of Oatcake that didn't get to stop it.
+        // A language model left running by a copy of Oatcake that didn't get to stop it, and search
+        // by meaning's.
         ModelServer.stopLeftover()
+        ModelServer.stopLeftover(name: ModelServer.embeddingName)
+        // Search by meaning's model comes with the language model: one already here brings it now.
+        Task { await downloads.fetchMeaningModelIfDue() }
         jobs.tidySavedRecordings()
         // After the clear-up above, which a script queued here waits for.
         jobs.takeUpWhatWasLeft()
@@ -429,6 +441,7 @@ final class AppModel {
                 self.photos.refreshIfStale()
                 // The language model gives its memory back after ten minutes with nothing to write.
                 await ModelServer.shared.stopIfIdle(for: 600)
+                await self.meaning.tick()
             }
         })
         recording.startChecks()
@@ -539,6 +552,8 @@ final class AppModel {
             }
             jobs.startWaiting()
             jobs.updateBadge()
+            // Whatever changed in the folder, search by meaning follows.
+            meaning.catchUp()
         }
     }
 
@@ -700,7 +715,7 @@ final class AppModel {
         let meeting: String? = if case .meeting(let path, _) = selection { path } else { nil }
         // Opened first, so a conversation that starts here starts on the folder, as the Ask button's does.
         ask.show(meetingOpen: meeting != nil, folder: folderPage)
-        ask.send(question.question.trimmed, meeting: meeting, config: config, downloads: downloads, meetings: library.meetings)
+        ask.send(question.question.trimmed, meeting: meeting, config: config, downloads: downloads, meetings: library.meetings, meaning: meaningSearch)
     }
 
     /// Asks the open meeting to do something chosen from a menu outside it.

@@ -216,7 +216,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Tags](how-it-works.md#tags), [Summaries](settings.md#summaries)
 - Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
   person (`with:`) or a tag (`tag:`) if you like, with its words and results kept for the next look,
-  and find on the tab you're reading. [The window](how-it-works.md#the-window)
+  and find on the tab you're reading. Under the meetings with the words, a few close to them in
+  meaning that use other words. [The window](how-it-works.md#the-window)
 - Bigger and smaller text, and dates and times written the way your Mac's region writes them.
   [The window](how-it-works.md#the-window)
 - The window's commands in the menu bar, with keys for what's done on every call, and Back and
@@ -235,6 +236,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   meeting still in view. Answers link to the meetings and times they draw on, and the transcript
   line a time goes to is marked. [Ask](how-it-works.md#5-ask)
 - Follow-ups in the same conversation as you move between Home and meetings. [Ask](how-it-works.md#5-ask)
+- Ask finds the meetings a question is about, not only those with its words: a second, small model
+  on your Mac, downloaded with Oatcake's own language model, reads each meeting's summary and
+  transcript for what they mean. [Search by meaning](models.md#search-by-meaning)
 - Ask during a call, from its screen: answers come from the live transcript so far and your notes,
   and a time in an answer marks that line in the live transcript. The model is only loaded at the
   first question, so a call nobody asks about takes no more memory.

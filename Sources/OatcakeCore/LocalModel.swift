@@ -609,6 +609,11 @@ public enum ModelWait: Sendable, Equatable {
  */
 public actor ModelServer {
     public static let shared = ModelServer()
+    /// Search by meaning's own server (Meaning.swift): a second llama.cpp, for its model alone, so
+    /// the language model needn't be stopped for it or a question wait behind a summary for it.
+    public static let embedding = ModelServer(name: embeddingName)
+    /// What the embedding server's note of its process and its log are called (stopLeftover).
+    public static let embeddingName = "embedding-server"
 
     /// The shell the server runs under (watcher), and Oatcake's end of the pipe on its standard input.
     private var process: Process?
@@ -634,7 +639,9 @@ public actor ModelServer {
     }
 
     /// Where the note of its process ID and its log go, and where the models' files are: Oatcake's
-    /// own folders (and Ollama's), except in tests.
+    /// own folders (and Ollama's), except in tests. `name` tells this server's note and log from
+    /// the other's.
+    private let name: String
     private let pidFile: URL
     public let log: URL
     private let data: URL
@@ -646,20 +653,21 @@ public actor ModelServer {
     typealias StandIn = @Sendable (_ model: LocalModel, _ context: Int) -> (program: URL, arguments: [String], chat: LocalChat)
     private let standIn: StandIn?
 
-    public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared) {
-        self.init(data: data, models: models, ollama: ollama, standIn: nil)
+    public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, name: String = "model-server") {
+        self.init(data: data, models: models, ollama: ollama, standIn: nil, name: name)
     }
 
-    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?) {
+    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, name: String = "model-server") {
         self.data = data
-        pidFile = Self.pidFile(in: data)
-        log = data.appendingPathComponent("model-server.log")
+        self.name = name
+        pidFile = Self.pidFile(in: data, name: name)
+        log = data.appendingPathComponent("\(name).log")
         self.models = models
         self.ollama = ollama
         self.standIn = standIn
     }
 
-    private static func pidFile(in data: URL) -> URL { data.appendingPathComponent("model-server.pid") }
+    private static func pidFile(in data: URL, name: String) -> URL { data.appendingPathComponent("\(name).pid") }
 
     /// The model, loaded with room for at least `context` tokens, for `job` alone until `release()`,
     /// which has to follow once this has returned. It waits for the job's turn first. `loading` is
@@ -728,7 +736,7 @@ public actor ModelServer {
 
     private func start(_ model: LocalModel, context: Int) async throws -> LocalChat {
         stop()
-        Self.stopLeftover(in: data)
+        Self.stopLeftover(in: data, name: name)
         await untilStoppedHaveGone()
         try Task.checkCancellation()
         if let standIn {
@@ -895,6 +903,14 @@ public actor ModelServer {
 
     /// What llama.cpp's server is started with, for one model and window.
     static func arguments(_ model: LocalModel, file: URL, port: Int, context: Int) -> [String] {
+        if model.id == LocalModels.embedding.id {
+            // Search by meaning's model gives each text its numbers rather than a reply. It reads a
+            // text whole in one step, so the step (-ub) holds as many tokens as the window. One slot,
+            // as for the language model: one request at a time, a few texts in each.
+            return ["-m", file.path, "--host", "127.0.0.1", "--port", String(port), "--embedding",
+                    "-c", String(context), "-b", String(context), "-ub", String(context), "-ngl", "99", "--no-webui", "-np", "1",
+                    "--timeout", "600", "--cache-ram", "0"]
+        }
         var arguments = ["-m", file.path, "--host", "127.0.0.1", "--port", String(port),
                          "-c", String(context), "-ngl", "99", "-fa", "on", "--no-context-shift", "--no-webui", "--jinja", "-np", "1",
                          // A long call on a slow Mac can take longer to write up than llama.cpp's ten minutes.
@@ -955,8 +971,8 @@ public actor ModelServer {
     /// Stops the server by the note of its process ID: at quit (nothing can be awaited then), and
     /// for one left behind by a copy of Oatcake that didn't get to stop it, should its watcher not
     /// have stopped it either.
-    public nonisolated static func stopLeftover(in data: URL = Paths.data) {
-        let file = pidFile(in: data)
+    public nonisolated static func stopLeftover(in data: URL = Paths.data, name: String = "model-server") {
+        let file = pidFile(in: data, name: name)
         if let pid = runningPid(in: file, program: "llama-server") { kill(pid, SIGTERM) }
         try? FileManager.default.removeItem(at: file)
     }
