@@ -100,6 +100,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Who's who: play each voice's clips, name it (or pick someone from the invite), merge voices,
   mark one as several people, or leave out one that isn't part of the call.
   [Review](how-it-works.md#3-review-whos-who)
+- A call in which Oatcake already knows the other voices (named during the call, or recognised for
+  sure) saved without stopping at Who's who. [When everyone is known](how-it-works.md#when-everyone-is-known)
 - Saving straight after processing instead, with a summary or the transcript only, and naming the
   voices later. [Saving without Who's who](how-it-works.md#saving-without-whos-who)
 - **Rename People** for a saved meeting: put a wrong name right, name a "Voice 2", swap two

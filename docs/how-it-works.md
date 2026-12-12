@@ -182,7 +182,8 @@ with their case and any note in brackets set aside, so writing either name anoth
 bring the pair back.
 
 Someone's email address comes from a calendar invite, when you confirm their voice in
-[Who's who](#3-review-whos-who) under the name the invite has for them, or from **Add Email…**,
+[Who's who](#3-review-whos-who) under the name the invite has for them (or a call is saved under it
+because [every voice in it was known](#when-everyone-is-known)), or from **Add Email…**,
 and a later invite with a different address replaces it. An invite that lists their name under two
 different addresses gives neither. It's kept with their fingerprints in `voiceprints.json`, and never
 in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
@@ -600,7 +601,8 @@ it's being transcribed and on Who's who as well, and in the menu you get by Cont
 recording in the sidebar. A call that starts being saved as a meeting while **Discard…** is asking
 (by itself, with **After a call** set to save it) is no longer one to discard: the question goes.
 **Discard…** chosen or confirmed for one that's being saved, or has been, deletes nothing and says
-so. Once it's transcribed, it's **Ready to check**. A recording whose Who's who can't be opened says why, with **Try again**
+so. Once it's transcribed, it's **Ready to check**, unless
+[every voice in it is known](#when-everyone-is-known). A recording whose Who's who can't be opened says why, with **Try again**
 (it's analysed again) and **Discard…**. A recording whose recorder went without being able to
 finish it (the disk was full) still waits here, rather than being hidden until Oatcake reopens.
 
@@ -637,6 +639,25 @@ address for them replaces it.
 The [People](#people) page shows it and can change or remove it, and it's what **Show photos and
 profiles from Gravatar** in [Settings › People](settings.md#people) looks them up by (on to start
 with).
+
+### When everyone is known
+
+With **After a call** left to wait for you (Settings › General, the default), a call doesn't stop
+here when there's nobody in it to name: every voice in it besides your microphone is one you named
+during the call, or one Oatcake is sure it recognises from before (the same closer match that
+[saving without Who's who](#saving-without-whos-who) asks for), you included (a voice it's that sure
+is you, which this screen would start merged into you). It's saved as soon as it's transcribed, as
+if you'd opened Who's who and pressed **Save** without changing anything: in the folder and under
+the title it was recorded with, its voices remembered and the invite's email addresses kept as a
+save here keeps them, and its summary and to-dos written. A note says where it was saved, as for a
+call saved by itself, and no notification says it's ready to check. A file you
+[imported](importing.md#an-audio-or-video-file) goes by the same rule, with nobody in it taken to be
+you but a voice recognised as you. A name guessed from the conversation, or a match that isn't sure
+enough (to you as well), means the call waits here as usual. So does a call in which no voice was
+heard but yours, so that this screen's note that no other voices were heard is seen, and one in
+which no speech was found. One that can't be saved (the
+[Meetings folder](meetings-folder.md#where-it-is) isn't there, say) waits here too, with a note
+saying why.
 
 ### Saving without Who's who
 

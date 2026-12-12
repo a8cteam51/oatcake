@@ -277,6 +277,84 @@ import Testing
         #expect(!recognisedAsYou(SpeakerInfo(id: "C", seconds: 60, embedding: nil, suggestion: nil, quotes: []), myName: "Jane Doe"))
     }
 
+    /// Left to wait for Who's who (After a call), a call doesn't stop there when every voice in it is
+    /// accounted for: named during the call, recognised by a match sure enough to name it with nobody
+    /// checking, or recognised as you. What it's saved with is what Who's who would save, opened and
+    /// saved as it is; a voice that would be "Voice N" there keeps it waiting.
+    @Test func everyoneAccountedForIsWhatWhosWhoWouldSave() {
+        func voice(_ id: String, _ name: String?, _ how: Suggestion.How = .voice, score: Double = 0.9, microphone: Bool? = nil) -> SpeakerInfo {
+            SpeakerInfo(id: id, seconds: 60, embedding: nil, suggestion: name.map { Suggestion(name: $0, how: how, detail: "", score: how == .voice ? score : nil) },
+                        quotes: [], microphone: microphone)
+        }
+        func call(_ speakers: [SpeakerInfo], mine: Bool = true) -> Analysis {
+            let theirs = speakers.enumerated().map { Line(speaker: $1.id, start: Double($0 * 10 + 5), end: Double($0 * 10 + 8), text: "Hello.") }
+            return Analysis(title: "Planning", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z",
+                            lines: (mine ? [Line(speaker: me, start: 0, end: 2, text: "Morning.")] : []) + theirs,
+                            speakers: speakers, echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+        }
+        // A sure voice match, and a voice named during the call: saved under those names.
+        #expect(everyoneAccountedFor(call([voice("A", " Jane Doe "), voice("B", "John Smith", .live)]), myName: "John Doe")
+            == ["A": .name("Jane Doe"), "B": .name("John Smith")])
+        // A match only good enough to suggest, a name guessed from the conversation, or none at all:
+        // it would be "Voice N", so the call waits.
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("B", "Jane Smith", score: 0.7)]), myName: "John Doe") == nil)
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("B", "Jane Smith", .transcript)]), myName: "John Doe") == nil)
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("B", nil)]), myName: "John Doe") == nil)
+        #expect(everyoneAccountedFor(call([voice("A", " ", .live)]), myName: "John Doe") == nil)
+        // You: with several people on your microphone, the voice recognised as you, which Who's who
+        // starts merged into you; only as sure a match as anyone else's, though Who's who merges a
+        // weaker one too.
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("C", "john doe", score: 0.85, microphone: true)], mine: false), myName: "John Doe")
+            == ["A": .name("Jane Doe"), "C": .merge(into: me)])
+        #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("C", "john doe", score: 0.65, microphone: true)], mine: false), myName: "John Doe") == nil)
+        // Nobody heard but you: it waits, so Who's who's notice that no other voices were heard (the call
+        // audio may not have been allowed) is seen. It goes by what that notice goes by. A microphone
+        // several people were on, with only you told apart on it, has a card, so neither says so.
+        #expect(call([]).noOtherVoicesHeard && everyoneAccountedFor(call([]), myName: "John Doe") == nil)
+        let onlyMe = call([voice("C", "John Doe", microphone: true)], mine: false)
+        #expect(!onlyMe.noOtherVoicesHeard && everyoneAccountedFor(onlyMe, myName: "John Doe") == ["C": .merge(into: me)])
+        // Nothing heard at all: it waits, so it can be checked.
+        #expect(everyoneAccountedFor(call([], mine: false), myName: "John Doe") == nil)
+    }
+
+    /// A file that was imported has no microphone, so nobody in it is taken to be you: it's saved without
+    /// stopping at Who's who only when each of its voices is someone Oatcake knows for sure, yours
+    /// included. Saved as Who's who saves it, the voices are remembered and nothing waits to be named.
+    @Test func anImportIsAccountedForByItsVoicesAlone() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = tmp.appendingPathComponent("Meetings").path
+        config.keepAudio = true
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        let id = "2026-11-10T14-00-00-000Z"
+        let dir = tmp.appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let sure = { (name: String) in Suggestion(name: name, how: .voice, detail: "", score: 0.86) }
+        var analysis = Analysis(title: "Interview", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:30:00.000Z",
+                                lines: [Line(speaker: "A", start: 1, end: 4, text: "Thanks for coming."), Line(speaker: "B", start: 5, end: 8, text: "Glad to.")],
+                                speakers: [SpeakerInfo(id: "A", seconds: 90, embedding: [1, 0], suggestion: sure("Jane Doe"), quotes: []),
+                                           SpeakerInfo(id: "B", seconds: 60, embedding: [0, 1], suggestion: sure("John Doe"), quotes: [])],
+                                echoLinesRemoved: 0, me: Analysis.Me(seconds: 0, quotes: []), warnings: [], embeddingModel: voiceprintModel)
+        try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+        let rec = Recording(id: id, dir: dir, title: "Interview", folder: "", startedAt: Date(), state: .processed, imported: true)
+
+        let decisions = try #require(everyoneAccountedFor(analysis, myName: config.myName))
+        #expect(decisions == ["A": .name("Jane Doe"), "B": .merge(into: me)])
+        let path = try saveMeeting(config, rec, decisions: decisions, folder: "", title: rec.title, data: tmp)
+        let files = try Meetings(root: config.meetingsRoot).read(path)
+        #expect(files.transcript.contains("**[00:01] Jane Doe:** Thanks for coming.\n\n**[00:05] John Doe:** Glad to."))
+        #expect(files.meta.participants == ["Jane Doe", "John Doe"])
+        #expect(Recordings.savedInfo(dir) == SavedInfo(meeting: path))
+        #expect(Voiceprints.load(tmp.appendingPathComponent("voiceprints.json")).people.mapValues { $0.samples.map(\.embedding) }
+            == ["Jane Doe": [[1, 0]], "John Doe": [[0, 1]]])
+
+        // Your own voice not known in a file: it's one of the voices to name, so the file waits.
+        analysis.speakers[1].suggestion = nil
+        #expect(everyoneAccountedFor(analysis, myName: config.myName) == nil)
+    }
+
     /// Two calls with the same title that started in the same minute are two meetings; saving one again reuses its own folder.
     @Test func sameMinuteCallsKeepTheirOwnFolders() async throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")

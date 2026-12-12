@@ -50,6 +50,41 @@ public func recognisedAsYou(_ speaker: SpeakerInfo, myName: String) -> Bool {
     return suggestion.name.trimmed.lowercased() == mine
 }
 
+extension Analysis {
+    /// Nothing was told apart as a voice: not on the call audio, nor on a microphone several people
+    /// were on. Who's who says so ("No other voices were heard", or for a file "No voices were heard"),
+    /// as the call audio may not have been allowed to be recorded, and such a call waits there to be seen.
+    public var noOtherVoicesHeard: Bool { speakers.isEmpty }
+}
+
+/**
+ * What Who's who would save, opened and saved as it is, when every voice in the call is accounted
+ * for: each one named for sure, as a meeting saved without checking names it (suggestedDecisions: a
+ * name you gave during the call, or a voice match of unattendedMatch or closer), or recognised as you
+ * as surely, which Who's who starts merged into you (it does that at any match, but nobody checks
+ * this). With After a call left to wait for Who's who, such a call is saved without stopping there.
+ * nil when any voice would be saved as "Voice N" (named only by the model's guess, by a match that
+ * isn't sure enough, or not at all), when it's you by a match that isn't sure enough, when nobody but
+ * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. A file
+ * that was imported is held to the same rule: nobody in it is you but a voice recognised as you.
+ */
+public func everyoneAccountedFor(_ analysis: Analysis, myName: String) -> [String: Decision]? {
+    guard !analysis.lines.isEmpty, !analysis.noOtherVoicesHeard else { return nil }
+    let sure = suggestedDecisions(analysis)
+    var decisions: [String: Decision] = [:]
+    for s in analysis.speakers {
+        if recognisedAsYou(s, myName: myName) {
+            guard (s.suggestion?.score ?? 0) >= unattendedMatch else { return nil }
+            decisions[s.id] = .merge(into: me)
+        } else if case .name(let name)? = sure[s.id], !name.isEmpty {
+            decisions[s.id] = .name(name)
+        } else {
+            return nil
+        }
+    }
+    return decisions
+}
+
 /// Whether these decisions leave out a voice that's in the meeting as it was saved without checking.
 /// Its to-dos go with it when the meeting is saved again; what the summary says of it can only go by
 /// writing the summary again, which is the app's to ask for.
