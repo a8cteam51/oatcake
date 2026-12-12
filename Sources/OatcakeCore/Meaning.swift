@@ -183,7 +183,13 @@ func weightedScores(words: [String: Double], closeness: [String: Double], of pat
     var scores: [String: Double] = [:]
     for path in paths {
         let word = best > 0 ? (words[path] ?? 0) / best : 0
-        let meaning = closeness[path].map { most > least ? ($0 - least) / (most - least) : 0 } ?? 0
+        // Not in the index yet (it's still being made, it waits for a call to end, or the meeting
+        // couldn't be read): its words are all there is to go on, so they count in full.
+        guard let near = closeness[path] else {
+            scores[path] = word
+            continue
+        }
+        let meaning = most > least ? (near - least) / (most - least) : 0
         scores[path] = wordWeight * word + (1 - wordWeight) * meaning
     }
     return scores

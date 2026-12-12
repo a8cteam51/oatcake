@@ -150,7 +150,11 @@ import Testing
         let scores = weightedScores(words: [hall: 2.5], closeness: close.closeness, of: others)
         #expect(abs(scores[hall]! - (0.3 + 0.7 * 0.3 / 0.42)) < 1e-9 && abs(scores[awayDay]! - 0.7) < 1e-9 && scores[others[2]] == 0)
         // A meeting not looked at for its meaning yet is placed by its words.
-        #expect(weightedScores(words: [hall: 1], closeness: [:], of: [hall, awayDay]) == [hall: 0.3, awayDay: 0])
+        #expect(weightedScores(words: [hall: 1], closeness: [:], of: [hall, awayDay]) == [hall: 1, awayDay: 0])
+        // While the index is part-built, the best word match that isn't in it yet still comes before
+        // one that is in it, close in meaning but without the words.
+        let partly = weightedScores(words: [hall: 2.5], closeness: [awayDay: 0.62, others[2]: 0.2], of: [hall, awayDay, others[2]])
+        #expect(partly[hall] == 1 && abs(partly[awayDay]! - 0.7) < 1e-9 && partly[others[2]] == 0)
     }
 
     /// Ask from Home finds a meeting by the question's meaning when no meeting has the words, and is
