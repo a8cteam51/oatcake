@@ -253,11 +253,12 @@ final class RecordingController {
         // never started isn't being recorded, though its screen is up: the new one takes its place, as
         // if it had been closed (unless Close is already doing that). Its notes, typed or written
         // beforehand (as saved, if its screen was never opened), go to the top of the new call's as
-        // notes written beforehand, rather than with its folder.
+        // notes written beforehand, under a line naming it, rather than with its folder.
         guard !isRecording else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
         let failed = recorderFailure != nil && !endingLive ? live : nil
+        let moved = failed.map { notesFromUnrecordedCall(title: $0.title, notes: liveNotes[$0.id]?.map(\.text) ?? Recordings.loadNotes($0.id).map(\.text)) } ?? []
         var start = options
-        if let failed { start.prep += liveNotes[failed.id]?.map(\.text) ?? Recordings.loadNotes(failed.id).map(\.text) }
+        start.prep += moved
         let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: start)
         if let failed { replace(failed) }
         withdrawOffer()

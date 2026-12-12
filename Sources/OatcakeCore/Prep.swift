@@ -99,3 +99,19 @@ public func prepLines(_ text: String) -> [String] {
         return point.isEmpty ? nil : point
     }
 }
+
+/**
+ * The notes of a call whose recorder never started, as they go to the call that takes its place:
+ * prep notes there, after its own, under a line that names the call they're from, so they're easy
+ * to tell apart and to move. The line is a prep note too, a point in notes.md like the rest
+ * ("- Notes from “Weekly sync”, which wasn’t recorded:"), so nothing that reads the notes needs to
+ * know about it. None when the call had no notes.
+ */
+public func notesFromUnrecordedCall(title: String, notes: [String]) -> [String] {
+    let points = notes.map(\.trimmed).filter { !$0.isEmpty }
+    guard !points.isEmpty else { return [] }
+    // On one line whatever the title has in it: a line break would end the point in notes.md.
+    let name = title.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmed
+    let line = name.isEmpty || name == untitledMeeting ? "Notes from a call that wasn’t recorded:" : "Notes from “\(name)”, which wasn’t recorded:"
+    return [line] + points
+}

@@ -101,4 +101,26 @@ import Testing
         // Something that isn't an event's id is kept under itself.
         #expect(PrepNotes.key(nil) == "" && PrepNotes.key("just-a-name") == "just-a-name")
     }
+
+    /// A call whose recorder never started gives its notes to the call that takes its place, under a
+    /// line that names it. The line is a prep note like the rest, so notes.md, My notes and the notes
+    /// read back from notes.md all have it as it was written.
+    @Test func notesOfACallThatWasNotRecordedAreUnderItsName() {
+        #expect(notesFromUnrecordedCall(title: "Weekly sync", notes: ["Ask about the budget", " ", " Jane to send the deck "]) ==
+            ["Notes from “Weekly sync”, which wasn’t recorded:", "Ask about the budget", "Jane to send the deck"])
+        // A call without a title is a call; a title on two lines is one line.
+        #expect(notesFromUnrecordedCall(title: "  ", notes: ["Budget"]) == ["Notes from a call that wasn’t recorded:", "Budget"])
+        #expect(notesFromUnrecordedCall(title: untitledMeeting, notes: ["Budget"]).first == "Notes from a call that wasn’t recorded:")
+        #expect(notesFromUnrecordedCall(title: "Weekly\n sync ", notes: ["Budget"]).first == "Notes from “Weekly sync”, which wasn’t recorded:")
+        // No notes, no line.
+        #expect(notesFromUnrecordedCall(title: "Weekly sync", notes: ["", "  "]) == [])
+
+        // A title that looks like a transcript line's speaker doesn't make the line any less a note.
+        let moved = notesFromUnrecordedCall(title: "**John Doe:** 1:1", notes: ["Budget"])
+        let notes = [Note(at: nil, text: "Pricing")] + moved.map { Note(at: nil, text: $0) } + [Note(at: 65, text: "Kick-off")]
+        let markdown = notesMarkdown(notes)
+        #expect(parseNotes(markdown) == [NoteLine(stamp: nil, text: "Pricing"), NoteLine(stamp: nil, text: moved[0]),
+                                         NoteLine(stamp: nil, text: "Budget"), NoteLine(stamp: "01:05", text: "Kick-off")])
+        #expect(noteRows(markdown) == parseNotes(markdown).map(NoteRow.note))
+    }
 }
