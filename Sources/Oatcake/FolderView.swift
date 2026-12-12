@@ -15,8 +15,7 @@ struct FolderView: View {
     var body: some View {
         let todos = model.config.todosEnabled
         let page = folderPage(path, in: model.library.tree, items: model.library.todoItems, myName: model.config.myName, todos: todos)
-        // A label that isn't one person ("Voice 2") is someone different in each meeting, with no page to go to.
-        let people = page.people.filter { isAPerson($0.name) }.prefix(12)
+        let people = page.people.prefix(12)
         let open = openListed ?? page.open.count
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {

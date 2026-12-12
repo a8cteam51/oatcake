@@ -145,7 +145,8 @@ the rest:
   time it sees it, so a colour you choose is kept for the full name, and two people called Jane
   can have different ones. **Use the colour Oatcake gave them** goes back to that. Renaming
   someone takes their chosen colour with them, and so does merging them into someone who hasn't
-  one.
+  one. Colours and photos go by names as people are told apart, whatever their capitals and
+  accents, so "José Smith" and "Jose Smith" share theirs.
 - **Rename…**, for a voice Oatcake recognises ("John" to "John Smith"), changes the name it
   suggests from now on.
 - **Merge Into** (once Oatcake recognises two or more) makes two voices one person, under the name
@@ -1077,8 +1078,9 @@ takes in the folders inside it. A person's meetings are the ones that list them 
 whatever the capitals. The meeting you have open is read first whichever you choose; from Home,
 only the folder's or the person's meetings are searched. The folder offered is the open meeting's,
 or from Home the one the meeting list last showed. The people offered are the others in the open
-meeting, or from Home the twelve people in the most meetings. The choice lasts for the
-conversation, as you move between meetings; going to Home with **This meeting** chosen changes it
+meeting, or from Home the twelve people in the most meetings; a voice nobody named isn't one of
+them. The choice lasts for the conversation, as you move between meetings; going to Home with
+**This meeting** chosen changes it
 to **All meetings**, as there's no meeting open to read. If nothing is saved in the folder or with
 the person, a question from Home is told so without the model being asked; one about an open
 meeting is answered from that meeting alone.
