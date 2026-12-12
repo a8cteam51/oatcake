@@ -172,9 +172,11 @@ struct PeopleView: View {
     }
 
     /// Merge… in Find Duplicates, once asked: what Merge Into does, the one-word name into the fuller
-    /// one. The pair is remembered as checked, as both can still be listed: saved meetings keep their names.
-    private func merge(_ pair: PossibleDuplicate) {
-        guard let voice = pair.short.voice, let into = pair.full.voice else { return }
+    /// one, or the fuller into the one-word name when that's the one chosen to keep. The pair is
+    /// remembered as checked, as both can still be listed: saved meetings keep their names.
+    private func merge(_ pair: PossibleDuplicate, intoFirstName: Bool) {
+        guard let short = pair.short.voice, let full = pair.full.voice else { return }
+        let (voice, into) = intoFirstName ? (full, short) : (short, full)
         let merged = change {
             try mergeVoice(voice.name, into: into.name)
             carryChosenColor(from: voice.name, to: into.name)
@@ -324,15 +326,17 @@ private func mergeQuestion(_ name: String, into other: String, dropsOldest: Bool
 
 /**
  * Find Duplicates…: the pairs it found, each with why it's suspected, Merge… (when both have a voice
- * to merge) and Not the same person. A pair goes from the list once either is done. With none, it
- * says so.
+ * to merge) and Not the same person. Merge… merges the first name into the full one, or, from a second
+ * button in its question, the other way round. A pair goes from the list once either is done. With
+ * none, it says so.
  */
 private struct DuplicatesSheet: View {
     let pairs: [PossibleDuplicate]
-    let merge: (PossibleDuplicate) -> Void
+    let merge: (PossibleDuplicate, _ intoFirstName: Bool) -> Void
     let notTheSame: (PossibleDuplicate) -> Void
     @Environment(\.dismiss) private var dismiss
-    /// The pair being merged, asked first as Merge Into asks.
+    /// The pair being merged, asked first as Merge Into asks: into the full name, with the other way
+    /// round one button away, for when the first name is the one to keep.
     @ViewState private var merging: (pair: PossibleDuplicate, dropsOldest: Bool)?
 
     var body: some View {
@@ -344,7 +348,7 @@ private struct DuplicatesSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Each may be one person listed under two names: a first name on its own, and the one full name that starts with it. Merge… makes their voices one, as Merge Into does; meetings already saved keep the names they have.")
+                Text("Each may be one person listed under two names: a first name on its own, and the one full name that starts with it. Merge… makes their voices one under the name you choose, as Merge Into does; meetings already saved keep the names they have.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ScrollView {
@@ -367,7 +371,10 @@ private struct DuplicatesSheet: View {
         .frame(width: 520)
         .alert(merging.map { "Merge \($0.pair.short.voice?.name ?? "") into \($0.pair.full.voice?.name ?? "")?" } ?? "",
                isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
-            Button("Merge", role: .destructive) { if let m = merging { merge(m.pair) } }
+            Button("Merge", role: .destructive) { if let m = merging { merge(m.pair, false) } }
+            if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
+                Button("Merge \(into.name) into \(voice.name)", role: .destructive) { merge(m.pair, true) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
@@ -389,7 +396,7 @@ private struct DuplicatesSheet: View {
                 Button("Not the same person") { notTheSame(pair) }
                 if pair.canMerge, let voice = pair.short.voice, let into = pair.full.voice {
                     Button("Merge…") { merging = (pair, mergedFingerprints(voice.name, into: into.name) > maxSamplesPerPerson) }
-                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under \(into.name)")
+                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under \(into.name) unless you choose \(voice.name)")
                 }
             }
         }
