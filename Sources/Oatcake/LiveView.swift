@@ -302,7 +302,8 @@ private let liveSpace = "live"
  * only the most pressing thing. Something gone wrong comes first (the recorder failed or stopped),
  * then: it hasn't started, it's paused, it's about to stop by itself, no call audio, a silent
  * microphone. Notes that couldn't be saved have a band of their own above that one. Some of it counts time ("silent for 40 seconds"), so it looks at the
- * clock once a second, on its own: the screen around it isn't drawn again for that.
+ * clock on its own, the screen around it not drawn again for that, and only when what it says could
+ * change (changes(from:)): looking once a second all through the call cost a pass a second for nothing.
  */
 private struct LiveNotices: View {
     @Environment(AppModel.self) private var model
@@ -311,7 +312,7 @@ private struct LiveNotices: View {
     let textInset: CGFloat
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.explicit(changes(from: Date()))) { context in
             VStack(spacing: 0) {
                 // Above whatever else there is to say, never in its place: when the recorder has failed
                 // the notes are all there is of the call, and they're lost if Oatcake quits unsaved.
@@ -320,6 +321,32 @@ private struct LiveNotices: View {
                 }
                 notice(now: context.date)
             }
+        }
+    }
+
+    /**
+     * The moments after `start` when what notice(now:) says could change, one after another: six
+     * seconds into starting, each second of the countdown to stopping by itself, and a quiet track's
+     * half minute and then each time its "for 40 seconds" reads differently. None while nothing it says
+     * depends on the time. Worked out again whenever what they're worked out from changes, as the view
+     * is drawn again then.
+     */
+    private func changes(from start: Date) -> UnfoldSequence<Date, Date> {
+        let recording = model.recording
+        let startingNotice = recording.state == .starting && recording.recorderFailure == nil ? rec.startedAt.addingTimeInterval(6) : nil
+        let stoppingAt = recording.stoppingAt
+        let quietSince = [recording.callQuietSince, recording.micQuietSince].compactMap { $0 }
+        return sequence(state: start) { date in
+            var next = quietSince.map { since in
+                let quiet = date.timeIntervalSince(since)
+                return since.addingTimeInterval(quiet < 30 ? 30 : longDurationChange(after: quiet))
+            }
+            if let startingNotice, startingNotice > date { next.append(startingNotice) }
+            // "Recording stops in 12 seconds" is rounded up: it changes on each whole second before the stop.
+            if let stoppingAt, stoppingAt > date { next.append(stoppingAt.addingTimeInterval(1 - stoppingAt.timeIntervalSince(date).rounded(.up))) }
+            guard let soonest = next.min() else { return nil }
+            date = soonest
+            return soonest
         }
     }
 
@@ -334,7 +361,7 @@ private struct LiveNotices: View {
             } else {
                 NoticeBand(tone: .failure, title: "Recording stopped by itself", detail: "What was recorded is kept.", textInset: textInset)
             }
-        } else if recording.state == .starting && now.timeIntervalSince(rec.startedAt) > 6 {
+        } else if recording.state == .starting && now.timeIntervalSince(rec.startedAt) >= 6 { // `>=`: changes(from:) looks at six seconds exactly
             NoticeBand(tone: .warning, symbol: "clock", title: "Recording hasn’t started yet",
                        detail: "If macOS is asking whether Oatcake can use the microphone or record system audio, click Allow.",
                        textInset: textInset) {

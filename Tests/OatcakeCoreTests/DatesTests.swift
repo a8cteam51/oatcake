@@ -76,6 +76,26 @@ import Testing
         #expect(longDuration(-5) == "0 seconds")
     }
 
+    /// A count of how long ("silent for 40 seconds") needs drawing again only when its words change:
+    /// each second for the first minute, then each minute.
+    @Test func saysWhenALengthOfTimeNextReadsDifferently() {
+        #expect(longDurationChange(after: -5) == 1)
+        #expect(longDurationChange(after: 0) == 1)
+        #expect(longDurationChange(after: 30) == 31)
+        #expect(longDurationChange(after: 47.8) == 48)
+        #expect(longDurationChange(after: 59.5) == 60)
+        #expect(longDurationChange(after: 60) == 120)
+        #expect(longDurationChange(after: 90) == 120)
+        #expect(longDurationChange(after: 3599) == 3600)
+        #expect(longDurationChange(after: 3600) == 3660)
+        // The words are the same until then, and different from then on.
+        for seconds in [0, 12.5, 59, 61, 125, 3540, 3725.25] {
+            let next = longDurationChange(after: seconds)
+            #expect(longDuration(next - 0.001) == longDuration(seconds))
+            #expect(longDuration(next) != longDuration(seconds))
+        }
+    }
+
     /// meeting.json's start when it has one, or else the folder name's date; newest first, then by name.
     @Test func findsWhenAMeetingHappened() {
         let saved = TreeNode(name: "2026-10-02 1400 Leads sync", path: "Team/2026-10-02 1400 Leads sync", kind: .meeting, startedAt: thursday)
