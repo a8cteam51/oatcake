@@ -216,10 +216,15 @@ Recording….
 ⌘N opens **Record a call**, and ⌥⌘F (or the search button over the meeting list) opens search over
 the window. It finds meetings by their title, folder, summary, to-dos, notes and transcript as you
 type, with the words marked; one found by its text shows the line with them. Meetings with every
-word in their title or folder come first, then the rest, each newest first. It says
-**Searching…** until every meeting's text has been looked through, then how many it found. ↑ and
-↓ choose a meeting, Return or a click opens it on the tab where the words are, with them in Find and
-marked, and Escape or a click outside closes search. Search keeps its words and results: open it
+word in their title or folder come first, then the rest, each newest first. Once
+[search by meaning](models.md#search-by-meaning)'s model is on your Mac, up to five more follow
+under **Close in meaning**: meetings without the words that are about what they mean, closest
+first, each with the line its closest part starts with. None shows when nothing else is close
+enough, and none during a call. When only those are found, the count says **No meetings with
+these words**. It says **Searching…** until every meeting's text has been looked through, then how
+many it found. ↑ and ↓ choose a meeting, Return or a click opens it on the tab where the words are,
+with them in Find and marked (one close in meaning opens at its closest part, with nothing
+marked), and Escape or a click outside closes search. Search keeps its words and results: open it
 again and ↓ goes on to the next. ⌘F finds words on the tab you're reading, marked wherever they are;
 on the transcript, ⌘G and ⇧⌘G step through the lines with every word. After following a link (a
 to-do's, a citation in Ask or in a brief, a search result, a person's name), or opening a meeting

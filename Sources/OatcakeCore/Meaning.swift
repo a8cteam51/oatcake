@@ -57,6 +57,9 @@ struct MeaningChunk: Equatable, Sendable {
     let lines: [String]
 }
 
+/// The time a transcript turn starts with: "**[12:34] Jane:** …".
+private let turnStamp = try! NSRegularExpression(pattern: "^\\**\\[(\(stampForm))\\]")
+
 /// A transcript line's time, and the bold around it.
 private let meaningStamp = try! NSRegularExpression(pattern: #"\*{0,2}\[\d{1,2}:\d{2}(?::\d{2})?\]\*{0,2}\s*"#)
 private let sentenceEnd = try! NSRegularExpression(pattern: #"(?<=[.!?])\s+"#)
@@ -500,3 +503,40 @@ public func serverEmbedding(_ server: ModelServer, model: LocalModel = LocalMode
         }
     }
 }
+
+/**
+ * The line search shows for a meeting found by its meaning: the start of its closest piece, from
+ * the file it's in, with the time of the transcript turn it starts with. Nil when the meeting has
+ * changed since and that piece isn't there.
+ */
+public func meaningHit(_ meetings: Meetings, path: String, at place: MeaningPlace) -> SearchHit? {
+    guard let files = try? meetings.read(path) else { return nil }
+    let chunks = meaningChunks(summary: files.summary, transcript: files.transcript).filter { $0.file == place.file }
+    guard chunks.indices.contains(place.index) else { return nil }
+    let chunk = chunks[place.index]
+    // A section's first line that says something, not its heading.
+    let lines = chunk.text.components(separatedBy: "\n").map(plainLine).filter { !$0.isEmpty }
+    let line = chunk.text.components(separatedBy: "\n").first { !$0.trimmed.isEmpty && !$0.hasPrefix("#") }.map(plainLine) ?? lines.first ?? ""
+    let stamp = chunk.lines.first.flatMap { firstMatch(turnStamp, $0)?[1] ?? nil }
+    return SearchHit(path: path, file: place.file, line: line, stamp: stamp)
+}
+
+/**
+ * What the search field adds under the meetings its words found: up to `limit` of the others that
+ * are closest in meaning, closest first, each at least `floor` close (cosine). Fewer, or none, when
+ * nothing else is close: the words have already found what has them.
+ */
+public func closeInMeaning(_ scores: MeaningScores, besides found: Set<String>, limit: Int = 5, floor: Double = meaningSearchFloor) -> [String] {
+    scores.closeness.filter { !found.contains($0.key) && $0.value >= floor }
+        .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+        .prefix(limit).map(\.key)
+}
+
+/**
+ * How close a meeting has to be for the search field to offer it. This model's cosines between a
+ * search and a meeting's pieces sit between about 0.6 and 0.8 whatever the words, so the floor is
+ * high: on a real library of 153 meetings, 15 searches for things no meeting was about came no
+ * closer than 0.65, and the search phrases Ask's model chose for 22 questions found something at
+ * 0.68 or closer 103 times in 117 (docs/models.md).
+ */
+public let meaningSearchFloor = 0.68

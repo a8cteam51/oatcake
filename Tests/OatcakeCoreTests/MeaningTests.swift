@@ -187,6 +187,27 @@ import Testing
         #expect(model.texts.last == meaningQuery(question))
     }
 
+    /// Search's line for a meeting found by its meaning: the start of its closest piece, the file it's
+    /// in and the time of its first turn. Only meetings the words didn't find, close enough, the
+    /// closest first and a handful at most.
+    @Test func searchFieldCloseInMeaning() throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let lunch = "Team/2026-11-10 1200 Lunch"
+        try meetings.write(lunch, .summary, "## Food\n- **Soup** again.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write(lunch, .transcript, "**[00:05] John Doe:** Soup again.\n\n**[03:10] Jane Smith:** I'm on holiday from Friday.\n")
+        let lib = Meetings(root: meetings.root)
+        #expect(meaningHit(lib, path: lunch, at: MeaningPlace(file: .transcript, index: 0))
+            == SearchHit(path: lunch, file: .transcript, line: "John Doe: Soup again.", stamp: "00:05"))
+        #expect(meaningHit(lib, path: lunch, at: MeaningPlace(file: .summary, index: 0)) == SearchHit(path: lunch, file: .summary, line: "Soup again."))
+        #expect(meaningHit(lib, path: lunch, at: MeaningPlace(file: .summary, index: 3)) == nil)
+
+        var scores = MeaningScores()
+        scores.closeness = ["a": 0.9, "b": 0.3, "c": 0.7, "d": 0.8, "e": 0.65, "f": 0.6, "g": 0.55]
+        #expect(closeInMeaning(scores, besides: ["a"], limit: 4, floor: 0.5) == ["d", "c", "e", "f"])
+        #expect(closeInMeaning(scores, besides: [], floor: 0.85) == ["a"])
+    }
+
     /// Search by meaning's server is a second one, with its own note of its process and its own
     /// log: starting it (which first stops one of its own left behind) leaves the language model's
     /// running. Its numbers come back in the order the texts were given.

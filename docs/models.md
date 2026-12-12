@@ -289,6 +289,12 @@ whatever words they use.
   as by the words alone). One question lost its answering meeting (3 times in 66): it matched the
   words, second, but was far from the question in meaning. The mix and its weights were chosen
   from the same measurement (0.3 and 0.5 for the words found the same number).
+- **How search shows it.** Under the meetings with the words, up to five others close in meaning
+  to them, closest first, if any is close enough: a cosine of 0.68 or more (`meaningSearchFloor`).
+  This model puts any search between about 0.6 and 0.8 from any meeting, so the floor is high: on
+  the same library, 15 searches for things no meeting was about came no closer than 0.65, and the
+  search phrases Ask's model chose for the 22 questions, typed as searches, found something at
+  0.68 or closer 103 times in 117, about four meetings each.
 - **What it costs.** On an M5 Max: the server starts in under a second and takes about 0.5 GB
   (0.1 GB of its own; the rest is the model's file, which macOS can let go of and read again). The
   153 meetings took 116 seconds to read the first time, 8,159 pieces, and the index is 25.7

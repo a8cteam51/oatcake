@@ -215,7 +215,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Tags](how-it-works.md#tags), [Summaries](settings.md#summaries)
 - Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
   person (`with:`) or a tag (`tag:`) if you like, with its words and results kept for the next look,
-  and find on the tab you're reading. [The window](how-it-works.md#the-window)
+  and find on the tab you're reading. Under the meetings with the words, a few close to them in
+  meaning that use other words. [The window](how-it-works.md#the-window)
 - Bigger and smaller text, and dates and times written the way your Mac's region writes them.
   [The window](how-it-works.md#the-window)
 - The window's commands in the menu bar, with keys for what's done on every call, and Back and
