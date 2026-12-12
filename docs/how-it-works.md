@@ -372,7 +372,8 @@ notes of its own, under a line that names it ("Notes from “Weekly sync”, whi
 or "Notes from a call that wasn’t recorded:" for one without a title). That line is a prep note
 like the rest, and can be edited or deleted like one. If audio turns up in the call that was
 replaced as it's put away, it's kept and transcribed as a meeting of its own, and its notes go
-with it: they leave the new call's, unless you've changed them there already. The recording
+with it: they leave the new call's, unless you've changed them there already or that call has
+ended. The recording
 starts when the first audio arrives, and so do the call's clock and every time in it: time spent
 on macOS's questions isn't in the transcript, the saved audio or the meeting's start time, and a
 point typed before then is stamped 00:00.

@@ -661,7 +661,8 @@ final class RecordingController {
     /// notes: they're with that one. Only as they were moved (findMovedNotes): once you've changed
     /// them there, they stay.
     private func takeBack(_ moved: [String], from id: String) {
-        guard !moved.isEmpty else { return }
+        // A call that has ended meanwhile keeps them: its notes have gone to processing as they were.
+        guard !moved.isEmpty, live?.id == id else { return }
         if let lines = liveNotes[id] {
             guard let range = findMovedNotes(moved, in: lines.map { ($0.text, $0.prep) }) else { return }
             liveNotes[id]?.removeSubrange(range)
@@ -671,7 +672,7 @@ final class RecordingController {
             var notes = Recordings.loadNotes(id)
             guard let range = findMovedNotes(moved, in: notes.map { ($0.text, $0.at == nil) }) else { return }
             notes.removeSubrange(range)
-            try? Recordings.saveNotes(id, notes)
+            do { try Recordings.saveNotes(id, notes) } catch { liveNotesError = error.localizedDescription }
         }
     }
 
