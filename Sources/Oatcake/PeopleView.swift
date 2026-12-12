@@ -326,17 +326,15 @@ private func mergeQuestion(_ name: String, into other: String, dropsOldest: Bool
 
 /**
  * Find Duplicates…: the pairs it found, each with why it's suspected, Merge… (when both have a voice
- * to merge) and Not the same person. Merge… merges the first name into the full one, or, from a second
- * button in its question, the other way round. A pair goes from the list once either is done. With
- * none, it says so.
+ * to merge) and Not the same person. Merge… asks which name to keep, the full one first. A pair goes
+ * from the list once either is done. With none, it says so.
  */
 private struct DuplicatesSheet: View {
     let pairs: [PossibleDuplicate]
     let merge: (PossibleDuplicate, _ intoFirstName: Bool) -> Void
     let notTheSame: (PossibleDuplicate) -> Void
     @Environment(\.dismiss) private var dismiss
-    /// The pair being merged, asked first as Merge Into asks: into the full name, with the other way
-    /// round one button away, for when the first name is the one to keep.
+    /// The pair being merged, asked first: which of its two names to keep.
     @ViewState private var merging: (pair: PossibleDuplicate, dropsOldest: Bool)?
 
     var body: some View {
@@ -369,16 +367,18 @@ private struct DuplicatesSheet: View {
         }
         .padding(20)
         .frame(width: 520)
-        .alert(merging.map { "Merge \($0.pair.short.voice?.name ?? "") into \($0.pair.full.voice?.name ?? "")?" } ?? "",
+        .alert(merging.map { "Merge \($0.pair.short.voice?.name ?? "") and \($0.pair.full.voice?.name ?? "")?" } ?? "",
                isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
-            Button("Merge", role: .destructive) { if let m = merging { merge(m.pair, false) } }
             if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
-                Button("Merge \(into.name) into \(voice.name)", role: .destructive) { merge(m.pair, true) }
+                Button("Keep \(into.name)", role: .destructive) { merge(m.pair, false) }
+                Button("Keep \(voice.name)", role: .destructive) { merge(m.pair, true) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
-                Text(mergeQuestion(voice.name, into: into.name, dropsOldest: m.dropsOldest))
+            // Either name can be the one kept, so the question names neither as the one that stays.
+            if let m = merging {
+                Text("Oatcake recognises both voices under the name you keep from now on, and the other is no longer kept apart. Meetings already saved keep the names they have."
+                     + (m.dropsOldest ? " Oatcake keeps \(maxSamplesPerPerson) fingerprints for one person, so the oldest of theirs go." : ""))
             }
         }
     }
@@ -396,7 +396,7 @@ private struct DuplicatesSheet: View {
                 Button("Not the same person") { notTheSame(pair) }
                 if pair.canMerge, let voice = pair.short.voice, let into = pair.full.voice {
                     Button("Merge…") { merging = (pair, mergedFingerprints(voice.name, into: into.name) > maxSamplesPerPerson) }
-                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under \(into.name) unless you choose \(voice.name)")
+                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under the name you keep")
                 }
             }
         }

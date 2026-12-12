@@ -176,10 +176,9 @@ finds nobody, it says so.
 
 Each pair it lists has **Not the same person** and, when Oatcake keeps a voice for both,
 **Merge…**, which does what **Merge Into** does: it asks first, then makes the two voices one under
-the full name ("Merge John into John Smith?"), and a colour chosen for the first name goes with it.
-To keep the first name instead, choose the question's other button ("Merge John Smith into John"),
-and a colour chosen for the full name goes to the first. Meetings already saved keep their names,
-so both can still be listed here; to make a pair one person in their meetings, or one
+the name you keep. Its question ("Merge John and John Smith?") offers **Keep John Smith** first,
+then **Keep John**, and a colour chosen for the name that goes is carried to the one kept. Meetings
+already saved keep their names, so both can still be listed here; to make a pair one person in their meetings, or one
 that has no voice to merge, use [Rename People](#rename-people) in each meeting with the first name.
 A pair merged here, or said not to be the same person, isn't listed again. Those pairs are kept in
 `checked-duplicates.json` in Oatcake's data folder, beside `voiceprints.json`, by the two names
