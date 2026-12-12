@@ -334,6 +334,10 @@ final class AppModel {
         downloads.app = app
         calendar.app = app
         meaning.isRecording = { [unowned self] in self.recording.isRecording }
+        meaning.relatedUseServer = { [unowned self] in self.recording.looksForRelated }
+        recording.relatedLibrary = { [unowned self] in self.library.tree.map { (self.library.meetings, $0.allMeetings) } }
+        // Only a brief that has been written is on the screen.
+        recording.briefSources = { [unowned self] rec in self.briefs.forCall(rec).flatMap { $0.text == nil ? nil : $0.sources } ?? [] }
         meaning.library = { [unowned self] in self.library.tree.map { (self.library.meetings, $0.allMeetings) } }
         downloads.arrived = { [unowned self] model in if model == LocalModels.embedding { self.meaning.modelArrived() } }
         library.whenMoved = { [unowned self] from, to in self.moved(from: from, to: to) }

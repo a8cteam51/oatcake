@@ -30,6 +30,12 @@ Settings, with **Open notification settings**.
   the live transcript, and lets you click a line to say who said it. Turned off, the live
   transcript doesn't load the voice models: about 180 MB less memory during a call, and a little
   less CPU. It can only be changed while **Live transcript** is on.
+- **Related meetings during the call** (on to start with): shows an earlier meeting at the top of
+  your notes when what's being said matches it closely, at most one every two minutes (see
+  [Related meetings during a call](how-it-works.md#related-meetings-during-a-call)). It matches
+  the live transcript, so it can only be changed while **Live transcript** is on, and it needs
+  [search by meaning](models.md#search-by-meaning)'s model: until that's on this Mac it can't be
+  changed, and says how the model comes. The switch never downloads anything.
 - **After a call:** wait for you to check who's who (the default; a call in which Oatcake already
   knows the other voices is saved straight away, see
   [When everyone is known](how-it-works.md#when-everyone-is-known)), or save each call once it's

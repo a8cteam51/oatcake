@@ -26,6 +26,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Voices named in the live transcript: people Oatcake knows by voice, and anyone you name by
   clicking a line, followed for the rest of the call and carried into Who's who.
   [Live transcript](how-it-works.md#live-transcript)
+- Related meetings during the call: an earlier meeting that what's being said matches closely, by
+  its words and its meaning, shown at the top of the notes with the part that matches, one click
+  from opening there. [Related meetings during a call](how-it-works.md#related-meetings-during-a-call)
 - A sentence saying the call is being recorded, in your own words if you like, to copy into the
   call's chat, asked for on the call's screen as each recording starts until you copy it or
   dismiss it. [The menu bar](how-it-works.md#the-menu-bar), [General](settings.md#general)

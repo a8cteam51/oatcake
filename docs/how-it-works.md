@@ -491,6 +491,33 @@ the pane says so; turning the live transcript off and on again starts another. M
 as review (see [Accuracy](models.md#accuracy)). Settings › General turns the live transcript off,
 or only the naming of voices, which saves about 180 MB of memory during a call.
 
+### Related meetings during a call
+
+When what's being said matches an earlier meeting closely, the meeting is shown at the top of the
+call's notes, under the brief, with the part of it that matches: its title and date, then the
+summary section ("Pricing · …") or the time in its transcript ("12:30 · Jane Doe: …"). Click it to
+open the meeting there, with the words said that it shows marked in Find; **Return to the call** comes back to
+the notes, where it still is. **×** dismisses it. Nothing else moves: the card takes its room from
+the top of the notes, where there's room as the points stack up from the field, so the field keeps
+the keyboard and your newest points stay beside it (in a long list the oldest go up out of sight,
+as when you add a point; one you've scrolled up in stays put). VoiceOver hears "Related meeting:"
+and its title.
+
+It needs the live transcript, which is what it matches, and
+[search by meaning](models.md#search-by-meaning)'s model, and it's on to start with
+([Settings › General](settings.md#general)). Every ten seconds Oatcake reads what was said in the
+last minute (its newest 1,500 characters) and finds the earlier meeting whose words match it best,
+as Ask ranks meetings by their words. That meeting is shown only if it's close in meaning to what
+was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
+name with the call, or one only on the same sort of subject, isn't. One the index hasn't read yet
+can't be shown. At most one comes every two minutes and two are shown at once, a third taking the
+place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. The
+meetings the call's brief was written from are left out, as they're on the screen already, and so
+is the meeting a call carries on. Nothing is looked for while the recording is paused, while
+nothing has been said in the last minute, or when nothing new has been said since the last look.
+How often it comes and how often it's right were measured on a real library: see
+[Search by meaning](models.md#search-by-meaning).
+
 ### Several people on the microphone
 
 For a meeting round a table recorded on the Mac, switch on **Several people are on this
