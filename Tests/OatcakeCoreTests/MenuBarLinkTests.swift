@@ -12,6 +12,8 @@ import Testing
         let shown: [MenuBarContent] = [.recording(title: "Weekly sync", elapsed: nil, paused: false), .recording(title: "A “quoted”\nname", elapsed: 12.5, paused: false),
                                        .recording(title: "Weekly sync", elapsed: 754, paused: true),
                                        .recording(title: "Weekly sync", elapsed: 754, paused: false, asking: true),
+                                       .countdown(endsAt: Date(timeIntervalSince1970: 1_800_000_010.25), app: "Zoom", event: "Weekly sync"),
+                                       .countdown(endsAt: Date(timeIntervalSince1970: 1_800_000_010), app: "Google Chrome", event: nil),
                                        .upcoming(Array(events.prefix(3))), .upcoming([]), .idle]
         for content in shown {
             let line = String(decoding: MenuBarLink.line(content), as: UTF8.self)
@@ -21,7 +23,7 @@ import Testing
         // A line without `asking`, as a helper of the version before writes and reads them, is no request.
         #expect(MenuBarLink.read(MenuBarContent.self, #"{"recording":{"title":"Weekly sync","elapsed":754,"paused":true}}"#)
                 == .recording(title: "Weekly sync", elapsed: 754, paused: true))
-        let chosen: [MenuBarAction] = [.stop, .pause, .resume, .open, .record, .settings, .openEvent(event), .quit]
+        let chosen: [MenuBarAction] = [.stop, .pause, .resume, .dontRecord, .open, .record, .settings, .openEvent(event), .quit]
         for action in chosen {
             #expect(MenuBarLink.read(MenuBarAction.self, String(decoding: MenuBarLink.line(action).dropLast(), as: UTF8.self)) == action)
         }
@@ -37,5 +39,18 @@ import Testing
         // What's left when the pipe closes is a line too, even without its newline.
         #expect(buffer.finish() == nil)
         #expect(buffer.add(Data("one\ntwo".utf8)) == ["one"] && buffer.finish() == "two" && buffer.finish() == nil)
+    }
+
+    /// The seconds the menu bar item counts down to recording: whole ones, rounded up, so it starts at
+    /// the countdown's full length, shows 1 through its last second, and 0 once it's up, until
+    /// Oatcake's next look at the microphone records the call.
+    @Test func countdownSecondsLeft() {
+        let ends = Date(timeIntervalSince1970: 1_800_000_010)
+        func left(_ before: Double) -> Int { MenuBarContent.secondsLeft(until: ends, at: ends.addingTimeInterval(-before)) }
+        #expect(left(NoticedCall.countdown) == Int(NoticedCall.countdown))
+        #expect(left(9.75) == 10 && left(9) == 9 && left(1) == 1 && left(0.2) == 1)
+        #expect(left(0) == 0 && left(-3) == 0)
+        // An end that's no countdown's (a damaged line) still gives a number rather than a crash.
+        #expect(left(1e300) > 0)
     }
 }

@@ -78,7 +78,7 @@ extension SettingsView {
         switch choice {
         case .off: "You start each recording yourself, from Record a call or a reminder."
         case .offer: "A notification with a Start recording button when a calling app or browser starts using your microphone."
-        case .record: "When a calling app or browser starts using your microphone, a notification says Oatcake will start recording in \(Int(NoticedCall.countdown)) seconds, with a Don’t record button. If you don’t press it, recording starts, and the call’s screen asks you to let everyone know. During a calendar event you’ve ignored or left out, it only offers. Without notifications nobody could say no, so nothing is recorded."
+        case .record: "When a calling app or browser starts using your microphone, a notification says Oatcake will start recording in \(Int(NoticedCall.countdown)) seconds, with a Don’t record button, and the menu bar counts the seconds down with Don’t Record in its menu. If you choose neither, recording starts, and the call’s screen asks you to let everyone know. During a calendar event you’ve ignored or left out, it only offers. Without notifications nothing is recorded: the menu bar isn’t always on screen to say no."
         }
     }
 

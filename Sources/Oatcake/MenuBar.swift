@@ -1,6 +1,7 @@
 // The menu bar item. While a call is being recorded it shows the running time, with Pause (or
 // Resume) and Stop in its menu (Stop asks first, in Oatcake's window, as the window's own Stop
-// does); paused, it says so in place of the red dot. Otherwise, it
+// does); paused, it says so in place of the red dot. While a call is counted down to (Record unless
+// I say no), it shows the seconds left, with Don't Record at the top of its menu. Otherwise, it
 // shows Oatcake's icon, with the time until your next call if enabled in Settings › Calendars.
 //
 // It's drawn by a helper: Oatcake's own program run a second time (with --menu-bar) as a
@@ -20,6 +21,7 @@ final class MenuBarItem {
     var stop: () -> Void = {}
     /// Pause (true) or Resume (false) was chosen.
     var pause: (Bool) -> Void = { _ in }
+    var dontRecord: () -> Void = {}
     var open: () -> Void = {}
     var record: () -> Void = {}
     var settings: () -> Void = {}
@@ -103,6 +105,7 @@ final class MenuBarItem {
         case .stop: stop()
         case .pause: pause(true)
         case .resume: pause(false)
+        case .dontRecord: dontRecord()
         case .open: open()
         case .record: record()
         case .settings: settings()
@@ -151,8 +154,13 @@ final class StatusItem: NSObject, NSMenuDelegate {
     private var content: Content?
     private var symbol = ""
     private var listed: [CalendarEvent] = []
+    /// Ticks while a countdown shows: its seconds go down without Oatcake having to say so.
+    private var ticking: Timer?
+    /// The menu is open. A countdown can end, or be called off, while it is.
+    private var menuOpen = false
 
     func show(_ content: Content) {
+        let wasCountdown = self.content?.isCountdown ?? false
         self.content = content
         if item == nil {
             let created = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -176,6 +184,12 @@ final class StatusItem: NSObject, NSMenuDelegate {
             // What it shows is said too, in words a clock's digits wouldn't be read as.
             (symbol, title, tip, accessibilityLabel) = ("record.circle.fill", elapsed.map { " " + clock($0) } ?? "",
                                                        "Oatcake is recording “\(name)”", "Oatcake, recording" + (elapsed.map { " for \(longDuration($0))" } ?? ""))
+        case .countdown(let endsAt, _, let event):
+            // Words with the seconds, as Paused has: a number alone would read as a recording's time.
+            let left = Double(MenuBarContent.secondsLeft(until: endsAt, at: Date()))
+            (symbol, title, tip, accessibilityLabel) = ("record.circle", " Recording in " + shortDuration(left),
+                                                       "Oatcake will start recording\(event.map { " “\($0)”" } ?? "") unless you choose Don’t Record",
+                                                       "Oatcake, recording in \(longDuration(left))")
         case .upcoming(let events):
             let now = Date()
             let label = nextCallLabel(events, now: now)
@@ -189,9 +203,10 @@ final class StatusItem: NSObject, NSMenuDelegate {
         if button.title != title { button.title = title }
         if button.toolTip != tip { button.toolTip = tip }
         if self.symbol != symbol {
-            // Recording: a red dot. Paused: a pause sign in the menu bar's own colour, as red would say
-            // it's recording. Otherwise Oatcake's own oatcake, beside the time until the next call.
-            let recordingDot = NSImage(systemSymbolName: symbol, accessibilityDescription: "Recording")?
+            // Recording: a red dot. About to record: a red ring, the dot to come. Paused: a pause sign
+            // in the menu bar's own colour, as red would say it's recording. Otherwise Oatcake's own
+            // oatcake, beside the time until the next call.
+            let recordingDot = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol == "record.circle" ? "About to record" : "Recording")?
                 .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
             recordingDot?.isTemplate = false
             let pauseSign = NSImage(systemSymbolName: symbol, accessibilityDescription: "Paused")
@@ -200,6 +215,17 @@ final class StatusItem: NSObject, NSMenuDelegate {
             self.symbol = symbol
         }
         if button.accessibilityLabel() != accessibilityLabel { button.setAccessibilityLabel(accessibilityLabel) }
+        if content.isCountdown {
+            // Four times a second, so each second shows as it comes; in the common modes, so it counts
+            // on while the menu is open.
+            if ticking == nil { ticking = Timer.common(every: 0.25) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } } }
+        } else {
+            ticking?.invalidate()
+            ticking = nil
+        }
+        // A menu opened during a countdown that has since ended offers what the item shows now, not a
+        // Don't Record with nothing left to say no to; and one opened just before a countdown offers it.
+        if menuOpen, wasCountdown != content.isCountdown, let menu = item?.menu { menuNeedsUpdate(menu) }
     }
 
     /// Shows the same again, for what depends on the time.
@@ -230,6 +256,11 @@ final class StatusItem: NSObject, NSMenuDelegate {
                 }
             }
             add("Stop Recording…", #selector(stopRecording))
+        case .countdown(_, let app, let event):
+            // First, where it's found straight away, then what's about to be recorded, as the
+            // notification says it.
+            add("Don’t Record", #selector(dontRecord))
+            add("\(app) is using your microphone\(event.map { " (\($0))" } ?? "")", nil)
         case .upcoming(let events):
             let now = Date()
             let endOfTomorrow = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now)) ?? now
@@ -254,11 +285,16 @@ final class StatusItem: NSObject, NSMenuDelegate {
         add("Quit Oatcake", #selector(quit))
     }
 
+    func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
+    func menuDidClose(_ menu: NSMenu) { menuOpen = false }
+
     // Oatcake asks before it stops, in its window, so the window comes forward.
     @objc private func stopRecording() { bringOatcakeForward(); send(.stop) }
     // Nothing is asked first, so Oatcake stays where it is: whatever's in front stays in front.
     @objc private func pauseRecording() { send(.pause) }
     @objc private func resumeRecording() { send(.resume) }
+    // As the notification's Don't record: saying no doesn't take you away from the call.
+    @objc private func dontRecord() { send(.dontRecord) }
     @objc private func openApp() { bringOatcakeForward(); send(.open) }
     @objc private func newRecording() { bringOatcakeForward(); send(.record) }
     @objc private func openSettings() { bringOatcakeForward(); send(.settings) }
@@ -286,6 +322,15 @@ final class StatusItem: NSObject, NSMenuDelegate {
         guard let oatcake = NSRunningApplication(processIdentifier: getppid()) else { return }
         NSApp.yieldActivation(to: oatcake)
         oatcake.activate(from: .current, options: [])
+    }
+}
+
+private extension MenuBarContent {
+    var isCountdown: Bool {
+        switch self {
+        case .countdown: true
+        default: false
+        }
     }
 }
 
