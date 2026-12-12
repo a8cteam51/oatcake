@@ -134,8 +134,8 @@ meeting and everyone whose voice Oatcake recognises, you among them. Each row ha
 meetings they were in, when the last one was, how many of their to-dos are open, and their email
 address if Oatcake has one. A waveform at the end of a row marks a voice Oatcake recognises: point
 at it for how many calls it knows that voice from. Whoever you met most recently comes first;
-the menu in the toolbar lists them by name instead. Someone Oatcake recognises who is in no saved
-meeting is listed too, with "No saved meetings".
+the **Most recent first** menu in the toolbar lists them **By name** instead. Someone Oatcake
+recognises who is in no saved meeting is listed too, with "No saved meetings".
 
 Click a row for that person's page. The **⋯** menu at the end of a row (or a right-click) has
 the rest:
@@ -161,6 +161,25 @@ saved keep the names they were saved with, so someone renamed here is listed und
 too, for as long as a meeting has it: to change one meeting's, use
 [Rename People](#rename-people). Someone who is only in saved meetings, with no voice kept, has
 only **Show Meetings** and **Choose Colour…**.
+
+**Find Duplicates…**, in the **⋯** menu in the toolbar, looks for one person listed under two
+names: a name that's a single word ("John") and the one other person whose name starts with that
+word ("John Smith"). Case, accents and a note in brackets don't count. A first name that starts several
+people's names is left alone, as the names can't say which of them is meant. When Oatcake has
+fingerprints of both voices, they decide: a pair whose voices are as close as Oatcake needs to
+recognise someone is listed as the same voice too, and one whose voices are further apart isn't
+listed. When it hasn't, the names alone decide. Close spellings and email addresses aren't used,
+and nothing is looked for until you choose it. If it finds nobody, it says so.
+
+Each pair it lists has **Not the same person** and, when Oatcake keeps a voice for both,
+**Merge…**, which does what **Merge Into** does: it asks first, then makes the two voices one under
+the full name, and a colour chosen for the first name goes with it. Meetings already saved keep
+their names, so both can still be listed here; to make a pair one person in their meetings, or one
+that has no voice to merge, use [Rename People](#rename-people) in each meeting with the first name.
+A pair merged here, or said not to be the same person, isn't listed again. Those pairs are kept in
+`checked-duplicates.json` in Oatcake's data folder, beside `voiceprints.json`, by the two names
+with their case and any note in brackets set aside, so writing either name another way doesn't
+bring the pair back.
 
 Someone's email address comes from a calendar invite, when you confirm their voice in
 [Who's who](#3-review-whos-who) under the name the invite has for them, or from **Add Email…**,

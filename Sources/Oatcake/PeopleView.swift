@@ -44,6 +44,8 @@ struct PeopleView: View {
     /// Whose colour is being chosen (their row's ID).
     @ViewState private var coloring: String?
     @ViewState private var draft = ""
+    /// What Find Duplicates… found, still to be checked, while its sheet is open.
+    @ViewState private var duplicates: [PossibleDuplicate]?
 
     var body: some View {
         let todos = model.config.todosEnabled
@@ -79,6 +81,20 @@ struct PeopleView: View {
                 .fixedSize()
                 // Named here too: alone in its toolbar item, the picker was read out as its arrows' image.
                 .accessibilityLabel("Sort by")
+            }
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            // What's done to the page as a whole. Nothing is looked for until it's chosen.
+            ToolbarItem(placement: .automatic) {
+                Menu {
+                    Button("Find Duplicates…") { lookForDuplicates() }
+                        .disabled(model.library.tree == nil || voices == nil)
+                } label: {
+                    // Named on the image too: a toolbar menu is read out by its image's name.
+                    Label { Text("More") } icon: { Image(systemName: "ellipsis").accessibilityLabel("More") }
+                }
+                .menuIndicator(.hidden)
+                .accessibilityLabel("More")
+                .help("Find people who may be listed under two names")
             }
         }
         // Read off the main thread, and again when a meeting is saved: that's when a voice is learnt.
@@ -121,10 +137,7 @@ struct PeopleView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            if let m = merging {
-                Text("Oatcake recognises both voices as \(m.into.name) from now on, and \(m.voice.name)’s voice is no longer kept apart. Meetings already saved keep the names they have."
-                     + (m.dropsOldest ? " Oatcake keeps \(maxSamplesPerPerson) fingerprints for one person, so the oldest of theirs go." : ""))
-            }
+            if let m = merging { Text(mergeQuestion(m.voice.name, into: m.into.name, dropsOldest: m.dropsOldest)) }
         }
         .alert(addressing.map { "\($0.email == nil ? "Add" : "Change") \($0.name)’s email address" } ?? "",
                isPresented: Binding(get: { addressing != nil }, set: { if !$0 { addressing = nil } })) {
@@ -139,6 +152,45 @@ struct PeopleView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Oatcake won’t recognise their voice or suggest their name any more, and their email address goes too. Meetings already saved aren’t changed, so anyone in one stays listed here.")
+        }
+        .sheet(isPresented: Binding(get: { duplicates != nil }, set: { if !$0 { duplicates = nil } })) {
+            DuplicatesSheet(pairs: duplicates ?? [], merge: merge, notTheSame: notTheSame)
+        }
+    }
+
+    /// Find Duplicates…: everyone listed, against the voiceprints and the pairs already checked, read
+    /// off the main thread. The sheet opens on what it found, or to say it found nobody.
+    private func lookForDuplicates() {
+        let listed = everyone
+        Task {
+            switch await offTaskThreads({ Result { try findDuplicates(among: listed) } }) {
+            case .success(let found): duplicates = found
+            case .failure(let error): model.toast(error.localizedDescription, isError: true)
+            }
+        }
+    }
+
+    /// Merge… in Find Duplicates, once asked: what Merge Into does, the one-word name into the fuller
+    /// one. The pair is remembered as checked, as both can still be listed: saved meetings keep their names.
+    private func merge(_ pair: PossibleDuplicate) {
+        guard let voice = pair.short.voice, let into = pair.full.voice else { return }
+        let merged = change {
+            try mergeVoice(voice.name, into: into.name)
+            carryChosenColor(from: voice.name, to: into.name)
+        }
+        guard merged else { return }
+        // Merged, it goes from the list whatever happens next: its Merge… would now find no voice to merge.
+        duplicates?.removeAll { $0.id == pair.id }
+        do { try CheckedDuplicates.add(pair) } catch { model.toast(error.localizedDescription, isError: true) }
+    }
+
+    /// Not the same person, in Find Duplicates: remembered, so the pair isn't listed again.
+    private func notTheSame(_ pair: PossibleDuplicate) {
+        do {
+            try CheckedDuplicates.add(pair)
+            duplicates?.removeAll { $0.id == pair.id }
+        } catch {
+            model.toast(error.localizedDescription, isError: true)
         }
     }
 
@@ -245,11 +297,119 @@ struct PeopleView: View {
     }
 
     /// A change to the voices Oatcake keeps. One that couldn't be made is said in a note; either way
-    /// the list is read again.
-    private func change(_ work: () throws -> Void) {
-        do { try work() } catch { model.toast(error.localizedDescription, isError: true) }
+    /// the list is read again. Returns whether it was made.
+    @discardableResult
+    private func change(_ work: () throws -> Void) -> Bool {
+        var made = true
+        do { try work() } catch {
+            model.toast(error.localizedDescription, isError: true)
+            made = false
+        }
         voices = knownVoices()
         // Someone forgotten, or an email address added, changed, removed or moved to another name: their photo and profile follow.
         model.photos.refresh()
+        return made
+    }
+}
+
+/// What's asked before two voices are merged, from a row's Merge Into or Find Duplicates' Merge…: the
+/// two can't be told apart again.
+private func mergeQuestion(_ name: String, into other: String, dropsOldest: Bool) -> String {
+    "Oatcake recognises both voices as \(other) from now on, and \(name)’s voice is no longer kept apart. Meetings already saved keep the names they have."
+        + (dropsOldest ? " Oatcake keeps \(maxSamplesPerPerson) fingerprints for one person, so the oldest of theirs go." : "")
+}
+
+/**
+ * Find Duplicates…: the pairs it found, each with why it's suspected, Merge… (when both have a voice
+ * to merge) and Not the same person. A pair goes from the list once either is done. With none, it
+ * says so.
+ */
+private struct DuplicatesSheet: View {
+    let pairs: [PossibleDuplicate]
+    let merge: (PossibleDuplicate) -> Void
+    let notTheSame: (PossibleDuplicate) -> Void
+    @Environment(\.dismiss) private var dismiss
+    /// The pair being merged, asked first as Merge Into asks.
+    @ViewState private var merging: (pair: PossibleDuplicate, dropsOldest: Bool)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Find duplicates").font(.headline)
+            if pairs.isEmpty {
+                Text("Nobody seems to be listed under two names.")
+                Text("Find Duplicates looks for a first name on its own and the one full name that starts with it. Pairs you’ve merged here, or said aren’t the same person, aren’t listed again.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Each may be one person listed under two names: a first name on its own, and the one full name that starts with it. Merge… makes their voices one, as Merge Into does; meetings already saved keep the names they have.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(pairs) { pair in
+                            if pair.id != pairs.first?.id { Divider() }
+                            row(pair).padding(.vertical, 10)
+                        }
+                    }
+                }
+                .frame(maxHeight: 420)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .alert(merging.map { "Merge \($0.pair.short.voice?.name ?? "") into \($0.pair.full.voice?.name ?? "")?" } ?? "",
+               isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
+            Button("Merge", role: .destructive) { if let m = merging { merge(m.pair) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
+                Text(mergeQuestion(voice.name, into: into.name, dropsOldest: m.dropsOldest))
+            }
+        }
+    }
+
+    private func row(_ pair: PossibleDuplicate) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                person(pair.short)
+                Image(systemName: "arrow.left.and.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                person(pair.full)
+            }
+            Text(why(pair)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Not the same person") { notTheSame(pair) }
+                if pair.canMerge, let voice = pair.short.voice, let into = pair.full.voice {
+                    Button("Merge…") { merging = (pair, mergedFingerprints(voice.name, into: into.name) > maxSamplesPerPerson) }
+                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under \(into.name)")
+                }
+            }
+        }
+    }
+
+    /// One of the two: their avatar, name and how many meetings they were in.
+    private func person(_ person: PersonSummary) -> some View {
+        HStack(spacing: 8) {
+            Avatar(name: person.name, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(person.name).fontWeight(.medium).lineLimit(1)
+                Text(person.meetings == 0 ? "No saved meetings" : "\(person.meetings) meeting\(person.meetings == 1 ? "" : "s")")
+                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Why the pair is listed, and what to do when their voices can't be merged here.
+    private func why(_ pair: PossibleDuplicate) -> String {
+        let names = "“\(pair.full.name)” starts with “\(pair.short.name)”"
+        if pair.sameVoice { return names + ", and it’s the same voice too." }
+        if pair.canMerge { return names + ". Oatcake can’t compare their voices yet, so this is from the names alone." }
+        return names + ". Oatcake doesn’t know both their voices, so there’s nothing to merge here: to make them one person, use Rename People… in the ⋯ menu of each meeting with “\(pair.short.name)”."
     }
 }
