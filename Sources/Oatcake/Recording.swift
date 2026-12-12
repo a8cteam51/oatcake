@@ -73,18 +73,21 @@ final class RecordingController {
     var liveNames: [LiveName] = []
     /// What the recorder last said: read again twice a second, with its clock and levels. A view that
     /// reads it is drawn again each time, so only the clock and the meters do: the rest of the window
-    /// reads `state` and `paused`, which change a few times a call.
+    /// reads `state`, `paused` and `micDevice`, which change a few times a call.
     var status = RecorderStatus(state: .starting) {
         didSet {
             // Set only when they change: one that's set to what it was already doesn't redraw anything.
             if state != status.state { state = status.state }
             if paused != (status.paused == true) { paused = status.paused == true }
+            if micDevice != status.micDevice { micDevice = status.micDevice }
         }
     }
     /// Starting, recording, stopped or failed, as `status` last said.
     private(set) var state = RecorderStatus.State.starting
     /// The recorder says it has paused: nothing is being recorded or transcribed.
     private(set) var paused = false
+    /// The microphone being recorded, as `status` last said; nil for none.
+    private(set) var micDevice: MicChoice?
     /// Why the call that's "live" isn't being recorded at all: the recorder never started. The live
     /// screen stays, saying so, until it's closed.
     var recorderFailure: String?

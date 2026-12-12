@@ -1083,11 +1083,11 @@ private struct LiveEntry: View {
     }
 }
 
-/// What to say of the microphone: the one recording, or what's wrong with it, and in what colour.
+/// What to say of the microphone: the one recording, or what's wrong with it, and in what colour. Not
+/// from the recorder's whole status, which changes with every level: its microphone, kept on its own.
 @MainActor private func micStatus(_ model: AppModel) -> (text: String, color: Color, warn: Bool) {
-    let status = model.recording.status
-    guard model.recording.started else { return (model.recording.recorderFailure != nil ? "Not recording." : status.state == .starting ? "Starting…" : "Recording stopped.", .secondary, false) }
-    guard let device = status.micDevice else { return ("No microphone found. Connect one to record your side of the call.", .red, true) }
+    guard model.recording.started else { return (model.recording.recorderFailure != nil ? "Not recording." : model.recording.state == .starting ? "Starting…" : "Recording stopped.", .secondary, false) }
+    guard let device = model.recording.micDevice else { return ("No microphone found. Connect one to record your side of the call.", .red, true) }
     // Nothing is being recorded from it just now, so nothing below is true.
     if model.recording.paused { return ("Recording is paused.", .secondary, false) }
     if let mic = model.config.mic, device.uid != mic.uid {
@@ -1114,15 +1114,15 @@ enum MicSource {
     @MainActor func status(_ model: AppModel) -> (name: String, text: String, color: Color, warn: Bool) {
         guard let devices = upcoming else {
             let mic = micStatus(model)
-            return (model.recording.status.micDevice?.name ?? model.config.mic?.name ?? "Same as Mac", mic.text, mic.color, mic.warn)
+            return (model.recording.micDevice?.name ?? model.config.mic?.name ?? "Same as Mac", mic.text, mic.color, mic.warn)
         }
         let mic = upcomingMic(model.config.mic, devices.wrappedValue)
         return (mic.name, mic.text, mic.color, mic.warn)
     }
 }
 
-/// The microphone, at the end of the strip, with the others to choose from: drawn again with each
-/// status from the recorder, as it names the one in use. Before the call it names the one that will
+/// The microphone, at the end of the strip, with the others to choose from: drawn again when the one
+/// in use changes, as it names it, not with each status from the recorder. Before the call it names the one that will
 /// record, while "Same as Mac" stays ticked in its menu when that's the choice, and "Several people"
 /// is Record a call's own switch rather than in the menu.
 struct LiveMicPicker: View {
@@ -1193,7 +1193,7 @@ struct LiveMicPicker: View {
 }
 
 /// What's wrong with the microphone, when something is: a line above the strip, as the menu at its end
-/// only names the one in use. Drawn again with each status from the recorder. Before the call
+/// only names the one in use. Drawn again when that changes, not with each status from the recorder. Before the call
 /// (Record a call) it's a band across the screen, its words at the end over the picker.
 struct LiveMicWarning: View {
     @Environment(AppModel.self) private var model
