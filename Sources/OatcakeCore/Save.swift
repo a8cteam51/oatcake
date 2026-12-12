@@ -65,11 +65,14 @@ extension Analysis {
  * this). With After a call left to wait for Who's who, such a call is saved without stopping there.
  * nil when any voice would be saved as "Voice N" (named only by the model's guess, by a match that
  * isn't sure enough, or not at all), when it's you by a match that isn't sure enough, when nobody but
- * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. A file
- * that was imported is held to the same rule: nobody in it is you but a voice recognised as you.
+ * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. So does
+ * one with several people on your microphone and no call audio, in which the only voice told apart is
+ * you, however sure: the voices in the room may not have been told apart. A file that was imported
+ * is held to the same rule: nobody in it is you but a voice recognised as you.
  */
 public func everyoneAccountedFor(_ analysis: Analysis, myName: String) -> [String: Decision]? {
-    guard !analysis.lines.isEmpty, !analysis.noOtherVoicesHeard else { return nil }
+    guard !analysis.lines.isEmpty, !analysis.noOtherVoicesHeard,
+          !analysis.speakers.allSatisfy({ $0.microphone == true && recognisedAsYou($0, myName: myName) }) else { return nil }
     let sure = suggestedDecisions(analysis)
     var decisions: [String: Decision] = [:]
     for s in analysis.speakers {

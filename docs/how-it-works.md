@@ -663,7 +663,9 @@ call saved by itself, and no notification says it's ready to check. A file you
 you but a voice recognised as you. A name guessed from the conversation, or a match that isn't sure
 enough (to you as well), means the call waits here as usual. So does a call in which no voice was
 heard but yours, so that this screen's note that no other voices were heard is seen, and one in
-which no speech was found. One that can't be saved (the
+which no speech was found. So does one with **Several people are on this microphone** on and no
+call audio, when the only voice told apart is you, however sure the match: the voices in the room
+may not have been told apart. One that can't be saved (the
 [Meetings folder](meetings-folder.md#where-it-is) isn't there, say) waits here too, with a note
 saying why.
 
