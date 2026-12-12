@@ -33,6 +33,14 @@ final class CallBriefs {
 
     subscript(event: String?) -> CallBrief? { briefs[PrepNotes.key(event)] }
 
+    /// The brief a call's screen shows. A calendar call's is its event's, kept by it (PrepNotes.key),
+    /// whichever folder it went in. One with no event has the brief Record a call wrote for the
+    /// folder it's in.
+    func forCall(_ rec: Recording) -> CallBrief? {
+        guard let brief = self[rec.eventId] else { return nil }
+        return rec.eventId != nil || brief.folder == rec.folder ? brief : nil
+    }
+
     /// Writes a call's brief from its `earlier` meetings (their paths, newest first), with the notes on
     /// its `invitees` (callBrief). A brief already there for the same folder stays until the new one is
     /// ready, and if it can't be written.

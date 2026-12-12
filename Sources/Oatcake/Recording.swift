@@ -71,6 +71,18 @@ final class RecordingController {
     var liveState = LiveTranscriptState.idle
     /// The lines you've said who said during this call, as kept in the recording (live-names.json).
     var liveNames: [LiveName] = []
+    /// Earlier meetings related to what's being said, shown at the top of the call's notes: kept here,
+    /// not by the screen, so they're there when you come back to it.
+    private(set) var related = RelatedCards()
+    /// Looking for them, with search by meaning's server held for the call: while the live transcript
+    /// runs with Related meetings during the call on.
+    @ObservationIgnored private var relatedLookout: RelatedLookout?
+    /// The Meetings folder and its meetings as last read, for the looks.
+    var relatedLibrary: @MainActor () -> (meetings: Meetings, nodes: [TreeNode])? = { nil }
+    /// The meetings the brief written for a call was written from: shown already, so left out.
+    var briefSources: @MainActor (Recording) -> [String] = { _ in [] }
+    /// Whether related meetings are being looked for, so search by meaning's server is theirs (MeaningIndexing).
+    var looksForRelated: Bool { relatedLookout != nil }
     /// What the recorder last said: read again twice a second, with its clock and levels. A view that
     /// reads it is drawn again each time, so only the clock and the meters do: the rest of the window
     /// reads `state`, `paused` and `micDevice`, which change a few times a call.
@@ -193,6 +205,12 @@ final class RecordingController {
                 // it starts again, and goes through the call so far.
                 stopLiveTranscript()
                 startLiveTranscript(live)
+            }
+            // Related meetings follow theirs too, while the live transcript they match is running.
+            if !saved.relatedMeetings {
+                stopRelated()
+            } else if liveHelper != nil || liveTranscriptFor != nil {
+                startRelated(live)
             }
         }
         // A countdown to recording a call was for the choice there was.
@@ -394,6 +412,7 @@ final class RecordingController {
 
     /// What's only true of one recording: a new one starts without it, and it goes when one ends.
     private func resetLiveState() {
+        related = RelatedCards()
         recorderFailure = nil
         failureIsFinal = false
         liveNotesError = nil
@@ -961,6 +980,7 @@ final class RecordingController {
         let run = UUID()
         liveRun = run
         liveRunNamesVoices = config.liveVoices
+        startRelated(rec)
         Task {
             let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.live, rec.dir.path], onStart: { process in
                 Task { @MainActor in
@@ -997,7 +1017,49 @@ final class RecordingController {
         liveHelper = nil
         liveTranscriptFor = nil
         liveRun = nil
+        stopRelated()
     }
+
+    // MARK: - Related meetings
+
+    /// Starts looking for meetings related to what's being said, every ten seconds, for as long as
+    /// the call's live transcript runs (stopRelated).
+    private func startRelated(_ rec: Recording) {
+        guard config.relatedMeetings, config.liveTranscript, relatedLookout == nil, live?.id == rec.id else { return }
+        let lookout = RelatedLookout()
+        relatedLookout = lookout
+        Task { await lookout.start { await self.lookForRelated(rec.id, lookout) } }
+    }
+
+    /// Stops looking, and lets go of search by meaning's server: with nothing else using it during
+    /// the call, the next half-minute check stops it (MeaningIndexing). The cards shown stay.
+    private func stopRelated() {
+        guard let lookout = relatedLookout else { return }
+        relatedLookout = nil
+        Task { await lookout.end() }
+    }
+
+    /**
+     * One look (RelatedCards.shouldLook says whether): at what was said in the last minute, for the
+     * meeting it matches by its words that's close enough in meaning too (RelatedFinder). Not while
+     * search by meaning's model isn't on this Mac, or no meeting has been read for it yet.
+     */
+    private func lookForRelated(_ id: String, _ lookout: RelatedLookout) async {
+        guard let live, live.id == id, relatedLookout === lookout, recorderFailure == nil else { return }
+        let now = status.elapsed ?? 0
+        let window = relatedWindow(liveShown, at: now)
+        guard related.shouldLook(window, at: now, paused: paused) else { return }
+        let meaning = MeaningSearch.shared
+        guard let (meetings, nodes) = relatedLibrary(), await meaning.isAvailable, await meaning.index.count > 0 else { return }
+        let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, recording: live.id, among: nodes).union(related.offered)
+        let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, embed: { try await lookout.embed($0) })
+        guard let card = try? await finder.find(window, among: nodes, excluding: leftOut, at: now),
+              self.live?.id == id, relatedLookout === lookout else { return }
+        related.show(card)
+    }
+
+    /// The card is dismissed: it goes, and its meeting isn't offered again this call.
+    func dismissRelated(_ path: String) { related.dismiss(path) }
 
     /// The call being recorded as far as it has got, for Ask: the live transcript as its pane shows
     /// it (none when it's turned off) and the notes as typed. Nil without a call, or for one that

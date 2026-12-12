@@ -62,6 +62,7 @@ struct LiveView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     actions.padding(.trailing, 24).padding(.top, 16)
                     LiveBrief(rec: rec, inset: notesInset, most: notesHeight / 3)
+                    LiveRelated(inset: notesInset)
                     LiveNotes(rec: rec, focus: $focus, inset: notesInset)
                     LiveMicWarning(inset: notesInset)
                     LiveDownloadLine(inset: notesInset)
@@ -725,12 +726,7 @@ private struct LiveBrief: View {
     /// Taller than its room and not scrolled to its end.
     @ViewState private var moreBelow = false
 
-    /// A calendar call's is its event's, kept by it (PrepNotes.key), whichever folder it went in. One
-    /// with no event has the brief Record a call wrote for the folder it's in.
-    private var brief: CallBrief? {
-        guard let brief = model.briefs[rec.eventId] else { return nil }
-        return rec.eventId != nil || brief.folder == rec.folder ? brief : nil
-    }
+    private var brief: CallBrief? { model.briefs.forCall(rec) }
 
     var body: some View {
         let brief = brief
@@ -799,6 +795,111 @@ private struct LiveBrief: View {
     }
 }
 
+/**
+ * Earlier meetings related to what's being said (RecordingController.related), under the brief at
+ * the top of the notes: the points stack up from the field at the bottom, so the top is where
+ * there's room, and the field never moves. One click opens a meeting; nothing here takes the
+ * keyboard from the field.
+ */
+private struct LiveRelated: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(TextScale.key) private var textScale = 1.0
+    /// Where the notes' times start: the cards start there too.
+    let inset: CGFloat
+
+    var body: some View {
+        let related = model.recording.related
+        Group {
+            if !related.shown.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Related meetings")
+                        .font(.scaled(.subheadline, textScale, weight: .semibold)).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(related.shown) { RelatedCardView(card: $0) }
+                }
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.leading, inset)
+                .padding(.trailing, 24)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // VoiceOver hears nothing of a card arriving unless it's told, as with the brief.
+        .onChange(of: related.offered.count) { was, now in
+            if now > was, let card = related.shown.first { announce("Related meeting: \(RelatedCardView.title(card, model))") }
+        }
+    }
+}
+
+/// One earlier meeting: its title and date, and the part of it closest to what was said.
+private struct RelatedCardView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(TextScale.key) private var textScale = 1.0
+    let card: RelatedCard
+
+    /// As the meeting is called now: it may have been renamed since it was shown.
+    static func title(_ card: RelatedCard, _ model: AppModel) -> String {
+        model.library.tree?.find(card.path).map(meetingTitle) ?? card.title
+    }
+
+    var body: some View {
+        let title = Self.title(card, model)
+        let date = model.library.tree?.find(card.path).flatMap(meetingDate)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(title).fontWeight(.semibold).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let date { Text(compactDate(date)).foregroundStyle(.secondary).monospacedDigit() }
+                    }
+                    if let passage = card.passage, !passage.text.isEmpty {
+                        (Text("\(place(passage)) · ").fontWeight(.medium) + Text(passage.text))
+                            .foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                .font(.scaled(.callout, textScale))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open “\(title)”")
+            Button { model.recording.dismissRelated(card.path) } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 16, height: 16).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss “\(title)”")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    /// Where in the meeting the passage is: its summary section, or the time in its transcript.
+    private func place(_ passage: RelatedPassage) -> String {
+        passage.file == .transcript ? passage.stamp ?? "Transcript" : passage.heading ?? "Summary"
+    }
+
+    /// The meeting, at the passage: its summary, or its transcript at the turn, with the words said marked.
+    private func open() {
+        let passage = card.passage
+        model.openMeeting(card.path, jump: Jump(tab: passage?.file == .transcript ? .transcript : .summary, stamp: passage?.stamp, words: card.words))
+    }
+}
+
+/// The room under the last point in the points' list. The list is at its end while no more than this
+/// (and a point for rounding) is below what shows of it.
+private let notesBottomPadding: CGFloat = 16
+
+/// How tall the points' list and its content are, and how far its end is below what shows of it.
+private struct NotesSpot: Equatable {
+    var height: CGFloat
+    var content: CGFloat
+    var below: CGFloat
+}
+
 /// The points typed so far, above the field and newest at the bottom, each editable where it is.
 private struct LiveNotes: View {
     @Environment(AppModel.self) private var model
@@ -808,6 +909,9 @@ private struct LiveNotes: View {
     let inset: CGFloat
     @AppStorage(TextScale.key) private var textScale = 1.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var position = ScrollPosition()
+    /// How far the list's end was below what shows, the last time its height was left alone.
+    @ViewState private var below: CGFloat = 0
 
     var body: some View {
         let editing = NoteEditing(recording: model.recording, id: rec.id, focus: focus)
@@ -824,12 +928,22 @@ private struct LiveNotes: View {
                     .padding(.leading, inset)
                     .padding(.trailing, 24)
                     .padding(.top, 12)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, notesBottomPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // Points stack up from the field: the newest is at the bottom, and that's where the list opens.
                 .defaultScrollAnchor(.bottom, for: .alignment)
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .scrollPosition($position)
+                // Room taken above the list (a related meeting coming or going): a list that was at its
+                // end stays there, so the newest points stay by the field. One scrolled up stays put.
+                // (At its end: the last point showing, with at most the room under it hidden.)
+                .onScrollGeometryChange(for: NotesSpot.self) {
+                    NotesSpot(height: $0.containerSize.height, content: $0.contentSize.height, below: $0.contentSize.height - $0.visibleRect.maxY)
+                } action: { old, new in
+                    if new.height == old.height { below = new.below }
+                    else if below <= notesBottomPadding + 1 { position.scrollTo(y: max(0, new.content - new.height - below)) }
+                }
                 // A point added from the field is shown, wherever the list had been scrolled to. A line
                 // added between two points isn't followed: it's where you are already.
                 .onChange(of: lines.last?.id) {

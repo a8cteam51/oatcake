@@ -23,8 +23,10 @@ final class MeaningIndexing {
     var available = false
 
     /// Whether a call is being recorded. Nothing is worked out then, and the model's server isn't
-    /// kept: it would take memory and the processor from the recording.
+    /// kept, unless related meetings use it: it would take memory and the processor from the recording.
     @ObservationIgnored var isRecording: @MainActor () -> Bool = { false }
+    /// Whether the call's related meetings are being looked for (RelatedLookout): the server is theirs.
+    @ObservationIgnored var relatedUseServer: @MainActor () -> Bool = { false }
     /// The Meetings folder and its meetings as last read.
     @ObservationIgnored var library: @MainActor () -> (meetings: Meetings, nodes: [TreeNode])? = { nil }
 
@@ -90,9 +92,9 @@ final class MeaningIndexing {
     }
 
     /**
-     * Every half minute (AppModel): during a call, stops what's under way and the model's server;
-     * otherwise picks up what's owed, and stops the server after ten minutes with nothing to do, as
-     * the language model's is.
+     * Every half minute (AppModel): during a call, stops what's under way, and the model's server
+     * unless the call's related meetings use it (serverDuringCall); otherwise picks up what's owed,
+     * and stops the server after ten minutes with nothing to do, as the language model's is.
      */
     func tick() async {
         if isRecording() {
@@ -100,7 +102,7 @@ final class MeaningIndexing {
                 task.cancel()
                 await task.value
             }
-            await ModelServer.embedding.stop()
+            await serverDuringCall(cards: relatedUseServer())
             return
         }
         if let owedFrom, Date() >= owedFrom { catchUp() }

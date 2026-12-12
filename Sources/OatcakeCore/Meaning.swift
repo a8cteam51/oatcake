@@ -58,7 +58,7 @@ struct MeaningChunk: Equatable, Sendable {
 }
 
 /// The time a transcript turn starts with: "**[12:34] Jane:** …".
-private let turnStamp = try! NSRegularExpression(pattern: "^\\**\\[(\(stampForm))\\]")
+let turnStamp = try! NSRegularExpression(pattern: "^\\**\\[(\(stampForm))\\]")
 
 /// A transcript line's time, and the bold around it.
 private let meaningStamp = try! NSRegularExpression(pattern: #"\*{0,2}\[\d{1,2}:\d{2}(?::\d{2})?\]\*{0,2}\s*"#)

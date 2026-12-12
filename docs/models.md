@@ -273,7 +273,10 @@ whatever words they use.
   this model alone (`--embedding`, a 2,048-token window, each text read in one step), so a
   question never waits for a summary to get its numbers, nor the language model for it. It's
   started when there's something to work out, stopped after ten minutes with nothing to do, and
-  not kept while a call is recorded (Ask and search find meetings by their words then). Its note
+  not kept while a call is recorded (Ask and search find meetings by their words then), unless
+  [related meetings](how-it-works.md#related-meetings-during-a-call) are being looked for: then
+  it goes only after ten minutes with nothing to do, and the first look that needs it holds it
+  until the live transcript stops. The index waits for the call to end either way. Its note
   of its process and its log are `embedding-server.pid` and `embedding-server.log` in Oatcake's
   data folder; it goes when Oatcake does, as the language model's does. It works on one request
   at a time, a few pieces in each, and a question or search goes before the index's next one.
@@ -304,6 +307,22 @@ whatever words they use.
   the same library, 15 searches for things no meeting was about came no closer than 0.65, and the
   search phrases Ask's model chose for the 22 questions, typed as searches, found something at
   0.68 or closer 103 times in 117, about four meetings each.
+- **Related meetings during a call.** What was said in the call's last minute is placed by its
+  words against every earlier meeting, as Ask places them, and the best is shown only if it's also
+  close in meaning: a cosine of 0.803 or more (`relatedMeetingsFloor`), higher than search's.
+  Measured in December 2026 by replaying 37 recorded calls (31 hours) from the same library through
+  it, as their live transcripts had them, each against the meetings before it (#381): 51 meetings
+  were shown, 1.6 an hour, a median of one a call (four at most); 10 calls had none; the first came
+  a median of 16 minutes in. Judged by hand against what was being said at the time, 44 of the 51
+  were about the same matter and added something to it (five of those were close calls), and 7
+  shared its subject but not the matter; none were about small talk. Favouring recent meetings was
+  tried on the same calls and left out: every way of doing it lost meetings judged useful (showing
+  none older than 60 days, for one, lost 4 of them to drop 3 of the others), and the older meetings
+  shown were judged useful as often as recent ones. On an M5 Max a look took a median of 0.016
+  seconds (0.019 for 95 in 100). The words in each meeting are counted at a call's first look
+  (0.17 seconds for the 153 meetings) and kept until the call ends, about 3 MB, and counted again
+  only for a meeting that changes: placing a look's words takes 5 milliseconds, where counting
+  them through every meeting's text each time took 0.2 seconds. The model's part is a question's.
 - **What it costs.** On an M5 Max: the server starts in under a second and takes about 0.5 GB
   (0.1 GB of its own; the rest is the model's file, which macOS can let go of and read again). The
   153 meetings took 116 seconds to read the first time, 8,159 pieces, and the index is 25.7

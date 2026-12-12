@@ -995,6 +995,90 @@ private func isASCIIWordByte(_ byte: UInt8) -> Bool {
 }
 
 /**
+ * How many times words start a word in some texts, as wordStarts counts them, from the texts read
+ * once: each run of ASCII letters and digits in them once, in order, with how many times it's there.
+ * A word of ASCII letters and digits can only start a word where a run starts (anywhere else it
+ * follows one of the run's), and it does when the run begins with it; so its count is how many runs
+ * do, those from the word itself up to the first that can't ("plan" up to "plao"), found by binary
+ * search however long the texts are. Any other word can start inside a run of other bytes (in a
+ * script written without spaces, or inside a Cyrillic word), so it isn't counted here.
+ */
+struct WordStarts: Sendable {
+    /// The runs in byte order, one after another; where each ends; how many times those up to it are there.
+    private let runs: [UInt8]
+    private let ends: [UInt32]
+    private let upTo: [UInt32]
+
+    init(_ texts: [String]) {
+        var times: [String: UInt32] = [:]
+        for var text in texts {
+            text.withUTF8 { bytes in
+                var start = -1
+                for at in 0...bytes.count {
+                    if at < bytes.count, isASCIIWordByte(bytes[at]) {
+                        if start < 0 { start = at }
+                    } else if start >= 0 {
+                        times[String(decoding: UnsafeBufferPointer(rebasing: bytes[start..<at]), as: UTF8.self), default: 0] += 1
+                        start = -1
+                    }
+                }
+            }
+        }
+        let sorted = times.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var runs: [UInt8] = [], ends: [UInt32] = [], upTo: [UInt32] = []
+        runs.reserveCapacity(sorted.reduce(0) { $0 + $1.utf8.count })
+        ends.reserveCapacity(sorted.count)
+        upTo.reserveCapacity(sorted.count)
+        var total: UInt32 = 0
+        for run in sorted {
+            runs.append(contentsOf: run.utf8)
+            ends.append(UInt32(runs.count))
+            total += times[run] ?? 0
+            upTo.append(total)
+        }
+        self.runs = runs
+        self.ends = ends
+        self.upTo = upTo
+    }
+
+    /// A word (folded) as these counts look for it; nil when it isn't one they answer for, being
+    /// other than ASCII letters and digits. Made once for a word, however many texts are asked.
+    struct Word {
+        let bytes: [UInt8]
+        /// Where the runs that start with it end: the word with its last byte one more ("plao").
+        let after: [UInt8]
+
+        init?(_ word: String) {
+            guard word.utf8.allSatisfy(isASCIIWordByte) else { return nil }
+            bytes = Array(word.utf8)
+            after = bytes.isEmpty ? [] : bytes.dropLast() + [bytes[bytes.count - 1] + 1]
+        }
+    }
+
+    /// How many times `word` starts a word in the texts.
+    func count(_ word: Word) -> Int {
+        guard !word.bytes.isEmpty else { return 0 }
+        let first = firstRun(notBefore: word.bytes), after = firstRun(notBefore: word.after)
+        return after == first ? 0 : Int(upTo[after - 1]) - (first == 0 ? 0 : Int(upTo[first - 1]))
+    }
+
+    private func firstRun(notBefore key: [UInt8]) -> Int {
+        runs.withUnsafeBufferPointer { runs in
+            key.withUnsafeBufferPointer { key in
+                var low = 0, high = ends.count
+                while low < high {
+                    let middle = (low + high) / 2
+                    let start = middle == 0 ? 0 : Int(ends[middle - 1]), length = Int(ends[middle]) - start
+                    let order = memcmp(runs.baseAddress! + start, key.baseAddress!, min(length, key.count))
+                    if order < 0 || (order == 0 && length < key.count) { low = middle + 1 } else { high = middle }
+                }
+                return low
+            }
+        }
+    }
+}
+
+/**
  * What's typed in search: the words and phrases to look for, and the filters that narrow which
  * meetings are looked through.
  *

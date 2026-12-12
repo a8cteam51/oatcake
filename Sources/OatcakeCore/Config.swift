@@ -252,6 +252,9 @@ public struct Config: Codable, Equatable, Sendable {
     /// Name the voices in the live transcript: people Oatcake knows by voice, and anyone you name on a
     /// line. Turned off, the live transcript doesn't load the voice models (memory and CPU saved).
     public var liveVoices: Bool
+    /// Show an earlier meeting at the top of the notes when what's being said matches it (#381):
+    /// needs the live transcript, which is what it matches, and search by meaning's model.
+    public var relatedMeetings: Bool
     /// Wait for who's who, or save the meeting as soon as it's processed (unchecked: it can be named later).
     public var afterCall: AfterCall
     /// Names, products and acronyms the summary model should spell as written here.
@@ -350,7 +353,7 @@ public struct Config: Codable, Equatable, Sendable {
     }
 
     init(myName: String, outputDir: String, asrModel: String, llm: LlmConfig, keepAudio: Bool, mic: MicChoice?, callReminders: Bool, updateCheck: Bool,
-         runInBackground: Bool = true, callStart: CallStart = .offer, autoStop: Bool = true, liveTranscript: Bool = true, liveVoices: Bool = true, jargon: [String] = [], menuBarNextCall: Bool = true,
+         runInBackground: Bool = true, callStart: CallStart = .offer, autoStop: Bool = true, liveTranscript: Bool = true, liveVoices: Bool = true, relatedMeetings: Bool = true, jargon: [String] = [], menuBarNextCall: Bool = true,
          summaryInstructions: String = "", todoInstructions: String = "", ignoredEvents: [String] = Config.defaultIgnoredEvents,
          afterCall: AfterCall = .review, summaryTemplates: [SummaryTemplate] = [], todosEnabled: Bool = true,
          sharingInstructions: String = "", recordingNotice: String = "", askQuestions: [SavedQuestion] = []) {
@@ -367,6 +370,7 @@ public struct Config: Codable, Equatable, Sendable {
         self.autoStop = autoStop
         self.liveTranscript = liveTranscript
         self.liveVoices = liveVoices
+        self.relatedMeetings = relatedMeetings
         self.jargon = jargon
         self.menuBarNextCall = menuBarNextCall
         self.summaryInstructions = summaryInstructions
@@ -432,6 +436,7 @@ public struct Config: Codable, Equatable, Sendable {
         autoStop = value(Bool.self, .autoStop) ?? base.autoStop
         liveTranscript = value(Bool.self, .liveTranscript) ?? base.liveTranscript
         liveVoices = value(Bool.self, .liveVoices) ?? base.liveVoices
+        relatedMeetings = value(Bool.self, .relatedMeetings) ?? base.relatedMeetings
         jargon = list(String.self, .jargon) ?? base.jargon
         menuBarNextCall = value(Bool.self, .menuBarNextCall) ?? base.menuBarNextCall
         summaryInstructions = value(String.self, .summaryInstructions) ?? base.summaryInstructions
@@ -483,6 +488,7 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(autoStop, forKey: .autoStop)
         try c.encode(liveTranscript, forKey: .liveTranscript)
         try c.encode(liveVoices, forKey: .liveVoices)
+        try c.encode(relatedMeetings, forKey: .relatedMeetings)
         try c.encode(jargon, forKey: .jargon)
         try c.encode(menuBarNextCall, forKey: .menuBarNextCall)
         try c.encode(summaryInstructions, forKey: .summaryInstructions)
@@ -518,7 +524,7 @@ public struct Config: Codable, Equatable, Sendable {
         case todosToReminders, remindersList, callStart
         case afterSave, afterSaveScript, afterSaveShortcut
         case chaptersEnabled, tagsEnabled, timesWhenSharing
-        case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
+        case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, relatedMeetings, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 
     /// For the model: how to spell the names and terms you've listed, or "" when there are none.
