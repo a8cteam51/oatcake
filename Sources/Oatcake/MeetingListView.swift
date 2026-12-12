@@ -48,7 +48,7 @@ struct MeetingListView: View {
                 })) {
                     ForEach(rows, id: \.listRow) { m in
                         MeetingListRow(meeting: m, everything: everything, folder: folder?.path ?? "")
-                            .draggable(MeetingItem(m.path, in: model.library.meetings.root))
+                            .draggable(MeetingItem(m.path, in: model.library.meetings.root, times: model.config.timesWhenSharing))
                             .tag(m.path)
                     }
                 }

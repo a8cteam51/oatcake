@@ -79,13 +79,15 @@ extension MeetingView {
 
     /// What Copy and Share take: the tab you're on, as Markdown under the meeting's title and date.
     /// The summary goes without its "Your notes" section: your notes are yours, and have a tab of
-    /// their own to copy or share from. Worked out when it's taken, not each time the meeting is
-    /// drawn, which is each keystroke while it's edited (MeetingShare).
+    /// their own to copy or share from. With Include times when copying or sharing turned off, it
+    /// and its to-dos go without their times in the call too. Worked out when it's taken, not each
+    /// time the meeting is drawn, which is each keystroke while it's edited (MeetingShare).
     private var shareText: String { Self.shareText(shareSource) }
 
     /// Everything shareText is made from, as it is now. Kept in `shareBox` as it changes.
     var shareSource: ShareSource {
-        ShareSource(title: meetingTitle(node), metaLine: metaLine, tab: tab, todos: model.config.todosEnabled, files: files ?? [:])
+        ShareSource(title: meetingTitle(node), metaLine: metaLine, tab: tab, todos: model.config.todosEnabled,
+                    times: model.config.timesWhenSharing, files: files ?? [:])
     }
 
     /// Everything shareText is made from.
@@ -94,17 +96,20 @@ extension MeetingView {
         var metaLine: String
         var tab: MeetingTab
         var todos: Bool
+        /// Settings › Summaries › Include times when copying or sharing.
+        var times: Bool
         var files: [FileKey: String]
     }
 
     /// Static, so it can read nothing but what it's given.
     nonisolated fileprivate static func shareText(_ source: ShareSource) -> String {
         let part = { (key: FileKey) in forReading(source.files[key] ?? "").trimmed }
+        let timed = { (text: String) in source.times ? text : withoutTimes(text).trimmed }
         var parts = ["# \(source.title)", source.metaLine]
         switch source.tab {
         case .summary:
-            if source.todos, !part(.todos).isEmpty { parts.append("## To-dos\n\n\(part(.todos))") }
-            parts.append(withoutYourNotes(forReading(source.files[.summary] ?? "")).trimmed)
+            if source.todos, !part(.todos).isEmpty { parts.append("## To-dos\n\n\(timed(part(.todos)))") }
+            parts.append(timed(withoutYourNotes(forReading(source.files[.summary] ?? "")).trimmed))
         case .transcript: parts.append(part(.transcript))
         case .notes: parts.append(part(.notes))
         case .draft: parts.append(part(.draft))

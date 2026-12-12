@@ -778,7 +778,10 @@ right-click menu of a meeting that isn't open. Copy is named for the tab you're 
 **Copy My Notes**, **Copy Draft**) and puts that tab (the summary with its
 to-dos and without its **Your notes** section, the transcript, your notes or the draft) on the clipboard under the meeting's title and date,
 formatted for Google Docs, Pages or mail and as Markdown for anything that only takes plain text,
-and **Share** sends the same text with Mail, Messages or another app.
+and **Share** sends the same text with Mail, Messages or another app. With **Include times when
+copying or sharing** turned off in [Settings › Summaries](settings.md#summaries), the summary and
+its to-dos go without their times in the call, and so do a meeting's summary dragged into another
+app as text and text selected in a summary and copied.
 
 A web link in a summary or a draft is a link, and resting the pointer on it shows its whole
 address. The model wrote the text from what was said on the call, so a link's words needn't match
