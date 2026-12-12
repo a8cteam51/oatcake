@@ -9,18 +9,27 @@ public func remapped(_ path: String, from: String, to: String) -> String {
     path == from ? to : path.hasPrefix(from + "/") ? to + path.dropFirst(from.count) : path
 }
 
-/// The renames of those macOS told of (FolderWatcher, in the order it told them) that took the
-/// meeting at `path` somewhere else, its own or a folder's it was in, for it to follow them as it
-/// follows one made in Oatcake. None when `tree` (as read since) hasn't a meeting where they took it:
-/// it went on somewhere macOS didn't say (out of the Meetings folder, say), or isn't a meeting there.
-public func renames(of path: String, in renamed: [Renamed], to tree: TreeNode) -> [Renamed] {
-    var now = path
-    var taken: [Renamed] = []
-    for rename in renamed where now == rename.from || now.hasPrefix(rename.from + "/") {
-        now = remapped(now, from: rename.from, to: rename.to)
-        taken.append(rename)
+/**
+ * Of the renames and moves macOS told of (FolderWatcher, in the order it told them), those that what
+ * Oatcake keeps by path follows, as it follows one made in Oatcake: each whose old place `tree` (as
+ * read since) no longer has, and that took a meeting or folder somewhere `tree` has one, after any
+ * rename told later took it on. `before`, the tree as it was shown, says which it was: a meeting
+ * that's a folder where it went, or the other way round, isn't followed. One that isn't in `before`
+ * (a meeting just saved) is.
+ * One made in Oatcake is told too, once Oatcake has followed it: nothing is kept at its old place, so
+ * following it again changes nothing, and once something else has that place it isn't followed.
+ * Nor is one from a name starting with ".", where an import makes a meeting before it's put in place.
+ * One that went on somewhere macOS didn't say (out of the Meetings folder, say) isn't followed, and
+ * what's kept for it stays where it was, as for one deleted.
+ */
+public func renamesToFollow(_ renamed: [Renamed], to tree: TreeNode, from before: TreeNode?) -> [Renamed] {
+    renamed.indices.compactMap { i in
+        let rename = renamed[i]
+        guard !rename.from.split(separator: "/").contains(where: { $0.hasPrefix(".") }), tree.find(rename.from) == nil else { return nil }
+        let end = renamed[(i + 1)...].reduce(rename.to) { remapped($0, from: $1.from, to: $1.to) }
+        guard let now = tree.find(end), before?.find(rename.from).map({ $0.kind == now.kind }) ?? true else { return nil }
+        return rename
     }
-    return tree.find(now)?.kind == .meeting ? taken : []
 }
 
 /// The folder at `path` if the tree still has it, or else the nearest folder above it that it has

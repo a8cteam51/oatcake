@@ -933,13 +933,16 @@ Folders can hold folders. Click the arrow next to a folder's name, or press → 
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder** or **Move to Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 or meeting that can't be created or renamed (another already has the name, say) is asked about
-again with what you typed, and the note at the bottom of the window says why. A call being
-recorded, transcribed or checked for a folder you rename or move in Oatcake is saved where the
-folder is now, rather than making the old one again. Finder and
-the app stay in step: an open meeting renamed or moved in Finder, or in a folder that is, stays
-open where it went, with anything typed in it, as long as it's still in the Meetings folder.
-Otherwise a folder or meeting that goes from Finder while it's open gives way to the nearest
-folder that's still there. The meeting list's width drags, like the sidebar's.
+again with what you typed, and the note at the bottom of the window says why. Finder and the app
+stay in step: a folder or meeting renamed or moved, in Oatcake or in Finder, takes along what
+Oatcake is doing with it. The folder listed and an open meeting stay open where they went, with
+anything typed in it; a summary, draft or to-dos being written for a meeting are written where it
+is now; a call being recorded, transcribed or checked for a folder is saved where the folder is
+now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
+that's as long as it stays in the Meetings folder. Moved out of it, or deleted, a folder or meeting
+that's open gives way to the nearest folder that's still there, a summary or draft being written
+for it isn't written, and a call for it is saved in a folder made again under the old name. The
+meeting list's width drags, like the sidebar's.
 
 ### Tags
 
