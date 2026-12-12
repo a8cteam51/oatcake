@@ -152,8 +152,9 @@ words, how it did in the tests below.
   never sends two at once: a summary's to-dos, chapters and tags come straight after its summary,
   about the transcript the server has just read, with nothing in between. Jobs that ask meanwhile
   wait their turn in the order they asked, except a question in Ask, which goes next: it waits for
-  the job that has the model, not for everything queued behind it. Whatever waits says so, and Ask
-  says what the model is doing meanwhile. A server of your own is sent requests as they come.
+  the job that has the model, not for everything queued behind it. Whatever waits says so (a
+  summary on its meeting's page and in the meeting list), and Ask and **Check it works** in Settings
+  say what the model is doing meanwhile. A server of your own is sent requests as they come.
 - **Multi-token prediction.** Qwen4 comes with a small extra layer, ggml-org's
   `mtp-Qwen4-35B-A3B-Q8_0.gguf` (2.0 GB, from the same revision), that drafts the next few tokens
   for the model to check in one step. Oatcake starts llama.cpp with it (`--spec-type draft-mtp`).

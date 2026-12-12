@@ -98,10 +98,44 @@ let addedNoteMark = "added"
 private let noteFormat = try! NSRegularExpression(pattern: #"^\s*[-*]\s+(?:\[(?:\#(stampPattern)|(\#(addedNoteMark)))\]\s+)?(.*)$"#)
 
 public func parseNotes(_ markdown: String) -> [NoteLine] {
-    markdown.components(separatedBy: "\n").compactMap { line in
-        guard let g = firstMatch(noteFormat, line), let text = g[3]?.trimmed, !text.isEmpty,
-              text.range(of: #"^\*\*[^*]+:\*\*"#, options: .regularExpression) == nil else { return nil }
-        return NoteLine(stamp: g[1].map(padStamp), text: text, added: g[2] != nil)
+    markdown.components(separatedBy: "\n").compactMap(noteLine)
+}
+
+/// A line of notes.md read as a note: a point, with its time or its mark if it has one. Nil for any
+/// other line, and for a point whose text starts like a transcript line (`**Name:**`).
+private func noteLine(_ line: String) -> NoteLine? {
+    guard let g = firstMatch(noteFormat, line), let text = g[3]?.trimmed, !text.isEmpty,
+          text.range(of: #"^\*\*[^*]+:\*\*"#, options: .regularExpression) == nil else { return nil }
+    return NoteLine(stamp: g[1].map(padStamp), text: text, added: g[2] != nil)
+}
+
+/// A line of notes.md as My notes shows it.
+public enum NoteRow: Equatable, Sendable {
+    /// A note, as parseNotes reads it.
+    case note(NoteLine)
+    /// A markdown heading (`## Action items`, as a Granola import's notes can have), without its marks.
+    case heading(String)
+    /// Any other line, trimmed: a paragraph typed in, say.
+    case plain(String)
+}
+
+/// A markdown heading: its marks, and any it closes with, either side of its words (group 1).
+private let noteHeading = try! NSRegularExpression(pattern: #"^#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$"#)
+/// A line that's only a rule (`---`, `***`, `___`, spaced or not): markdown's, not words.
+private let noteRule = try! NSRegularExpression(pattern: #"^([-*_])(?:[ \t]*\1){2,}[ \t]*$"#)
+
+/// Every line of notes.md that has anything on it, in order: nothing in the file is left out of view,
+/// whichever of its lines are notes. A heading is shown without its marks. An older file's title
+/// block is left out, as from any file (stripHeader), and so are a rule, an empty heading and a
+/// point with nothing after its dash.
+public func noteRows(_ markdown: String) -> [NoteRow] {
+    stripHeader(markdown).components(separatedBy: "\n").compactMap { raw in
+        let line = raw.trimmed
+        // Before the points: "- - -" is a rule, not a point that says "- -".
+        if firstMatch(noteRule, line) != nil { return nil }
+        if let note = noteLine(raw) { return .note(note) }
+        if let heading = firstMatch(noteHeading, line) { return heading[1].map(\.trimmed).flatMap { $0.isEmpty ? nil : .heading($0) } }
+        return line.isEmpty || line == "-" || line == "*" ? nil : .plain(line)
     }
 }
 

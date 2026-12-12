@@ -31,7 +31,60 @@ import Testing
         #expect(checkedTimes("- Deck. [00:04]", in: "Jane said the deck goes out on Friday.\n") == "- Deck.")
 
         #expect(times(in: "- A [00:04] and [1:05, 2:00]\n- B [09:59](x)") == [4, 65, 120])
-        #expect(withoutTimes("## Deck\n- Jane sends it. [00:04]\n- Budget (see [01:05]) agreed — [01:05]\n") == "## Deck\n- Jane sends it.\n- Budget (see) agreed\n")
+    }
+
+    /// For people who weren't on the call (Copy and Share with times turned off, a draft for sharing,
+    /// a brief), a summary's times come out in every form they're written in, and so does what only
+    /// held them, leaving the rest of the line as it was.
+    @Test func timesComeOutWithWhatHeldThem() {
+        // Plain, an hour in, and made a link of by the window.
+        #expect(withoutTimes("## Deck\n- Acme want March. [00:09]\n- Agreed. [1:02:03]\n- Booked. [12:34](oatcake-stamp:12:34)\n")
+                == "## Deck\n- Acme want March.\n- Agreed.\n- Booked.\n")
+        // Several together: in one pair of brackets, side by side, as a range either way.
+        #expect(withoutTimes("- Deck and budget. [00:04, 01:05]") == "- Deck and budget.")
+        #expect(withoutTimes("- Pricing [12:34–15:00] took longest.") == "- Pricing took longest.")
+        // A time ending one line and one opening the next aren't one group: the lines stay apart.
+        #expect(withoutTimes("- Agreed. [00:09]\n[00:10] Jane Doe said yes.") == "- Agreed.\nJane Doe said yes.")
+        #expect(withoutTimes("- Pricing. [12:34]–[15:00]; [16:00] and [17:00] [18:00]") == "- Pricing.")
+        #expect(withoutTimes("- Pricing ran long. [12:34] to [15:00]") == "- Pricing ran long.")
+
+        // Brackets with nothing else in them, a dash or a comma before it at the end.
+        #expect(withoutTimes("- Acme want March ([00:09]).") == "- Acme want March.")
+        #expect(withoutTimes("- Acme raised it ([00:09]) and again ( [00:20] ) later.") == "- Acme raised it and again later.")
+        // Words are the writer's and stay, even one that only pointed at the time, and so do the
+        // brackets round them: the model ends each point with its time, so only a line edited by hand
+        // reads this way, and a word left over does less harm than one taken that was meant.
+        #expect(withoutTimes("- Look at [12:34] for the detail.") == "- Look at for the detail.")
+        #expect(withoutTimes("- The gap between [12:34] and [15:00] was lunch.") == "- The gap between was lunch.")
+        #expect(withoutTimes("- Budget (see [01:05]) agreed — [01:05]") == "- Budget (see) agreed")
+        #expect(withoutTimes("- Agreed, [00:09].\n- (Jane Doe, [00:10])") == "- Agreed.\n- (Jane Doe)")
+        // A to-do keeps its box, owner and due date.
+        #expect(withoutTimes("- [ ] Send Acme the deck — Jane Smith — due Fri, Nov 6 — [12:34]\n- [x] Book the room — [00:09]")
+                == "- [ ] Send Acme the deck — Jane Smith — due Fri, Nov 6\n- [x] Book the room")
+        // A time that opens a line (a note, a chapter) goes with the space or separator after it.
+        #expect(withoutTimes("- [00:12] Acme want March\n  - [12:40] Voice 2 to check\n[12:41] Lunch\n1. [12:42] — Venue\n### [12:43] Pricing\n> [12:44]: Quote")
+                == "- Acme want March\n  - Voice 2 to check\nLunch\n1. Venue\n### Pricing\n> Quote")
+        #expect(withoutTimes("[00:09], Jane Doe said yes.") == "Jane Doe said yes.")
+
+        // What isn't a summary's time stays: in code, a web link's text, a to-do's box, escaped, a
+        // clock time, a link to another meeting at a time. A line that loses nothing is left as it is.
+        let kept = "- `[12:34]` and ``[0:01]``, [12:34](https://example.com), \\[12:34\\] at 12:34, [Sync](Team/2026-11-05#12:34)\n"
+            + "- [ ] Open  — and a dash -\n\n## Carried on at 15:10\n\n```\n[00:09] log line\n```\n"
+        #expect(withoutTimes(kept) == kept)
+        #expect(withoutTimes("- Pricing `[12:34]` came up. [12:35]") == "- Pricing `[12:34]` came up.")
+    }
+
+    /// The window's own text is cut the same way: there a time is a link's text without brackets,
+    /// and a list's marker is drawn with a tab after it.
+    @Test func timesComeOutOfTheWindowsText() {
+        let shown = "•\t12:40 Voice 2 to check\nAcme want March. 00:09\nBudget (01:05) agreed\n◦\tPricing 12:34 15:00"
+        let times = ["12:40", "00:09", "01:05", "12:34", "15:00"].map { (shown as NSString).range(of: $0) }
+        let out = NSMutableString(string: shown)
+        for cut in timeCuts(shown, at: times).reversed() { out.deleteCharacters(in: cut) }
+        #expect(out as String == "•\tVoice 2 to check\nAcme want March.\nBudget agreed\n◦\tPricing")
+        // A selection that starts at a time.
+        #expect(timeCuts("12:40 Voice 2", at: [NSRange(location: 0, length: 5)]) == [NSRange(location: 0, length: 6)])
+        #expect(timeCuts("Nothing to cut", at: []).isEmpty)
     }
 
     /// Your notes go at the end of a summary under their own heading, word for word, and come off

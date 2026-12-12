@@ -230,15 +230,18 @@ import Testing
 
     /// The people Ask's pop-up offers: those in the most meetings first, then A–Z, without you. A
     /// name twice in a meeting counts once, whatever its capitals. For one meeting, its participants.
+    /// A label that isn't one person ("Voice 2", "Several people") is someone different in each
+    /// meeting, so it isn't offered, and takes no one's place.
     @Test func peopleToAskAbout() {
         func meeting(_ number: Int, _ people: [String]?) -> TreeNode {
             TreeNode(name: "Call \(number)", path: "Team/Call \(number)", kind: .meeting, participants: people ?? [])
         }
-        let meetings = [meeting(1, ["John Doe", "Jane Doe", "Joe Bloggs"]), meeting(2, ["John Doe", " jane doe ", "JANE DOE", "Richard Roe"]),
-                        meeting(3, ["Jane Doe", "Jane Smith", " "]), meeting(4, nil)]
+        let meetings = [meeting(1, ["John Doe", "Jane Doe", "Joe Bloggs", "Voice 2"]), meeting(2, ["John Doe", " jane doe ", "JANE DOE", "Richard Roe", "Voice 2"]),
+                        meeting(3, ["Jane Doe", "Jane Smith", " ", "Voice 2", "Several people", "Unknown"]), meeting(4, nil)]
         #expect(askPeople(meetings, besides: " john doe") == ["Jane Doe", "Jane Smith", "Joe Bloggs", "Richard Roe"])
         #expect(askPeople(meetings, besides: "John Doe", limit: 2) == ["Jane Doe", "Jane Smith"])
         #expect(askPeople([meetings[0]], besides: "John Doe") == ["Jane Doe", "Joe Bloggs"] && askPeople([], besides: "John Doe").isEmpty)
+        #expect(peopleByMeetings([meetings[2]], besides: "John Doe") == [PersonCount(name: "Jane Doe", meetings: 1), PersonCount(name: "Jane Smith", meetings: 1)])
     }
 
     /// To-dos turned off: Ask isn't given them, in the open meeting or in the others it looks through.

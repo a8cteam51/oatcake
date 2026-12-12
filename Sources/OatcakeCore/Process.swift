@@ -139,10 +139,15 @@ public func whenParentChanges(from parent: pid_t = getppid(), every interval: Ti
                               _ gone: @escaping @Sendable () -> Void) -> DispatchSourceTimer {
     let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
     timer.schedule(deadline: .now() + interval, repeating: interval)
-    timer.setEventHandler { if getppid() != parent { gone() } }
+    timer.setEventHandler { if parentHasGone(from: parent, now: getppid()) { gone() } }
     timer.resume()
     return timer
 }
+
+/// Whether the Oatcake that started a helper has gone: the helper's parent is no longer the one it
+/// started with, or that was launchd (process 1) already. A helper whose Oatcake went before the
+/// helper first looked has launchd for a parent from the start, so its parent never changes after.
+func parentHasGone(from parent: pid_t, now: pid_t) -> Bool { now != parent || parent == 1 }
 
 /// What Oatcake's own program is run with to be one of its helpers rather than the app (the menu
 /// bar's is MenuBarLink.flag). Each is followed by the recording's folder.

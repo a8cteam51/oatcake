@@ -15,7 +15,7 @@ final class PersonPhotos {
     /// The name on each profile that has one, by address: what an invite that only had the address
     /// calls them (attendeeName).
     private(set) var names: [String: String] = [:]
-    /// Each person's address, by their name trimmed and in lower case: Avatar is only ever given a name.
+    /// Each person's address, by their name as people are told apart (personKey): Avatar is only ever given a name.
     private var addresses: [String: String] = [:]
     /// The same photos as their files' bytes, to tell when a pass has changed nothing.
     @ObservationIgnored private var shown: [String: Data] = [:]
@@ -31,12 +31,12 @@ final class PersonPhotos {
 
     /// The photo for someone of this name, if one is kept for them. Nobody has one while the switch is off.
     func image(for name: String) -> NSImage? {
-        images.isEmpty ? nil : addresses[name.trimmed.lowercased()].flatMap { images[$0] }
+        images.isEmpty ? nil : addresses[personKey(name)].flatMap { images[$0] }
     }
 
     /// Their public Gravatar profile, if one is kept for them. Nobody has one while the switch is off.
     func profile(for name: String) -> GravatarProfile? {
-        profiles.isEmpty ? nil : addresses[name.trimmed.lowercased()].flatMap { profiles[$0] }
+        profiles.isEmpty ? nil : addresses[personKey(name)].flatMap { profiles[$0] }
     }
 
     /// Everyone to look up, each under the name Oatcake shows them by.

@@ -22,11 +22,17 @@ final class Library {
 
     private(set) var meetings: Meetings
     var tree: TreeNode? {
-        didSet { tags = tree.map(tagsInUse) ?? [] }
+        didSet {
+            tags = tree.map(tagsInUse) ?? []
+            meetingCount = tree?.allMeetings.count ?? 0
+        }
     }
     /// Every tag the meetings have (tagsInUse), worked out when the tree is read rather than each time
     /// a tag being typed is completed from them.
     private(set) var tags: [String] = []
+    /// How many meetings there are, in every folder: All meetings' count in the sidebar. Counted when
+    /// the tree is read, not each time the sidebar is drawn (a click on a meeting, the half-minute tick).
+    private(set) var meetingCount = 0
     /// What changed in the Meetings folder, as the latest read to find a change found it. What shows
     /// some meetings' files reads them again when it touches them (MeetingsChange.touches); search,
     /// which reads them all, goes again for any.
@@ -34,6 +40,9 @@ final class Library {
     /// What macOS has told of since the last read began, by path in the Meetings folder, for the
     /// next read; nil when anything may have changed.
     @ObservationIgnored private var told: Set<String>? = []
+    /// The folders macOS has said were renamed or moved within the Meetings folder since the last read
+    /// began, and where to, in the order it said, for that read to follow the open meeting.
+    @ObservationIgnored private var renamed: [Renamed] = []
     /// Every meeting's to-dos as last read, and what's worked out from them when they're read (not
     /// each time something that shows them is redrawn): each to-do as an item, and the sidebar's counts.
     private(set) var todoMeetings: [MeetingTodos] = []
@@ -61,12 +70,13 @@ final class Library {
         meetings = Meetings(root: root)
         // Its tree can't be held up against the other folder's to say what changed.
         told = nil
+        renamed = []
         watchMeetings()
     }
 
     // Keep the sidebar in step with Finder, and with the folder itself being moved, renamed or put back.
     func watchMeetings() {
-        watcher = FolderWatcher(meetings.root) { [weak self] changed in
+        watcher = FolderWatcher(meetings.root, renamed: { [weak self] in self?.renamed += $0 }) { [weak self] changed in
             self?.tell(changed)
             self?.refresh()
         }
@@ -89,10 +99,11 @@ final class Library {
         told = told.flatMap { told in changed.map { told.union($0) } }
     }
 
-    /// What macOS has told of since the last read began, for the read starting now.
-    func takeTold() -> Set<String>? {
-        defer { told = [] }
-        return told
+    /// What macOS has told of since the last read began, for the read starting now: what changed,
+    /// and the folders renamed or moved.
+    func takeTold() -> (changed: Set<String>?, renamed: [Renamed]) {
+        defer { (told, renamed) = ([], []) }
+        return (told, renamed)
     }
 
     /// What a read of the Meetings folder found: the tree, when it isn't the one already shown, what
@@ -386,9 +397,12 @@ final class Library {
         }
     }
 
-    /// The file being imported as a recording, by the title it will have, and how far converting it
-    /// has got (0 to 1). Kept here as `importing` is, and for the sidebar, which shows it meanwhile.
-    var importingRecording: (title: String, fraction: Double)?
+    /// The file being imported as a recording, by the title it will have. Kept here as `importing` is,
+    /// and for the sidebar, which shows it meanwhile.
+    var importingRecording: String?
+    /// How far converting it has got (0 to 1). Kept apart from it: what only asks whether there's an
+    /// import (the sidebar, the menus) isn't drawn again at each step of one.
+    var importFraction = 0.0
 
     /// One import at a time, of whichever kind.
     var isImporting: Bool { importing != nil || importingRecording != nil }
@@ -406,13 +420,14 @@ final class Library {
         panel.allowedContentTypes = [.audio, .movie]
         guard !isImporting, panel.runModal() == .OK, let url = panel.url else { return }
         let title = importedTitle(of: url)
-        importingRecording = (title, 0)
+        importFraction = 0
+        importingRecording = title
         defer { importingRecording = nil }
         do {
             _ = try await Task.detached {
                 // On the main queue, in order, as the import reports from its background task.
                 try await OatcakeCore.importRecording(url, folder: folder, progress: { fraction in
-                    DispatchQueue.main.async { self.importingRecording?.fraction = fraction }
+                    DispatchQueue.main.async { if self.importingRecording != nil { self.importFraction = fraction } }
                 })
             }.value
             // What Settings goes on saying, so in words that stay true once it has been transcribed and saved.

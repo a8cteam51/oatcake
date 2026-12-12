@@ -34,6 +34,14 @@ import Testing
         #expect(!said.value)
     }
 
+    /// A helper started just as Oatcake went is launchd's (process 1) from its first look, so its
+    /// parent never changes: Oatcake has gone all the same.
+    @Test func helperStartedAfterItsParentWent() {
+        #expect(parentHasGone(from: 1, now: 1))
+        #expect(parentHasGone(from: 4_321, now: 1))
+        #expect(!parentHasGone(from: 4_321, now: 4_321))
+    }
+
     /**
      * runCapturing, and how long it took, on a thread of its own: it holds the thread it's called on
      * until the tool has finished, and in a test that would be one of the few Swift's tasks share, which

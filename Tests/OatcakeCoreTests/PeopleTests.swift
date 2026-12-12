@@ -152,6 +152,33 @@ import Testing
         #expect(isMe(" john ", "John Doe") && isMe("JOHN DOE", "John Doe") && !isMe("John Smith", "John Doe") && !isMe("", "John Doe") && !isMe("John", ""))
     }
 
+    /// You're told apart from others as anyone is (personKey): whatever the accents, as well as the
+    /// capitals, and with a note in brackets after the name set aside. So "Jose" owns your to-dos
+    /// when Settings has you as José Smith, under Mine as on your own page.
+    @Test func youAreYouWhateverTheAccents() {
+        #expect(isMe("Jose Smith", "José Smith") && isMe("josé", "Jose Smith") && isMe(" JOSÉ SMITH ", "Jose Smith"))
+        #expect(isMe("José Smith (Acme)", "José Smith") && isMe("Jose", "José Smith (Acme)"))
+        #expect(!isMe("Josefina", "José Smith") && !isMe("Jose Doe", "José Smith") && !isMe("Jose", " ") && !isMe("(Acme)", "José Smith"))
+        #expect(owns("José Smith", todoOwnedBy: "jose", myName: "José Smith"))
+    }
+
+    /// An avatar's colour is kept as people are told apart: the one Oatcake gives under the first
+    /// name, and one you choose under the whole name (personKey), whatever the accents and capitals,
+    /// so "José Smith" and "Jose Smith" have one. What was kept under a name as written, in lower case,
+    /// is kept under its key instead: the first spelling's in alphabetical order, where two had one.
+    @Test func coloursAreKeptAsPeopleAreToldApart() {
+        #expect(firstNameKey("José Smith") == firstNameKey("jose") && firstNameKey(" JOSÉ ") == "jose" && firstNameKey(" ") == "")
+        #expect(personKey("José Smith") == personKey("JOSE SMITH (Acme)"))
+        let given = ["josé": 3, "jane": 1, "renée": 5, "renee": 7]
+        #expect(rekeyed(given, by: firstNameKey) == ["jose": 3, "jane": 1, "renee": 7])
+        let chosen = ["josé smith": 4, "jane doe (acme)": 2, "jane doe": 9, "joe bloggs": 0]
+        let kept = rekeyed(chosen, by: personKey)
+        #expect(kept == ["jose smith": 4, "jane doe": 9, "joe bloggs": 0])
+        #expect(kept[personKey("Jose Smith")] == 4 && kept[personKey("José Smith")] == 4)
+        // Kept so already, nothing changes.
+        #expect(rekeyed(kept, by: personKey) == kept && rekeyed([String: Int](), by: personKey).isEmpty)
+    }
+
     @Test func todosAreLeftOutWhenTheyAreTurnedOff() throws {
         let (folder, tree, items) = try library()
         defer { folder.remove() }

@@ -15,11 +15,15 @@ struct CallBrief {
     var writing = true
     /// Waiting for the language model, which works for one job at a time (ModelServer).
     var waitingForModel = false
+    /// The earlier meetings `text` was written from (their paths, newest first), for its label where
+    /// they aren't looked for again: the call's screen.
+    var sources: [String] = []
 }
 
 /// The briefs written on Record a call, for as long as the app is open: one being written carries on
 /// when you leave the screen, and it's there when you come back. Each is kept for its call the way
-/// prep notes are (PrepNotes.key), but only here: a brief is never saved, and isn't carried into the call.
+/// prep notes are (PrepNotes.key), but only here: a brief is never saved. The call's screen shows it
+/// until the call is over (AppModel forgets it then), but it isn't put in the call's notes.
 @MainActor @Observable
 final class CallBriefs {
     private var briefs: [String: CallBrief] = [:]
@@ -34,7 +38,8 @@ final class CallBriefs {
     func write(for event: String?, folder: String, suggested: String, earlier: [String], config: Config, downloads: ModelDownloads, meetings: Meetings) {
         let key = PrepNotes.key(event)
         tasks[key]?.cancel()
-        let brief = CallBrief(folder: folder, suggested: suggested, text: briefs[key].flatMap { $0.folder == folder ? $0.text : nil })
+        let kept = briefs[key].flatMap { $0.folder == folder ? $0 : nil }
+        let brief = CallBrief(folder: folder, suggested: suggested, text: kept?.text, sources: kept?.sources ?? [])
         briefs[key] = brief
         tasks[key] = Task {
             do {
@@ -44,7 +49,10 @@ final class CallBriefs {
                     Task { @MainActor in if self.briefs[key]?.id == brief.id { self.briefs[key]?.waitingForModel = wait != .over } }
                 }
                 let text = try await ModelJob.$current.withValue(asking) { try await callBrief(config, from: earlier, meetings: meetings) }
-                finish(key, brief.id) { $0.text = text }
+                // Which meetings it was written from, as callBrief chose them: read from their files, so
+                // off the main thread.
+                let sources = await offTaskThreads { briefSources(meetings, earlier: earlier) }
+                finish(key, brief.id) { $0.text = text; $0.sources = sources }
             } catch {
                 let message = error.localizedDescription
                 finish(key, brief.id) { $0.error = message }

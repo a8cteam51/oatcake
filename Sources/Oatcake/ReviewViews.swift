@@ -38,7 +38,9 @@ struct ProcessingView: View {
         let step = progress?.waiting == true ? "Waiting for another call to be transcribed"
             : progress?.waitingForModel == true ? "Waiting for the language model" : stage?.title ?? "Starting"
         let n = stage?.number ?? 1
-        let within = progress?.fraction ?? (stage?.isStep == true ? 0.5 : 0.1)
+        // As far as the analysis has said into the stage it's at now, not one it was at before.
+        let said = model.jobs.fractions[rec.id].flatMap { stage != nil && $0.stage == stage ? $0.fraction : nil }
+        let within = said ?? (stage?.isStep == true ? 0.5 : 0.1)
         // The first recording on a Mac fetches the speech models before anything can be transcribed.
         let downloading = stage == .downloadingModels
         VStack(alignment: .leading, spacing: 18) {
@@ -80,7 +82,7 @@ struct ProcessingView: View {
                         ProgressView(value: (Double(n - 1) + within) / 5)
                     }
                 }
-                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who."
+                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who, or be saved when it’s done if Oatcake already knows the other voices in it."
                     : rec.carriesOn != nil ? "it’ll be added to the end of “\(rec.title)” when it’s done."
                     : "it’ll be saved to \(folderPath(rec.folder ?? "")) when it’s done."
                 Text(downloading
@@ -270,6 +272,7 @@ struct ReviewView: View {
             if model.jobs.reviewDrafts[rec.id] == nil {
                 // As it opens, with nothing changed yet: not through `draft`, which would count it as an edit.
                 // A voice Oatcake recognises as you starts merged into you, which Undo on your card takes back.
+                // A call with nobody to name is saved as this starts (everyoneAccountedFor): keep the two alike.
                 let myName = model.config.myName
                 model.jobs.reviewDrafts[rec.id] = ReviewDraft(title: rec.title, folder: rec.folder ?? "", voices: Dictionary(uniqueKeysWithValues: a.speakers.map {
                     ($0.id, recognisedAsYou($0, myName: myName) ? Voice(name: "", into: me) : Voice(name: $0.suggestion?.name ?? ""))
@@ -397,7 +400,8 @@ struct ReviewView: View {
                 }
             }
             if !error.isEmpty { Notice(tone: .red) { Text(error) } }
-            if analysis.speakers.isEmpty {
+            // A call like this waits here rather than being saved by itself (everyoneAccountedFor), so this is seen.
+            if analysis.noOtherVoicesHeard {
                 Notice(tone: .amber) {
                     if imported {
                         Text("No voices were heard").fontWeight(.semibold)
