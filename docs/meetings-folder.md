@@ -58,7 +58,11 @@ Meetings/
 - **Imports** go in `Granola/` and `Quill/`. Meetings in one export that share a title, like a
   weekly meeting, go in a subfolder named after it.
 - **Moving** a meeting, in Oatcake or in Finder, is an ordinary move. Oatcake finds its meetings
-  wherever they've gone, by `recording` in `meeting.json`.
+  wherever they've gone, by `recording` in `meeting.json`. A meeting or folder renamed or moved
+  within the Meetings folder takes along what Oatcake is doing with it: a summary or draft being
+  written goes into the meeting where it is now, and a call waiting to be saved into a folder goes
+  where the folder is now. Moved out of the Meetings folder, the summary or draft isn't written, and
+  the call is saved in a folder made again under the old name.
 - **Move to Trash** sends a meeting or folder to the macOS Trash.
 
 Oatcake passes over:

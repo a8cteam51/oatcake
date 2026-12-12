@@ -12,26 +12,37 @@ import Testing
         #expect(remapped("", from: "Team", to: "Clients/Team") == "")
     }
 
-    /// A meeting renamed or moved outside Oatcake, itself or a folder it's in, is followed where macOS
-    /// said it went, when it's a meeting there now.
-    @Test func aMeetingFollowsTheRenamesThatTookIt() {
+    /// A meeting or folder renamed or moved outside Oatcake is followed where macOS said it went, when
+    /// it's there now, and the same kind of thing as before.
+    @Test func renamesMadeOutsideOatcakeAreFollowedWhereTheyWent() {
+        let was = "Team/2026-11-05 1400 Weekly sync"
+        let before = TreeNode(name: "Meetings", path: "", kind: .folder, children: [
+            TreeNode(name: "Team", path: "Team", kind: .folder, children: [TreeNode(name: "2026-11-05 1400 Weekly sync", path: was, kind: .meeting)]),
+        ])
         let meeting = TreeNode(name: "2026-11-05 1400 Weekly sync", path: "Clients/2026-11-05 1400 Weekly sync", kind: .meeting)
         let clients = TreeNode(name: "Clients", path: "Clients", kind: .folder, children: [meeting])
         let tree = TreeNode(name: "Meetings", path: "", kind: .folder, children: [clients])
-        let open = "Team/2026-11-05 1400 Weekly sync"
-        // Its folder renamed: the rename is the folder's, and everything in it goes with it.
+        // A folder renamed: the rename is the folder's, and everything in it goes with it.
         let folder = Renamed(from: "Team", to: "Clients")
-        #expect(renames(of: open, in: [folder], to: tree) == [folder])
-        // Itself renamed, then moved: both, in turn. A rename of something else isn't taken.
-        let renamedItself = Renamed(from: open, to: "Team/2026-11-05 1400 Weekly sync (old)")
+        #expect(renamesToFollow([folder], to: tree, from: before) == [folder])
+        // A meeting renamed, then moved: both, in turn, as the first goes on to where the second took it.
+        // A rename of something that isn't there isn't.
+        let renamedItself = Renamed(from: was, to: "Team/2026-11-05 1400 Weekly sync (old)")
         let moved = Renamed(from: "Team/2026-11-05 1400 Weekly sync (old)", to: meeting.path)
         let elsewhere = Renamed(from: "Team 2", to: "Other")
-        #expect(renames(of: open, in: [elsewhere, renamedItself, moved], to: tree) == [renamedItself, moved])
-        // Gone somewhere macOS didn't say, or somewhere that isn't a meeting now: not followed.
-        #expect(renames(of: open, in: [], to: tree).isEmpty)
-        #expect(renames(of: open, in: [renamedItself], to: tree).isEmpty)
-        #expect(renames(of: open, in: [Renamed(from: "Team", to: "Archive")], to: tree).isEmpty)
-        #expect(renames(of: "Team/2026-11-05 1400", in: [Renamed(from: "Team/2026-11-05 1400", to: "Clients")], to: tree).isEmpty)
+        #expect(renamesToFollow([elsewhere, renamedItself, moved], to: tree, from: before) == [renamedItself, moved])
+        // Gone on somewhere macOS didn't say (out of the Meetings folder, say): not followed.
+        #expect(renamesToFollow([renamedItself], to: tree, from: before).isEmpty)
+        #expect(renamesToFollow([Renamed(from: "Team", to: "Archive")], to: tree, from: before).isEmpty)
+        // A meeting that's a folder where it went isn't followed. One that wasn't read yet (just saved) is.
+        #expect(renamesToFollow([Renamed(from: was, to: "Clients")], to: tree, from: before).isEmpty)
+        #expect(renamesToFollow([Renamed(from: "Team/2026-11-06 0900 Planning", to: meeting.path)], to: tree, from: before).count == 1)
+        // An import putting a meeting in place: nothing was kept for it before.
+        #expect(renamesToFollow([Renamed(from: "Clients/.import-1a2b3c4d", to: meeting.path)], to: tree, from: before).isEmpty)
+        // A rename made in Oatcake, told once something else has taken its old place: following it
+        // would take what's kept for that along too.
+        let teamAgain = TreeNode(name: "Meetings", path: "", kind: .folder, children: [clients, TreeNode(name: "Team", path: "Team", kind: .folder)])
+        #expect(renamesToFollow([folder], to: teamAgain, from: before).isEmpty)
     }
 
     @Test func aFolderThatHasGoneFallsBackToTheNearestThere() {
