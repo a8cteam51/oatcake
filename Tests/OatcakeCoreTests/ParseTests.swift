@@ -147,7 +147,7 @@ import Testing
     /// rule, an empty heading), and so does a line that starts like a transcript line, point or not.
     @Test func notesForSummaryKeepParagraphsAndHeadings() {
         let md = "# Weekly sync\n- **Date:** 5 Nov 2026\n\nAgreed to ship in March.\n\n## Action items\n- [03:09] Budget agreed\n"
-            + "  Jane Smith to send the deck.  \n---\n## \n- Prep question\n- **Jane Smith:** as said\n**John Doe:** as said\n- [added] Room booked\n"
+            + "  Jane Smith to send the deck.  \n---\n## \n- Prep question\n- **Jane Smith:** as said\n**John Doe:** as said\n- [04:10] **Jane Doe:** as said\n- [added] **John Smith:** as said\n- [added] Room booked\n"
         #expect(notesForSummary(md) == [
             NoteLine(stamp: nil, text: "Agreed to ship in March."), NoteLine(stamp: nil, text: "Action items"),
             NoteLine(stamp: "03:09", text: "Budget agreed"), NoteLine(stamp: nil, text: "Jane Smith to send the deck."),

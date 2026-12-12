@@ -156,7 +156,8 @@ func notesForSummary(_ markdown: String) -> [NoteLine] {
         case .note(let note): note
         case .heading(let words): NoteLine(stamp: nil, text: words)
         case .plain(let line):
-            startsLikeSaid(line.replacingOccurrences(of: #"^[-*]\s+"#, with: "", options: .regularExpression)) ? nil : NoteLine(stamp: nil, text: line)
+            // A point's text after its dash and any time or mark, as noteLine reads it.
+            startsLikeSaid(firstMatch(noteFormat, line)?[3]?.trimmed ?? line) ? nil : NoteLine(stamp: nil, text: line)
         }
     }
 }
