@@ -285,4 +285,101 @@ import Testing
         #expect(notesAreEmpty("## Notes\n") && notesAreEmpty("") && notesAreEmpty("  \n## Notes\n\n# Jane\n  \n"))
         #expect(!notesAreEmpty("## Notes\n\nLikes tea.") && !notesAreEmpty("Likes tea."))
     }
+
+    // MARK: - What the model is given
+
+    private func meta(_ title: String, _ day: String, _ people: String) -> String {
+        #"{"title":"\#(title)","startedAt":"\#(localISO("2026-\(day) 10:00"))","participants":[\#(people)]}"#
+    }
+
+    /// Ask is given the notes of the people in the meetings it reads, and of anyone the question
+    /// names, after the meetings: never your own from a meeting, never an empty file, and nobody else's.
+    @Test func askReadsTheNotes() async throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let sync = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(sync, .transcript, "**[12:34] Jane Smith:** I will book the café.\n",
+                         meta: meta("Weekly sync", "11-09", #""John Doe","Jane Smith","Voice 2""#))
+        try put(folder, "Jane Smith.md", "## Notes\n\nPrefers mornings.\nHas a dog called Rex.\n")
+        try put(folder, "John Doe.md", "## Notes\n\nMy own notes.\n")
+        try put(folder, "Joe Bloggs.md", "## Notes\n\nRuns the Leeds office.\n")
+        try put(folder, "Richard Roe.md", "## Notes\n")
+        try put(folder, "Jane Doe.md", "## Notes\n\nNot in this.\n")
+        let server = try await StandIn.model { _ in "Mornings, from your notes." }
+        var config = server.config
+        config.outputDir = folder.root.path
+        _ = try await OatcakeCore.ask(config, meeting: sync, question: "Should I ask Joe Bloggs and Richard Roe along?", scope: .thisMeeting)
+        let given = try #require(server.requests.last).messages.user
+        let notesAt = try #require(given.range(of: "Notes John Doe keeps on people")).lowerBound
+        #expect(given.range(of: "I will book the café")!.lowerBound < notesAt)
+        #expect(given.contains("Notes on Jane Smith:\n## Notes\n\nPrefers mornings.\nHas a dog called Rex."))
+        #expect(given.contains("Notes on Joe Bloggs:\n## Notes\n\nRuns the Leeds office."))
+        #expect(!given.contains("My own notes") && !given.contains("Notes on Richard Roe") && !given.contains("Not in this"))
+        #expect(given.hasSuffix("Question: Should I ask Joe Bloggs and Richard Roe along?"))
+
+        // With nobody's notes to give, nothing is said of them.
+        try put(folder, "Jane Smith.md", "## Notes\n")
+        try put(folder, "Joe Bloggs.md", "\n")
+        _ = try await OatcakeCore.ask(config, meeting: sync, question: "Who books the café?", scope: .thisMeeting)
+        #expect(!(try #require(server.requests.last).messages.user.contains("Notes John Doe keeps")))
+    }
+
+    /// However long they are, the notes are given no more than their share of the model's room, each
+    /// person an equal part of it, cut after a whole line.
+    @Test func askKeepsTheNotesToTheirShare() async throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let sync = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(sync, .transcript, "**[12:34] Jane Smith:** Morning.\n",
+                         meta: meta("Weekly sync", "11-09", #""John Doe","Jane Smith","Joe Bloggs""#))
+        for name in ["Jane Smith", "Joe Bloggs"] {
+            try put(folder, "\(name).md", "## Notes\n\n" + (0..<2_000).map { "- \(name), line \($0), says a good deal about the office move.\n" }.joined())
+        }
+        let server = try await StandIn.model { _ in "Fine." }
+        var config = server.config
+        config.outputDir = folder.root.path
+        _ = try await OatcakeCore.ask(config, meeting: sync, question: "How is the move going?", scope: .thisMeeting)
+        let given = try #require(server.requests.last).messages.user
+        let notes = String(given[try #require(given.range(of: "Notes John Doe keeps on people")).lowerBound...])
+        let share = peopleNotesTokens(largestContext(config.llm))
+        #expect(share >= 1_200 && share <= 2_000)
+        #expect(LocalModels.tokens(in: notes) <= share + 100)
+        #expect(notes.contains("- Jane Smith, line 0,") && notes.contains("- Joe Bloggs, line 0,") && !notes.contains("line 1999"))
+    }
+
+    /// A call's brief is given the notes of the people invited to it and of those in the earlier
+    /// meetings it's written from, after the meetings. Empty ones, yours and anyone else's aren't.
+    @Test func aBriefReadsTheNotes() async throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let latest = "Team/2026-11-09 1000 Weekly sync"
+        try folder.write(latest, .summary, "## Offsite\n- The offsite is in March.\n", meta: meta("Weekly sync", "11-09", #""John Doe","Jane Smith""#))
+        try put(folder, "Jane Smith.md", "## Notes\n\nAsk about the offsite venue.\n")
+        try put(folder, "Joe Bloggs.md", "## Notes\n\nNew to the team.\n")
+        try put(folder, "John Doe.md", "## Notes\n\nMine.\n")
+        try put(folder, "Richard Roe.md", "## Notes\n")
+        try put(folder, "Jane Doe.md", "## Notes\n\nNot invited.\n")
+        let server = try await StandIn.model { _ in "## Agreed last time\n- March [M1].\n\n## Still open\n- The venue (your notes)." }
+        var config = server.config
+        config.outputDir = folder.root.path
+        _ = try await callBrief(config, from: [latest], invitees: ["Joe Bloggs", "Richard Roe"])
+        let given = try #require(server.requests.last).messages.user
+        #expect(given.hasPrefix("[M1] Weekly sync"))
+        #expect(given.contains("Notes John Doe keeps on the people in this call"))
+        #expect(given.contains("Notes on Joe Bloggs:\n## Notes\n\nNew to the team.") && given.contains("Notes on Jane Smith:\n## Notes\n\nAsk about the offsite venue."))
+        #expect(!given.contains("Mine.") && !given.contains("Richard Roe") && !given.contains("Not invited"))
+        #expect(given.hasSuffix("Write the brief."))
+
+        // Long notes are kept to their share, as Ask keeps them.
+        try put(folder, "Joe Bloggs.md", "## Notes\n\n" + (0..<2_000).map { "- Line \($0) about the new team.\n" }.joined())
+        _ = try await callBrief(config, from: [latest], invitees: ["Joe Bloggs"])
+        let long = try #require(server.requests.last).messages.user
+        let notes = String(long[try #require(long.range(of: "Notes John Doe keeps on the people")).lowerBound...])
+        #expect(LocalModels.tokens(in: notes) <= peopleNotesTokens(largestContext(config.llm)) + 100 && !notes.contains("Line 1999"))
+
+        // A People folder of meetings: notes are off, and none are given.
+        try folder.write("People/2026-11-01 1000 Intro", .transcript, "", meta: meta("Intro", "11-01", #""John Doe""#))
+        _ = try await callBrief(config, from: [latest], invitees: ["Joe Bloggs"])
+        #expect(!(try #require(server.requests.last).messages.user.contains("Notes John Doe keeps")))
+    }
 }

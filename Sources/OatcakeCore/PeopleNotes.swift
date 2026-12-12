@@ -399,3 +399,51 @@ public struct PeopleNoteEdits: Equatable, Sendable {
         return outcomes
     }
 }
+
+// MARK: - What the model is given
+
+/**
+ * The most of the model's room people's notes are given, in tokens, for a model that can be given
+ * `window` tokens at once: a fifth of what Ask gives the other meetings it finds (otherMeetingsTokens),
+ * so 1,200 to 2,000. Ask has it on top of those meetings, and a brief on top of its own.
+ */
+func peopleNotesTokens(_ window: Int) -> Int { otherMeetingsTokens(window) / 5 }
+
+/// Whether `text` names `person`: their whole name, as words, whatever its capitals and accents.
+private func names(_ text: String, _ person: String) -> Bool {
+    let words = { (text: String) in foldedForSearch(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
+    let wanted = words(person)
+    return !wanted.isEmpty && (" " + words(text) + " ").contains(" " + wanted + " ")
+}
+
+/**
+ * People's notes as the model is given them, after the meetings: those of anyone `question` names,
+ * then those of `people` (who were in the meetings it reads, or are invited to the call) in the order
+ * given, but for yours (`me`), which every meeting would bring. Each person's files are given newest
+ * first, under their name. A file with nothing in it but headings (notesAreEmpty), or that can't be
+ * read, gives nothing. They share `tokens` equally, each cut after a whole line where it's over its
+ * share (fitted). nil when there's nothing to give: no notes, or notes are off.
+ */
+func givenNotes(_ notes: PeopleNotes, about people: [String], question: String = "", me: String, heading: String, tokens: Int) -> String? {
+    guard tokens > 0 else { return nil }
+    let files = notes.files().filter { !$0.unreadable }
+    guard !files.isEmpty else { return nil }
+    let mine = notesKey(me.trimmed.isEmpty ? "Me" : me)
+    var keys: [String] = []
+    let named = question.isEmpty ? [] : files.sorted { $0.name < $1.name }.filter { names(question, $0.person) }.map(\.key)
+    let met = people.filter { isAPerson($0) }.map(notesKey).filter { $0 != mine }
+    for key in named + met where !key.isEmpty && !keys.contains(key) {
+        keys.append(key)
+    }
+    var sections: [GivenSection] = []
+    for key in keys {
+        let theirs = files.filter { $0.key == key }.sorted(by: newestFirst)
+        let written = theirs.compactMap { file in (try? notes.read(file)).flatMap { notesAreEmpty($0) ? nil : (file, $0) } }
+        for (file, text) in written {
+            let title = "Notes on \(theirs[0].person)" + (written.count > 1 ? " (\(file.name))" : "")
+            if let section = GivenSection.notes(title, text) { sections.append(section) }
+        }
+    }
+    guard !sections.isEmpty else { return nil }
+    return fitted(heading, sections, bytes: LocalModels.bytes(forTokens: tokens))
+}

@@ -188,6 +188,12 @@ private func briefSystem(_ config: Config) -> String {
     ].filter { !$0.isEmpty }.joined(separator: " ")
 }
 
+/// Over the people's notes a brief is given: whose words they are, what they're for, and how to say a
+/// point comes from them.
+private func briefNotesHeading(_ config: Config) -> String {
+    "Notes \(config.myName) keeps on the people in this call, in their own words rather than said in a meeting. Use them only for what's still open, and end a point taken from them with (your notes) in place of a tag."
+}
+
 /// A meeting's to-dos as the model is given them: each with its box, owner and due date, and
 /// without its time in the call, which the model might cite as if it had read the transcript.
 private func briefTodos(_ todo: String) -> String {
@@ -204,7 +210,7 @@ private func briefTodos(_ todo: String) -> String {
  * to-dos, in an equal share of the room (fitted: the to-dos first, the summary cut to what's left).
  * With no such meeting the model isn't asked. Nothing is written to disk.
  */
-public func callBrief(_ config: Config, from earlier: [String], meetings: Meetings? = nil,
+public func callBrief(_ config: Config, from earlier: [String], invitees: [String] = [], meetings: Meetings? = nil,
                       now: Date = Date(), locale: Locale = .autoupdatingCurrent) async throws -> String {
     let meetings = meetings ?? Meetings(root: config.meetingsRoot)
     let sources = briefSources(meetings, earlier: earlier).compactMap { path in briefFiles(meetings, path).map { (path: path, files: $0) } }
@@ -223,8 +229,14 @@ public func callBrief(_ config: Config, from earlier: [String], meetings: Meetin
         ]
         return fitted(heading(index + 1, source.path, source.files.meta), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))
     }
-    let prompt = (given + [tail]).joined(separator: "\n\n")
-    let reply = try await withModel(config.llm, tokens: LocalModels.tokens(in: given.joined(separator: "\n\n")) + fixed) { model, _ in
+    // After them, the notes on the people invited and the people in those meetings, in what room is left
+    // of their share (peopleNotesTokens).
+    let givenTokens = LocalModels.tokens(in: given.joined(separator: "\n\n"))
+    let notes = givenNotes(PeopleNotes(root: meetings.root), about: invitees + sources.flatMap { $0.files.meta.participants ?? [] },
+                           me: config.myName, heading: briefNotesHeading(config),
+                           tokens: max(0, min(peopleNotesTokens(largest), largest - fixed - givenTokens)))
+    let prompt = (given + [notes, tail].compactMap { $0 }).joined(separator: "\n\n")
+    let reply = try await withModel(config.llm, tokens: givenTokens + LocalModels.tokens(in: notes ?? "") + fixed) { model, _ in
         try await model.complete([system, ChatMessage("user", prompt)], think: config.llm.reasoning.ask, maxTokens: room)
     }
     let brief = theyThem(sharingBody(reply), names: sources.flatMap { $0.files.meta.participants ?? [] })

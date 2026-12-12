@@ -92,8 +92,10 @@
 - Your notes on people are kept in the Meetings folder, one Markdown file a person in its `People`
   folder (see [The Meetings folder](meetings-folder.md#peoples-notes)), so they go wherever the
   meetings go: a Meetings folder that's synced (iCloud Drive, Dropbox) or shared takes them with it,
-  and anyone who can read the folder can read them. Nothing is given them: not the language model,
-  Search or the MCP server, which leaves the `People` folder out. Oatcake writes a file
+  and anyone who can read the folder can read them. Ask and a call's brief send them to the language
+  model chosen in Settings › Models, as they send the meetings: Oatcake's own on your Mac, or a
+  model server of your own on your network if you've set one. Nothing else is given them: not the
+  summaries, Search or the MCP server, which leaves the `People` folder out. Oatcake writes a file
   only over what it read, never through a link out of the Meetings folder, and never over one it
   can't read.
 - Updates are installed only from a `latest.json` signed with Oatcake's release key, only if the
@@ -152,7 +154,8 @@
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
   transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
   to-dos to Reminders** (above). A model server of your own on your network, if you've set one,
-  is sent the transcript and your notes, and a script or Shortcut you've set to run when a meeting
+  is sent the transcript and your notes (your notes on people too, for Ask and briefs), and a
+  script or Shortcut you've set to run when a meeting
   is saved (above) is given the meeting's folder, to do with as it's written to. An app you've let
   read your meetings over MCP (Settings › Storage › Other apps, off to start with) can do as it
   likes with what it reads, including sending it to an online model. What does go out, and why:

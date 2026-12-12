@@ -416,6 +416,10 @@ Ask about the offsite venue.
 - **A `People` folder that holds meetings** (a folder with `meeting.json` in it at any depth, or
   one itself) isn't taken over: it stays a folder of meetings, notes are off, and the People page
   says to rename it.
+- **Ask and call briefs** give notes to the language model chosen in Settings: Ask those of the
+  people in the meetings it reads and of anyone the question names, and a brief those of the people
+  invited and the people in the meetings it's written from. Not your own, unless a question names
+  you. A file with only headings and blank lines gives nothing.
 
 ## Reading it
 

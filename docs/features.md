@@ -114,7 +114,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [People](how-it-works.md#people)
 - Notes on each person, in a Markdown file of theirs in a `People` folder in the Meetings folder
   (`People/Jane Smith.md`): read with their profile or edited on their page, or in any other
-  editor. [The window](how-it-works.md#the-window),
+  editor, and given to Ask and to a call's brief. [The window](how-it-works.md#the-window),
   [The Meetings folder](meetings-folder.md#peoples-notes)
 - **Find Duplicates** on the People page: someone other than you listed under a first name alone
   and under their full name ("John" and "John Smith"), checked against their voices when Oatcake

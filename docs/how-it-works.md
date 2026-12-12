@@ -334,7 +334,12 @@ summaries and to-dos (not the transcripts or your notes, so a summary goes witho
 notes** section and its times) of the latest three meetings that have a summary, looked for among
 the series' latest eight. They share the room [Ask](#5-ask) gives other meetings equally: where a
 meeting doesn't fit its share, its open to-dos come first, then its done ones, and its summary is
-cut to what's left. A calendar call's brief only comes from its own series, never from
+cut to what's left. After them it gets your notes on the people invited to the call and on the
+people in those meetings (not yours), from their files in the `People` folder (see
+[People](#people)), within a share of the room: a fifth of what Ask gives other meetings, so 1,200
+to 2,000 tokens, split equally between them and each cut after a whole line. A point taken from
+them ends with "(your notes)" rather than a link. A file with only its heading adds nothing. A
+calendar call's brief only comes from its own series, never from
 other meetings that share its folder or its title (everyone's "1:1"):
 
 - A call recorded from a recurring calendar event keeps that event's series with its meeting (in
@@ -1126,7 +1131,12 @@ alone. Search results
 include summaries, to-dos and matching transcript lines, with an equal share of the room each
 ([Language model](models.md#language-model) says how much). Where a meeting doesn't fit its
 share, its matching lines and open to-dos come first, then its done to-dos, and its summary is
-cut to what's left, after a whole line. The model never opens a file or runs
+cut to what's left, after a whole line. After the meetings come your notes on the people in the
+meetings it reads (not your own) and on anyone the question names in full, from their files in the
+`People` folder (see [People](#people)): within a fifth of the room other meetings have (1,200 to
+2,000 tokens), split equally between them and each cut after a whole line. A file with only its
+heading adds nothing, and an answer that draws on one says it's from your notes. Ask during a call
+isn't given them. The model never opens a file or runs
 anything itself. Answers link to the meetings they
 draw on, and a time in an answer opens the transcript at that moment, on another meeting if that's
 where it is. The line it goes to is marked with a tint, and the time's chip in the answer is filled

@@ -141,6 +141,11 @@ private func askSystem(_ config: Config) -> String {
     ].filter { !$0.isEmpty }.joined(separator: " ")
 }
 
+/// Over the people's notes Ask is given: whose words they are, and how to say an answer draws on them.
+private func askNotesHeading(_ config: Config) -> String {
+    "Notes \(config.myName) keeps on people, in their own words rather than said in a meeting. When you use them, say so (\"from your notes on Jane Smith\") rather than giving a tag."
+}
+
 private let routeTask = """
     Don't answer the question yet. First: can it be answered from the meeting above alone, or does it reach beyond it, to earlier meetings, other meetings, or how something has gone over time?
     Reply as JSON: {"beyond": true or false, "search": [...]}. "search" is up to four short phrases to look for in the other meetings (a name, a project or a topic, one to three words each), and [] when "beyond" is false.
@@ -205,8 +210,11 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
     let openTokens = LocalModels.tokens(in: open)
     // Room for what a search may add is asked for now, so the model isn't started again to fit it.
     let extra = others.isEmpty ? 0 : max(0, min(otherMeetingsTokens(largest), largest - fixed - openTokens))
+    // And for people's notes, given after the meetings (givenNotes), while there are any to give.
+    let peopleNotes = PeopleNotes(root: meetings.root)
+    let notesRoom = peopleNotes.files().isEmpty ? 0 : max(0, min(peopleNotesTokens(largest), largest - fixed - openTokens - extra))
 
-    return try await withModel(config.llm, tokens: openTokens + fixed + extra, job: askJob(onStep)) { model, _ in
+    return try await withModel(config.llm, tokens: openTokens + fixed + extra + notesRoom, job: askJob(onStep)) { model, _ in
         onStep(rel == nil ? "Looking through your meetings" : "Reading this meeting")
         var found: [(path: String, text: String)] = []
         if extra >= 500 {
@@ -243,7 +251,10 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
         }
         if rel == nil, found.isEmpty { return scope.nothingFound }
         onStep("Writing the answer")
-        let prompt = ([open] + found.map(\.text) + [tail]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        // The notes on the people in the meetings it reads, and on anyone the question names.
+        let people = (files?.meta.participants ?? []) + found.flatMap { given in others.first { $0.path == given.path }?.participants ?? [] }
+        let notes = givenNotes(peopleNotes, about: people, question: question, me: config.myName, heading: askNotesHeading(config), tokens: notesRoom)
+        let prompt = ([open] + found.map(\.text) + [notes ?? "", tail]).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let answer = try await model.complete([system, ChatMessage("user", prompt)], think: think, maxTokens: room)
         let sources = [rel].compactMap { $0 } + found.map(\.path)
         return citationLinks(theyThem(answer, names: files?.meta.participants ?? []), sources: sources, hasOpenMeeting: rel != nil, now: now, locale: locale)
@@ -298,6 +309,9 @@ struct GivenSection {
 
     /// Transcript lines: what was said about what was searched for, so they're given room first.
     static func transcript(_ title: String, _ body: String) -> GivenSection? { GivenSection(title, body) { _ in 0 } }
+
+    /// A person's notes (givenNotes): one turn, so each person has an equal share.
+    static func notes(_ title: String, _ body: String) -> GivenSection? { GivenSection(title, body) { _ in 0 } }
 
     /// To-dos: those still open are given room with the transcript lines. Those done come next,
     /// before the summary: a to-do is ticked after the call, so its summary can't say it's done.
