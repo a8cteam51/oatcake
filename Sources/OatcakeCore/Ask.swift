@@ -175,11 +175,13 @@ private let otherMeetingsCount = 5
  * Answers from the open meeting and, when needed, other meetings. Without an open meeting, searches
  * the library. `scope` narrows the other meetings to one folder's or one person's, or to none: the
  * open meeting is read all the same. `history` is what has been asked and answered so far. `meetings` is the
- * app's own, so what it keeps for search is there for each question. The Markdown answer links to
- * the meetings it cites (see citationLinks).
+ * app's own, so what it keeps for search is there for each question. With `meaning`, the other
+ * meetings are found by the question's meaning as well as the search's words (otherMeetings); nil,
+ * or while it can't say, by the words alone. The Markdown answer links to the meetings it cites
+ * (see citationLinks).
  */
 public func ask(_ config: Config, meeting rel: String?, question: String, history: [AskExchange] = [], meetings: Meetings? = nil,
-                scope: AskScope = .everything, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+                scope: AskScope = .everything, meaning: MeaningSearch? = nil, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
                 onStep: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
     let meetings = meetings ?? Meetings(root: config.meetingsRoot)
     let files = try rel.map { try meetings.read($0) }
@@ -208,11 +210,17 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
         var found: [(path: String, text: String)] = []
         if extra >= 500 {
             let routePrompt = [open, tail, routing].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            // From Home the other meetings are always looked through, so how close each is to the
+            // question is worked out while the model chooses what to search for. Beside a meeting,
+            // only once it says the question reaches beyond it.
+            let paths = others.map(\.path)
+            async let early = rel == nil ? meaningScores(meaning, question, paths) : nil
             do {
                 let reply = try await model.complete([system, ChatMessage("user", routePrompt)], schema: routeSchema, think: think, maxTokens: 4_096)
                 if let route = try? parseJsonObject(AskRoute.self, reply), rel == nil || route.beyond {
                     if rel != nil { onStep("Looking through your other meetings") }
-                    found = otherMeetings(meetings, others: others, besides: rel, phrases: route.search, tokens: extra, todos: config.todosEnabled)
+                    let scores = rel == nil ? await early : await meaningScores(meaning, question, paths)
+                    found = otherMeetings(meetings, others: others, besides: rel, phrases: route.search, tokens: extra, todos: config.todosEnabled, meaning: scores)
                 }
             } catch {
                 // With no open meeting there's nothing to fall back on if the search request fails. A
@@ -220,7 +228,8 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
                 if (rel == nil && !(error is ModelOutOfRoom)) || isCancellation(error) { throw error }
             }
             if rel == nil, found.isEmpty {
-                found = otherMeetings(meetings, others: others, besides: nil, phrases: questionWords(question), tokens: extra, todos: config.todosEnabled)
+                found = otherMeetings(meetings, others: others, besides: nil, phrases: questionWords(question), tokens: extra, todos: config.todosEnabled,
+                                      meaning: await early)
             }
         }
         if rel == nil, found.isEmpty { return scope.nothingFound }
@@ -230,6 +239,11 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
         let sources = [rel].compactMap { $0 } + found.map(\.path)
         return citationLinks(theyThem(answer, names: files?.meta.participants ?? []), sources: sources, hasOpenMeeting: rel != nil, now: now, locale: locale)
     }
+}
+
+/// How close the meetings at `paths` are to a question, when search by meaning can say.
+private func meaningScores(_ meaning: MeaningSearch?, _ question: String, _ paths: [String]) async -> MeaningScores? {
+    await meaning?.scores(for: question, among: paths)
 }
 
 /// Whether an error is a request that was stopped on purpose.
@@ -402,12 +416,17 @@ func historyBlock(_ history: [AskExchange]) -> String {
  * The other meetings a question reaches for: those with one of the phrases in them (every word of
  * it, anywhere in the meeting), and the ones in the same folder as the open meeting, which is where
  * a series lives. The ones that match the phrases' words best come first (matchScores), with the
- * same folder's counting for 30% more, then those the search found, then the newest. Each is given as its summary, its to-dos
+ * same folder's counting for 30% more, then those the search found, then the newest. With `meaning`
+ * (how close each is to the question), every one of `others` can be read, words or not: they're
+ * placed by words and meaning together (weightedScores), the same folder's still counting for 30%
+ * more. Each is given as its summary, its to-dos
  * (unless `todos` is false: they're turned off) and the transcript lines that match, in an equal
- * share of `tokens` (fitted: the lines and to-dos first, the summary cut to what's left). The tags
- * start at [M2] if a meeting is open and at [M1] otherwise.
+ * share of `tokens` (fitted: the lines and to-dos first, the summary cut to what's left); one with
+ * no line that matches, its transcript's piece nearest the question in meaning, when that's known.
+ * The tags start at [M2] if a meeting is open and at [M1] otherwise.
  */
-func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true) -> [(path: String, text: String)] {
+func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true,
+                   meaning: MeaningScores? = nil) -> [(path: String, text: String)] {
     let phrases = phrases.map(\.trimmed).filter { !$0.isEmpty }.prefix(4)
     let folderOf = { (path: String) in (path as NSString).deletingLastPathComponent }
     let listed = others.map { (path: $0.path, label: "\(meetingTitle($0)) \(folderOf($0.path))") }
@@ -417,14 +436,16 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
     }
     let folder = rel.map(folderOf) ?? ""
     let inFolder = { (path: String) in !folder.isEmpty && folderOf(path) == folder }
-    // Nothing to look for (no phrase, or filters alone) and no folder's meetings to give: nothing is read.
-    guard phrases.contains(where: { !SearchQuery($0).terms.isEmpty }) || others.contains(where: { inFolder($0.path) }) else { return [] }
+    // Nothing to look for (no phrase, or filters alone) and no folder's meetings to give: nothing is
+    // read. Unless how close they are in meaning is known: then there's always something.
+    guard meaning != nil || phrases.contains(where: { !SearchQuery($0).terms.isEmpty }) || others.contains(where: { inFolder($0.path) }) else { return [] }
     // Every phrase is looked for, and the words counted, in one pass over the meetings.
     let (matched, counts) = meetings.matches(of: Array(phrases), counting: words, in: listed, todos: todos)
-    let candidates = others.filter { matched[$0.path] != nil || inFolder($0.path) }
+    let candidates = meaning != nil ? others : others.filter { matched[$0.path] != nil || inFolder($0.path) }
     guard !candidates.isEmpty else { return [] }
     // Scored against every meeting Ask may look through, so a word's rarity is the library's.
     var score = matchScores(counts)
+    if let meaning { score = weightedScores(words: score, closeness: meaning.closeness, of: others.map(\.path)) }
     for node in candidates where inFolder(node.path) { score[node.path, default: 0] *= 1.3 }
     // On the same score, a meeting the search found comes before one that's only in the folder: a
     // word search finds inside another ("plan" in "explain") counts nothing here, so both can be 0.
@@ -442,7 +463,12 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
             }
         }.prefix(8).map { $0.trimmed.prefix(utf8: 700) }
         let transcript: GivenSection?
-        if rel == nil, lines.isEmpty {
+        if lines.isEmpty, let nearest = meaning?.nearestTurns[node.path],
+           let turns = meaningChunks(summary: "", transcript: files.transcript).dropFirst(nearest).first?.lines {
+            // Found by its meaning rather than its words: the part of the call nearest the question.
+            transcript = .transcript("Transcript lines nearest the question ([mm:ss] is the time into that call)",
+                                     turns.map { $0.prefix(utf8: 700) }.joined(separator: "\n\n"))
+        } else if rel == nil, lines.isEmpty {
             // A match on the title or participants alone can still have the answer in the transcript.
             let excerpt = transcriptFor(files.transcript, question: phrases.joined(separator: " "), tokens: min(600, each / 2))
             transcript = .transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)

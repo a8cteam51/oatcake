@@ -57,7 +57,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ## llama.cpp
 
-The language model is run by llama.cpp's server (github.com/ggml-org/llama.cpp): `llama-server`
+The language model, and search by meaning's model, are run by llama.cpp's server (github.com/ggml-org/llama.cpp): `llama-server`
 and the libraries it loads, unchanged from llama.cpp's own macOS release, are inside Oatcake.app
 (`Contents/Resources/llama`, with this license beside them). `Scripts/bundle.sh` names the build
 and its checksum.
@@ -105,3 +105,9 @@ revisions named in `Sources/OatcakeCore/LocalModel.swift`:
 - Qwen3.6 35B-A3B, Qwen3.5 4B, Qwen3 8B and Qwen3 4B, the language model: Apache-2.0
 - Qwen4 35B-A3B, the language model when chosen instead: Apache-2.0
 - Gemma 4 26B-A4B and Gemma 4 12B, the language model when chosen instead: Apache-2.0
+
+From llama.cpp's own GGUF conversion of Google DeepMind's EmbeddingGemma 2 on Hugging Face
+(ggml-org/embeddinggemma-2-GGUF, Q8_0), at the revision named in `Sources/OatcakeCore/Meaning.swift`,
+downloaded with Oatcake's own language model:
+
+- EmbeddingGemma 2, for search by meaning in Ask and search: Apache-2.0

@@ -686,6 +686,7 @@ final class RecordingController {
             if couldntBeRecorded, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
         }
         ModelServer.stopLeftover()
+        ModelServer.stopLeftover(name: ModelServer.embeddingName)
     }
 
     /// A call that couldn't be recorded isn't one that's being recorded: it holds up nothing.

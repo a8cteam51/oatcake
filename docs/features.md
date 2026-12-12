@@ -234,6 +234,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   meeting still in view. Answers link to the meetings and times they draw on, and the transcript
   line a time goes to is marked. [Ask](how-it-works.md#5-ask)
 - Follow-ups in the same conversation as you move between Home and meetings. [Ask](how-it-works.md#5-ask)
+- Ask finds the meetings a question is about, not only those with its words: a second, small model
+  on your Mac, downloaded with Oatcake's own language model, reads each meeting's summary and
+  transcript for what they mean. [Search by meaning](models.md#search-by-meaning)
 - Ask during a call, from its screen: answers come from the live transcript so far and your notes,
   and a time in an answer marks that line in the live transcript. The model is only loaded at the
   first question, so a call nobody asks about takes no more memory.

@@ -197,6 +197,13 @@ or removed.
   reasoning switches in Settings › Summaries and To-dos to what suits it, and a note under the
   chosen model says which changed; choosing a server of your own leaves them as they are. See
   [Language model](models.md#language-model).
+- **Search by meaning:** whether its model (EmbeddingGemma 2, 0.3 GB) is on this Mac, with its
+  download (**Stop**, **Download now** or **Try again**), and then how far it has got reading your
+  meetings (**Reading your meetings**, with how many of how many), how many it has read, **Waiting
+  for the call to end** during a call, or why it couldn't read them. There's nothing to choose:
+  it downloads by itself once Oatcake's own language model is here. With a server of your own it
+  says Ask and search find meetings by their words. See
+  [Search by meaning](models.md#search-by-meaning).
 
 (Earlier versions had speech to text in a pane of its own, Transcription.)
 
