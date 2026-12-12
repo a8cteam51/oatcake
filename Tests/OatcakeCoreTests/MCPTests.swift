@@ -511,13 +511,13 @@ struct MCPTests {
 
     /**
      * search_meetings keeps each document folded between searches, until its file changes. It finds
-     * what it did when it read and folded every file for every search (`before`, below: the path, the
-     * title and the documents joined and folded, every word in them): over many made-up searches of a
-     * made-up library, with to-dos on and off, searched again from what's kept, and again after
-     * changes by another program within the same second, in place or written whole and renamed into
-     * place, and after files are removed, made unreadable or replaced by a link.
+     * what it did when it read and folded every file for every search (`readAsBefore` and `before`,
+     * below: the path, the title and the documents joined and folded, every word in them): over many
+     * made-up searches of a made-up library, with to-dos on and off, searched again from what's kept,
+     * and again after changes by another program within the same second, in place or written whole
+     * and renamed into place, and after files are removed, made unreadable or replaced by a link.
      */
-    @Test func searchFindsAsBeforeAndWhatChanged() throws {
+    @Test func searchFindsAsBeforeAndWhatChanged() async throws {
         let folder = TestMeetings()
         defer { folder.remove() }
         var seed: UInt64 = 322
@@ -543,15 +543,17 @@ struct MCPTests {
         }
         let mcp = try MeetingMCP(root: folder.root, approved: nil)
         let queries = vocabulary + (0..<40).map { _ in words(1 + next(3)) } + ["Team", "Leads 2026-11", "10 2026", "zzqxv"]
-        func found(_ query: String, todos: Bool) -> [String] {
+        @Sendable func found(_ query: String, todos: Bool) -> [String] {
             ((mcp.call("search_meetings", ["query": query], todos: todos)?["meetings"] as? [[String: Any]]) ?? []).compactMap { $0["path"] as? String }
         }
         // Every meeting, in the order searches give them, with its title.
         let listed = ((mcp.call("browse_meetings", [:])?["meetings"] as? [[String: Any]]) ?? []).map { ($0["path"] as? String ?? "", $0["title"] as? String ?? "") }
         #expect(listed.count == 40)
-        func before(_ query: String, todos: Bool) -> [String] {
-            let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
-            return listed.filter { path, title in
+        // Every meeting as the search before saw it, with to-dos or without. Read once for each pass
+        // below, not for each search as that search did: the library changes between passes, never
+        // during one, so what it would have read is the same.
+        @Sendable func readAsBefore(todos: Bool) -> [(path: String, haystack: String)] {
+            listed.map { path, title in
                 let dir = folder.root.appendingPathComponent(path)
                 let documents = ["summary", "transcript", "notes", "todo"].filter { todos || $0 != "todo" }.compactMap { name -> String? in
                     let file = dir.appendingPathComponent(name + ".md")
@@ -560,24 +562,32 @@ struct MCPTests {
                     let text = String(decoding: data, as: UTF8.self)
                     return name == "summary" ? withoutYourNotes(text) : text
                 }
-                let haystack = ([path, title] + documents).joined(separator: "\n").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-                return words.allSatisfy { haystack.contains($0) }
-            }.map(\.0)
+                return (path, ([path, title] + documents).joined(separator: "\n").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
+            }
         }
-        func compare(_ when: String) {
-            var hits = 0
-            for query in queries {
-                for todos in [true, false] {
-                    let now = found(query, todos: todos)
-                    #expect(now == before(query, todos: todos), "\(when): \(query), to-dos \(todos)")
-                    hits += now.count
+        @Sendable func before(_ query: String, in library: [(path: String, haystack: String)]) -> [String] {
+            let words = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace)
+            return library.filter { _, haystack in words.allSatisfy { haystack.contains($0) } }.map(\.path)
+        }
+        func compare(_ when: String) async {
+            // Hundreds of searches of the whole made-up library, each made again the old way: on a
+            // thread of their own, not one of the few Swift's tasks share.
+            let searched = await offTaskThreads {
+                let withTodos = readAsBefore(todos: true), withoutTodos = readAsBefore(todos: false)
+                return queries.flatMap { query in
+                    [true, false].map { todos in (query, todos, found(query, todos: todos), before(query, in: todos ? withTodos : withoutTodos)) }
                 }
+            }
+            var hits = 0
+            for (query, todos, now, before) in searched {
+                #expect(now == before, "\(when): \(query), to-dos \(todos)")
+                hits += now.count
             }
             #expect(hits > 100, "\(when)")
         }
         // Read, then from what's kept.
-        compare("first")
-        compare("kept")
+        await compare("first")
+        await compare("kept")
 
         // Changed by another program within the same second, as on a disk that keeps the time to the second.
         let second = timespec(tv_sec: 1_793_000_000, tv_nsec: 0)
@@ -591,7 +601,7 @@ struct MCPTests {
                 if FileManager.default.fileExists(atPath: file.path) { sameSecond(file) }
             }
         }
-        compare("same second")
+        await compare("same second")
         let outside = folder.root.deletingLastPathComponent().appendingPathComponent("oatcake-outside-\(UUID().uuidString).md")
         try "zeppelin outside".write(to: outside, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: outside) }
@@ -624,7 +634,7 @@ struct MCPTests {
                 try FileManager.default.createSymbolicLink(at: file, withDestinationURL: outside)
             }
         }
-        compare("changed")
+        await compare("changed")
         #expect(!found("zebra", todos: true).isEmpty && !found("gnu", todos: true).isEmpty)
         // A meeting moved elsewhere is found there.
         let moved = paths[0], to = "Design/2026-12-01 1000 Moved"
