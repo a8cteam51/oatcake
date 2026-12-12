@@ -20,8 +20,9 @@ private struct ColorChoice: View {
 }
 
 /**
- * People: everyone named in a saved meeting, and everyone whose voice Oatcake recognises. Clicking
- * someone opens their page (the meetings they were in and the to-dos they own). Their ⋯ menu chooses
+ * People: everyone named in a saved meeting, everyone whose voice Oatcake recognises, and anyone with
+ * a file of notes in the People folder. Clicking someone opens their page (their notes, the meetings
+ * they were in and the to-dos they own). Their ⋯ menu chooses
  * their colour and, for a voice Oatcake recognises, renames, merges or forgets it and adds, changes
  * or removes its email address: what Settings › People used to list.
  */
@@ -56,12 +57,22 @@ struct PeopleView: View {
                 // No "People" above it: the toolbar says that, directly above.
                 // Until the Meetings folder and the voices have been read, just after launch: not "nobody".
                 if model.library.tree != nil, voices != nil {
+                    if case .heldByMeetings(let folder) = model.notesSeen?.state {
+                        // Not taken over: the meetings in it stay where they are (PeopleNotes.state).
+                        Label("Notes on people are off: the “\(folder)” folder in your Meetings folder holds meetings. Rename that folder to keep a file of notes for each person in a new People folder.",
+                              systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 14)
+                    }
                     if listed.isEmpty {
                         EmptyState(title: "Nobody yet", symbol: "person.2",
                                    description: "People are listed here once a meeting is saved with their names.")
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     } else {
-                        Text("\(listed.count == 1 ? "1 person" : "\(listed.count) people") from your meetings\(known == 0 ? "" : ", \(known) recognised by voice"). Click someone for their meetings\(todos ? " and to-dos" : "").")
+                        // "and notes" for someone known only by their file of notes.
+                        let noted = listed.contains { $0.meetings == 0 && $0.voice == nil }
+                        Text("\(listed.count == 1 ? "1 person" : "\(listed.count) people") from your meetings\(noted ? " and notes" : "")\(known == 0 ? "" : ", \(known) recognised by voice"). Click someone for their meetings\(todos ? " and to-dos" : "").")
                             .foregroundStyle(.secondary).padding(.bottom, 14)
                         ForEach(listed) { person in
                             if person.id != listed.first?.id { Divider() }
@@ -103,19 +114,22 @@ struct PeopleView: View {
             let read = await offTaskThreads { knownVoices() }
             if !Task.isCancelled { voices = read }
         }
-        .onChange(of: Source(tree: model.library.tree, items: model.library.todoItems, voices: voices, me: model.config.myName, todos: todos), initial: true) {
+        .onChange(of: Source(tree: model.library.tree, items: model.library.todoItems, voices: voices, me: model.config.myName, todos: todos,
+                             notes: model.notesSeen?.files.map(\.person) ?? []), initial: true) {
             // A label like "Voice 2" is someone different in each meeting, so it isn't a person here.
-            everyone = people(in: model.library.tree, voices: voices ?? [], items: model.library.todoItems, myName: model.config.myName, todos: todos)
+            everyone = people(in: model.library.tree, voices: voices ?? [], items: model.library.todoItems, myName: model.config.myName, todos: todos,
+                              notes: model.notesSeen?.files.map(\.person) ?? [])
                 .filter { isAPerson($0.name) }
         }
         .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $draft)
             Button("Rename") {
                 if let voice = renaming {
-                    change {
+                    let renamed = change {
                         try renameVoice(voice.name, to: draft)
                         carryChosenColor(from: voice.name, to: draft.trimmed)
                     }
+                    if renamed { renameNotes(voice.name, to: draft.trimmed) }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -158,10 +172,27 @@ struct PeopleView: View {
         }
     }
 
+    /// A voice renamed takes its person's file of notes with it (PeopleNotes.rename), in place of an
+    /// empty one for the new name. If the new name has notes already, both stay, and that's said.
+    private func renameNotes(_ old: String, to new: String) {
+        let notes = PeopleNotes(root: model.library.meetings.root)
+        // Typing waiting to be saved goes into the file under its old name first.
+        model.saveNoteEdits()
+        switch notes.rename(old, to: new) {
+        case .none, .renamed: break
+        case .kept(let old, let new):
+            model.toast("Both “\(old)” and “\(new)” are kept in the People folder, as \(plainName(String(new.dropLast(3)))) had notes already. Copy what you want from one into the other.",
+                        isError: true)
+        case .failed(let why):
+            model.toast(why, isError: true)
+        }
+    }
+
     /// Find Duplicates…: everyone listed, against the voiceprints and the pairs already checked, read
     /// off the main thread. The sheet opens on what it found, or to say it found nobody.
     private func lookForDuplicates() {
-        let listed = everyone
+        // Not someone known only by their notes: there's no meeting or voice of theirs to merge or rename.
+        let listed = everyone.filter { $0.meetings > 0 || $0.voice != nil }
         let me = model.config.myName
         Task {
             switch await offTaskThreads({ Result { try findDuplicates(among: listed, myName: me) } }) {
@@ -206,6 +237,8 @@ struct PeopleView: View {
         var voices: [KnownVoice]?
         var me: String
         var todos: Bool
+        /// Whose files of notes are in the People folder.
+        var notes: [String]
     }
 
     /// One person: clicking anywhere but their menu opens their page.

@@ -262,6 +262,9 @@ public final class Meetings: @unchecked Sendable {
             }
             let entries = (try? fm.contentsOfDirectory(at: full, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
             var children = entries.filter { fm.isDirectory($0) }.compactMap { walk(rel.isEmpty ? $0.lastPathComponent : rel + "/" + $0.lastPathComponent) }
+            // The People folder, where people's notes are kept (PeopleNotes), isn't one of meetings: it's
+            // left out, unless it holds meetings already, which keeps it a folder of them.
+            if rel.isEmpty { children.removeAll { $0.kind == .folder && isPeopleFolder($0.name) && $0.allMeetings.isEmpty } }
             // Folders first (A–Z), then meetings, newest first.
             children.sort {
                 if $0.kind != $1.kind { return $0.kind == .folder }
@@ -557,6 +560,13 @@ public final class Meetings: @unchecked Sendable {
         return clean
     }
 
+    /// Refuses the People folder's name at the top of the Meetings folder, where it's people's notes'
+    /// (PeopleNotes): a folder made, renamed or moved to it would be taken for theirs, or keep notes off.
+    private func refusePeopleFolder(in parent: String, _ name: String) throws {
+        guard parent.isEmpty, isPeopleFolder(name) else { return }
+        throw OatcakeError("“\(name)” at the top of your Meetings folder is where Oatcake keeps people’s notes: choose another name.")
+    }
+
     /// Refuses to overwrite, unless `self` is the item already there (a capitalisation-only rename on a case-insensitive disk).
     private func ensureFree(_ target: URL, self source: URL? = nil) throws {
         let fm = FileManager.default
@@ -575,6 +585,7 @@ public final class Meetings: @unchecked Sendable {
         let name = try checkName(newName)
         let to = try resolveInside(root, parent.isEmpty ? name : parent + "/" + name)
         if from.path == to.path { return rel }
+        try refusePeopleFolder(in: parent, name)
         try ensureFree(to, self: from)
         try FileManager.default.moveItem(at: from, to: to)
         return relativePath(to, to: root)
@@ -588,6 +599,7 @@ public final class Meetings: @unchecked Sendable {
         let to = try resolveInside(root, folder.isEmpty ? name : folder + "/" + name)
         if to.path == from.path { return rel }
         if to.path.hasPrefix(from.path + "/") { throw OatcakeError("A folder can't go inside itself") }
+        try refusePeopleFolder(in: folder, name)
         try ensureFree(to)
         try FileManager.default.moveItem(at: from, to: to)
         return relativePath(to, to: root)
@@ -651,6 +663,7 @@ public final class Meetings: @unchecked Sendable {
     @discardableResult
     public func createFolder(in parent: String, named name: String) throws -> String {
         let clean = try checkName(name)
+        try refusePeopleFolder(in: parent, clean)
         let target = try resolveInside(root, parent.isEmpty ? clean : parent + "/" + clean)
         try ensureFree(target)
         try requireMeetingsFolder(root)
@@ -683,17 +696,18 @@ public final class Meetings: @unchecked Sendable {
      * ignored, so "John & Jane 1:1" finds "John & Jane 1-1"), by its own name or its whole path. With no
      * such folder, it goes where the latest meeting of its series is (a "Weekly sync" kept in Team
      * stays in Team; see latestMeeting). Failing that, a recurring event gets a new top-level folder
-     * named after it, and a one-off goes at the top level. `tree` is the one the app has just read,
+     * named after it (but for one named like the People folder), and a one-off goes at the top level. `tree` is the one the app has just read,
      * when it has: the Meetings folder isn't walked again while the call waits to be recorded.
      */
     public func folderForEvent(title: String, recurring: Bool, series: String? = nil, in tree: TreeNode? = nil) throws -> String {
         let tree = tree ?? self.tree()
         if let match = matchingFolder(title, in: tree) { return match }
         if let earlier = latestMeeting(titled: title, series: series, in: tree) { return (earlier.path as NSString).deletingLastPathComponent }
-        if !recurring { return "" }
         // Named as Record a call's pop-up names it (newFolderName). While the Meetings folder isn't
-        // there, it's made with the meeting once that's saved: making it now would make that again.
+        // there, it's made with the meeting once that's saved: making it now would make that again. A
+        // call named like the People folder, which isn't one of meetings, goes at the top level.
         let name = newFolderName(forCall: title)
+        if !recurring || isPeopleFolder(name) { return "" }
         if isMissing { return name }
         return FileManager.default.exists(try resolveInside(root, name)) ? name : try createFolder(in: "", named: name)
     }
