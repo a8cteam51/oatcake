@@ -318,9 +318,11 @@ whatever words they use.
   shared its subject but not the matter; none were about small talk. Favouring recent meetings was
   tried on the same calls and left out: every way of doing it lost meetings judged useful (showing
   none older than 60 days, for one, lost 4 of them to drop 3 of the others), and the older meetings
-  shown were judged useful as often as recent ones. On an M5 Max a look took a median of 0.21
-  seconds (0.32 for 95 in 100), most of it counting the words over the 153 meetings (0.19); the
-  model's part is a question's.
+  shown were judged useful as often as recent ones. On an M5 Max a look took a median of 0.016
+  seconds (0.019 for 95 in 100). The words in each meeting are counted at a call's first look
+  (0.17 seconds for the 153 meetings) and kept until the call ends, about 3 MB, and counted again
+  only for a meeting that changes: placing a look's words takes 5 milliseconds, where counting
+  them through every meeting's text each time took 0.2 seconds. The model's part is a question's.
 - **What it costs.** On an M5 Max: the server starts in under a second and takes about 0.5 GB
   (0.1 GB of its own; the rest is the model's file, which macOS can let go of and read again). The
   153 meetings took 116 seconds to read the first time, 8,159 pieces, and the index is 25.7

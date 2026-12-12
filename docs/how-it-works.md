@@ -515,7 +515,9 @@ place of the oldest; each meeting comes once a call, so one dismissed doesn't co
 meetings the call's brief was written from are left out, as they're on the screen already, and so
 is the meeting a call carries on. Nothing is looked for while the recording is paused, while
 nothing has been said in the last minute, or when nothing new has been said since the last look.
-How often it comes and how often it's right were measured on a real library: see
+The words in each meeting are counted once a call, at its first look, and again only for a meeting
+that has changed, so a look doesn't read through the library each time. How often it comes and
+how often it's right were measured on a real library: see
 [Search by meaning](models.md#search-by-meaning).
 
 ### Several people on the microphone

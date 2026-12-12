@@ -1038,8 +1038,8 @@ final class RecordingController {
         guard related.shouldLook(window, at: now, paused: paused) else { return }
         let meaning = MeaningSearch.shared
         guard let (meetings, nodes) = relatedLibrary(), await meaning.isAvailable, await meaning.index.count > 0 else { return }
-        let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, among: nodes).union(related.offered)
-        let finder = RelatedFinder(meetings: meetings, index: meaning.index, embed: { try await lookout.embed($0) })
+        let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, recording: live.id, among: nodes).union(related.offered)
+        let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, embed: { try await lookout.embed($0) })
         guard let card = try? await finder.find(window, among: nodes, excluding: leftOut, at: now),
               self.live?.id == id, relatedLookout === lookout else { return }
         related.show(card)

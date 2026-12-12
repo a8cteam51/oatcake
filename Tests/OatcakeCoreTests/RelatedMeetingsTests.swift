@@ -66,16 +66,69 @@ import Testing
         #expect(relatedByWords([:], excluding: []) == nil)
     }
 
-    /// Left out: the meetings the call's brief was written from, and the meeting it carries on,
-    /// where it was when the call started and wherever it has gone since.
+    /// Left out: the meetings the call's brief was written from, the meeting it carries on, where it
+    /// was when the call started and wherever it has gone since, and any meeting saved from the call
+    /// itself.
     @Test func leftOut() throws {
+        let call = "2026-11-20T10-00-00-000Z"
         let root = TreeNode(name: "", path: "", kind: .folder, children: [
             TreeNode(name: "Sync", path: "Archive/Sync", kind: .meeting, recording: "2026-11-02T10-00-00-000Z"),
-            TreeNode(name: "Lunch", path: "Team/Lunch", kind: .meeting)
+            TreeNode(name: "Lunch", path: "Team/Lunch", kind: .meeting),
+            TreeNode(name: "Now", path: "Team/Now", kind: .meeting, recording: call)
         ])
         let carried = CarryOn(meeting: "Team/Sync", recording: "2026-11-02T10-00-00-000Z")
-        #expect(relatedLeftOut(briefSources: ["Team/Lunch"], carriesOn: carried, among: root.allMeetings) == ["Team/Lunch", "Team/Sync", "Archive/Sync"])
-        #expect(relatedLeftOut(briefSources: [], carriesOn: nil, among: root.allMeetings).isEmpty)
+        #expect(relatedLeftOut(briefSources: ["Team/Lunch"], carriesOn: carried, recording: call, among: root.allMeetings)
+                == ["Team/Lunch", "Team/Sync", "Archive/Sync", "Team/Now"])
+        #expect(relatedLeftOut(briefSources: [], carriesOn: nil, recording: call, among: root.allMeetings) == ["Team/Now"])
+        #expect(relatedLeftOut(briefSources: [], carriesOn: nil, recording: "2026-11-21T10-00-00-000Z", among: root.allMeetings).isEmpty)
+    }
+
+    /// The words a call's looks count in each meeting, kept for the call (RelatedWordCounts), are what
+    /// Meetings.matches counts reading every meeting each time: words starting longer ones ("plan" in
+    /// "planning"), in the label (title and folder), summary, to-dos, notes and transcript, in other
+    /// scripts, and after a meeting changes, comes or goes. Only a meeting that changed is read again.
+    @Test func wordCountsKeptForTheCall() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let plans = "Team/2026-11-02 1000 Plans", launch = "Launch/2026-11-04 1000 Pricing"
+        try folder.write(plans, .summary, "## Planning\n- Plan the offsite; planned for May.\n- Replanning: no.\n", meta: #"{"title":"Roadmap planning"}"#)
+        try folder.write(plans, .todo, "- [ ] Jane Doe: book the venue (planner)\n")
+        try folder.write(plans, .notes, "Plans, plans, PLANS.\n")
+        try folder.write(plans, .transcript, "**[00:10] John Doe:** We’ll plan it.2plan x-plan plan_b planplan\n")
+        try folder.write(launch, .summary, "## Pricing\n- Launch pricing for customers.\n", meta: #"{"title":"Pricing review"}"#)
+        try folder.write(launch, .transcript, "**[00:05] Jane Smith:** Le café est fermé. План: запланировать планирование. 会議室予約の会議室\n")
+        try folder.write("Team/2026-11-06 1000 Coffee", .notes, "Naïve plan.\n", meta: #"{"title":"Coffee"}"#)
+        let meetings = Meetings(root: folder.root)
+        func listed() -> [(path: String, label: String)] {
+            meetings.tree().allMeetings.map { (path: $0.path, label: "\(meetingTitle($0)) \(($0.path as NSString).deletingLastPathComponent)") }
+        }
+        let words = ["plan", "planning", "launch", "team", "pricing", "venue", "cafe", "naive", "2026", "план", "ание", "会議室", "missing"]
+        let kept = RelatedWordCounts()
+        func same(_ listed: [(path: String, label: String)]) -> Bool {
+            let want = meetings.matches(of: [], counting: words, in: listed).counts
+            let got = kept.counts(of: words, in: meetings, listed)
+            return got.keys.sorted() == want.keys.sorted() && want.allSatisfy { got[$0.key]?.counts == $0.value.counts && got[$0.key]?.length == $0.value.length }
+        }
+        #expect(same(listed()) && kept.reads == 3)
+        // "plan" starts the label's "planning", the summary's three, the to-do's "planner", the notes'
+        // "plans" and four in the transcript (not "2plan", or the second of "planplan").
+        #expect(kept.counts(of: ["Plan"], in: meetings, listed())[plans]?.counts == [12])
+        #expect(same(listed()) && kept.reads == 3)
+        try folder.write(plans, .transcript, "**[00:10] John Doe:** No more planning, and a longer transcript.\n")
+        #expect(same(listed()) && kept.reads == 4)
+        try folder.write("Team/2026-11-08 1000 Next", .summary, "Plan B.\n", meta: #"{"title":"Next"}"#)
+        #expect(same(listed()) && kept.reads == 5)
+        // A file that can't be read is read again at the next look, as search does, not kept as empty.
+        let notes = folder.root.appendingPathComponent(plans).appendingPathComponent(MeetingFile.notes.rawValue).path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: notes)
+        #expect(same(listed()) && kept.reads == 6)
+        #expect(same(listed()) && kept.reads == 7)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: notes)
+        #expect(same(listed()) && kept.reads == 8)
+        #expect(same(listed()) && kept.reads == 8)
+        let before = listed()
+        try FileManager.default.removeItem(at: folder.root.appendingPathComponent(launch))
+        #expect(same(before) && same(listed()))
     }
 
     /// A library of four meetings, indexed by the stand-in model.
@@ -100,7 +153,7 @@ import Testing
         let (folder, meetings, index, file) = try await library()
         defer { folder.remove(); try? FileManager.default.removeItem(at: file) }
         let model = MeaningTests.Model()
-        let finder = RelatedFinder(meetings: meetings, index: index, embed: { try await model.embed($0, true) })
+        let finder = RelatedFinder(meetings: meetings, index: index, counted: RelatedWordCounts(), embed: { try await model.embed($0, true) })
         let nodes = meetings.tree().allMeetings
         let said = "We still need rooms at the venue for the offsite hall."
 
@@ -133,7 +186,7 @@ import Testing
         let (folder, meetings, index, file) = try await library()
         defer { folder.remove(); try? FileManager.default.removeItem(at: file) }
         try folder.write("Team/2026-11-20 1000 Hire", .summary, "## Venue\n- The hall rooms for the offsite.\n", meta: #"{"title":"Hall hire"}"#)
-        let finder = RelatedFinder(meetings: meetings, index: index, embed: { try await MeaningTests.Model().embed($0, true) })
+        let finder = RelatedFinder(meetings: meetings, index: index, counted: RelatedWordCounts(), embed: { try await MeaningTests.Model().embed($0, true) })
         let said = "The hall rooms for the offsite."
         #expect(try await finder.find(said, among: meetings.tree().allMeetings, excluding: [offsite, visit], at: 300) == nil)
         try await index.update(meetings, meetings: meetings.tree().allMeetings, embed: MeaningTests.Model().embed)

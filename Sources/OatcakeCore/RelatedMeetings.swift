@@ -102,9 +102,11 @@ public struct RelatedCards: Equatable, Sendable {
 }
 
 /// The meetings a call's cards leave out: those its brief was written from, which are on the screen
-/// already, and the meeting it carries on, wherever that is now.
-public func relatedLeftOut(briefSources: [String], carriesOn: CarryOn?, among nodes: [TreeNode]) -> Set<String> {
+/// already, the meeting it carries on, wherever that is now, and any saved from the call's own
+/// `recording` (none is while it's recorded: it's saved once it has been transcribed).
+public func relatedLeftOut(briefSources: [String], carriesOn: CarryOn?, recording: String, among nodes: [TreeNode]) -> Set<String> {
     var out = Set(briefSources)
+    out.formUnion(nodes.filter { $0.recording == recording }.map(\.path))
     if let carriesOn {
         out.insert(carriesOn.meeting)
         out.formUnion(nodes.filter { $0.recording == carriesOn.recording }.map(\.path))
@@ -164,6 +166,72 @@ func relatedMarks(_ passage: RelatedPassage?, of words: [String]) -> [String] {
 }
 
 /**
+ * How many times each of a look's words starts a word in each meeting, and how long it is: what
+ * Meetings.matches counts for ranking them, from each meeting's files read once a call rather than
+ * scanned at every look (WordStarts). A meeting is read again only when one of its files has changed
+ * (FileStamp); otherwise a look costs a check of its files and a binary search for each word. A word
+ * that isn't ASCII letters and digits alone is still counted by Meetings.matches. One for each
+ * call's looks (RelatedLookout), gone when they end.
+ */
+public final class RelatedWordCounts: @unchecked Sendable {
+    private struct Read {
+        let stamps: [FileStamp?]
+        let starts: WordStarts
+        let length: Int
+    }
+    private let lock = NSLock()
+    private var kept: [String: Read] = [:]
+    /// How many times a meeting's files have been read.
+    private(set) var reads = 0
+
+    public init() {}
+
+    /// As `meetings.matches(of: [], counting: words, in: listed).counts`. Reads files: off Swift's task threads.
+    func counts(of words: [String], in meetings: Meetings, _ listed: [(path: String, label: String)]) -> [String: (counts: [Int], length: Int)] {
+        let folded = words.map(foldedForSearch), keys = folded.map(WordStarts.Word.init)
+        // The files matches counts in, to-dos included.
+        let order: [MeetingFile] = [.summary, .todo, .notes, .transcript]
+        let root = meetings.root
+        return lock.withLock {
+            var counts: [String: (counts: [Int], length: Int)] = [:]
+            var keep: [String: Read] = [:]
+            for meeting in listed {
+                guard let dir = try? resolveInside(root, meeting.path) else { continue }
+                let files = order.map { fileInside(root, dir, $0.rawValue) }
+                let stamps = files.map { $0.flatMap { FileStamp($0) } }
+                let read: Read
+                if let was = kept[meeting.path], was.stamps == stamps {
+                    read = was
+                    keep[meeting.path] = read
+                } else {
+                    // As search keeps a file: not when it couldn't be read, so it's tried again next time.
+                    var unread = false
+                    let texts = zip(files, stamps).map { file, stamp in
+                        guard let file, stamp != nil else { return "" }
+                        guard let text = try? readTextIfThere(file) else { unread = true; return "" }
+                        return foldedForSearch(text)
+                    }
+                    read = Read(stamps: stamps, starts: WordStarts(texts), length: texts.reduce(0) { $0 + $1.utf8.count })
+                    reads += 1
+                    if !unread { keep[meeting.path] = read }
+                }
+                let label = foldedForSearch(meeting.label)
+                counts[meeting.path] = (zip(folded, keys).map { word, key in key.map { read.starts.count($0) + wordStarts(word, in: label) } ?? 0 }, read.length)
+            }
+            kept = keep
+            let others = keys.indices.filter { keys[$0] == nil }
+            guard !others.isEmpty else { return counts }
+            let more = meetings.matches(of: [], counting: others.map { words[$0] }, in: listed).counts
+            for path in Array(counts.keys) {
+                guard let found = more[path] else { counts[path] = nil; continue }
+                for (at, word) in others.enumerated() { counts[path]?.counts[word] = found.counts[at] }
+            }
+            return counts
+        }
+    }
+}
+
+/**
  * Finds the meeting for a card (rule F): the one the window's words match best, by Ask's BM25
  * (matchScores, over every meeting, so a word's rarity is the library's), if it's close enough in
  * meaning as well (relatedMeetingsFloor). Words alone find meetings that share a name with what's
@@ -174,11 +242,14 @@ public struct RelatedFinder: Sendable {
     public typealias Embed = @Sendable (_ texts: [String]) async throws -> [[Float]]
     let meetings: Meetings
     let index: MeaningIndex
+    let counted: RelatedWordCounts
     let embed: Embed
 
-    public init(meetings: Meetings, index: MeaningIndex, embed: @escaping Embed) {
+    /// `counted`: the call's (RelatedLookout's), kept from one look to the next.
+    public init(meetings: Meetings, index: MeaningIndex, counted: RelatedWordCounts, embed: @escaping Embed) {
         self.meetings = meetings
         self.index = index
+        self.counted = counted
         self.embed = embed
     }
 
@@ -187,8 +258,8 @@ public struct RelatedFinder: Sendable {
         let words = questionWords(window).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         guard !words.isEmpty, !nodes.isEmpty else { return nil }
         let listed = nodes.map { (path: $0.path, label: "\(meetingTitle($0)) \(($0.path as NSString).deletingLastPathComponent)") }
-        let meetings = meetings
-        let counts = await offTaskThreads { meetings.matches(of: [], counting: words, in: listed).counts }
+        let (meetings, counted) = (meetings, counted)
+        let counts = await offTaskThreads { counted.counts(of: words, in: meetings, listed) }
         guard let pick = relatedByWords(matchScores(counts), excluding: excluding),
               let node = nodes.first(where: { $0.path == pick }),
               let query = try await embed([meaningQuery(window)]).first else { return nil }
@@ -207,9 +278,11 @@ public struct RelatedFinder: Sendable {
  * them. The server is taken the first time a look needs the model and held until the call's cards
  * end, so it isn't stopped for having nothing to do between looks (ModelServer.stopIfIdle), nor
  * started again for each. A server that fails is let go of and taken again at the next look; after
- * three failures in a row the call goes on without cards.
+ * three failures in a row the call goes on without cards. The words in each meeting are counted for
+ * them too (`counted`), and go with the lookout when the call's cards end.
  */
 public actor RelatedLookout {
+    public nonisolated let counted = RelatedWordCounts()
     private let server: ModelServer
     private let model: LocalModel
     private let every: Duration
