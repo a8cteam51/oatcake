@@ -162,8 +162,9 @@ struct PeopleView: View {
     /// off the main thread. The sheet opens on what it found, or to say it found nobody.
     private func lookForDuplicates() {
         let listed = everyone
+        let me = model.config.myName
         Task {
-            switch await offTaskThreads({ Result { try findDuplicates(among: listed) } }) {
+            switch await offTaskThreads({ Result { try findDuplicates(among: listed, myName: me) } }) {
             case .success(let found): duplicates = found
             case .failure(let error): model.toast(error.localizedDescription, isError: true)
             }

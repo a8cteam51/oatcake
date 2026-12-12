@@ -166,11 +166,13 @@ only **Show Meetings** and **Choose Colour…**.
 **Find Duplicates…**, in the **⋯** menu in the toolbar, looks for one person listed under two
 names: a name that's a single word ("John") and the one other person whose name starts with that
 word ("John Smith"). Case, accents and a note in brackets don't count. A first name that starts several
-people's names is left alone, as the names can't say which of them is meant. When Oatcake has
-fingerprints of both voices, they decide: a pair whose voices are as close as Oatcake needs to
-recognise someone is listed as the same voice too, and one whose voices are further apart isn't
-listed. When it hasn't, the names alone decide. Close spellings and email addresses aren't used,
-and nothing is looked for until you choose it. If it finds nobody, it says so.
+people's names is left alone, as the names can't say which of them is meant. You're left out too,
+under your name or your first name alone, so a "John" in some meeting isn't offered against you
+when you're John Doe. When Oatcake has fingerprints of both voices, they decide: a pair whose
+voices are as close as Oatcake needs to recognise someone is listed as the same voice too, and one
+whose voices are further apart isn't listed. When it hasn't, the names alone decide. Close
+spellings and email addresses aren't used, and nothing is looked for until you choose it. If it
+finds nobody, it says so.
 
 Each pair it lists has **Not the same person** and, when Oatcake keeps a voice for both,
 **Merge…**, which does what **Merge Into** does: it asks first, then makes the two voices one under
