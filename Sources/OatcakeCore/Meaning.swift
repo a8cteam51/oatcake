@@ -423,9 +423,9 @@ public actor MeaningIndex {
         guard unsaved, force || Date().timeIntervalSince(lastSaved) >= 15 else { return }
         guard let data = Self.encode(meetings: meetings, vectors: vectors, model: model) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // Only this account can read it: it's worked out from what was said on your calls.
-        guard (try? data.write(to: file, options: [.atomic])) != nil else { return }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        // Only this account can read it, from the moment it's made: it's worked out from what was
+        // said on your calls.
+        guard (try? writeAtomic(file, data, permissions: 0o600)) != nil else { return }
         unsaved = false
         lastSaved = Date()
     }

@@ -117,6 +117,9 @@ import Testing
         #expect(await again.index.count == 2)
         let kept = try #require(await again.scores(for: "Who is taking time off?", among: [moved, sync]))
         #expect(kept.closeness.keys.sorted() == [moved, sync] && model.texts == [meaningQuery("Who is taking time off?")])
+        // Only this account can read what's kept: it's worked out from what was said on calls.
+        let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+        #expect(mode == 0o600)
         // Numbers from another model mean nothing here: its file is as good as none.
         #expect(await MeaningIndex(file: file, model: "another").count == 0)
     }
