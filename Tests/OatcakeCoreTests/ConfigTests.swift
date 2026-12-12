@@ -201,6 +201,10 @@ import Testing
         #expect(config.tagsEnabled)
         let noTags = try JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.tagsEnabled = false }).utf8))
         #expect(!noTags.tagsEnabled)
+        // And the times in what's copied or shared.
+        #expect(config.timesWhenSharing)
+        let noTimes = try JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.timesWhenSharing = false }).utf8))
+        #expect(!noTimes.timesWhenSharing)
     }
 
     /// Every setting is saved and read back: a Config with each one changed from what Oatcake comes
@@ -245,6 +249,7 @@ import Testing
         changed.todosEnabled = false
         changed.chaptersEnabled = false
         changed.tagsEnabled = false
+        changed.timesWhenSharing = false
         changed.todosToReminders = true
         changed.remindersList = "list-1"
         changed.afterSave = .shortcut

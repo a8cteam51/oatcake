@@ -225,10 +225,20 @@ final class Transcriber {
         return config
     }
 
-    /// Decodes the speech between two times in `samples`; nil when the model hears no words in it.
-    private func decode(_ samples: [Float], from start: Double, to end: Double) async throws -> Utterance? {
+    /// Silero on one chunk of 4,096 samples, after what it heard of the chunk before (nil for the
+    /// first). The streaming call runs the model on one chunk from the state given, as segmentSpeech
+    /// does for each chunk in turn. Segmenting reads only the probability; the state goes on to the next chunk.
+    private func hear(_ chunk: [Float], after before: VadResult?) async throws -> VadResult {
+        let result = try await vad.processStreamingChunk(chunk, state: VadStreamState(modelState: before?.outputState ?? .initial()))
+        return VadResult(probability: result.probability, isVoiceActive: result.probability >= VadConfig.default.defaultThreshold,
+                         processingTime: 0, outputState: result.state.modelState)
+    }
+
+    /// Decodes a stretch of speech, `stretch` being its samples, from `start` to `end` seconds into the
+    /// track; nil when the model hears no words in it.
+    private func decode(_ stretch: [Float], from start: Double, to end: Double) async throws -> Utterance? {
         let minimum = ASRConstants.minimumRequiredSamples(forSampleRate: sampleRate)
-        var chunk = Array(slice(samples, start, end))
+        var chunk = stretch
         // Very short stretches are padded with silence up to the model's minimum.
         if chunk.count < minimum { chunk += [Float](repeating: 0, count: minimum - chunk.count) }
         let asr: AsrManager
@@ -272,12 +282,20 @@ final class Transcriber {
         return [first, second].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    func transcribe(_ samples: [Float], progress: (Double) -> Void) async throws -> [Utterance] {
-        guard !samples.isEmpty else { return [] }
-        let segments = try await vad.segmentSpeech(samples, config: segmentation)
+    /**
+     * A whole track, read from the mapped file as it's needed: voice detection a window at a time
+     * (`detected`), then each stretch of speech it found. FluidAudio's segmentSpeech takes a track's
+     * floats whole (230 MB an hour) and copies them again into chunks before it starts; read this way,
+     * neither is made, and the same chunks are heard in the same order, so the same stretches are found.
+     */
+    func transcribe(_ track: PcmFile, progress: (Double) -> Void) async throws -> [Utterance] {
+        guard track.count > 0 else { return [] }
+        let heard = try await track.detected(hear)
+        let segments = await vad.segmentSpeech(from: heard, totalSamples: track.count, config: segmentation)
         var utterances: [Utterance] = []
         for (i, segment) in segments.enumerated() {
-            if let utterance = try await decode(samples, from: segment.startTime, to: segment.endTime) { utterances.append(utterance) }
+            let stretch = await offTaskThreads { track.samples(segment.startTime, segment.endTime) }
+            if let utterance = try await decode(stretch, from: segment.startTime, to: segment.endTime) { utterances.append(utterance) }
             if i % 10 == 0 { progress(Double(i) / Double(segments.count)) }
         }
         progress(1)
@@ -291,20 +309,15 @@ final class Transcriber {
      * where it got to in `tail`, which comes out as running it on the whole tail would.
      */
     func transcribeFinished(_ tail: inout TrackTail, last: Bool = false) async throws -> (utterances: [Utterance], consumed: Int) {
-        let vad = vad
-        // The streaming call runs the model on one chunk from the state given, as segmentSpeech does
-        // for each chunk in turn. Segmenting reads only the probability; the state goes on to the next chunk.
-        let heard = try await tail.detected { chunk, before in
-            let result = try await vad.processStreamingChunk(chunk, state: VadStreamState(modelState: before?.outputState ?? .initial()))
-            return VadResult(probability: result.probability, isVoiceActive: result.probability >= VadConfig.default.defaultThreshold,
-                             processingTime: 0, outputState: result.state.modelState)
-        }
+        let heard = try await tail.detected(hear)
         let samples = tail.samples
         let segments = await vad.segmentSpeech(from: heard, totalSamples: samples.count, config: segmentation)
         let (finished, consumed) = finishedSpeech(segments.map { ($0.startTime, $0.endTime) }, samples: samples.count, last: last)
         var utterances: [Utterance] = []
         for segment in segments.prefix(finished) {
-            if let utterance = try await decode(samples, from: segment.startTime, to: segment.endTime) { utterances.append(utterance) }
+            if let utterance = try await decode(Array(slice(samples, segment.startTime, segment.endTime)), from: segment.startTime, to: segment.endTime) {
+                utterances.append(utterance)
+            }
         }
         return (utterances, consumed)
     }
@@ -364,6 +377,37 @@ struct TrackTail {
         start += count
         samples.removeFirst(min(count, samples.count))
         heard = []
+    }
+}
+
+/// What a result is kept with once the next chunk has heard it: segmenting reads only the probability.
+private let heardAlready = VadState(hiddenState: [], cellState: [], context: [])
+
+extension PcmFile {
+    /**
+     * What voice detection makes of the whole track, going through it from the first sample as
+     * segmentSpeech goes through floats it's given, but read from the mapped file `window` chunks at a
+     * time (16 s), on a thread of its own. A window is whole chunks, so every chunk is the one
+     * segmentSpeech would hear, after the same chunk before it, and a short last chunk is short there
+     * too. `hear` hears one chunk, after the result for the chunk before it (nil for the first).
+     *
+     * Each result keeps only its probability: the model's state (1.3 KB a chunk, 20 MB an hour of
+     * track) is wanted only by the next chunk.
+     */
+    func detected(window: Int = 64, _ hear: ([Float], VadResult?) async throws -> VadResult) async rethrows -> [VadResult] {
+        let size = VadManager.chunkSize
+        var results: [VadResult] = []
+        results.reserveCapacity((count + size - 1) / size)
+        var before: VadResult?
+        for first in stride(from: 0, to: count, by: window * size) {
+            let samples = await offTaskThreads { self.samples(from: first, count: window * size) }
+            for from in stride(from: 0, to: samples.count, by: size) {
+                let result = try await hear(Array(samples[from..<min(from + size, samples.count)]), before)
+                results.append(VadResult(probability: result.probability, isVoiceActive: result.isVoiceActive, processingTime: 0, outputState: heardAlready))
+                before = result
+            }
+        }
+        return results
     }
 }
 

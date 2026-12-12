@@ -134,8 +134,8 @@ meeting and everyone whose voice Oatcake recognises, you among them. Each row ha
 meetings they were in, when the last one was, how many of their to-dos are open, and their email
 address if Oatcake has one. A waveform at the end of a row marks a voice Oatcake recognises: point
 at it for how many calls it knows that voice from. Whoever you met most recently comes first;
-the menu in the toolbar lists them by name instead. Someone Oatcake recognises who is in no saved
-meeting is listed too, with "No saved meetings".
+the **Most recent first** menu in the toolbar lists them **By name** instead. Someone Oatcake
+recognises who is in no saved meeting is listed too, with "No saved meetings".
 
 Click a row for that person's page. The **⋯** menu at the end of a row (or a right-click) has
 the rest:
@@ -145,7 +145,8 @@ the rest:
   time it sees it, so a colour you choose is kept for the full name, and two people called Jane
   can have different ones. **Use the colour Oatcake gave them** goes back to that. Renaming
   someone takes their chosen colour with them, and so does merging them into someone who hasn't
-  one.
+  one. Colours and photos go by names as people are told apart, whatever their capitals and
+  accents, so "José Smith" and "Jose Smith" share theirs.
 - **Rename…**, for a voice Oatcake recognises ("John" to "John Smith"), changes the name it
   suggests from now on.
 - **Merge Into** (once Oatcake recognises two or more) makes two voices one person, under the name
@@ -162,8 +163,28 @@ too, for as long as a meeting has it: to change one meeting's, use
 [Rename People](#rename-people). Someone who is only in saved meetings, with no voice kept, has
 only **Show Meetings** and **Choose Colour…**.
 
+**Find Duplicates…**, in the **⋯** menu in the toolbar, looks for one person listed under two
+names: a name that's a single word ("John") and the one other person whose name starts with that
+word ("John Smith"). Case, accents and a note in brackets don't count. A first name that starts several
+people's names is left alone, as the names can't say which of them is meant. When Oatcake has
+fingerprints of both voices, they decide: a pair whose voices are as close as Oatcake needs to
+recognise someone is listed as the same voice too, and one whose voices are further apart isn't
+listed. When it hasn't, the names alone decide. Close spellings and email addresses aren't used,
+and nothing is looked for until you choose it. If it finds nobody, it says so.
+
+Each pair it lists has **Not the same person** and, when Oatcake keeps a voice for both,
+**Merge…**, which does what **Merge Into** does: it asks first, then makes the two voices one under
+the full name, and a colour chosen for the first name goes with it. Meetings already saved keep
+their names, so both can still be listed here; to make a pair one person in their meetings, or one
+that has no voice to merge, use [Rename People](#rename-people) in each meeting with the first name.
+A pair merged here, or said not to be the same person, isn't listed again. Those pairs are kept in
+`checked-duplicates.json` in Oatcake's data folder, beside `voiceprints.json`, by the two names
+with their case and any note in brackets set aside, so writing either name another way doesn't
+bring the pair back.
+
 Someone's email address comes from a calendar invite, when you confirm their voice in
-[Who's who](#3-review-whos-who) under the name the invite has for them, or from **Add Email…**,
+[Who's who](#3-review-whos-who) under the name the invite has for them (or a call is saved under it
+because [every voice in it was known](#when-everyone-is-known)), or from **Add Email…**,
 and a later invite with a different address replaces it. An invite that lists their name under two
 different addresses gives neither. It's kept with their fingerprints in `voiceprints.json`, and never
 in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
@@ -306,8 +327,9 @@ it's written from, with what was agreed last time beside what's still open (one 
 a narrow window). Each is text to select and copy, and web links in it are shown as text. A link to
 a meeting opens it, and ⌘[ comes back to Record a call. Coming back to the call's screen, the
 brief, the folder it was written for and your prep notes are there; a title you had typed isn't,
-and nor is a brief written for that title. The brief is kept until the call is recorded, however
-that's started, or you quit Oatcake. It's never saved, and isn't carried into the call's notes.
+and nor is a brief written for that title. The brief is kept until the call is over, however it
+was started, or you quit Oatcake, and the call's screen shows it during the call. It's never saved,
+and isn't carried into the call's notes.
 Choosing another folder clears it.
 
 If you've set up [summary templates](settings.md#summaries), choose one on **Record a call**.
@@ -322,7 +344,13 @@ out, doesn't pass through **Record a call**, so it takes the template Oatcake wo
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
 everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
-under it, and beside the title the recording's state and clock, **Transcript**, **Pause** and **Stop**. During the call, type each point into the field at the bottom and press Return: it's
+under it, and **Ask** at the toolbar's other end. The recording's state and clock, **Transcript**, **Pause** and **Stop** end where the
+[live transcript](#live-transcript)'s column starts, or just before **Ask** when the transcript isn't beside the notes. In a window too
+narrow for that, they follow the title. The call's [brief](#1-record), if one was written before it on
+Home or Record a call, is at the top of the notes, under **Join the call** and **Copy recording notice**;
+nothing writes one during the call. One still being written says so, and is shown when it's ready.
+Its heading folds it away, and it stays folded for later calls until it's opened again. It takes no
+more than a third of the notes' height, and scrolls within that. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
 where it is. Until the first point, a line just above the field says how it works. The field is
@@ -335,9 +363,14 @@ and the points start nearer the edge, in line with the field. The recorder is a 
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
-first if you've typed notes. The recording starts when the first audio arrives, and so do the
-call's clock and every time in it: time spent on macOS's questions isn't in the transcript, the
-saved audio or the meeting's start time, and a point typed before then is stamped 00:00.
+first if you've typed notes. Neither throws away audio: if some has arrived after all (a recorder
+that started late), the call ends as one whose recorder stopped by itself, and what was recorded is
+transcribed, with your notes. A call whose recorder never started holds nothing up: a recording
+started while its screen is still up (by a countdown, a reminder's button or a call notice) takes
+its place, as if you'd closed it, and its notes go to the top of the new call's. The recording
+starts when the first audio arrives, and so do the call's clock and every time in it: time spent
+on macOS's questions isn't in the transcript, the saved audio or the meeting's start time, and a
+point typed before then is stamped 00:00.
 
 Pick the microphone from the menu at the end of the strip, on Record a call and during the call,
 or in Settings › General: "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's unplugged,
@@ -394,8 +427,10 @@ that cuts out room noise is silent whenever you aren't talking); the call's scre
 so for as long as the mic is silent. The recorder stops by itself before the disk is full (with
 100 MB left), so there's room to finish and process the call. If the recorder stops or never starts
 (no permission, a full disk), Oatcake notices (within a couple of seconds once it stops, or 15
-seconds after it was launched if it hasn't started; time spent on macOS's permission questions
-isn't counted), says so the same two ways, and keeps and processes whatever was recorded. A
+seconds after it began launching it if it hasn't started, however long macOS takes to launch it;
+time spent on macOS's permission questions isn't counted), says so the same two ways, in the
+recorder's words when it gave a reason, and keeps and processes whatever was recorded, by a
+recorder that started late and was gone again by the next look too. A
 recorder that's stopped part-way still leaves where each track starts, so the two stay lined up;
 when it couldn't, Who's who says your lines may be out of step with the call's. Stop asks
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft
@@ -486,13 +521,14 @@ or misheard, the quietest people's most. Telling the voices apart holds up (see
 ### Calls are noticed
 
 When a calling app or a browser has been using your microphone for a few seconds and nothing is
-being recorded, Oatcake does what **When a call starts** in Settings › General says. To start
-with, a notification offers **Start recording** (under the calendar event happening now, or
-starting in the next ten minutes, if there is one: of two that overlap, the one that started
-last, so a call inside a day-long block is the call). The offer is taken back once a recording
-starts, or once the calling app has let go of the microphone for 15 seconds; **Start recording**
-pressed after its call is over (from Notification Centre, or after Oatcake was quit) opens Record
-a call instead of recording whatever is on then. With **Record unless I say no**, the
+being recorded (a call whose recorder never started isn't), Oatcake does what **When a call
+starts** in Settings › General says. To start with, a notification offers **Start recording**
+(under the calendar event happening now, or starting in the next ten minutes, if there is one: of
+two that overlap, the one that started last, so a call inside a day-long block is the call). The
+offer is taken back once a recording starts, or once the calling app has let go of the microphone
+for 15 seconds; **Start recording** pressed after its call is over (from Notification Centre, or
+after Oatcake was quit) opens Record a call instead of recording whatever is on then. With
+**Record unless I say no**, the
 notification says **Oatcake will start recording in 10 seconds**, with **Don't record**. Press
 it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
@@ -564,7 +600,7 @@ hears it (not with SenseVoice). The call audio is split into
 voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerprints, VBx
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the
-speech models and its whole call), the others waiting their turn; the helper stops when Oatcake
+speech models), the others waiting their turn; the helper stops when Oatcake
 quits, and the analysis starts again from the beginning next time. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
 dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is
@@ -581,7 +617,8 @@ it's being transcribed and on Who's who as well, and in the menu you get by Cont
 recording in the sidebar. A call that starts being saved as a meeting while **Discard…** is asking
 (by itself, with **After a call** set to save it) is no longer one to discard: the question goes.
 **Discard…** chosen or confirmed for one that's being saved, or has been, deletes nothing and says
-so. Once it's transcribed, it's **Ready to check**. A recording whose Who's who can't be opened says why, with **Try again**
+so. Once it's transcribed, it's **Ready to check**, unless
+[every voice in it is known](#when-everyone-is-known). A recording whose Who's who can't be opened says why, with **Try again**
 (it's analysed again) and **Discard…**. A recording whose recorder went without being able to
 finish it (the disk was full) still waits here, rather than being hidden until Oatcake reopens.
 
@@ -618,6 +655,25 @@ address for them replaces it.
 The [People](#people) page shows it and can change or remove it, and it's what **Show photos and
 profiles from Gravatar** in [Settings › People](settings.md#people) looks them up by (on to start
 with).
+
+### When everyone is known
+
+With **After a call** left to wait for you (Settings › General, the default), a call doesn't stop
+here when there's nobody in it to name: every voice in it besides your microphone is one you named
+during the call, or one Oatcake is sure it recognises from before (the same closer match that
+[saving without Who's who](#saving-without-whos-who) asks for), you included (a voice it's that sure
+is you, which this screen would start merged into you). It's saved as soon as it's transcribed, as
+if you'd opened Who's who and pressed **Save** without changing anything: in the folder and under
+the title it was recorded with, its voices remembered and the invite's email addresses kept as a
+save here keeps them, and its summary and to-dos written. A note says where it was saved, as for a
+call saved by itself, and no notification says it's ready to check. A file you
+[imported](importing.md#an-audio-or-video-file) goes by the same rule, with nobody in it taken to be
+you but a voice recognised as you. A name guessed from the conversation, or a match that isn't sure
+enough (to you as well), means the call waits here as usual. So does a call in which no voice was
+heard but yours, so that this screen's note that no other voices were heard is seen, and one in
+which no speech was found. One that can't be saved (the
+[Meetings folder](meetings-folder.md#where-it-is) isn't there, say) waits here too, with a note
+saying why.
 
 ### Saving without Who's who
 
@@ -727,7 +783,7 @@ a long file scrolls inside it; on Summary, the to-dos' box grows with its to-dos
 scrolls. In a window too short for them, the page scrolls. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
 formatting. A line of the transcript that isn't something someone said at a time (one you added in
-**Edit**, say) shows as plain text where it is. If the file changes while you type (its summary
+**Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s). If the file changes while you type (its summary
 arrives, or it's edited in another app), Oatcake doesn't save over it: it shows the file as it is
 now and keeps what you typed beside it, as `summary (your version).md` and so on, and says so.
 Everything else that can be done to the meeting is in
@@ -738,7 +794,10 @@ right-click menu of a meeting that isn't open. Copy is named for the tab you're 
 **Copy My Notes**, **Copy Draft**) and puts that tab (the summary with its
 to-dos and without its **Your notes** section, the transcript, your notes or the draft) on the clipboard under the meeting's title and date,
 formatted for Google Docs, Pages or mail and as Markdown for anything that only takes plain text,
-and **Share** sends the same text with Mail, Messages or another app.
+and **Share** sends the same text with Mail, Messages or another app. With **Include times when
+copying or sharing** turned off in [Settings › Summaries](settings.md#summaries), the summary and
+its to-dos go without their times in the call, and so do a meeting's summary dragged into another
+app as text and text selected in a summary and copied.
 
 A web link in a summary or a draft is a link, and resting the pointer on it shows its whole
 address. The model wrote the text from what was said on the call, so a link's words needn't match
@@ -872,8 +931,10 @@ or meeting that can't be created or renamed (another already has the name, say) 
 again with what you typed, and the note at the bottom of the window says why. A call being
 recorded, transcribed or checked for a folder you rename or move in Oatcake is saved where the
 folder is now, rather than making the old one again. Finder and
-the app stay in step: a folder or meeting that goes from Finder while it's open gives way to the
-nearest folder that's still there. The meeting list's width drags, like the sidebar's.
+the app stay in step: an open meeting renamed or moved in Finder, or in a folder that is, stays
+open where it went, with anything typed in it, as long as it's still in the Meetings folder.
+Otherwise a folder or meeting that goes from Finder while it's open gives way to the nearest
+folder that's still there. The meeting list's width drags, like the sidebar's.
 
 ### Tags
 
@@ -981,9 +1042,10 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
   copied as it is rather than made again, so it loses nothing however many parts follow, and adding
   a part takes as long as the part does, not the whole meeting. That needs an eighth to a fifth of
   a second between the end of the audio so far and the part, so a part starts no earlier than that
-  (now and then the whole second after the one it would have started at). The whole file is made
-  again only when there isn't that room after all (a part saved before the audio of the one before
-  it was in the folder), or `audio.m4a` isn't as Oatcake wrote it.
+  (now and then the whole second after the one it would have started at), also when it's saved
+  before the audio of the parts before it is in the folder: it starts after where that will end.
+  The whole file is made again only when there isn't that room after all (a part an earlier
+  version started too close), or `audio.m4a` isn't as Oatcake wrote it.
 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.
@@ -1033,8 +1095,9 @@ takes in the folders inside it. A person's meetings are the ones that list them 
 whatever the capitals. The meeting you have open is read first whichever you choose; from Home,
 only the folder's or the person's meetings are searched. The folder offered is the open meeting's,
 or from Home the one the meeting list last showed. The people offered are the others in the open
-meeting, or from Home the twelve people in the most meetings. The choice lasts for the
-conversation, as you move between meetings; going to Home with **This meeting** chosen changes it
+meeting, or from Home the twelve people in the most meetings; a voice nobody named isn't one of
+them. The choice lasts for the conversation, as you move between meetings; going to Home with
+**This meeting** chosen changes it
 to **All meetings**, as there's no meeting open to read. If nothing is saved in the folder or with
 the person, a question from Home is told so without the model being asked; one about an open
 meeting is answered from that meeting alone.

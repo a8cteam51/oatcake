@@ -50,6 +50,41 @@ public func recognisedAsYou(_ speaker: SpeakerInfo, myName: String) -> Bool {
     return suggestion.name.trimmed.lowercased() == mine
 }
 
+extension Analysis {
+    /// Nothing was told apart as a voice: not on the call audio, nor on a microphone several people
+    /// were on. Who's who says so ("No other voices were heard", or for a file "No voices were heard"),
+    /// as the call audio may not have been allowed to be recorded, and such a call waits there to be seen.
+    public var noOtherVoicesHeard: Bool { speakers.isEmpty }
+}
+
+/**
+ * What Who's who would save, opened and saved as it is, when every voice in the call is accounted
+ * for: each one named for sure, as a meeting saved without checking names it (suggestedDecisions: a
+ * name you gave during the call, or a voice match of unattendedMatch or closer), or recognised as you
+ * as surely, which Who's who starts merged into you (it does that at any match, but nobody checks
+ * this). With After a call left to wait for Who's who, such a call is saved without stopping there.
+ * nil when any voice would be saved as "Voice N" (named only by the model's guess, by a match that
+ * isn't sure enough, or not at all), when it's you by a match that isn't sure enough, when nobody but
+ * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. A file
+ * that was imported is held to the same rule: nobody in it is you but a voice recognised as you.
+ */
+public func everyoneAccountedFor(_ analysis: Analysis, myName: String) -> [String: Decision]? {
+    guard !analysis.lines.isEmpty, !analysis.noOtherVoicesHeard else { return nil }
+    let sure = suggestedDecisions(analysis)
+    var decisions: [String: Decision] = [:]
+    for s in analysis.speakers {
+        if recognisedAsYou(s, myName: myName) {
+            guard (s.suggestion?.score ?? 0) >= unattendedMatch else { return nil }
+            decisions[s.id] = .merge(into: me)
+        } else if case .name(let name)? = sure[s.id], !name.isEmpty {
+            decisions[s.id] = .name(name)
+        } else {
+            return nil
+        }
+    }
+    return decisions
+}
+
 /// Whether these decisions leave out a voice that's in the meeting as it was saved without checking.
 /// Its to-dos go with it when the meeting is saved again; what the summary says of it can only go by
 /// writing the summary again, which is the app's to ask for.
@@ -154,8 +189,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     let keptTranscript = kept == nil ? "" : try fileInside(config.meetingsRoot, out, MeetingFile.transcript.rawValue).map(readTextIfThere) ?? ""
     var pieces = kept == nil ? [(line: String?, text: String)]([(nil, "")]) : transcriptParts(keptTranscript)
     let keptPart = part > 0 ? kept?.carriedOn?.dropFirst(part - 1).first : nil
-    let at = part == 0 ? 0 : keptPart?.at ?? carriedOnStart(kept ?? MeetingMeta(), transcript: keptTranscript,
-                                                           afterAudio: fileInside(config.meetingsRoot, out, "audio.m4a").flatMap(audioTakesAPartFrom))
+    let at = part == 0 ? 0 : keptPart?.at ?? carriedOnStart(kept ?? MeetingMeta(), transcript: keptTranscript, afterAudio: meetingAudioTakesAPartFrom(
+        kept ?? MeetingMeta(), audio: fileInside(config.meetingsRoot, out, "audio.m4a"), recordings: rec.dir.deletingLastPathComponent()))
     // Its unnamed voices are numbered on from the parts before it, "Voice 1" there being someone else,
     // as Who's who numbers them (voiceNumbersFrom).
     let firstVoice = highestVoiceNumber(in: pieces.prefix(part).map(\.text).joined(separator: "\n\n"))
@@ -688,6 +723,19 @@ private let mergeTask = """
     Join these notes into one summary of the whole meeting. A topic that was returned to later is written up once, and every decision, number and date is kept, with who it belongs to.
     """
 
+/**
+ * The request that joins a long call's notes on each part into one summary: the system message, and
+ * the meeting's head, the notes and the summary's task (`task`, with what it says about times). And
+ * the window it needs, sized as each part's requests are: the system message and the prompt, with
+ * room for the reply (`room`) and 200 to spare for the chat's own markup.
+ */
+func joinRequest(head: String, notes: [String], task: String, room: Int) -> (messages: [ChatMessage], tokens: Int) {
+    let joined = notes.enumerated().map { "Notes on part \($0 + 1) of \(notes.count):\n\($1)" }.joined(separator: "\n\n")
+    let prompt = "\(head)\n\nThe meeting was long, so notes were written on each part of it in turn. Here they are, in order.\n\n\(joined)\n\n\(mergeTask)\n\(task)"
+    return ([ChatMessage("system", notesSystem), ChatMessage("user", prompt)],
+            LocalModels.tokens(in: notesSystem) + LocalModels.tokens(in: prompt) + room + 200)
+}
+
 /// The shape the to-dos come back in. The model's server holds the reply to it.
 let todosSchema = #"{"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"task":{"type":"string"},"owner":{"type":["string","null"]},"due":{"type":["string","null"]},"at":{"type":["string","null"]}},"required":["task","owner","due","at"]}}},"required":["todos"]}"#
 
@@ -787,11 +835,9 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var summary = summaries.first ?? ""
     if summaries.count > 1, only != .todos {
         // The parts' notes have their times: there's no transcript here to take others from.
-        let mergedTask = timed ? summaryTask + "\n" + mergeTimesFormat : summaryTask
-        let joined = summaries.enumerated().map { "Notes on part \($0 + 1) of \(summaries.count):\n\($1)" }.joined(separator: "\n\n")
-        let prompt = "\(head)\n\nThe meeting was long, so notes were written on each part of it in turn. Here they are, in order.\n\n\(joined)\n\n\(mergeTask)\n\(mergedTask)"
-        summary = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + room) { model, _ in
-            summaryBody(try await model.complete([system, ChatMessage("user", prompt)], think: reasoning.summary, maxTokens: room))
+        let join = joinRequest(head: head, notes: summaries, task: timed ? summaryTask + "\n" + mergeTimesFormat : summaryTask, room: room)
+        summary = try await withModel(config.llm, tokens: join.tokens) { model, _ in
+            summaryBody(try await model.complete(join.messages, think: reasoning.summary, maxTokens: room))
         }
     }
     // Everyone is they/them: a he or she from the model is a guess from a name (theyThem). A time

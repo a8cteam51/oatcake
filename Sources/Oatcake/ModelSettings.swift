@@ -141,6 +141,9 @@ private struct TestRow: View {
     @Environment(AppModel.self) private var model
     let missing: String?
     @ViewState private var running = false
+    /// What the check says while it waits its turn for Oatcake's own model, which works for one job at
+    /// a time (ModelServer): nil when it isn't waiting.
+    @ViewState private var waiting: String?
     @ViewState private var result: (ok: Bool, detail: String)?
 
     var body: some View {
@@ -148,27 +151,46 @@ private struct TestRow: View {
             Button(running ? "Testing…" : "Test") { Task { await test() } }.disabled(running || missing != nil)
         } label: {
             Text("Check it works")
-            Text(missing ?? (running ? "Asking the model for a one-word reply…" : result?.detail ?? "Sends one short request with these settings."))
+            Text(missing ?? (running ? waiting ?? "Asking the model for a one-word reply…" : result?.detail ?? "Sends one short request with these settings."))
                 .foregroundStyle(result?.ok == false && missing == nil ? Color.red : Color.secondary)
         }
     }
 
     private func test() async {
         running = true
-        let started = Date()
+        waiting = nil
+        let clock = CheckClock()
         let llm = model.config.llm
+        // Behind a summary that has the model, it says so, as Ask does, with what that's doing.
+        let job = ModelJob { wait in
+            clock.waited(wait)
+            Task { @MainActor in
+                switch wait {
+                case .behind(let doing): waiting = (doing.map { "\(waitingForModelStep), which is \($0)" } ?? waitingForModelStep) + "…"
+                case .over: waiting = nil
+                }
+            }
+        }
         do {
             let check = try await withThrowingTaskGroup(of: ModelCheck.self) { group in
-                group.addTask { try await checkModel(llm) }
+                group.addTask { try await ModelJob.$current.withValue(job) { try await checkModel(llm) } }
+                // Two minutes of its own: a wait for its turn doesn't count, as a model that works
+                // can be behind a summary for longer than that.
                 group.addTask {
-                    try await Task.sleep(for: .seconds(120))
-                    throw OatcakeError("No reply after two minutes")
+                    while true {
+                        guard let spent = clock.spent else {
+                            try await Task.sleep(for: .seconds(1))
+                            continue
+                        }
+                        if spent >= 120 { throw OatcakeError("No reply after two minutes") }
+                        try await Task.sleep(for: .seconds(120 - spent))
+                    }
                 }
                 let first = try await group.next()!
                 group.cancelAll()
                 return first
             }
-            let time = String(format: "%.1f", Date().timeIntervalSince(started))
+            let time = String(format: "%.1f", clock.spent ?? 0)
             switch check {
             case .replied(let reply):
                 result = (true, "Working: replied “\(reply.trimmed.prefix(40))” in \(time) s.")
@@ -179,7 +201,31 @@ private struct TestRow: View {
             result = (false, String(explainModelError(error.localizedDescription).prefix(300)))
         }
         running = false
+        waiting = nil
     }
+}
+
+/// Check it works's own time: from when it started, or from when its wait for the model ended
+/// (ModelJob's `.over`), so that a wait behind a summary counts neither against its two minutes nor
+/// in the time it reports. Told of the wait on the model's queue, read on the check's task.
+private final class CheckClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var from = Date()
+    private var queued = false
+
+    func waited(_ wait: ModelWait) {
+        lock.withLock {
+            switch wait {
+            case .behind: queued = true
+            case .over:
+                queued = false
+                from = Date()
+            }
+        }
+    }
+
+    /// Seconds of its own so far: nil while it waits its turn.
+    var spent: TimeInterval? { lock.withLock { queued ? nil : Date().timeIntervalSince(from) } }
 }
 
 /// Settings › Models: whether the chosen model is on this Mac, with its download or removal.

@@ -276,7 +276,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: recordings) }
         let id = "2026-11-10T14-00-00-000Z"
         let dir = try make(id, in: recordings)
-        #expect(Recordings.pauses(in: dir) == nil)
+        #expect(trackTimes(in: dir) == nil)
         try Recordings.setPaused(dir, true)
         #expect(try readJSON(PauseRequest.self, dir.appendingPathComponent("pause.json")) == PauseRequest(paused: true))
         try Recordings.setPaused(dir, false)
@@ -284,16 +284,16 @@ import Testing
 
         let status = RecorderStatus(state: .recording, elapsed: 90, micOffset: 0.3, systemOffset: 0.1, paused: true, micPauses: [40, 89.7], systemPauses: [40.2, 89.9])
         try encodeJSON(status).write(to: dir.appendingPathComponent("status.json"), atomically: true, encoding: .utf8)
-        var paused = try #require(Recordings.pauses(in: dir))
-        #expect(paused.mic == [40, 89.7] && paused.system == [40.2, 89.9])
+        var paused = try #require(trackTimes(in: dir))
+        #expect(paused.micPauses == [40, 89.7] && paused.systemPauses == [40.2, 89.9])
         // The recorder is killed while paused: its meta.json is written from that status, pauses and all.
         try Data(count: 3200).write(to: dir.appendingPathComponent("mic.pcm"))
         Recordings.finishInterrupted(try #require(Recordings.get(id, recordings: recordings)))
         let meta = try readJSON(RecorderMeta.self, dir.appendingPathComponent("meta.json"))
         #expect(meta.micPauses == [40, 89.7] && meta.systemPauses == [40.2, 89.9] && meta.micOffset == 0.3 && meta.interrupted == nil)
         try FileManager.default.removeItem(at: dir.appendingPathComponent("status.json"))
-        paused = try #require(Recordings.pauses(in: dir))
-        #expect(paused.mic == [40, 89.7] && paused.system == [40.2, 89.9])
+        paused = try #require(trackTimes(in: dir))
+        #expect(paused.micPauses == [40, 89.7] && paused.systemPauses == [40.2, 89.9])
 
         // The button follows the recorder: done when its status says what was asked, and given up on
         // when it hasn't after five seconds.

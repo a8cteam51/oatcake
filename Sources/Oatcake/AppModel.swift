@@ -263,6 +263,9 @@ final class AppModel {
     /// Photos and profiles from Gravatar for the people with an email address, for Avatar and a person's page:
     /// empty while Settings › People has Gravatar off.
     let photos = PersonPhotos()
+    /// Counts the times the voices Oatcake recognises may have changed (a call saved, a speaker
+    /// renamed), for the People page to read them again then, not at every change in the Meetings folder.
+    private(set) var voicesChanged = 0
     /// Turning off "Let other apps read my meetings", or "Let other apps add to my meetings", couldn't
     /// be saved, so apps can still do what it allowed.
     private(set) var mcpOffNotSaved = false
@@ -313,7 +316,10 @@ final class AppModel {
                               selection: { [unowned self] in self.selection },
                               select: { [unowned self] in self.selection = $0 },
                               showFolder: { [unowned self] in self.backToMeetings() },
-                              peopleChanged: { [unowned self] in self.photos.refresh() },
+                              peopleChanged: { [unowned self] in
+                                  self.voicesChanged += 1
+                                  self.photos.refresh()
+                              },
                               gravatarNames: { [unowned self] in self.photos.names })
         photos.config = { [unowned self] in self.config }
         photos.events = { [unowned self] in self.calendar.events }
@@ -350,10 +356,11 @@ final class AppModel {
             suggestedSummaryTemplate(for: event.title, series: event.seriesId, in: self.library.tree ?? self.library.meetings.tree(),
                                      config: self.config)
         }
-        // The call's brief was for before it. It isn't carried into the call, and one still being
-        // written would keep the language model busy as the call starts.
-        recording.began = { [unowned self] event in self.briefs.forget(event) }
         recording.ended = { [unowned self] rec in
+            // The call's brief is on its screen until it's over, and goes then: one still being written
+            // would keep the language model from the call's summary. A call cancelled before its audio
+            // arrived, or that couldn't record, keeps it for the call started again.
+            self.briefs.forget(rec.eventId)
             self.jobs.progress[rec.id] = JobProgress()
             self.jobs.callEnded(rec.id)
         }
@@ -382,6 +389,8 @@ final class AppModel {
             UserDefaults.standard.set(true, forKey: keychainMoveDone)
         }
         Secrets.forgetRetired()
+        // Avatars' colours, kept by earlier versions under names as they were written.
+        rekeyColors()
         // The recording permissions given to earlier versions are withdrawn, to be asked for again by
         // this one (Recordings.withdrawEarlierPermissions). Once, and only by a copy whose signature
         // says which versions it stands for: a development build's doesn't. Tried again at the next
@@ -464,7 +473,7 @@ final class AppModel {
         waitingForRead = []
         let live = recording.activeIDs
         let shown = library.tree
-        let told = library.takeTold()
+        let (told, renamed) = library.takeTold()
         let previousItems = library.todoItems
         // With to-dos turned off nothing shows them, so their files aren't read (saveConfig reads
         // them again when they're turned on).
@@ -518,7 +527,7 @@ final class AppModel {
                     self.restorePlace(in: tree)
                 } else if let tree = tree?.tree {
                     // nil: the same tree as before, so nothing has gone.
-                    self.keepPlace(previous: previous, tree: tree)
+                    self.keepPlace(previous: previous, tree: tree, renamed: renamed)
                 }
                 if self.listShown != listWas { forgetSavedColumns() }
             }
@@ -568,9 +577,20 @@ final class AppModel {
     /// After a new read of the Meetings folder: a folder or meeting that was there before and has gone
     /// (moved to the Trash, renamed or deleted in Finder, another Meetings folder chosen) isn't kept as
     /// if it were still there. One that isn't there yet (just saved, renamed in Oatcake) is left: the
-    /// read that has it is on its way.
-    private func keepPlace(previous: TreeNode?, tree: TreeNode) {
+    /// read that has it is on its way. The open meeting renamed or moved in Finder, itself or a folder
+    /// it's in, stays open where macOS said it went (`renamed`, since the read before), as it does when
+    /// it's renamed in Oatcake, and what's typed in it waiting to be saved goes with it.
+    private func keepPlace(previous: TreeNode?, tree: TreeNode, renamed: [Renamed]) {
         let gone = { (path: String) in previous?.find(path) != nil && tree.find(path) == nil }
+        if case .meeting(let path, let jump) = selection, gone(path) {
+            for rename in renames(of: path, in: renamed, to: tree) {
+                let remap = { (p: String) in remapped(p, from: rename.from, to: rename.to) }
+                folder = remap(folder)
+                lastMeeting = lastMeeting.map(remap)
+                edits.moved(remap)
+                if case .meeting(let open, _) = selection { selection = .meeting(remap(open), jump: jump) }
+            }
+        }
         if gone(folder) { folder = nearestFolder(folder, in: tree) }
         if let meeting = lastMeeting, gone(meeting) { lastMeeting = nil }
         if case .meeting(let path, _) = selection, gone(path) { selection = .folder }
@@ -1020,7 +1040,7 @@ final class AppModel {
         if ask.running != nil { work.append(.answering) }
         if briefs.isWriting { work.append(.writingBrief) }
         if let importing = library.importing { work.append(.importing(from: importing)) }
-        if let importing = library.importingRecording { work.append(.importingRecording(title: importing.title)) }
+        if let title = library.importingRecording { work.append(.importingRecording(title: title)) }
         // Typed, and kept nowhere that outlasts Oatcake.
         if let title = notesOfCallNotRecorded { work.append(.unrecordedNotes(title: title)) }
         if edits.hasFailed(in: library.meetings) { work.append(.failedEdits) }

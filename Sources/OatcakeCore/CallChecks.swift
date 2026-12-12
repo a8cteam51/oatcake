@@ -9,12 +9,12 @@ import Foundation
  * Is the recorder still there? It stops by itself when the disk fills or Oatcake has been gone a
  * while, it can crash, and it can fail to start (no microphone permission). A recorder still on its
  * way up isn't running yet either, so only a status that has moved on, or a quarter of a minute of
- * nothing since it was launched, counts as not having started. (While macOS asks about the
+ * nothing since Oatcake began launching it, counts as not having started. (While macOS asks about the
  * microphone or system audio, the recorder is running: it says who it is before it asks.)
  */
 public enum RecorderCheck {
-    /// How long a recorder that still says it's starting has, from when it was launched, before it
-    /// counts as not having started.
+    /// How long a recorder that still says it's starting has, from when Oatcake began launching it,
+    /// before it counts as not having started.
     public static let patience: TimeInterval = 15
 
     /// What a look at the recording's folder found.
@@ -65,8 +65,8 @@ public enum RecorderCheck {
         /// processed. `reason`: why, in its words, if its status says.
         case stoppedByItself(reason: String?)
         /// It went part-way through without finishing (it crashed, or was killed): what was
-        /// recorded is processed.
-        case stoppedPartWay
+        /// recorded is processed. `reason`: why, in its words, if its status says.
+        case stoppedPartWay(reason: String?)
         /// It hasn't started, and nothing was recorded. `reason`: why, in its words, if it failed and
         /// said so. `final`: its status has moved on from starting, so it isn't going to; otherwise
         /// it may yet turn up.
@@ -74,37 +74,39 @@ public enum RecorderCheck {
     }
 
     /// The latest look, every couple of seconds while a call is live (not while Oatcake is stopping
-    /// it: the recorder going is expected then). `launchedAt`: when the recorder was launched, nil
-    /// while it's being launched (`open` can take a while, and that isn't the recorder's doing).
-    public static func look(failure: Failure, launchedAt: Date?, seen: Seen, at now: Date) -> Step? {
-        switch failure {
-        case .final:
-            return nil
-        case .unheard:
-            // A recorder that turns up late is recording after all. One that then says why it failed
-            // has had the last word.
-            if seen.running { return .startedAfterAll }
-            return seen.status.state == .error ? .failedAfterAll(reason: seen.status.error) : nil
-        case .none:
-            guard !seen.running else { return nil }
-            if seen.finished { return .stoppedByItself(reason: seen.status.error) }
-            if seen.hasAudio { return .stoppedPartWay }
-            // Nothing was recorded.
-            guard seen.status.state != .starting || launchedAt.map({ now.timeIntervalSince($0) > patience }) == true else { return nil }
-            return .didNotStart(reason: seen.status.state == .error ? seen.status.error : nil, final: seen.status.state != .starting)
+    /// it: the recorder going is expected then). `launchedAt`: when Oatcake began launching the
+    /// recorder. `open` can take a while, and the quarter of a minute counts that too, so a launch
+    /// that hangs ends as a recorder that never answers does: one that gets there after all is
+    /// recording after all.
+    public static func look(failure: Failure, launchedAt: Date, seen: Seen, at now: Date) -> Step? {
+        if failure == .final { return nil }
+        if seen.running {
+            // A recorder that turns up late is recording after all.
+            return failure == .unheard ? .startedAfterAll : nil
         }
+        // Gone, leaving something recorded: what it left says how it ended, and what it recorded is
+        // processed. That's so for one taken for not having started too, which can turn up, record and
+        // go again between two looks: otherwise its audio would go with the call's folder.
+        if seen.finished { return .stoppedByItself(reason: seen.status.error) }
+        if seen.hasAudio { return .stoppedPartWay(reason: seen.status.error) }
+        // Nothing was recorded. One taken for not having started that then says why it failed has
+        // had the last word.
+        if failure == .unheard { return seen.status.state == .error ? .failedAfterAll(reason: seen.status.error) : nil }
+        guard seen.status.state != .starting || now.timeIntervalSince(launchedAt) > patience else { return nil }
+        return .didNotStart(reason: seen.status.state == .error ? seen.status.error : nil, final: seen.status.state != .starting)
     }
 }
 
 /**
  * Is there a call? Every couple of seconds Oatcake looks at which calling apps have the microphone
  * (CallDetector). A call that starts while nothing is being recorded is offered, or recorded unless
- * you say no, as Settings › General says (NoticedCall, Config.answer). A recording that has had a
- * calling app on the microphone, once that app has let go and the call audio has been quiet for a
- * quarter of a minute, says the call seems to have ended and stops half a minute after that, unless
- * you choose Keep recording or the call comes back. Music still playing, or a call you're only muted
- * on, keeps it going. A paused recording stays paused, however quiet it is: the quarter of a minute
- * starts again at Resume.
+ * you say no, as Settings › General says (NoticedCall, Config.answer). A call whose recorder didn't
+ * start isn't being recorded, though its screen is still up: the recording started for the new call
+ * takes its place. A recording that has had a calling app on the microphone, once that app has let
+ * go and the call audio has been quiet for a quarter of a minute, says the call seems to have ended
+ * and stops half a minute after that, unless you choose Keep recording or the call comes back. Music
+ * still playing, or a call you're only muted on, keeps it going. A paused recording stays paused,
+ * however quiet it is: the quarter of a minute starts again at Resume.
  */
 public struct CallCheck: Sendable {
     /// How long a recorded call has seemed over before the warning that recording is about to stop.
@@ -137,7 +139,7 @@ public struct CallCheck: Sendable {
         public var recording: Bool
         /// The recorder's state, as its last status said.
         public var recorder: RecorderStatus.State
-        /// The recorder didn't start: nothing is being recorded.
+        /// The recorder didn't start: nothing is being recorded, and a call is answered as if none were live.
         public var recorderFailed: Bool
         /// The recording is paused, or Pause has been chosen.
         public var paused: Bool
@@ -183,14 +185,17 @@ public struct CallCheck: Sendable {
     /// starts is on). What it does to the call's notifications and the recording, in order.
     public mutating func look(_ seen: Seen, at now: Date) -> [Effect] {
         var effects: [Effect] = []
+        // A call whose recorder didn't start isn't being recorded: left on its screen, it would otherwise
+        // hold up every call after it.
+        let recording = seen.recording && !seen.recorderFailed
         // Stop recording part-way through a call, or say Don't record, and it isn't offered, or
         // counted down to, again.
-        let step = noticed.look(onMic: !seen.apps.isEmpty, recording: seen.recording, at: now)
+        let step = noticed.look(onMic: !seen.apps.isEmpty, recording: recording, at: now)
         // Called off: the calling app let go, or a recording was started some other way.
         if step == .cancel { effects.append(.withdrawCountdown) }
         if noticed.isOver(at: now) { effects.append(.withdrawOffer) }
         guard let app = seen.apps.first else {
-            guard seen.recording, callSeen, seen.autoStop, !seen.keepsRecording, !seen.recorderFailed,
+            guard recording, callSeen, seen.autoStop, !seen.keepsRecording,
                   seen.recorder == .recording, !seen.paused, seen.callAudioQuiet else {
                 return effects + notOver()
             }
@@ -205,7 +210,7 @@ public struct CallCheck: Sendable {
             return effects
         }
         effects += notOver()
-        if seen.recording {
+        if recording {
             if !seen.paused { callSeen = true }
         } else if step == .start {
             effects += [.withdrawCountdown, .record(app: app)]

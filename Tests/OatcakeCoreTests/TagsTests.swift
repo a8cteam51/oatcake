@@ -381,26 +381,11 @@ import Testing
         try folder.write(rel, .summary, "Agreed.", meta: #"{"title":"Acme renewal","tags":["Renewal"]}"#)
         let meetings = Meetings(root: folder.root)
         let file = folder.root.appendingPathComponent(rel).appendingPathComponent("meeting.json")
-        let root = folder.root
-        let after = await withCheckedContinuation { (done: CheckedContinuation<MeetingMeta?, Never>) in
-            DispatchQueue.global().async {
-                let holding = DispatchSemaphore(value: 0)
-                let other = DispatchGroup()
-                DispatchQueue.global().async(group: other) {
-                    holdingFolderLock(root) {
-                        let read = readText(file)
-                        holding.signal()
-                        usleep(150_000)
-                        try? writeAtomic(file, read.replacingOccurrences(of: #"["Renewal"]"#, with: #"["Renewal","Budget"]"#))
-                    }
-                }
-                holding.wait()
-                writeSuggestedTags(["Budget", "Pricing"], meetings: meetings, meeting: rel)
-                other.wait()
-                done.resume(returning: tryJSON(MeetingMeta.self, file))
-            }
+        try await whileAnotherProcessChanges(file, in: folder.root, { $0.replacingOccurrences(of: #"["Renewal"]"#, with: #"["Renewal","Budget"]"#) }) {
+            writeSuggestedTags(["Budget", "Pricing"], meetings: meetings, meeting: rel)
         }
         // The tag added over MCP stays, and isn't suggested.
+        let after = tryJSON(MeetingMeta.self, file)
         #expect(after?.tags == ["Renewal", "Budget"] && after?.suggestedTags == ["Pricing"])
     }
 

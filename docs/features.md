@@ -19,7 +19,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A brief before a call, written when you ask for it on Home or the record screen: what was agreed
   last time and what's still open, from the summaries and to-dos of the earlier meetings of the
   call's own series (the same recurring calendar event, or else the same title; for a call with no
-  event, the folder it goes in), with links to them. [Record](how-it-works.md#1-record)
+  event, the folder it goes in), with links to them. It's on the call's screen during the call.
+  [Record](how-it-works.md#1-record)
 - Live transcript beside your notes, transcribed on the Mac as the call goes.
   [Live transcript](how-it-works.md#live-transcript)
 - Voices named in the live transcript: people Oatcake knows by voice, and anyone you name by
@@ -100,6 +101,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Who's who: play each voice's clips, name it (or pick someone from the invite), merge voices,
   mark one as several people, or leave out one that isn't part of the call.
   [Review](how-it-works.md#3-review-whos-who)
+- A call in which Oatcake already knows the other voices (named during the call, or recognised for
+  sure) saved without stopping at Who's who. [When everyone is known](how-it-works.md#when-everyone-is-known)
 - Saving straight after processing instead, with a summary or the transcript only, and naming the
   voices later. [Saving without Who's who](how-it-works.md#saving-without-whos-who)
 - **Rename People** for a saved meeting: put a wrong name right, name a "Voice 2", swap two
@@ -107,6 +110,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A People page: everyone in your saved meetings and every voice Oatcake recognises, each a click
   from their meetings and to-dos, with a voice renamed, merged or forgotten, its email address
   added or changed, and a colour chosen from there. [People](how-it-works.md#people)
+- **Find Duplicates** on the People page: someone listed under a first name alone and under their
+  full name ("John" and "John Smith"), checked against their voices when Oatcake knows both, to
+  merge or to say they aren't the same person. [People](how-it-works.md#people)
 - The email address a calendar invite has for someone, kept with their voice once you've confirmed
   it's them. [People](settings.md#people)
 - Photos and public profiles from Gravatar for everyone with an email address, voices and invited
@@ -194,8 +200,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Reading and editing](how-it-works.md#reading-and-editing), [Summaries](settings.md#summaries)
 - Play and pause a saved call recording, and jump to a time from the slider or the transcript.
   [Listening to the recording](how-it-works.md#listening-to-the-recording)
-- **Copy** and **Share**, formatted for documents and mail and as Markdown.
-  [Reading and editing](how-it-works.md#reading-and-editing)
+- **Copy** and **Share**, formatted for documents and mail and as Markdown, with the summary's
+  times in the call or without them. [Reading and editing](how-it-works.md#reading-and-editing),
+  [Summaries](settings.md#summaries)
 - Web links in a summary or draft show their whole address under the pointer, and ask before
   opening when their text isn't their address. [Reading and editing](how-it-works.md#reading-and-editing),
   [Security](security.md)

@@ -51,9 +51,6 @@ final class RecordingController {
     var folderForEvent: @MainActor (CalendarEvent) throws -> String = { _ in "" }
     /// The summary template an event's recording starts with, as Record a call would suggest it.
     var summaryTemplateForEvent: @MainActor (CalendarEvent) -> String? = { _ in nil }
-    /// A recording has started, for this calendar event or for none, however it was started (Record a
-    /// call, a reminder's button, the "On a call?" notice, or a countdown when a call started).
-    var began: @MainActor (_ eventId: String?) -> Void = { _ in }
     /// The call is over and its recording is on its way to being processed.
     var ended: @MainActor (Recording) -> Void = { _ in }
     private var config: Config { app.config() }
@@ -94,9 +91,9 @@ final class RecordingController {
     /// The recorder said so itself (it couldn't use the microphone, say). Otherwise the failure is
     /// only that nothing has been heard from it, which a recorder that's slow to start can still put right.
     private var failureIsFinal = false
-    /// When the recorder was launched (`open` had returned), which its quarter of a minute to get
-    /// going counts from; nil while it's being launched.
-    private var launchedAt: Date?
+    /// When Oatcake began launching the recorder, which its quarter of a minute to get going counts
+    /// from: `open` included, so a launch that hangs ends as a recorder that never answers does.
+    private var launchedAt = Date()
     /// Since when the microphone, and the call audio, have had nothing in them; nil while there's sound.
     var micQuietSince: Date?
     var callQuietSince: Date?
@@ -114,8 +111,11 @@ final class RecordingController {
 
     /// Recorders running now, by recording ID.
     private var active: [String: Recording] = [:]
-    /// Calendar events recorded since launch, kept after their recordings are saved and tidied away.
-    private var recordedEvents = Set<String>()
+    /// Calendar events recorded since launch, by recording ID, kept after their recordings are saved
+    /// and tidied away. A recording thrown away with nothing in it (Cancel, Close, or a new call taking
+    /// its place) wasn't a recording of its event, which can be recorded again; one of the same event
+    /// kept earlier still counts.
+    private var recordedEvents: [String: String] = [:]
     private var liveHelper: ChildProcess.Handle?
     /// The recording whose live transcript helper is running or on its way up. A second helper for the
     /// same recording would say every line again.
@@ -136,8 +136,12 @@ final class RecordingController {
     private var callOnMic = false
     /// Keep recording was chosen: this recording doesn't stop by itself any more.
     private var keepsRecording = false
-    /// The recording is being stopped or cancelled, so the recorder going is expected.
-    private var endingLive = false
+    /// The recording being stopped or cancelled, so its recorder going is expected. Kept by ID: a new
+    /// call can take the place of one whose recorder never started while Close is still putting that
+    /// one away, and the new call isn't being ended.
+    private var endingID: String?
+    /// The call on the screen is being stopped or cancelled.
+    private var endingLive: Bool { endingID != nil && endingID == live?.id }
     private var micSilence = MicSilence()
     private var callSilence = CallSilence()
     /// A look at the calling apps is under way: it's made off the main thread, and can take longer than the timer.
@@ -187,8 +191,9 @@ final class RecordingController {
     /// Opens the call's link, starts recording it, and brings Oatcake forward on the live notes.
     func startFromEvent(_ event: CalendarEvent) {
         if let link = event.callLink, let url = URL(string: link) { NSWorkspace.shared.open(url) }
-        // Already recording: go back to that recording rather than start a second.
-        if active.isEmpty {
+        // Already recording: go back to that recording rather than start a second. (A call whose
+        // recorder never started isn't recording: this one takes its place.)
+        if !isRecording {
             do {
                 let folder = try folderForEvent(event)
                 try startRecording(title: event.title, folder: folder, options: startOptions(event))
@@ -244,15 +249,22 @@ final class RecordingController {
     }
 
     func startRecording(title: String, folder: String, options: Recordings.StartOptions) throws {
-        // One call at a time: a second recorder would capture the same audio.
-        guard active.isEmpty else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
-        let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: options)
+        // One call at a time: a second recorder would capture the same audio. A call whose recorder
+        // never started isn't being recorded, though its screen is up: the new one takes its place, as
+        // if it had been closed (unless Close is already doing that). Its notes, typed or written
+        // beforehand (as saved, if its screen was never opened), go to the top of the new call's as
+        // notes written beforehand, rather than with its folder.
+        guard !isRecording else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
+        let failed = recorderFailure != nil && !endingLive ? live : nil
+        var start = options
+        if let failed { start.prep += liveNotes[failed.id]?.map(\.text) ?? Recordings.loadNotes(failed.id).map(\.text) }
+        let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: start)
+        if let failed { replace(failed) }
         withdrawOffer()
         active[rec.id] = rec
-        if let eventId = options.eventId { recordedEvents.insert(eventId) }
+        if let eventId = options.eventId { recordedEvents[rec.id] = eventId }
         // The prep is in the call's notes now.
         if !options.prep.isEmpty { try? PrepNotes.save(options.eventId, []) }
-        began(options.eventId)
         goLive(rec)
         launch(rec, socket: socket)
     }
@@ -260,11 +272,12 @@ final class RecordingController {
     /// Starts the recorder without holding up the window: `open` can take a while. If it can't be
     /// started, the live screen says so as for a recorder that never got going.
     private func launch(_ rec: Recording, socket: String) {
-        launchedAt = nil
+        // Its quarter of a minute starts now, not once `open` has returned: one that hangs is a recorder
+        // that never answered (RecorderCheck), not "Starting…" for as long as it hangs.
+        launchedAt = Date()
         Task {
             do {
                 try await Recordings.launchRecorder(rec, socket: socket)
-                if live?.id == rec.id { launchedAt = Date() }
             } catch {
                 guard live?.id == rec.id, !endingLive else { return }
                 recorderFailure = error.localizedDescription
@@ -413,18 +426,24 @@ final class RecordingController {
         case .stoppedByItself, .stoppedPartWay:
             let watching = selection == .live
             let notesError = saveLiveNotes(rec.id)
+            // One taken for not having started was late, and has been and gone: this takes the place of
+            // the notification that said it couldn't start.
+            let id = recorderFailure == nil ? "recorder-stopped" : "recorder-failed"
             // Without a meta.json it went mid-recording: one is written from the audio that's there.
             Recordings.finishInterrupted(rec)
             active.removeValue(forKey: rec.id)
             liveEnded(rec, watching: watching)
-            if case .stoppedByItself(let reason) = step {
-                Reminders.say("Recording stopped", reason ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: "recorder-stopped")
+            switch step {
+            case .stoppedByItself(let reason):
+                Reminders.say("Recording stopped", reason ?? "Recording stopped by itself. Oatcake is transcribing what was recorded of “\(rec.title)”.", id: id)
                 sayEnded("Recording stopped", notesError: notesError)
-            } else {
+            case .stoppedPartWay(let reason):
                 Reminders.say("Recording stopped unexpectedly",
-                              "Recording stopped part-way through “\(rec.title)”. What was recorded is being transcribed. Start recording again to carry on with the call.",
-                              id: "recorder-stopped")
+                              reason ?? "Recording stopped part-way through “\(rec.title)”. What was recorded is being transcribed. Start recording again to carry on with the call.",
+                              id: id)
                 sayEnded("Recording stopped unexpectedly", notesError: notesError)
+            default:
+                break
             }
         case .didNotStart(let reason, let final):
             let why = reason ?? couldntStart
@@ -466,9 +485,11 @@ final class RecordingController {
         (status.systemLevel ?? 0) < 0.001 || Date().timeIntervalSince(Reminders.lastSound) < 6
     }
 
-    /// Said when nothing could be recorded, unless the recorder said why.
+    /// Said when nothing could be recorded, unless the recorder said why. Not a guess at permissions:
+    /// a recorder that's refused the microphone says so itself, so one that says nothing crashed or
+    /// never got going.
     private var couldntStart: String {
-        "Oatcake couldn’t start recording. Check that it’s allowed in System Settings › Privacy & Security › Microphone and Screen & System Audio Recording, then start again."
+        "The recorder stopped, or never got going, before it started recording. Start recording again to try once more."
     }
 
     // MARK: - Pausing
@@ -554,8 +575,8 @@ final class RecordingController {
     @discardableResult
     func stopLive(saying: String? = nil) async -> Bool {
         guard let rec = live, !endingLive else { return false }
-        endingLive = true
-        defer { endingLive = false }
+        endingID = rec.id
+        defer { if endingID == rec.id { endingID = nil } }
         let watching = selection == .live
         let notesError = saveLiveNotes(rec.id)
         await stopRecorder(rec)
@@ -577,19 +598,26 @@ final class RecordingController {
     }
 
     /// Cancel before any audio arrived (or Close, when the recorder never started): stop the recorder
-    /// and throw the recording away.
+    /// and throw the recording away. Unless audio turned up after all (keepIfRecorded): then the call
+    /// ends as one whose recorder stopped by itself does.
     func cancelRecording(hasNotes: Bool) {
         let cancel = { [self] in
             guard let rec = live, !endingLive else { return }
-            endingLive = true
-            defer { endingLive = false }
+            endingID = rec.id
+            defer { if endingID == rec.id { endingID = nil } }
+            let watching = selection == .live
             await stopRecorder(rec)
+            if keepIfRecorded(rec, watching: watching) { return }
             // The call is over here whether or not its folder could be deleted: left "live" with its
             // recorder gone, it would be announced a moment later as a recording that had stopped.
             let discarded = Result { try Recordings.discard(rec.id) }
             liveNotes.removeValue(forKey: rec.id)
-            endLive()
-            app.showFolder()
+            recordedEvents.removeValue(forKey: rec.id)
+            // Unless a call started meanwhile has taken its place (startRecording): the screen is that call's.
+            if live?.id == rec.id {
+                endLive()
+                app.showFolder()
+            }
             refresh()
             try discarded.get()
             toast("Recording cancelled")
@@ -603,6 +631,45 @@ final class RecordingController {
                                     ok: "Cancel recording", cancel: "Keep waiting", action: cancel))
     }
 
+    /**
+     * A new call takes the place of `rec`, the call on the screen whose recorder never started: it's
+     * put away as Close would, without asking about its notes (the new call has them). Its screen goes
+     * now; its recorder is stopped (one still on its way is told no) and its folder thrown away a moment
+     * later, unless audio turned up in it after all (keepIfRecorded).
+     */
+    private func replace(_ rec: Recording) {
+        endLive()
+        liveNotes.removeValue(forKey: rec.id)
+        Task {
+            await stopRecorder(rec)
+            guard !keepIfRecorded(rec, watching: false) else { return }
+            try? Recordings.discard(rec.id)
+            recordedEvents.removeValue(forKey: rec.id)
+            refresh()
+        }
+    }
+
+    /**
+     * A call being put away unrecorded (Cancel, Close, or a new call taking its place), once its
+     * recorder has been stopped: has audio turned up in its folder after all (a recorder that was late,
+     * or the first audio arriving as Cancel was chosen)? Audio is never thrown away without the question
+     * Stop asks, so then it's kept and transcribed, with the notes typed for it, as a recording whose
+     * recorder stopped by itself is (stopRecorder has written its meta.json from the audio that's
+     * there). True when it was kept; false when the folder can go.
+     */
+    private func keepIfRecorded(_ rec: Recording, watching: Bool) -> Bool {
+        guard Recordings.hasAudio(rec) else { return false }
+        let notesError = saveLiveNotes(rec.id)
+        if live?.id == rec.id {
+            liveEnded(rec, watching: watching)
+        } else {
+            ended(rec)
+            refresh()
+        }
+        sayEnded("Some of “\(rec.title)” was recorded after all, so it’s being transcribed", notesError: notesError)
+        return true
+    }
+
     /// Never leave the recorder (or the language model) running behind a closed app.
     func stopAllRecorders() {
         if let live { saveLiveNotes(live.id) }
@@ -611,9 +678,12 @@ final class RecordingController {
             // One that hasn't got going yet is told no when it asks, rather than left to start after Oatcake has gone.
             if !Recordings.isRunning(rec) { Recordings.cancelStart(rec) }
             Recordings.stop(rec)
-            // A call that couldn't be recorded is thrown away, as Close would: left behind, its empty
-            // folder would come back at the next launch as a recording to process.
-            if rec.id == live?.id, recorderFailure != nil { try? Recordings.discard(rec.id) }
+            // A call that couldn't be recorded is thrown away, as Close would: the one on the screen, or
+            // one a new call has just taken the place of (replace: the only recording Oatcake looks after
+            // that isn't on the screen). Left behind, its empty folder would come back at the next launch
+            // as a recording to process. Not one with audio after all: the next launch processes that.
+            let couldntBeRecorded = rec.id == live?.id ? recorderFailure != nil : true
+            if couldntBeRecorded, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
         }
         ModelServer.stopLeftover()
     }
@@ -705,7 +775,7 @@ final class RecordingController {
     private func countDown(app: String) async {
         guard await Reminders.canBeSeen() else { return offer(app: app) }
         // A recording may have been started while that was being found out.
-        guard live == nil else { return }
+        guard !isRecording else { return }
         noticedCall.countDown(at: Date())
         Reminders.countdown(app: app, event: noticedCallEvent?.title)
     }
@@ -748,7 +818,13 @@ final class RecordingController {
     var noticedCallEvent: CalendarEvent? { calendar.currentEvent(unless: recordedEventIDs) }
 
     /// The calendar events recorded since launch, and those of the recordings still waiting to be saved.
-    private var recordedEventIDs: Set<String> { recordedEvents.union(Recordings.list().compactMap(\.eventId)) }
+    /// Not the event of the call on the screen whose recorder never started: nothing of it is being
+    /// recorded, so a new call during it is counted down to and recorded under it, taking its place.
+    private var recordedEventIDs: Set<String> {
+        let unrecorded = recorderFailure != nil ? live?.id : nil
+        return Set(recordedEvents.filter { $0.key != unrecorded }.values)
+            .union(Recordings.list().filter { $0.id != unrecorded }.compactMap(\.eventId))
+    }
 
     /// "On a call?", with Start recording, for a call nothing is recording.
     private func offer(app: String) {
@@ -771,7 +847,7 @@ final class RecordingController {
     /// From the "On a call?" notification: record it, under the calendar event happening now if there is one.
     func recordCall() {
         showWindow()
-        guard active.isEmpty else { return selection = .live }
+        guard !isRecording else { return selection = .live }
         do {
             try startNoticedCall()
         } catch {

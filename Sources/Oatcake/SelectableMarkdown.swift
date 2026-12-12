@@ -24,6 +24,9 @@ struct SelectableMarkdown: NSViewRepresentable {
     /// Markdown in a second column beside `markdown`, as wide as the first (markdownColumns): still
     /// one text, so one drag selects across both. Nil: `markdown` alone.
     var beside: String?
+    /// What's copied or dragged out keeps the times in the call. A summary's don't with Settings ›
+    /// Summaries › Include times when copying or sharing turned off, as Copy and Share leave them out.
+    var copiesTimes = true
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -55,6 +58,7 @@ struct SelectableMarkdown: NSViewRepresentable {
         context.coordinator.open = context.environment.openURL
         context.coordinator.webLink = onWebLink
         (view as? AnswerTextView)?.onEscape = onEscape
+        (view as? AnswerTextView)?.copiesTimes = copiesTimes
         view.setAccessibilityLabel(label)
         // A second column is part of what the text is made from (NUL can't be in either).
         let shown = Coordinator.Shown(markdown: beside.map { "\(markdown)\u{0}\($0)" } ?? markdown, size: fontSize, marks: marks, cited: cited)
@@ -127,6 +131,7 @@ extension NSAttributedString.Key {
 
 private final class AnswerTextView: NSTextView, @preconcurrency NSAccessibilityCustomRotorItemSearchDelegate {
     var onEscape: (() -> Void)?
+    var copiesTimes = true
 
     /// VoiceOver's Headings rotor (and VO-⌘-H) goes from heading to heading in the text, as it would
     /// on a web page. Without it the text is one text area with nothing to move by but lines.
@@ -196,9 +201,17 @@ private final class AnswerTextView: NSTextView, @preconcurrency NSAccessibilityC
     /// What's copied or dragged out keeps its bold, italics and lists, and leaves behind what only
     /// means something here: links to meetings and to times in a transcript, which would paste as
     /// links to nowhere, and this window's text colour (white, when it's copied from a dark window).
+    /// Without copiesTimes, the times themselves go too, with what only held them (timeCuts).
     override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         guard let storage = textStorage, selectedRange().length > 0 else { return super.writeSelection(to: pboard, types: types) }
         let copy = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: selectedRange()))
+        if !copiesTimes {
+            var times: [NSRange] = []
+            copy.enumerateAttribute(.link, in: NSRange(location: 0, length: copy.length)) { value, range, _ in
+                if (value as? URL ?? (value as? String).flatMap(URL.init(string:)))?.scheme == stampScheme { times.append(range) }
+            }
+            for cut in timeCuts(copy.string, at: times).reversed() { copy.deleteCharacters(in: cut) }
+        }
         let whole = NSRange(location: 0, length: copy.length)
         copy.removeAttribute(.foregroundColor, range: whole)
         // Find's marks and the tint behind a time are this window's too.

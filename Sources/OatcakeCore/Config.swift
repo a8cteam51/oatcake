@@ -135,7 +135,8 @@ public struct LlmConfig: Codable, Equatable, Sendable {
 
 /// What happens to a recording once it has been processed.
 public enum AfterCall: String, Codable, CaseIterable, Sendable {
-    /// It waits under Needs review until who's who has been checked and it's saved (as it always has).
+    /// It waits under Needs review until who's who has been checked and it's saved (as it always has),
+    /// unless every voice in it is accounted for (everyoneAccountedFor): then it's saved as Who's who would.
     case review
     /// It's saved straight away, the voices Oatcake is sure it recognised under their names and the rest as
     /// "Voice 1", "Voice 2"… (they can be named later), then summarised.
@@ -289,6 +290,11 @@ public struct Config: Codable, Equatable, Sendable {
     /// with its summary (Tags.swift). Off, none are shown or suggested; the tags and suggestions in
     /// each meeting.json are left as they are, so turning it on again brings them back.
     public var tagsEnabled = true
+    /// Settings › Summaries › Include times when copying or sharing: what Copy Summary, Share, a
+    /// meeting dragged out as text and text copied from a summary give keeps each point's and each
+    /// to-do's time in the call. Off, they're left out (withoutTimes), for a post or a mail to people
+    /// who weren't on the call; the summary shown and summary.md keep them.
+    public var timesWhenSharing = true
     /// Settings › To-dos › Add my to-dos to Reminders: the to-dos that are yours from each call saved
     /// while it's on go to `remindersList` in the Reminders app (TodoReminders.swift). Off to start with.
     public var todosToReminders = false
@@ -445,6 +451,7 @@ public struct Config: Codable, Equatable, Sendable {
         todosEnabled = value(Bool.self, .todosEnabled) ?? base.todosEnabled
         chaptersEnabled = value(Bool.self, .chaptersEnabled) ?? true
         tagsEnabled = value(Bool.self, .tagsEnabled) ?? true
+        timesWhenSharing = value(Bool.self, .timesWhenSharing) ?? true
         todosToReminders = value(Bool.self, .todosToReminders) ?? false
         remindersList = value(String.self, .remindersList, optional: true)
         afterSave = value(AfterSave.self, .afterSave) ?? .off
@@ -492,6 +499,7 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(todosEnabled, forKey: .todosEnabled)
         try c.encode(chaptersEnabled, forKey: .chaptersEnabled)
         try c.encode(tagsEnabled, forKey: .tagsEnabled)
+        try c.encode(timesWhenSharing, forKey: .timesWhenSharing)
         try c.encode(todosToReminders, forKey: .todosToReminders)
         try c.encodeIfPresent(remindersList, forKey: .remindersList)
         try c.encode(afterSave, forKey: .afterSave)
@@ -509,7 +517,7 @@ public struct Config: Codable, Equatable, Sendable {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
         case todosToReminders, remindersList, callStart
         case afterSave, afterSaveScript, afterSaveShortcut
-        case chaptersEnabled, tagsEnabled
+        case chaptersEnabled, tagsEnabled, timesWhenSharing
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 
