@@ -288,6 +288,24 @@ import Testing
 
     // MARK: - What the model is given
 
+    /// Everyone has a file, most with only their heading: Ask keeps no room for notes until some are
+    /// written, and never more than what's written, so it doesn't ask the model for a bigger window
+    /// for nothing.
+    @Test func askKeepsRoomOnlyForWrittenNotes() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let notes = PeopleNotes(root: folder.root)
+        _ = notes.make(for: ["Jane Smith", "John Smith", "Joe Bloggs"])
+        #expect(askNotesRoom(notes, cap: 2_000, left: 10_000, heading: "Notes") == 0)
+        try put(folder, "Jane Smith.md", "## Notes\n\nPrefers mornings.\n")
+        let room = askNotesRoom(notes, cap: 2_000, left: 10_000, heading: "Notes")
+        #expect(room > 0 && room < 100)
+        try put(folder, "John Smith.md", "## Notes\n\n" + String(repeating: "Runs the partner programme. ", count: 600))
+        #expect(askNotesRoom(notes, cap: 2_000, left: 10_000, heading: "Notes") == 2_000)
+        #expect(askNotesRoom(notes, cap: 2_000, left: 500, heading: "Notes") == 500)
+        #expect(askNotesRoom(notes, cap: 2_000, left: -10, heading: "Notes") == 0)
+    }
+
     private func meta(_ title: String, _ day: String, _ people: String) -> String {
         #"{"title":"\#(title)","startedAt":"\#(localISO("2026-\(day) 10:00"))","participants":[\#(people)]}"#
     }

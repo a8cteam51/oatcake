@@ -409,6 +409,21 @@ public struct PeopleNoteEdits: Equatable, Sendable {
  */
 func peopleNotesTokens(_ window: Int) -> Int { otherMeetingsTokens(window) / 5 }
 
+/**
+ * The room Ask keeps for people's notes, out of `left` and no more than `cap`: what the notes written
+ * so far come to with `heading` and each one's title, and none while nothing is written. Everyone has
+ * a file and most hold only their heading, so keeping the whole share every time would ask the model
+ * for a bigger window for nothing.
+ */
+func askNotesRoom(_ notes: PeopleNotes, cap: Int, left: Int, heading: String) -> Int {
+    let written = notes.files().filter { !$0.unreadable }.reduce(0) { sum, file in
+        guard let text = try? notes.read(file), !notesAreEmpty(text) else { return sum }
+        return sum + LocalModels.tokens(in: "Notes on \(file.person) (\(file.name))\n\(text)")
+    }
+    guard written > 0 else { return 0 }
+    return max(0, min(cap, left, written + LocalModels.tokens(in: heading)))
+}
+
 /// Whether `text` names `person`: their whole name, as words, whatever its capitals and accents.
 private func names(_ text: String, _ person: String) -> Bool {
     let words = { (text: String) in foldedForSearch(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }

@@ -212,7 +212,7 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
     let extra = others.isEmpty ? 0 : max(0, min(otherMeetingsTokens(largest), largest - fixed - openTokens))
     // And for people's notes, given after the meetings (givenNotes), while there are any to give.
     let peopleNotes = PeopleNotes(root: meetings.root)
-    let notesRoom = peopleNotes.files().isEmpty ? 0 : max(0, min(peopleNotesTokens(largest), largest - fixed - openTokens - extra))
+    let notesRoom = askNotesRoom(peopleNotes, cap: peopleNotesTokens(largest), left: largest - fixed - openTokens - extra, heading: askNotesHeading(config))
 
     return try await withModel(config.llm, tokens: openTokens + fixed + extra + notesRoom, job: askJob(onStep)) { model, _ in
         onStep(rel == nil ? "Looking through your meetings" : "Reading this meeting")
