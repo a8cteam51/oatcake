@@ -6,7 +6,8 @@ import Testing
 /// How audio gets from Core Audio's IO thread to a track (TrackFeed): the ring, the capture's side of
 /// it, and the writer's.
 @Suite struct RecorderFeedTests {
-    private let header = MemoryLayout<AudioChunk>.size
+    /// What a chunk with no audio takes up in the ring: its header.
+    private let header = AudioRing.space(for: 0)
 
     /// A track's file, in memory.
     private final class Memory: TrackOutput {
@@ -36,22 +37,24 @@ import Testing
     /// Empty, a chunk in and out, and full: a chunk goes in whole or not at all, and one that doesn't
     /// fit leaves what's there as it was.
     @Test func ringFillsAndEmpties() throws {
-        let ring = AudioRing(capacity: 3 * header + 90)
+        // A chunk takes a whole number of 16-byte steps: 30 bytes of audio take 32.
+        #expect(AudioRing.space(for: 30) == header + 32 && AudioRing.space(for: 32) == header + 32 && header % 16 == 0)
+        let ring = AudioRing(capacity: 3 * (header + 32))
         #expect(take(ring) == nil && ring.used == 0)
-        #expect(put(ring, 1, 30) && ring.used == header + 30)
+        #expect(put(ring, 1, 30) && ring.used == header + 32)
         let first = try #require(take(ring))
         #expect(first.seq == 1 && first.bytes == bytes(1, 30) && first.chunk.bytes == 30 && first.chunk.frames == 30)
         #expect(take(ring) == nil && ring.used == 0)
 
         // Two chunks, and a third that's a byte too big for what's left: refused, and nothing of it written.
-        #expect(put(ring, 2, 30) && put(ring, 3, 30))
-        #expect(!put(ring, 4, 31) && ring.used == 2 * header + 60)
+        #expect(put(ring, 2, 32) && put(ring, 3, 30))
+        #expect(!put(ring, 4, 33) && ring.used == 2 * (header + 32))
         // One that fills it exactly goes in.
-        #expect(put(ring, 5, 30) && ring.used == ring.capacity)
+        #expect(put(ring, 5, 32) && ring.used == ring.capacity)
         #expect(!put(ring, 6, 0))
-        for seq in [2, 3, 5] {
+        for (seq, count) in [(2, 32), (3, 30), (5, 32)] {
             let next = try #require(take(ring))
-            #expect(next.seq == seq && next.bytes == bytes(seq, 30))
+            #expect(next.seq == seq && next.bytes == bytes(seq, count))
         }
         #expect(take(ring) == nil)
         // A chunk bigger than the whole ring never goes in; one with no audio does.
@@ -87,6 +90,23 @@ import Testing
         }
         #expect(take(ring) == nil && ring.used == 0)
         #expect(seq > 2_500, "only \(seq) chunks went round")
+    }
+
+    /// Every chunk's audio comes out 16-byte aligned, whatever the sizes of the chunks before it and
+    /// wherever it wraps round: the converter reads it in place as 32-bit floats.
+    @Test func ringKeepsAudioAligned() {
+        let ring = AudioRing(capacity: 1_000)
+        var taken = 0
+        var misaligned = 0
+        for round in 0..<500 {
+            // Odd sizes and even, so where each starts would drift if records weren't kept to whole steps.
+            for n in 0..<3 { _ = put(ring, round * 3 + n, (round * 7 + n * 13) % 61 + 1) }
+            while ring.take({ _, audio in
+                taken += 1
+                if let start = audio.baseAddress, Int(bitPattern: start) % 16 != 0 { misaligned += 1 }
+            }) {}
+        }
+        #expect(taken == 1_500 && misaligned == 0)
     }
 
     /// One thread putting and another taking, as the IO thread and the writer do: everything the putter
@@ -321,7 +341,8 @@ import Testing
     }
 
     /// A chunk that gives no samples (its conversion failed) doesn't take the silence owed before it
-    /// with it: what was skipped ahead of it is filled before the next chunk that does give some.
+    /// with it, and doesn't leave the track short by its own length: both are filled with silence
+    /// before the next chunk that does give some. Its own length isn't counted as skipped or dropped.
     @Test func silenceOwedOutlastsAChunkThatGivesNothing() {
         let (feed, file, zero) = self.feed()
         let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
@@ -331,11 +352,47 @@ import Testing
         capture.put(2, frame: 3_200)
         _ = feed.drain(at: HostMoment(ticks: zero.0 + ticks(0.35), date: zero.1.addingTimeInterval(0.35))) { _, _, _, _ in }
         #expect(file.samples.count == 1_600 && feed.writer.skipped == 0)
-        // The next one is written, after the silence for the tenth that was skipped.
+        // The next one is written, after the silence for the tenth that was skipped and the tenth that
+        // couldn't be converted.
         capture.put(3, frame: 4_800)
         _ = drain(feed, zero, at: 0.45)
-        #expect(feed.writer.skipped == 0.1)
-        #expect(file.samples.count == 4_800 && file.samples[1_600..<3_200].allSatisfy { $0 == 0 } && file.samples[3_200...].allSatisfy { $0 == 3 })
+        #expect(feed.writer.skipped == 0.1 && feed.dropped == 0)
+        #expect(file.samples.count == 6_400 && file.samples[1_600..<4_800].allSatisfy { $0 == 0 } && file.samples[4_800...].allSatisfy { $0 == 3 })
+        // The track is as long as the device's count says the call was.
+        #expect(feed.writer.elapsed == 0.4)
+    }
+
+    /// What there was no room for in the last moments, with no chunk after it to carry it, is filled
+    /// with silence as the recording finishes, as earlier drops are before the next chunk; so is a last
+    /// chunk that couldn't be converted. Once.
+    @Test func whatsLostAtTheEndIsFilled() {
+        let (feed, file, zero) = self.feed(capacity: 2 * (header + 3_200))
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        capture.put(1, frame: 0)
+        _ = drain(feed, zero, at: 0.15)
+        // The writer falls behind at the very end: two buffers wait, the third has no room, and the
+        // recording finishes.
+        capture.put(2, frame: 1_600)
+        capture.put(3, frame: 3_200)
+        capture.put(4, frame: 4_800)
+        feed.close()
+        _ = drain(feed, zero, at: 0.35)
+        #expect(feed.dropped == 0.1)
+        #expect(file.samples.count == 6_400 && file.samples[1_600..<4_800].allSatisfy { $0 != 0 } && file.samples[4_800...].allSatisfy { $0 == 0 })
+        _ = drain(feed, zero, at: 0.4)
+        #expect(file.samples.count == 6_400 && feed.writer.elapsed == 0.4)
+
+        // A last chunk the converter makes nothing of (here, the one of 9s).
+        let (other, otherFile, _) = self.feed()
+        let last = Capture(producer: other.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        last.put(1, frame: 0)
+        last.put(9, frame: 1_600)
+        other.close()
+        _ = other.drain(at: HostMoment(ticks: zero.0 + ticks(0.25), date: zero.1.addingTimeInterval(0.25))) { _, _, audio, emit in
+            let samples = audio.bindMemory(to: Int16.self)
+            if samples.first != 9 { emit(samples) }
+        }
+        #expect(otherFile.samples.count == 3_200 && otherFile.samples[1_600...].allSatisfy { $0 == 0 })
     }
 
     /// A new start of the capture is lined up by the clock, as a change of source always has been;
@@ -398,9 +455,84 @@ import Testing
         _ = drain(feed, zero, at: 0.5)
         feed.writer.resume(at: zero.1.addingTimeInterval(0.5))
         capture.put(3, frame: 8_000, halfASampleLate: true)
-        _ = drain(feed, zero, at: 0.6)
+        _ = drain(feed, zero, at: 0.65)
         #expect(!file.samples.contains(9) && file.samples.count == 4_800 && file.samples.suffix(1_600).allSatisfy { $0 == 3 })
         #expect(feed.writer.pauses == [0.2])
+    }
+
+    // MARK: - Sleep
+
+    /// `awake` seconds of the host clock after `zero`, the Mac having slept `slept` seconds before then:
+    /// the host clock stands still while it sleeps, and the Mac's clock doesn't.
+    private func moment(_ zero: (UInt64, Date), awake: Double, slept: Double = 0) -> HostMoment {
+        HostMoment(ticks: zero.0 + ticks(awake), date: zero.1.addingTimeInterval(awake + slept), asleep: slept)
+    }
+
+    /// The Mac sleeps for a minute mid-call, and the recording is paused as if Pause had been pressed as
+    /// it went to sleep: nothing heard after waking is kept, in either track, until it's resumed. What
+    /// was heard before the sleep is kept, also by a drain that was under way as the Mac slept and
+    /// carries on as it wakes. Resumed, both tracks follow on from before the sleep, in step, with only
+    /// the moment the writer took to find the sleep after waking filled with silence; neither the
+    /// minute asleep nor the time until Resume takes any. Where it was paused is marked in each.
+    @Test func aSleepPausesBothTracks() {
+        let zero = (ticks(5_000), Date(timeIntervalSince1970: 1_000))
+        let callFile = Memory(), youFile = Memory()
+        let call = TrackFeed<Void>(writer: TrackWriter(output: callFile)), you = TrackFeed<Void>(writer: TrackWriter(output: youFile))
+        /// Both, as the recorder's writer drains them: at the same moment.
+        func drainBoth(awake: Double, slept: Double = 0) {
+            for feed in [call, you] {
+                _ = feed.drain(at: moment(zero, awake: awake, slept: slept)) { _, _, audio, emit in emit(audio.bindMemory(to: Int16.self)) }
+            }
+        }
+        let callCapture = Capture(producer: call.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        let youCapture = Capture(producer: you.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        for n in 0..<5 {
+            callCapture.put(1, frame: n * 1_600)
+            youCapture.put(1, frame: n * 1_600)
+        }
+        drainBoth(awake: 0.55)
+        // One more buffer of each arrives, and the Mac sleeps (a moment after 0.6 s awake) before it's written.
+        callCapture.put(2, frame: 8_000)
+        youCapture.put(2, frame: 8_000)
+        // Awake again: the call audio's count starts afresh, and the microphone has been started again.
+        let callAgain = Capture(producer: callCapture.producer, zero: zero.0 + ticks(0.6), ticks: ticks)
+        let youAgain = Capture(producer: you.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0 + ticks(0.6), ticks: ticks)
+        callAgain.put(3, frame: 0)
+        youAgain.put(3, frame: 0)
+
+        // A drain that began before the Mac slept, and carries on after it wakes: it takes only what
+        // arrived before it began, so what was heard before the sleep is written and nothing after it is.
+        drainBoth(awake: 0.61)
+        #expect(callFile.samples.count == 9_600 && youFile.samples.count == 9_600)
+        #expect(callFile.samples[8_000...].allSatisfy { $0 == 2 } && youFile.samples[8_000...].allSatisfy { $0 == 2 })
+
+        // The first to look after waking finds the minute asleep, and pauses both before taking anything.
+        drainBoth(awake: 0.75, slept: 60)
+        callAgain.put(4, frame: 1_600)
+        youAgain.put(4, frame: 1_600)
+        drainBoth(awake: 0.85, slept: 60)
+        #expect(callFile.samples.count == 9_600 && youFile.samples.count == 9_600)
+        #expect(call.writer.pauses == [0.6] && you.writer.pauses == [0.6])
+        // Both tracks' clocks, which are the recording's, stand still at the moment the sleep was found
+        // less the minute asleep: as the Mac went to sleep, give or take the moment the writer took to look.
+        let later = moment(zero, awake: 0.85, slept: 60).date
+        #expect(call.writer.clock.isPaused && you.writer.clock.isPaused && call.writer.clock.time(later) == you.writer.clock.time(later))
+        #expect(abs(call.writer.clock.time(later).timeIntervalSince(zero.1) - 0.75) < 0.000_01)
+
+        // Resumed, as the recorder does it (taking what's there first, then both at the same moment).
+        drainBoth(awake: 0.9, slept: 60)
+        for feed in [call, you] { feed.writer.resume(at: moment(zero, awake: 0.9, slept: 60).date) }
+        callAgain.put(5, frame: 4_800, halfASampleLate: true)
+        youAgain.put(5, frame: 4_800, halfASampleLate: true)
+        drainBoth(awake: 1.05, slept: 60)
+        #expect(callFile.samples.count == 12_000 && youFile.samples.count == 12_000,
+                "call \(callFile.samples.count), you \(youFile.samples.count)")
+        #expect(!callFile.samples.contains(3) && !callFile.samples.contains(4) && !youFile.samples.contains(3) && !youFile.samples.contains(4))
+        #expect(callFile.samples[9_600..<10_400].allSatisfy { $0 == 0 } && callFile.samples[10_400...].allSatisfy { $0 == 5 })
+        #expect(youFile.samples[9_600..<10_400].allSatisfy { $0 == 0 } && youFile.samples[10_400...].allSatisfy { $0 == 5 })
+        #expect(call.writer.pauses == [0.6] && call.writer.skipped == 0 && you.writer.skipped == 0)
+        let start = RecordingStart(mic: you.writer, system: call.writer)
+        #expect(start.micOffset == 0 && start.systemOffset == 0)
     }
 
     /// A host-clock stamp told by the Mac's clock, before and after the moment it's told from.

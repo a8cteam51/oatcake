@@ -233,6 +233,75 @@ import Testing
         #expect(putBack.elapsed(since: start, at: at(20)) == 20 && putBack.elapsed(since: start, at: start.addingTimeInterval(-5)) == 0)
     }
 
+    /// How long the Mac slept is told by its own count of time asleep, which grows by exactly that much
+    /// and by nothing else: less than a second isn't a sleep, and each sleep is found once.
+    @Test func sleepsAreFoundByTheMacsCount() {
+        var watch = SleepWatch(asleep: 100)
+        // Looked at again and again, as the recorder's writer does: the readings it's given, and what it found.
+        func looks(_ readings: [Double]) -> [Double?] { readings.map { watch.look(asleep: $0) } }
+        // Not moved; then the two clocks read a moment apart; then an hour asleep, found once.
+        let found = looks([100, 100.25, 3_700.25, 3_700.25])
+        #expect(found == [nil, nil, 3_600, nil])
+        // A reading somehow behind changes nothing, and isn't taken for a sleep when it catches up.
+        let behind = looks([3_000, 3_700.25, 3_701.5])
+        #expect(behind == [nil, nil, 1.25])
+        // With no reading to start from, the first look only takes note.
+        var fresh = SleepWatch()
+        let first = [fresh.look(asleep: 50), fresh.look(asleep: 80)]
+        #expect(first == [nil, 30])
+        // The Mac's own count, read twice a moment apart: it hasn't slept in between.
+        let before = SleepClock.asleep
+        #expect(before >= 0 && SleepClock.asleep - before < SleepWatch.shortest)
+    }
+
+    /// A sleep pauses the recording as if Pause had been pressed the moment the Mac went to sleep. It's
+    /// found after waking, `slept` seconds after it began: the track is paused from then, so nothing
+    /// that arrives after waking is kept, and Resume carries on from before the sleep as from any pause,
+    /// neither the hour asleep nor the time until Resume taking any time in the track or on its clock.
+    /// It's marked where a pause is. Asleep while paused, the pause is all there is; and before a track
+    /// has any audio, a sleep only moves where it starts, as a pause does.
+    @Test func aSleepPausesTheRecording() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        func at(_ s: Double) -> Date { start.addingTimeInterval(s) }
+        let half = [Int16](repeating: 7, count: 8_000)
+
+        let file = Memory()
+        let track = TrackWriter(output: file)
+        append(track, half, at: at(0.5))
+        append(track, half, at: at(1))
+        // An hour asleep from 1 s in, found a moment after waking: paused as at 1 s, and the clock says so.
+        #expect(track.pauseForSleep(3_600, at: at(3_601)))
+        #expect(track.clock.isPaused && track.clock.time(at(3_700)) == at(1))
+        // What arrives after waking isn't kept, from a capture started again or not.
+        append(track, [Int16](repeating: 9, count: 8_000), at: at(3_602))
+        track.markGap()
+        append(track, [Int16](repeating: 9, count: 8_000), at: at(3_605))
+        #expect(file.samples.count == 16_000 && track.pauses == [1])
+        // Resumed ten minutes after waking: what's heard then follows straight on, nothing filled.
+        track.resume(at: at(4_200))
+        append(track, half, at: at(4_200.5))
+        #expect(file.samples.count == 24_000 && file.samples.allSatisfy { $0 == 7 } && track.skipped == 0)
+        #expect(!track.clock.isPaused && track.clock.elapsed(since: at(0.5), at: at(4_201)) == 1.5)
+
+        // Paused, and asleep while paused: that pause is all there is, and nothing more is marked.
+        track.pause(at: at(4_201))
+        #expect(!track.pauseForSleep(600, at: at(4_900)))
+        track.resume(at: at(5_000))
+        append(track, half, at: at(5_000.5))
+        #expect(file.samples.count == 32_000 && track.pauses == [1, 1.5])
+
+        // Before a track has any audio: where it starts is told by the recording's clock, so its offset
+        // from the other track takes in neither the hour asleep nor the time until Resume. Nothing is
+        // marked in a track that's still empty.
+        let call = TrackWriter(output: Memory()), you = TrackWriter(output: Memory())
+        append(call, half, at: at(0.5))
+        for track in [call, you] { track.pauseForSleep(3_600, at: at(3_601)) }
+        for track in [call, you] { track.resume(at: at(3_700)) }
+        append(you, half, at: at(3_700.5))
+        let both = RecordingStart(mic: you, system: call)
+        #expect(both.micOffset == 1 && both.systemOffset == 0 && call.pauses == [0.5] && you.pauses.isEmpty)
+    }
+
     /// A capture is started again when it isn't running, when its device or format has changed, and
     /// when two seconds go by without audio (three are allowed after it starts).
     @Test func capturesAreRestarted() {

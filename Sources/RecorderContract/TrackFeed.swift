@@ -47,6 +47,10 @@ public struct AudioChunk: Equatable, Sendable {
  * Should a second thread put while one already is (a capture's old start still finishing its last
  * cycle as the new one begins), its chunk is refused as if there were no room, rather than either
  * waiting for the other.
+ *
+ * Each chunk and its audio take a whole number of 16-byte steps, in memory that starts on one and is a
+ * whole number of them long, so every chunk's audio starts on a 16-byte boundary: the converter reads
+ * it in place as 32-bit floats, which mustn't straddle one.
  */
 public final class AudioRing: @unchecked Sendable {
     public let capacity: Int
@@ -55,13 +59,19 @@ public final class AudioRing: @unchecked Sendable {
     private let putCount = Atomic<Int>(0)
     private let takenCount = Atomic<Int>(0)
     private let putting = Atomic<Bool>(false)
-    private static let header = MemoryLayout<AudioChunk>.size
+    private static let step = 16
+    private static func whole(_ bytes: Int) -> Int { (bytes + step - 1) / step * step }
+    private static let header = whole(MemoryLayout<AudioChunk>.size)
     /// Where a chunk whose audio runs past the end of the storage is put back together. The taker's own.
     private var joined = UnsafeMutableRawBufferPointer(start: nil, count: 0)
 
+    /// Bytes a chunk with `audio` bytes of audio takes up in the ring.
+    public static func space(for audio: Int) -> Int { header + whole(audio) }
+
+    /// `capacity` is rounded up to a whole number of 16-byte steps.
     public init(capacity: Int) {
-        self.capacity = capacity
-        storage = .allocate(byteCount: capacity, alignment: 16)
+        self.capacity = Self.whole(capacity)
+        storage = .allocate(byteCount: self.capacity, alignment: Self.step)
         // Written through once now, so the system has given it real memory before the audio thread first touches it.
         storage.initializeMemory(as: UInt8.self, repeating: 0, count: capacity)
     }
@@ -79,7 +89,7 @@ public final class AudioRing: @unchecked Sendable {
     public func put(_ chunk: AudioChunk, _ audio: UnsafeRawBufferPointer) -> Bool {
         var chunk = chunk
         chunk.bytes = audio.count
-        let size = Self.header + audio.count
+        let size = Self.space(for: audio.count)
         guard putting.compareExchange(expected: false, desired: true, ordering: .acquiring).exchanged else { return false }
         defer { putting.store(false, ordering: .releasing) }
         let put = putCount.load(ordering: .relaxed)
@@ -93,27 +103,29 @@ public final class AudioRing: @unchecked Sendable {
     }
 
     /// The taking thread: hands the oldest chunk and its audio to `body`, then gives their room back.
-    /// The audio is only there during `body`. False when there's nothing to take.
+    /// The audio is only there during `body`. False when there's nothing to take, or when the oldest
+    /// arrived after `latest` (host-clock ticks), which leaves it there.
     @discardableResult
-    public func take(_ body: (AudioChunk, UnsafeRawBufferPointer) -> Void) -> Bool {
+    public func take(arrivedBy latest: UInt64 = .max, _ body: (AudioChunk, UnsafeRawBufferPointer) -> Void) -> Bool {
         let taken = takenCount.load(ordering: .relaxed)
         guard putCount.load(ordering: .acquiring) - taken >= Self.header else { return false }
         var chunk = AudioChunk()
         withUnsafeMutableBytes(of: &chunk) { copy(out: $0, from: taken) }
+        guard chunk.arrived <= latest else { return false }
         let start = (taken + Self.header) % capacity
         if start + chunk.bytes <= capacity {
             body(chunk, UnsafeRawBufferPointer(start: storage + start, count: chunk.bytes))
         } else {
             if joined.count < chunk.bytes {
                 joined.deallocate()
-                joined = .allocate(byteCount: chunk.bytes, alignment: 16)
+                joined = .allocate(byteCount: chunk.bytes, alignment: Self.step)
             }
             let audio = UnsafeMutableRawBufferPointer(rebasing: joined[..<chunk.bytes])
             copy(out: audio, from: taken + Self.header)
             body(chunk, UnsafeRawBufferPointer(audio))
         }
         // Releasing: the putter can't write over the audio until `body` is done with it.
-        takenCount.store(taken + Self.header + chunk.bytes, ordering: .releasing)
+        takenCount.store(taken + Self.space(for: chunk.bytes), ordering: .releasing)
         return true
     }
 
@@ -177,17 +189,22 @@ public final class ChunkProducer: @unchecked Sendable {
             return
         }
         let frames = audio.count / bytesPerFrame
+        // Taken rather than read: what was dropped is carried by one chunk, or filled as the recording
+        // finishes (takeDropped), never both.
+        let droppedBefore = droppedSince.exchange(0, ordering: .relaxed)
         let chunk = AudioChunk(generation: generation, frames: frames, bytes: audio.count, sampleTime: sampleTime, hostTime: hostTime,
-                               arrived: arrived, droppedBefore: droppedSince.load(ordering: .relaxed),
-                               misfitBefore: misfitSince.load(ordering: .relaxed))
+                               arrived: arrived, droppedBefore: droppedBefore, misfitBefore: misfitSince.load(ordering: .relaxed))
         if ring.put(chunk, audio) {
-            droppedSince.store(0, ordering: .relaxed)
             misfitSince.store(false, ordering: .relaxed)
         } else {
-            droppedSince.add(frames, ordering: .relaxed)
+            droppedSince.add(droppedBefore + frames, ordering: .relaxed)
             droppedFrames.add(frames, ordering: .relaxed)
         }
     }
+
+    /// The writer, as the recording finishes: frames dropped since the last chunk that went in, which
+    /// no chunk will carry now. Taken, so they're filled once.
+    func takeDropped() -> Int { droppedSince.exchange(0, ordering: .relaxed) }
 
     /// The IO block was handed something that isn't in this capture's format (a list of buffers of
     /// another shape): it isn't kept, and the track is lined up by the clock at the next buffer that is.
@@ -214,17 +231,20 @@ public final class ChunkProducer: @unchecked Sendable {
     public var misfitCount: Int { misfits.load(ordering: .relaxed) }
 }
 
-/// A moment by both of the Mac's clocks, to tell from a chunk's host-clock stamp when it arrived by the other.
+/// A moment by both of the Mac's clocks, to tell from a chunk's host-clock stamp when it arrived by the
+/// other, and how long the Mac had slept by then (SleepClock).
 public struct HostMoment: Sendable {
     public var ticks: UInt64
     public var date: Date
+    public var asleep: Double
 
-    public init(ticks: UInt64, date: Date) {
+    public init(ticks: UInt64, date: Date, asleep: Double = 0) {
         self.ticks = ticks
         self.date = date
+        self.asleep = asleep
     }
 
-    public static var now: HostMoment { HostMoment(ticks: mach_absolute_time(), date: Date()) }
+    public static var now: HostMoment { HostMoment(ticks: mach_absolute_time(), date: Date(), asleep: SleepClock.asleep) }
 
     /// When something stamped `ticks` happened, by the Mac's clock.
     public func date(of ticks: UInt64) -> Date {
@@ -245,20 +265,25 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     private let ring: AudioRing
     private let lock = NSLock()
     private var starts: [(producer: ChunkProducer, format: Format)] = []
+    private var closed = false
     // The writer side's own.
     private var trail = BufferTrail()
     private var lastGeneration: Int?
     private var misfitsSeen = 0
     /// Seconds of silence owed to the track for what was skipped or dropped before chunks that gave no
-    /// samples (the converter failed, say): filled before the next that does.
+    /// samples (the converter failed, say), and for those chunks themselves: filled before the next
+    /// that does. A chunk that gave nothing is owed as dropped audio is, which no key counts.
     private var owed = (skipped: 0.0, dropped: 0.0)
+    private var sleep: SleepWatch
 
     /// 4 MiB holds more than 20 seconds of a 48 kHz mono capture in 32-bit floats, more than 5 of an
     /// eight-channel one: what's taken a few times a second needs only a sliver of it, and the rest is
-    /// there for a disk that stalls.
-    public init(writer: TrackWriter, capacity: Int = 4 << 20) {
+    /// there for a disk that stalls. `asleep` is SleepClock.asleep as the recording starts, which the
+    /// first drain otherwise takes note of.
+    public init(writer: TrackWriter, capacity: Int = 4 << 20, asleep: Double? = nil) {
         self.writer = writer
         ring = AudioRing(capacity: capacity)
+        sleep = SleepWatch(asleep: asleep)
     }
 
     /// The main queue, as a capture starts: what its IO block puts with the producer returned is read
@@ -280,21 +305,35 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     /// Seconds of audio there was no room for, in every start of the capture.
     public var dropped: Double { lock.withLock { starts.reduce(0) { $0 + $1.producer.dropped } } }
 
-    /// The recording is finishing: what arrives from now on isn't kept.
-    public func close() { lock.withLock { starts.forEach { $0.producer.close() } } }
+    /// The recording is finishing: what arrives from now on isn't kept, and the next drain fills what
+    /// was lost at the end.
+    public func close() {
+        lock.withLock {
+            closed = true
+            starts.forEach { $0.producer.close() }
+        }
+    }
 
     /**
      * The writer: takes every chunk in the ring, oldest first, and writes it to the track through
      * `convert`, which is given the chunk, its format and its audio and hands back 16 kHz mono
      * samples (as often as it has any). Before a chunk, the track is lined up by the clock when it's
      * from a new start of the capture or comes after buffers that were left out; what a cycle the
-     * Mac skipped, or what there was no room for, is filled with silence. `now` tells the chunks'
-     * host-clock stamps by the Mac's clock. Says whether the format should be looked at now: the
+     * Mac skipped, or what there was no room for, is filled with silence. `now` is when the drain
+     * began, by both of the Mac's clocks: it tells the chunks' host-clock stamps by the Mac's clock,
+     * and only what arrived by then is taken. Says whether the format should be looked at now: the
      * stamps went back or changed rate (BufferGap.restarted), or buffers didn't fit it.
+     *
+     * A sleep pauses the recording (TrackWriter.pauseForSleep). It's looked for first, so that a drain
+     * after waking pauses before it takes anything; and only what arrived by `now` is taken, so that a
+     * drain already under way as the Mac went to sleep, which carries on as it wakes, takes nothing
+     * heard after waking either. What arrived after the last drain before the sleep began goes with
+     * the pause: as a rule no more than the moment between two drains.
      */
     public func drain(at now: HostMoment, convert: (AudioChunk, Format, UnsafeRawBufferPointer, (UnsafeBufferPointer<Int16>) -> Void) -> Void) -> Bool {
         var doubt = false
-        while ring.take({ chunk, audio in
+        if let slept = sleep.look(asleep: now.asleep) { writer.pauseForSleep(slept, at: now.date) }
+        while ring.take(arrivedBy: now.ticks, { chunk, audio in
             guard let start = lock.withLock({ starts.indices.contains(chunk.generation) ? starts[chunk.generation] : nil }) else { return }
             let rate = start.producer.sampleRate
             let dropped = Double(chunk.droppedBefore) / rate
@@ -308,8 +347,9 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             } else if chunk.misfitBefore {
                 writer.markGap()
             }
-            switch trail.follow(BufferTime(sampleTime: chunk.sampleTime, hostTime: chunk.hostTime.map(HostClock.seconds),
-                                           frames: chunk.frames, sampleRate: rate)) {
+            let gap = trail.follow(BufferTime(sampleTime: chunk.sampleTime, hostTime: chunk.hostTime.map(HostClock.seconds),
+                                              frames: chunk.frames, sampleRate: rate))
+            switch gap {
             case .missing(let missing):
                 // What there was no room for shows in the stamps too: only the rest was skipped.
                 skipped = max(0, missing - dropped)
@@ -321,13 +361,27 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             let arrived = now.date(of: chunk.arrived)
             owed.skipped += skipped
             owed.dropped += dropped
+            var gave = false
             convert(chunk, start.format, audio) { samples in
+                gave = true
                 writer.append(samples, at: arrived, skipped: owed.skipped, dropped: owed.dropped)
                 // Filled once, before the first samples this chunk gives. A chunk that gives none
                 // leaves it owed to the next that does.
                 owed = (0, 0)
             }
+            // Nothing at all from it (its conversion failed): its own length is owed too, or the track
+            // would come up short by it. A chunk that gives an empty buffer isn't one of these: a
+            // converter that changes the rate can hold a sliver back and give it with the next.
+            if !gave { owed.dropped += Double(chunk.frames) / rate }
         }) {}
+        // Finishing: no chunk will come now to carry what was dropped since the last one, or what's
+        // owed, so it's filled at the end, as it would have been before another chunk.
+        if let generation = lastGeneration,
+           let following = lock.withLock({ closed && starts.indices.contains(generation) ? starts[generation].producer : nil }) {
+            owed.dropped += Double(following.takeDropped()) / following.sampleRate
+            writer.fill(skipped: owed.skipped, dropped: owed.dropped)
+            owed = (0, 0)
+        }
         let misfits = lock.withLock { starts.reduce(0) { $0 + $1.producer.misfitCount } }
         if misfits != misfitsSeen {
             misfitsSeen = misfits
