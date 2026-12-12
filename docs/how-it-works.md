@@ -168,9 +168,9 @@ the rest:
   one. Colours and photos go by names as people are told apart, whatever their capitals and
   accents, so "José Smith" and "Jose Smith" share theirs.
 - **Rename…**, for a voice Oatcake recognises ("John" to "John Smith"), changes the name it
-  suggests from now on. Their file of notes is renamed with it (`John.md` to `John Smith.md`),
-  unless there's a file for the new name already: then both stay, and Oatcake says so. While saved
-  meetings have the old name it keeps a page, and so a new, empty file.
+  suggests from now on. Their file of notes is renamed with it (`John.md` to `John Smith.md`), in
+  place of an empty one for the new name. If the new name has notes already, both stay, and Oatcake
+  says so. While saved meetings have the old name it keeps a page, and so a new, empty file.
 - **Merge Into** (once Oatcake recognises two or more) makes two voices one person, under the name
   you pick from its menu: both sets of fingerprints are kept, up to the 10 newest, and it asks
   first. Renaming to a name that's already there does the same.

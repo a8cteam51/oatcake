@@ -260,7 +260,8 @@ import Testing
         #expect(text(people(folder).appendingPathComponent("John Doe.md")) == "## Notes\n\nChanged in Finder.\n")
     }
 
-    /// Renaming a voice renames its person's file, unless the new name has one already: then both stay.
+    /// Renaming a voice renames its person's file, unless the new name has notes already: then both
+    /// stay. A file for the new name with nothing written in it (everyone with a page has one) gives way.
     @Test func renamingAVoiceRenamesItsFile() throws {
         let folder = TestMeetings()
         defer { folder.remove() }
@@ -278,6 +279,46 @@ import Testing
         #expect(notes.rename("john smith", to: "John Smith (Acme)") == .none)
         #expect(notes.rename("Joe Bloggs", to: "Joe") == .none)
         #expect(listed(folder) == ["Jane Doe.md", "Jane.md", "John Smith.md"])
+    }
+
+    /// The new name's file, made for them and never written in, gives way to the notes renamed onto it,
+    /// whatever its spelling. One with notes in it, in any copy of it, or that can't be read, doesn't.
+    @Test func renamingOntoAnEmptyFile() throws {
+        let folder = TestMeetings()
+        defer { folder.remove() }
+        let notes = PeopleNotes(root: folder.root)
+        try put(folder, "John.md", "## Notes\n\nJohn's.\n")
+        try put(folder, "John Smith.md", "## Notes\n")
+        #expect(notes.rename("John", to: "John Smith") == .renamed(from: "John.md", to: "John Smith.md"))
+        #expect(listed(folder) == ["John Smith.md"] && text(people(folder).appendingPathComponent("John Smith.md")) == "## Notes\n\nJohn's.\n")
+
+        try put(folder, "Joe.md", "## Notes\n\nJoe's.\n")
+        try put(folder, "joe bloggs.md", "## Notes\n\n")
+        #expect(notes.rename("Joe", to: "Joe Bloggs") == .renamed(from: "Joe.md", to: "Joe Bloggs.md"))
+        #expect(listed(folder) == ["Joe Bloggs.md", "John Smith.md"] && text(people(folder).appendingPathComponent("Joe Bloggs.md")) == "## Notes\n\nJoe's.\n")
+
+        // A copy of the new name's file with notes in it: both stay, and nothing goes.
+        try put(folder, "Jane.md", "## Notes\n\nJane's.\n")
+        try put(folder, "Jane Doe.md", "## Notes\n")
+        try put(folder, "Jane Doe (conflicted copy).md", "## Notes\n\nJane Doe's.\n")
+        #expect(notes.rename("Jane", to: "Jane Doe") == .kept(old: "Jane.md", new: "Jane Doe (conflicted copy).md"))
+        #expect(listed(folder).filter { $0.hasPrefix("Jane") } == ["Jane Doe (conflicted copy).md", "Jane Doe.md", "Jane.md"])
+
+        // One that can't be read isn't taken for empty.
+        try put(folder, "Richard.md", "## Notes\n\nRichard's.\n")
+        try put(folder, "Richard Roe.md", "## Notes\n")
+        let unreadable = people(folder).appendingPathComponent("Richard Roe.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
+        #expect(notes.rename("Richard", to: "Richard Roe") == .kept(old: "Richard.md", new: "Richard Roe.md"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path)
+        #expect(text(people(folder).appendingPathComponent("Richard.md")) == "## Notes\n\nRichard's.\n")
+
+        // Nothing written under the old name: nothing to carry over, and nothing to say.
+        try put(folder, "Jane Smith.md", "## Notes\n\nJane Smith's.\n")
+        try put(folder, "Jane S.md", "## Notes\n")
+        #expect(notes.rename("Jane S", to: "Jane Smith") == .none)
+        #expect(text(people(folder).appendingPathComponent("Jane Smith.md")) == "## Notes\n\nJane Smith's.\n")
     }
 
     /// Empty notes (a new file's heading, or only blank lines and headings) have nothing to give.

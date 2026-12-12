@@ -172,8 +172,8 @@ struct PeopleView: View {
         }
     }
 
-    /// A voice renamed takes its person's file of notes with it (PeopleNotes.rename), unless the new
-    /// name has one already: then both stay, and that's said.
+    /// A voice renamed takes its person's file of notes with it (PeopleNotes.rename), in place of an
+    /// empty one for the new name. If the new name has notes already, both stay, and that's said.
     private func renameNotes(_ old: String, to new: String) {
         let notes = PeopleNotes(root: model.library.meetings.root)
         // Typing waiting to be saved goes into the file under its old name first.

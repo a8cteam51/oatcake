@@ -317,19 +317,31 @@ public struct PeopleNotes: Sendable {
 
     /**
      * A voice renamed on the People page ("John" to "John Smith") takes its person's file with it:
-     * the one named for them, not a copy with a note in brackets. When the new name has a file
-     * already, both are left as they are. A new name that's the same person (capitals, accents, a
-     * note in brackets) leaves the file where it is.
+     * the one named for them, not a copy with a note in brackets. When the new name has notes already,
+     * in any of its files, or a file of theirs can't be read, both are left as they are. Its files
+     * with nothing written in them (notesAreEmpty), as everyone with a page has, give way: they're
+     * read again under the lock and removed, and the file renamed in their place. A new name that's
+     * the same person (capitals, accents, a note in brackets) leaves the file where it is, and so does
+     * an old name with nothing written in its file, which has nothing to carry over.
      */
     public func rename(_ old: String, to new: String) -> NotesRenamed {
         let from = notesKey(old), to = notesKey(new)
         guard !from.isEmpty, !to.isEmpty, from != to, state() == .on, let dir = try? resolveInside(root, peopleFolder) else { return .none }
         let renamed = try? changing { () -> NotesRenamed in
             let all = listed()
-            guard let file = all.filter({ $0.key == from && !$0.unreadable && $0.person == String($0.name.dropLast(3)) }).sorted(by: newestFirst).first else {
+            guard let file = all.filter({ $0.key == from && !$0.unreadable && $0.person == String($0.name.dropLast(3)) }).sorted(by: newestFirst).first,
+                  let text = try? read(file), !notesAreEmpty(text) else {
                 return .none
             }
-            if let there = all.first(where: { $0.key == to }) { return .kept(old: file.name, new: there.name) }
+            let theirs = all.filter { $0.key == to }.sorted(by: newestFirst)
+            if let written = theirs.first(where: { there in (try? read(there)).map(notesAreEmpty) != true }) {
+                return .kept(old: file.name, new: written.name)
+            }
+            for there in theirs {
+                guard (try? FileManager.default.removeItem(at: dir.appendingPathComponent(there.name))) != nil else {
+                    return .failed("Couldn’t make way for “\(file.name)” in the People folder: “\(there.name)” couldn’t be removed.")
+                }
+            }
             let target = notesFileStem(new) + ".md"
             guard renamex_np(dir.appendingPathComponent(file.name).path, dir.appendingPathComponent(target).path, UInt32(RENAME_EXCL)) == 0 else {
                 if errno == EEXIST { return .kept(old: file.name, new: target) }

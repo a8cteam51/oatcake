@@ -406,9 +406,11 @@ Ask about the offsite venue.
 - **Two files for one person**, such as a sync's `Jane Smith (conflicted copy).md`, both show on
   their page, newest first, with a line saying there's a copy to tidy up. Nothing is merged or
   deleted. iCloud's `Jane Smith 2.md` is a person of its own.
-- **Renaming a voice** on the People page renames its file, `John.md` to `John Smith.md`, unless
-  there's a file for the new name already: then both stay, and the page says so. The old name keeps
-  a page while saved meetings use it, so it gets a new, empty file.
+- **Renaming a voice** on the People page renames its file, `John.md` to `John Smith.md`, in place
+  of a file for the new name with nothing written in it (only headings and blank lines), which is
+  removed. If the new name has notes already, in any of its files, or one can't be read, both stay,
+  and the page says so. Nothing written under the old name: nothing moves. The old name keeps a
+  page while saved meetings use it, so it gets a new, empty file.
 - **Not people:** names starting with `.`, `(your version)` files, and anything that isn't `.md`.
 - **It isn't a folder of meetings.** The sidebar, folder pages, the MCP server and the folder a call
   is recorded into leave it out, whatever its capitals. Oatcake won't make, rename or move a folder
