@@ -356,10 +356,11 @@ final class AppModel {
             suggestedSummaryTemplate(for: event.title, series: event.seriesId, in: self.library.tree ?? self.library.meetings.tree(),
                                      config: self.config)
         }
-        // The call's brief was for before it. It isn't carried into the call, and one still being
-        // written would keep the language model busy as the call starts.
-        recording.began = { [unowned self] event in self.briefs.forget(event) }
         recording.ended = { [unowned self] rec in
+            // The call's brief is on its screen until it's over, and goes then: one still being written
+            // would keep the language model from the call's summary. A call cancelled before its audio
+            // arrived, or that couldn't record, keeps it for the call started again.
+            self.briefs.forget(rec.eventId)
             self.jobs.progress[rec.id] = JobProgress()
             self.jobs.callEnded(rec.id)
         }

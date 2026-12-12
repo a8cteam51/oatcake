@@ -16,8 +16,20 @@ struct LiveView: View {
     /// Where the field's time is, from the screen's leading edge, as laid out: the points start there
     /// too, so their times and words line up with the field's. The design's figure until then.
     @ViewState private var notesInset: CGFloat = 190
+    /// The notes' column, as laid out: the brief at its top takes no more than a third of it.
+    @ViewState private var notesHeight: CGFloat = 600
     /// The line with the keyboard: the field, or one of the points above it.
     @FocusState private var focus: NoteFocus?
+    /// As last laid out, to bring the recording's state and buttons along to the live transcript
+    /// (titleRoom): where the transcript's column starts and where the title and the state are in the
+    /// window, and how wide Transcript, Pause and each button that ends the call are. Each of those by
+    /// itself: the one going away is measured once more as it goes, after the one replacing it.
+    @ViewState private var transcriptStart: CGFloat = 0
+    @ViewState private var titleFrame = CGRect.zero
+    @ViewState private var stateFrame = CGRect.zero
+    @ViewState private var toggleWidth: CGFloat = 0
+    @ViewState private var pauseWidth: CGFloat = 0
+    @ViewState private var endWidths: [EndButton: CGFloat] = [:]
 
     /// Too narrow for the strip's levels, field and microphone side by side, with room in the field for
     /// its "Type a point, then Return" (Ask's column open in a small window, say): the field gets a row
@@ -30,23 +42,35 @@ struct LiveView: View {
     /// the inset comes in when the strip stacks, and the transcript would then keep itself room.)
     private var transcriptFits: Bool { !model.askShown || !narrow }
 
+    /// The live transcript is beside the notes: it's on in Settings, not hidden, and has room.
+    private var transcriptShown: Bool { showTranscript && model.config.liveTranscript && transcriptFits }
+
     /// Not the recorder's whole status, which changes twice a second: the clock reads that (LiveClock).
     private var state: RecorderStatus.State { model.recording.state }
     private var started: Bool { model.recording.started }
     private var lines: [LiveLine] { model.recording.liveNotes[rec.id] ?? [] }
+
+    /// What ends the call in the toolbar. Nothing has been recorded until audio arrives, so until then
+    /// it's Cancel, not Stop. A recorder that never started has nothing to stop either: Close throws
+    /// the recording away.
+    private enum EndButton { case close, cancel, stop }
+    private var endButton: EndButton { model.recording.recorderFailure != nil ? .close : state == .starting ? .cancel : .stop }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     actions.padding(.trailing, 24).padding(.top, 16)
+                    LiveBrief(rec: rec, inset: notesInset, most: notesHeight / 3)
                     LiveNotes(rec: rec, focus: $focus, inset: notesInset)
                     LiveMicWarning(inset: notesInset)
                     LiveDownloadLine(inset: notesInset)
                 }
-                if showTranscript && model.config.liveTranscript && transcriptFits {
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { notesHeight = $0 }
+                if transcriptShown {
                     Divider()
                     LiveTranscriptPane(rec: rec, knownVoices: knownVoices).frame(width: sidePanelWidth(in: paneWidth))
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { transcriptStart = $0 }
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
@@ -121,8 +145,38 @@ struct LiveView: View {
 
     // MARK: Header
 
-    /// The call's title with its folder under it, the recording's state and what can be done to it at
-    /// the leading end; Ask at the trailing end.
+    /**
+     * The room after the title in the toolbar that brings the recording's state and its buttons along
+     * to the live transcript, so that Stop ends before the transcript's divider by as much as Ask does
+     * before the window's edge.
+     *
+     * A toolbar item can't be lined up with a column of the screen, so the room is worked out from
+     * where the title ends in the window, how wide the state and the buttons are, and where the
+     * transcript starts. None of those moves with the room: worked out from where Stop itself ends, it
+     * was laid out again and again, as each new room moved Stop before the toolbar had caught up.
+     * (A blank as wide as the transcript's column less Ask, between Stop and Ask, kept its width in a
+     * narrow window and pushed the title and Ask into the » menu.) Never less than none: where the
+     * notes are too narrow for the title and the buttons, they're as they were before, the title the
+     * first into the » menu and Pause and Stop the last.
+     */
+    private var titleRoom: CGFloat {
+        // Only with everything measured where the toolbar shows it: an item in the » menu is laid out
+        // elsewhere, not level with the others, and the state always comes after the title.
+        let endWidth = endWidths[endButton] ?? 0
+        let measured = titleFrame.width > 0 && stateFrame.width > 0 && endWidth > 0
+            && (toggleWidth > 0 || !model.config.liveTranscript) && (pauseWidth > 0 || !model.recording.canPause)
+        guard transcriptShown, measured, abs(titleFrame.midY - stateFrame.midY) < 2, stateFrame.minX > titleFrame.maxX - 2 else { return 0 }
+        // The toolbar's own spaces, as macOS lays them out: 4.5 points before the first button's
+        // capsule, and 8.5 between capsules.
+        let buttons = [model.config.liveTranscript ? toggleWidth : nil, model.recording.canPause ? pauseWidth : nil, endWidth].compactMap { $0 }
+        let controls = stateFrame.width + buttons.reduce(0, +) + 4.5 + 8.5 * CGFloat(buttons.count - 1)
+        let end = transcriptStart - 1 - 8 // the divider, then Ask's distance from the window's edge
+        return max(0, (end - titleFrame.maxX - controls).rounded())
+    }
+
+    /// The call's title with its folder under it at the leading end; the recording's state and what can
+    /// be done to it ending at the live transcript's column, or before Ask when that isn't shown; Ask at
+    /// the trailing end, over the transcript.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if #available(macOS 26, *) {
             // No wider than this, with the rest of a long title cut: a toolbar item doesn't give way to
@@ -139,9 +193,21 @@ struct LiveView: View {
                 .frame(maxWidth: 300, alignment: .leading)
                 .help(rec.title)
                 .toolbarStatusPadding()
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { titleFrame = $0 }
             }
             .withoutCapsule()
             .leavesToolbar(first: true)
+            // An item of its own, so the title's doesn't change width with it. The toolbar keeps an item
+            // as wide as it was when it was made, so it's made again for each width.
+            let room = titleRoom
+            if room > 0 {
+                ToolbarItem(id: "titleRoom\(Int(room))", placement: .automatic) { Color.clear.frame(width: room, height: 1).accessibilityHidden(true) }
+                    .withoutCapsule()
+                    .leavesToolbar(first: true)
+            }
+            // With no live transcript beside the notes, the recording's state and buttons go to the
+            // trailing end, before Ask.
+            if !transcriptShown { ToolbarSpacer(.flexible) }
         }
         ToolbarItem(placement: .automatic) {
             HStack(spacing: 8) {
@@ -165,6 +231,7 @@ struct LiveView: View {
                 }
             }
             .toolbarStatusPadding()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stateFrame = $0 }
         }
         .withoutCapsule()
         if model.config.liveTranscript {
@@ -175,6 +242,7 @@ struct LiveView: View {
                 .toggleStyle(.button)
                 .disabled(!transcriptFits)
                 .help(transcriptFits ? "Show or hide the live transcript" : "No room for the live transcript beside Ask: it comes back when Ask is closed or the window is wider")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { toggleWidth = $0 }
             }
         }
         // Once audio is arriving, as Stop is. It says what it would do next, and that it's on its way
@@ -189,27 +257,35 @@ struct LiveView: View {
                 }
                 .disabled(asked != nil)
                 .help(paused ? "Carry on recording" : "Pause recording: nothing is recorded or transcribed until you resume")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pauseWidth = $0 }
             }
             .leavesToolbar(first: false)
         }
         ToolbarItem(placement: .automatic) {
-            // Nothing has been recorded until audio arrives, so until then it's Cancel, not Stop. A
-            // recorder that never started has nothing to stop either: Close throws the recording away.
-            if model.recording.recorderFailure != nil {
+            // Each measured on its own: wrapped in one view to measure, the item kept the name of the
+            // button it was made with, and VoiceOver heard Cancel as "Stop".
+            switch endButton {
+            case .close:
                 Button("Close") { model.recording.cancelRecording(hasNotes: lines.contains { !$0.text.trimmed.isEmpty }) }
                     .help("Close this screen: nothing was recorded")
-            } else if state == .starting {
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { endWidths[.close] = $0 }
+            case .cancel:
                 Button("Cancel") { model.recording.cancelRecording(hasNotes: lines.contains { !$0.text.trimmed.isEmpty }) }
                     .help("Cancel recording")
-            } else {
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { endWidths[.cancel] = $0 }
+            case .stop:
                 Button { model.recording.confirmStop() } label: { Label("Stop", systemImage: "stop.fill").labelStyle(.titleAndIcon) }
                     .tint(.red)
                     .buttonStyle(.borderedProminent)
                     .help("Stop recording (⇧⌘R)")
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { endWidths[.stop] = $0 }
             }
         }
         .leavesToolbar(first: false)
-        if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
+        // Beside the live transcript, Ask goes to the trailing end on its own, over the transcript.
+        if #available(macOS 26, *) {
+            if transcriptShown { ToolbarSpacer(.flexible) }
+        }
         // At the toolbar's trailing end, as on Home and a meeting. Not while Ask is open: its toggle closes it.
         if model.canAsk && !model.askShown {
             ToolbarItem(placement: .automatic) { AskButton() }
@@ -598,6 +674,100 @@ let timeGap: CGFloat = 10
         let next = lines.indices.contains(i - 1) ? lines[i - 1] : lines[i + 1]
         update(lines.filter { $0.id != line.id }, focus: focusValue(of: next))
         return .handled
+    }
+}
+
+/**
+ * The call's brief, asked for before it on Home or Record a call, at the top of the notes: what was
+ * agreed last time and what's still open, to hand during the call. Nothing writes one here. One
+ * still being written says so, as on Record a call, and is shown when it's ready; one that couldn't
+ * be written isn't shown at all. It folds away to its heading, and stays folded for the next call
+ * too. Open, it takes no more than `most` of the column and scrolls within that, so the notes below
+ * keep their room.
+ */
+private struct LiveBrief: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("liveBriefShown") private var shown = true
+    let rec: Recording
+    /// Where the notes' times start: the brief starts there too.
+    let inset: CGFloat
+    let most: CGFloat
+    /// The brief's whole height, as laid out in its scroll view.
+    @ViewState private var height: CGFloat = 0
+    /// Taller than its room and not scrolled to its end.
+    @ViewState private var moreBelow = false
+
+    /// A calendar call's is its event's, kept by it (PrepNotes.key), whichever folder it went in. One
+    /// with no event has the brief Record a call wrote for the folder it's in.
+    private var brief: CallBrief? {
+        guard let brief = model.briefs[rec.eventId] else { return nil }
+        return rec.eventId != nil || brief.folder == rec.folder ? brief : nil
+    }
+
+    var body: some View {
+        let brief = brief
+        Group {
+            if let brief, brief.writing || brief.text != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button { shown.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(shown ? 90 : 0))
+                            BriefLabel(sources: brief.sources)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(shown ? "Hide the brief" : "Show the brief")
+                    .accessibilityValue(shown ? "Shown" : "Hidden")
+                    if shown {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if brief.writing { writing(brief) }
+                                // One text, so a drag selects all of it (BriefText).
+                                if let text = brief.text { BriefText(text: text) }
+                            }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY < $0.contentSize.height - 1 } action: { moreBelow = $1 }
+                        // With more below, what shows of it fades out at the bottom rather than stopping
+                        // part-way through a line, so it reads as more to scroll to.
+                        .mask {
+                            VStack(spacing: 0) {
+                                Rectangle()
+                                LinearGradient(colors: [.black, moreBelow ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                            }
+                        }
+                        .frame(height: min(max(height, 1), most))
+                    }
+                }
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.leading, inset)
+                .padding(.trailing, 24)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // VoiceOver hears nothing of a brief arriving unless it's told, as on Record a call. One that
+        // couldn't be written isn't shown here, so it isn't said either.
+        .onChange(of: brief?.writing) { was, writing in
+            if was == true, writing == false, self.brief?.error == nil { announce("Brief ready") }
+        }
+    }
+
+    /// As Record a call says it.
+    private func writing(_ brief: CallBrief) -> some View {
+        Notice(tone: .blue) {
+            Text(brief.waitingForModel ? "Waiting for the language model…" : "Writing the brief…").fontWeight(.semibold)
+            if let status = model.downloads.modelDownloadStatus {
+                Text("\(status). The brief is written as soon as it’s here.")
+            } else if brief.text != nil {
+                Text("The brief that’s here stays until the new one is ready.")
+            }
+        }
     }
 }
 

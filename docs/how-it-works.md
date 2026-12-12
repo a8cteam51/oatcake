@@ -327,8 +327,9 @@ it's written from, with what was agreed last time beside what's still open (one 
 a narrow window). Each is text to select and copy, and web links in it are shown as text. A link to
 a meeting opens it, and ⌘[ comes back to Record a call. Coming back to the call's screen, the
 brief, the folder it was written for and your prep notes are there; a title you had typed isn't,
-and nor is a brief written for that title. The brief is kept until the call is recorded, however
-that's started, or you quit Oatcake. It's never saved, and isn't carried into the call's notes.
+and nor is a brief written for that title. The brief is kept until the call is over, however it
+was started, or you quit Oatcake, and the call's screen shows it during the call. It's never saved,
+and isn't carried into the call's notes.
 Choosing another folder clears it.
 
 If you've set up [summary templates](settings.md#summaries), choose one on **Record a call**.
@@ -343,7 +344,13 @@ out, doesn't pass through **Record a call**, so it takes the template Oatcake wo
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
 everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
-under it, and beside the title the recording's state and clock, **Transcript**, **Pause** and **Stop**. During the call, type each point into the field at the bottom and press Return: it's
+under it, and **Ask** at the toolbar's other end. The recording's state and clock, **Transcript**, **Pause** and **Stop** end where the
+[live transcript](#live-transcript)'s column starts, or just before **Ask** when the transcript isn't beside the notes. In a window too
+narrow for that, they follow the title. The call's [brief](#1-record), if one was written before it on
+Home or Record a call, is at the top of the notes, under **Join the call** and **Copy recording notice**;
+nothing writes one during the call. One still being written says so, and is shown when it's ready.
+Its heading folds it away, and it stays folded for later calls until it's opened again. It takes no
+more than a third of the notes' height, and scrolls within that. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
 where it is. Until the first point, a line just above the field says how it works. The field is
