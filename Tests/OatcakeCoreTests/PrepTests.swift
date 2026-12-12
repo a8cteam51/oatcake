@@ -123,4 +123,23 @@ import Testing
                                          NoteLine(stamp: nil, text: "Budget"), NoteLine(stamp: "01:05", text: "Kick-off")])
         #expect(noteRows(markdown) == parseNotes(markdown).map(NoteRow.note))
     }
+
+    /// If audio turns up in that call after all as it's put away, it's kept with its notes, and they
+    /// leave the new call's: found only as they were moved, together, in order and still prep notes.
+    /// Once one has been changed there, they're left where they are.
+    @Test func movedNotesAreFoundOnlyAsTheyWereMoved() {
+        let moved = notesFromUnrecordedCall(title: "Weekly sync", notes: ["Budget", "Deck"])
+        let asPrep = moved.map { (text: $0, prep: true) }
+        let own = [(text: "Pricing", prep: true)]
+        let typed = [(text: "Kick-off", prep: false), (text: "", prep: false)]
+        #expect(findMovedNotes(moved, in: own + asPrep + typed) == 1..<4)
+        #expect(findMovedNotes(moved, in: asPrep.map { (text: " \($0.text) ", prep: true) }) == 0..<3)
+        // One edited, one taken out, a line added between them, or typed during the call: not as moved.
+        #expect(findMovedNotes(moved, in: own + [asPrep[0], (text: "Budget, and the rota", prep: true), asPrep[2]] + typed) == nil)
+        #expect(findMovedNotes(moved, in: [asPrep[0], asPrep[2]]) == nil)
+        #expect(findMovedNotes(moved, in: [asPrep[0], asPrep[1], (text: "", prep: false), asPrep[2]]) == nil)
+        #expect(findMovedNotes(moved, in: moved.map { (text: $0, prep: false) }) == nil)
+        // Nothing moved, nothing to find.
+        #expect(findMovedNotes([], in: own) == nil)
+    }
 }

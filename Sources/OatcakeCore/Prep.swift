@@ -115,3 +115,15 @@ public func notesFromUnrecordedCall(title: String, notes: [String]) -> [String] 
     let line = name.isEmpty || name == untitledMeeting ? "Notes from a call that wasn’t recorded:" : "Notes from “\(name)”, which wasn’t recorded:"
     return [line] + points
 }
+
+/**
+ * Where notes moved by notesFromUnrecordedCall are in the notes of the call they went to: together,
+ * in order, each still a prep note with its words as they were moved. nil when they aren't: one has
+ * been changed, taken out or added to since, and they're left for you to sort out.
+ */
+public func findMovedNotes(_ moved: [String], in notes: [(text: String, prep: Bool)]) -> Range<Int>? {
+    guard !moved.isEmpty, notes.count >= moved.count else { return nil }
+    return (0...(notes.count - moved.count)).lazy.map { $0..<($0 + moved.count) }.first { range in
+        zip(notes[range], moved).allSatisfy { $0.prep && $0.text.trimmed == $1 }
+    }
+}
