@@ -253,13 +253,15 @@ final class RecordingController {
         // never started isn't being recorded, though its screen is up: the new one takes its place, as
         // if it had been closed (unless Close is already doing that). Its notes, typed or written
         // beforehand (as saved, if its screen was never opened), go to the top of the new call's as
-        // notes written beforehand, rather than with its folder.
+        // notes written beforehand, under a line naming it, rather than with its folder. They go back
+        // to it if it's kept after all (replace).
         guard !isRecording else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
         let failed = recorderFailure != nil && !endingLive ? live : nil
+        let moved = failed.map { notesFromUnrecordedCall(title: $0.title, notes: liveNotes[$0.id]?.map(\.text) ?? Recordings.loadNotes($0.id).map(\.text)) } ?? []
         var start = options
-        if let failed { start.prep += liveNotes[failed.id]?.map(\.text) ?? Recordings.loadNotes(failed.id).map(\.text) }
+        start.prep += moved
         let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: start)
-        if let failed { replace(failed) }
+        if let failed { replace(failed, by: rec.id, moved: moved) }
         withdrawOffer()
         active[rec.id] = rec
         if let eventId = options.eventId { recordedEvents[rec.id] = eventId }
@@ -632,20 +634,45 @@ final class RecordingController {
     }
 
     /**
-     * A new call takes the place of `rec`, the call on the screen whose recorder never started: it's
-     * put away as Close would, without asking about its notes (the new call has them). Its screen goes
-     * now; its recorder is stopped (one still on its way is told no) and its folder thrown away a moment
-     * later, unless audio turned up in it after all (keepIfRecorded).
+     * A new call, `newID`, takes the place of `rec`, the call on the screen whose recorder never
+     * started: it's put away as Close would, without asking about its notes (the new call has them,
+     * `moved`). Its screen goes now; its recorder is stopped (one still on its way is told no) and its
+     * folder thrown away a moment later, unless audio turned up in it after all (keepIfRecorded). Then
+     * it's kept and transcribed with its notes, and they leave the new call's: they went there before
+     * stopping its recorder could say whether anything had been recorded, which takes a few seconds.
      */
-    private func replace(_ rec: Recording) {
+    private func replace(_ rec: Recording, by newID: String, moved: [String]) {
         endLive()
-        liveNotes.removeValue(forKey: rec.id)
         Task {
             await stopRecorder(rec)
-            guard !keepIfRecorded(rec, watching: false) else { return }
+            // Its notes as typed are kept until now, for keepIfRecorded to save with it.
+            if keepIfRecorded(rec, watching: false) {
+                takeBack(moved, from: newID)
+                return
+            }
+            liveNotes.removeValue(forKey: rec.id)
             try? Recordings.discard(rec.id)
             recordedEvents.removeValue(forKey: rec.id)
             refresh()
+        }
+    }
+
+    /// Notes moved to the call `id` from one that was kept after all (replace) are taken out of its
+    /// notes: they're with that one. Only as they were moved (findMovedNotes): once you've changed
+    /// them there, they stay.
+    private func takeBack(_ moved: [String], from id: String) {
+        // A call that has ended meanwhile keeps them: its notes have gone to processing as they were.
+        guard !moved.isEmpty, live?.id == id else { return }
+        if let lines = liveNotes[id] {
+            guard let range = findMovedNotes(moved, in: lines.map { ($0.text, $0.prep) }) else { return }
+            liveNotes[id]?.removeSubrange(range)
+            saveLiveNotes(id)
+        } else {
+            // Its screen hasn't read them yet: they're only on disk.
+            var notes = Recordings.loadNotes(id)
+            guard let range = findMovedNotes(moved, in: notes.map { ($0.text, $0.at == nil) }) else { return }
+            notes.removeSubrange(range)
+            do { try Recordings.saveNotes(id, notes) } catch { liveNotesError = error.localizedDescription }
         }
     }
 
