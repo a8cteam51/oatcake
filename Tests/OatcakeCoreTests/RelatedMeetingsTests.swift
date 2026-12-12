@@ -227,6 +227,16 @@ import Testing
         #expect(relatedPassage(meetings, path: "Team/Launch", at: packed)?.heading == "Launch date")
         let pricing = try #require(relatedPassage(meetings, path: "Team/Launch", at: packed, words: ["pricing", "customers", "launch"]))
         #expect(pricing.heading == "Pricing" && pricing.text == "Pro goes up for new customers.")
+        // A heading that comes twice, as a call carried on can give: the card shows the section it
+        // matched, not the first one of that name.
+        let first = Array(repeating: "- The venue is booked for the spring offsite in the main hall.", count: 30).joined(separator: "\n")
+        try folder.write("Team/Twice", .summary, "## Decisions\n\(first)\n\n## Carried on at 15:10\n\n## Decisions\n- Pro goes up for new customers in March.\n")
+        let files = try meetings.read("Team/Twice")
+        let chunks = meaningChunks(summary: files.summary, transcript: files.transcript).filter { $0.file == .summary }
+        let second = try #require(chunks.firstIndex { $0.text.contains("March") })
+        #expect(second > 0)
+        let later = try #require(relatedPassage(meetings, path: "Team/Twice", at: MeaningPlace(file: .summary, index: second), words: ["pro", "customers", "march"]))
+        #expect(later.heading == "Decisions" && later.text == "Pro goes up for new customers in March.")
     }
 
     /// A stand-in for search by meaning's server, its model answering with `answer`.

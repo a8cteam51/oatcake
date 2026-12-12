@@ -137,8 +137,17 @@ func relatedPassage(_ meetings: Meetings, path: String, at place: MeaningPlace, 
     // them together where one ended with a time.
     if heading != nil {
         let summary = withoutYourNotes(forReading(files.summary)).components(separatedBy: "\n")
+        // A heading can come more than once (a call carried on, say): each of this piece's is the one
+        // of its name that comes after as many as the pieces before it have. Each heading is in one piece.
+        var seen: [String: Int] = [:]
+        for earlier in chunks[..<place.index] {
+            for name in earlier.text.components(separatedBy: "\n").filter({ $0.hasPrefix("#") }).map(plainLine) { seen[name, default: 0] += 1 }
+        }
         let sections: [(heading: String, text: [String])] = lines.filter { $0.hasPrefix("#") }.map(plainLine).compactMap { name in
-            summary.firstIndex { $0.hasPrefix("#") && plainLine($0) == name }.map { at in
+            let starts = summary.indices.filter { summary[$0].hasPrefix("#") && plainLine(summary[$0]) == name }
+            let nth = seen[name, default: 0]
+            seen[name] = nth + 1
+            return (starts.indices.contains(nth) ? starts[nth] : starts.first).map { at in
                 (name, summary[(at + 1)...].prefix { !$0.hasPrefix("#") }.map(plainLine).filter { !$0.isEmpty })
             }
         }

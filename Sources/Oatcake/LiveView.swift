@@ -889,6 +889,10 @@ private struct RelatedCardView: View {
     }
 }
 
+/// The room under the last point in the points' list. The list is at its end while no more than this
+/// (and a point for rounding) is below what shows of it.
+private let notesBottomPadding: CGFloat = 16
+
 /// How tall the points' list and its content are, and how far its end is below what shows of it.
 private struct NotesSpot: Equatable {
     var height: CGFloat
@@ -924,7 +928,7 @@ private struct LiveNotes: View {
                     .padding(.leading, inset)
                     .padding(.trailing, 24)
                     .padding(.top, 12)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, notesBottomPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // Points stack up from the field: the newest is at the bottom, and that's where the list opens.
@@ -938,7 +942,7 @@ private struct LiveNotes: View {
                     NotesSpot(height: $0.containerSize.height, content: $0.contentSize.height, below: $0.contentSize.height - $0.visibleRect.maxY)
                 } action: { old, new in
                     if new.height == old.height { below = new.below }
-                    else if below <= 17 { position.scrollTo(y: max(0, new.content - new.height - below)) }
+                    else if below <= notesBottomPadding + 1 { position.scrollTo(y: max(0, new.content - new.height - below)) }
                 }
                 // A point added from the field is shown, wherever the list had been scrolled to. A line
                 // added between two points isn't followed: it's where you are already.
