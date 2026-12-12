@@ -75,8 +75,8 @@ public func tagSearch(_ tag: String) -> String {
 
 // Suggested tags: with a summary of a whole meeting, the model is asked for a few tags to file it
 // under, as one more task after the same transcript (summarise, as chapters are). They're kept in
-// meeting.json (MeetingMeta.suggestedTags) until each is added or dismissed in the meeting's header:
-// nothing is tagged until you choose a suggestion.
+// meeting.json (MeetingMeta.suggestedTags) until each is added or dismissed in the meeting's header,
+// or the next summary's take their place: nothing is tagged until you choose a suggestion.
 
 /// The most tags suggested with a summary.
 let maxSuggestedTags = 3
@@ -143,25 +143,28 @@ func suggestedTags(_ reply: String, known: [String], leaving had: [String]) -> [
 }
 
 /// Asks the model for tags for the transcript that `messages` end with. A request that fails, or a
-/// reply that isn't the JSON asked for, is no suggestions: the summary this is asked alongside is
+/// reply that isn't the JSON asked for, is nil, no answer: the summary this is asked alongside is
 /// never held up or lost for them.
-func askForTags(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, room: Int, known: [String], leaving had: [String]) async -> [String] {
-    guard let reply = try? await model.complete(messages, schema: tagsSchema, think: think, maxTokens: room) else { return [] }
-    return suggestedTags(reply, known: known, leaving: had) ?? []
+func askForTags(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, room: Int, known: [String], leaving had: [String]) async -> [String]? {
+    guard let reply = try? await model.complete(messages, schema: tagsSchema, think: think, maxTokens: room) else { return nil }
+    return suggestedTags(reply, known: known, leaving: had)
 }
 
-/// Keeps a summary's suggested tags in the meeting. The summary is written by now, and a meeting.json
-/// that can't be changed only means there are no suggestions.
-func writeSuggestedTags(_ tags: [String], meetings: Meetings, meeting rel: String) {
-    guard !tags.isEmpty else { return }
+/// Keeps a summary's suggested tags in the meeting, in place of those still waiting (none, if it
+/// suggested none). nil, when tags weren't asked for or the reply couldn't be read, leaves those
+/// waiting as they are. The summary is written by now, and a meeting.json that can't be changed only
+/// means the suggestions aren't changed.
+func writeSuggestedTags(_ tags: [String]?, meetings: Meetings, meeting rel: String) {
+    guard let tags else { return }
     try? meetings.suggestTags(rel, tags)
 }
 
 extension Meetings {
-    /// Keeps tags suggested for a meeting in its meeting.json, after any suggested before that are
-    /// still there, each once: none it's tagged with by now.
+    /// Keeps tags suggested for a meeting in its meeting.json, in place of any suggested before that
+    /// are still there, so they don't pile up with each summary: none it's tagged with by now, whose
+    /// tags are left as they are.
     func suggestTags(_ rel: String, _ suggested: [String]) throws {
-        _ = try changeTagLists(rel) { _, kept in kept = keptTags(kept + suggested) }
+        _ = try changeTagLists(rel) { _, kept in kept = keptTags(suggested) }
     }
 
     /// Clicking a suggestion: tags the meeting with it, as addTag tags it with a typed one (`known`

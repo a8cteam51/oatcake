@@ -302,7 +302,8 @@ private let liveSpace = "live"
  * only the most pressing thing. Something gone wrong comes first (the recorder failed or stopped),
  * then: it hasn't started, it's paused, it's about to stop by itself, no call audio, a silent
  * microphone. Notes that couldn't be saved have a band of their own above that one. Some of it counts time ("silent for 40 seconds"), so it looks at the
- * clock once a second, on its own: the screen around it isn't drawn again for that.
+ * clock on its own, the screen around it not drawn again for that, and only when what it says could
+ * change (changes(from:)): looking once a second all through the call cost a pass a second for nothing.
  */
 private struct LiveNotices: View {
     @Environment(AppModel.self) private var model
@@ -311,7 +312,7 @@ private struct LiveNotices: View {
     let textInset: CGFloat
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.explicit(changes(from: Date()))) { context in
             VStack(spacing: 0) {
                 // Above whatever else there is to say, never in its place: when the recorder has failed
                 // the notes are all there is of the call, and they're lost if Oatcake quits unsaved.
@@ -320,6 +321,33 @@ private struct LiveNotices: View {
                 }
                 notice(now: context.date)
             }
+        }
+    }
+
+    /**
+     * The moments after `start` when what notice(now:) says could change, one after another: six
+     * seconds into starting, each second of the countdown to stopping by itself, and a quiet track's
+     * half minute and then each time its "for 40 seconds" reads differently. None while nothing it says
+     * depends on the time. Worked out again whenever what they're worked out from changes, as the view
+     * is drawn again then.
+     */
+    private func changes(from start: Date) -> UnfoldSequence<Date, Date> {
+        let recording = model.recording
+        let startingNotice = recording.state == .starting && recording.recorderFailure == nil ? rec.startedAt.addingTimeInterval(6) : nil
+        let stoppingAt = recording.stoppingAt
+        let quietSince = [recording.callQuietSince, recording.micQuietSince].compactMap { $0 }
+        return sequence(state: start) { date in
+            var next = quietSince.map { since in
+                let quiet = date.timeIntervalSince(since)
+                return since.addingTimeInterval(quiet < 30 ? 30 : longDurationChange(after: quiet))
+            }
+            if let startingNotice, startingNotice > date { next.append(startingNotice) }
+            // "Recording stops in 12 seconds" is rounded up: it changes on each whole second before the stop.
+            if let stoppingAt, stoppingAt > date { next.append(stoppingAt.addingTimeInterval(1 - stoppingAt.timeIntervalSince(date).rounded(.up))) }
+            // Each is after `date` as worked out; a schedule that stood still would never end.
+            guard let soonest = next.min(), soonest > date else { return nil }
+            date = soonest
+            return soonest
         }
     }
 
@@ -334,7 +362,7 @@ private struct LiveNotices: View {
             } else {
                 NoticeBand(tone: .failure, title: "Recording stopped by itself", detail: "What was recorded is kept.", textInset: textInset)
             }
-        } else if recording.state == .starting && now.timeIntervalSince(rec.startedAt) > 6 {
+        } else if recording.state == .starting && now.timeIntervalSince(rec.startedAt) >= 6 { // `>=`: changes(from:) looks at six seconds exactly
             NoticeBand(tone: .warning, symbol: "clock", title: "Recording hasn’t started yet",
                        detail: "If macOS is asking whether Oatcake can use the microphone or record system audio, click Allow.",
                        textInset: textInset) {
@@ -840,14 +868,17 @@ private struct LiveNotes: View {
                 }
             }
             .frame(width: timeColumn(textScale), alignment: .leading)
-            NoteField(line: line, editing: editing)
+            NoteField(line: line, focusValue: .point(line.id), editing: editing)
         }
     }
 }
 
-/// One line of the notes to type in: a point, or the field's own line.
+/// One line of the notes to type in: a point, or the field's own line. Which of them it is comes from
+/// the view that lays it out, not from the notes: asking them read every line, so each key typed in
+/// one line drew every line's field again.
 private struct NoteField: View {
     let line: LiveLine
+    let focusValue: NoteFocus
     var placeholder = ""
     let editing: NoteEditing
     @AppStorage(TextScale.key) private var textScale = 1.0
@@ -858,7 +889,7 @@ private struct NoteField: View {
             .font(.system(size: 14 * TextScale.clamped(textScale)))
             // Only the field has a placeholder, so each says what it is.
             .accessibilityLabel(line.prep ? "Prep note" : line.at.map { "Note at \(clock($0))" } ?? "New note")
-            .focused(editing.focus, equals: editing.focusValue(of: line))
+            .focused(editing.focus, equals: focusValue)
             .onSubmit { editing.returnPressed(on: line) }
             .onKeyPress(.upArrow) { editing.move(from: line, by: -1) }
             .onKeyPress(.downArrow) { editing.move(from: line, by: 1) }
@@ -999,7 +1030,8 @@ private struct LiveMeters: View {
 /**
  * A warning sign beside a meter once its track has been quiet for as long as the notice above takes
  * to say so, so an empty meter isn't the only sign. Its room is kept when it isn't shown, so the field
- * beside it doesn't move. It looks at the clock once a second only while the track is quiet.
+ * beside it doesn't move. It looks at the clock once, when the half minute is up: shown, it stays until
+ * the track has sound again, so a microphone muted for the rest of the call costs nothing more.
  */
 private struct SilenceMark: View {
     let since: Date?
@@ -1007,7 +1039,9 @@ private struct SilenceMark: View {
 
     var body: some View {
         if let since {
-            TimelineView(.periodic(from: .now, by: 1)) { context in mark(shown: context.date.timeIntervalSince(since) >= 30) }
+            // Drawn with the time now until then, and from then on with the moment it's due.
+            let due = since.addingTimeInterval(30)
+            TimelineView(.explicit([due])) { context in mark(shown: context.date >= due) }
         } else {
             mark(shown: false)
         }
@@ -1045,7 +1079,7 @@ private struct LiveEntry: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(liveSpace)).minX } action: { notesInset = $0 }
         } words: {
             if let line {
-                NoteField(line: line, placeholder: "Type a point, then Return", editing: editing)
+                NoteField(line: line, focusValue: .entry, placeholder: "Type a point, then Return", editing: editing)
             } else {
                 Spacer()
             }
@@ -1053,11 +1087,11 @@ private struct LiveEntry: View {
     }
 }
 
-/// What to say of the microphone: the one recording, or what's wrong with it, and in what colour.
+/// What to say of the microphone: the one recording, or what's wrong with it, and in what colour. Not
+/// from the recorder's whole status, which changes with every level: its microphone, kept on its own.
 @MainActor private func micStatus(_ model: AppModel) -> (text: String, color: Color, warn: Bool) {
-    let status = model.recording.status
-    guard model.recording.started else { return (model.recording.recorderFailure != nil ? "Not recording." : status.state == .starting ? "Starting…" : "Recording stopped.", .secondary, false) }
-    guard let device = status.micDevice else { return ("No microphone found. Connect one to record your side of the call.", .red, true) }
+    guard model.recording.started else { return (model.recording.recorderFailure != nil ? "Not recording." : model.recording.state == .starting ? "Starting…" : "Recording stopped.", .secondary, false) }
+    guard let device = model.recording.micDevice else { return ("No microphone found. Connect one to record your side of the call.", .red, true) }
     // Nothing is being recorded from it just now, so nothing below is true.
     if model.recording.paused { return ("Recording is paused.", .secondary, false) }
     if let mic = model.config.mic, device.uid != mic.uid {
@@ -1084,15 +1118,15 @@ enum MicSource {
     @MainActor func status(_ model: AppModel) -> (name: String, text: String, color: Color, warn: Bool) {
         guard let devices = upcoming else {
             let mic = micStatus(model)
-            return (model.recording.status.micDevice?.name ?? model.config.mic?.name ?? "Same as Mac", mic.text, mic.color, mic.warn)
+            return (model.recording.micDevice?.name ?? model.config.mic?.name ?? "Same as Mac", mic.text, mic.color, mic.warn)
         }
         let mic = upcomingMic(model.config.mic, devices.wrappedValue)
         return (mic.name, mic.text, mic.color, mic.warn)
     }
 }
 
-/// The microphone, at the end of the strip, with the others to choose from: drawn again with each
-/// status from the recorder, as it names the one in use. Before the call it names the one that will
+/// The microphone, at the end of the strip, with the others to choose from: drawn again when the one
+/// in use changes, as it names it, not with each status from the recorder. Before the call it names the one that will
 /// record, while "Same as Mac" stays ticked in its menu when that's the choice, and "Several people"
 /// is Record a call's own switch rather than in the menu.
 struct LiveMicPicker: View {
@@ -1163,7 +1197,7 @@ struct LiveMicPicker: View {
 }
 
 /// What's wrong with the microphone, when something is: a line above the strip, as the menu at its end
-/// only names the one in use. Drawn again with each status from the recorder. Before the call
+/// only names the one in use. Drawn again when that changes, not with each status from the recorder. Before the call
 /// (Record a call) it's a band across the screen, its words at the end over the picker.
 struct LiveMicWarning: View {
     @Environment(AppModel.self) private var model

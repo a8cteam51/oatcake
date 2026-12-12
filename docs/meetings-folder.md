@@ -58,7 +58,11 @@ Meetings/
 - **Imports** go in `Granola/` and `Quill/`. Meetings in one export that share a title, like a
   weekly meeting, go in a subfolder named after it.
 - **Moving** a meeting, in Oatcake or in Finder, is an ordinary move. Oatcake finds its meetings
-  wherever they've gone, by `recording` in `meeting.json`.
+  wherever they've gone, by `recording` in `meeting.json`. A meeting or folder renamed or moved
+  within the Meetings folder takes along what Oatcake is doing with it: a summary or draft being
+  written goes into the meeting where it is now, and a call waiting to be saved into a folder goes
+  where the folder is now. Moved out of the Meetings folder, the summary or draft isn't written, and
+  the call is saved in a folder made again under the old name.
 - **Move to Trash** sends a meeting or folder to the macOS Trash.
 
 Oatcake passes over:
@@ -144,7 +148,7 @@ a summary template and has been tagged:
 | `calendarIDs` | array of strings (UUIDs) | Which of the calendars in Settings › Calendars the call's event came from, for its label in the meeting list. Oatcake's own identifiers for them, never a calendar's address or name. | The save, of a call from a calendar event | No |
 | `series` | string | The recurring calendar event's own identifier, which every occurrence shares: how the series' later calls find this meeting, for their folder and summary template. | The save, of a call from a recurring event | No |
 | `tags` | array of strings | What the meeting is tagged, in the order the tags were added: words to find it by across folders, with `tag:` in search. Each is kept with no `#` in front, no space at either end, one space between words and no double quotes, and once, whatever its capitals and accents: the first spelling stays. | **Tags** under the meeting's title | Yes |
-| `suggestedTags` | array of strings | Tags the model suggested with a summary, kept as `tags` are, until each is added to `tags` or dismissed: none the meeting has. A meeting's tags don't change until you choose one. | Writing or regenerating the summary; **Tags** under the meeting's title | Yes |
+| `suggestedTags` | array of strings | Tags the model suggested with a summary, kept as `tags` are, until each is added to `tags` or dismissed, or the next summary asked for them suggests others in their place: none the meeting has. A meeting's tags don't change until you choose one. | Writing or regenerating the summary; **Tags** under the meeting's title | Yes |
 | `imported` | boolean | `true`: saved from an audio or video file, so there's no call to carry on. Files imported before Carry On Recording came along don't say. | The save, of a file | No |
 | `carriedOn` | array of objects | The parts recorded after the first, in order ([below](#parts-carried-on)). | **Carry On Recording** | No |
 | `carriedOn[].recording` | string | That part's recording. | **Carry On Recording** | No |
@@ -310,7 +314,9 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - A line that isn't a list item isn't a note, and nor is one whose text starts like a transcript
   line (`**Name:**`). **My notes** shows such a line as it's written, where it is among the notes:
   a heading (`## Action items`, as a Granola import can have) as a heading, without its `#`s, and a
-  line that's only a rule (`---`) not at all.
+  line that's only a rule (`---`) not at all. The summary's model is given what My notes shows, a
+  paragraph or a heading's words as a note with no time, as a prep note has none, but not a line
+  that starts like a transcript line.
 - `notes.md` is yours. Oatcake writes it at the save, and after that only adds lines to its end:
   for a part carried on (timed on the meeting's clock), and for an app over MCP.
 

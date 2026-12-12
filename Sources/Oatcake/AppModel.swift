@@ -492,16 +492,21 @@ final class AppModel {
         // them again when they're turned on).
         let todosOn = config.todosEnabled
         Task {
-            let (missing, tree, pending, unchecked, todos, items) = await offTaskThreads {
+            let (missing, tree, pending, unchecked, todos, items, followed) = await offTaskThreads {
                 let missing = meetings.isMissing
                 // The folder is walked once: the to-dos are read from the tree just built, and only
                 // the meetings whose to-dos changed have their due dates worked out again.
                 let tree = meetings.tree()
+                // Renamed or moved outside Oatcake (in Finder, say), as macOS told: what's kept by path
+                // follows, as for a rename in Oatcake (moved). The calls to be saved into a folder that
+                // moved first, so they're read below with where they'll be saved.
+                let followed = renamesToFollow(renamed, to: tree, from: shown)
+                for rename in followed { Recordings.folderMoved(from: rename.from, to: rename.to) }
                 let todos = todosOn ? meetings.allTodos(in: tree) : []
                 // What changed is worked out here too, against the tree before: it goes through every meeting.
                 let changed = tree == shown ? nil : (tree: tree, found: treeChanges(from: shown, to: tree))
                 return (missing, changed, Recordings.waiting(except: live), Recordings.unchecked(),
-                        todos, allTodoItems(todos, reusing: previousItems))
+                        todos, allTodoItems(todos, reusing: previousItems), followed)
             }
             refreshing = false
             defer {
@@ -524,6 +529,7 @@ final class AppModel {
             withTransaction(quiet) {
                 // `tree` is nil for the same tree as before, in which nothing changed.
                 self.library.landed(tree?.tree, told: told, found: tree.map(\.found) ?? TreeChanges(), missing: missing)
+                for rename in followed { self.follow(from: rename.from, to: rename.to) }
                 // Without what's live now, not only what was when the read began: a call started
                 // meanwhile looks like a recording waiting until its recorder has said it's there.
                 let liveNow = self.recording.activeIDs
@@ -540,7 +546,7 @@ final class AppModel {
                     self.restorePlace(in: tree)
                 } else if let tree = tree?.tree {
                     // nil: the same tree as before, so nothing has gone.
-                    self.keepPlace(previous: previous, tree: tree, renamed: renamed)
+                    self.keepPlace(previous: previous, tree: tree)
                 }
                 if self.listShown != listWas { forgetSavedColumns() }
             }
@@ -590,22 +596,12 @@ final class AppModel {
     }
 
     /// After a new read of the Meetings folder: a folder or meeting that was there before and has gone
-    /// (moved to the Trash, renamed or deleted in Finder, another Meetings folder chosen) isn't kept as
-    /// if it were still there. One that isn't there yet (just saved, renamed in Oatcake) is left: the
-    /// read that has it is on its way. The open meeting renamed or moved in Finder, itself or a folder
-    /// it's in, stays open where macOS said it went (`renamed`, since the read before), as it does when
-    /// it's renamed in Oatcake, and what's typed in it waiting to be saved goes with it.
-    private func keepPlace(previous: TreeNode?, tree: TreeNode, renamed: [Renamed]) {
+    /// (moved to the Trash or out of the Meetings folder, deleted, another Meetings folder chosen) isn't
+    /// kept as if it were still there. One that isn't there yet (just saved, renamed in Oatcake) is
+    /// left: the read that has it is on its way. One renamed or moved within the Meetings folder has
+    /// been followed already (`follow`).
+    private func keepPlace(previous: TreeNode?, tree: TreeNode) {
         let gone = { (path: String) in previous?.find(path) != nil && tree.find(path) == nil }
-        if case .meeting(let path, let jump) = selection, gone(path) {
-            for rename in renames(of: path, in: renamed, to: tree) {
-                let remap = { (p: String) in remapped(p, from: rename.from, to: rename.to) }
-                folder = remap(folder)
-                lastMeeting = lastMeeting.map(remap)
-                edits.moved(remap)
-                if case .meeting(let open, _) = selection { selection = .meeting(remap(open), jump: jump) }
-            }
-        }
         if gone(folder) { folder = nearestFolder(folder, in: tree) }
         if let meeting = lastMeeting, gone(meeting) { lastMeeting = nil }
         if case .meeting(let path, _) = selection, gone(path) { selection = .folder }
@@ -739,20 +735,29 @@ final class AppModel {
         }
     }
 
-    /// A folder or meeting now lives at `to` (renamed or moved).
+    /// A folder or meeting now lives at `to` (renamed or moved in Oatcake).
     func moved(from: String, to: String) {
+        // A call being recorded or waiting to be saved goes where its folder is now.
+        Recordings.folderMoved(from: from, to: to)
+        follow(from: from, to: to)
+        refresh()
+    }
+
+    /// What's kept by path follows a folder or meeting that now lives at `to`, renamed or moved in
+    /// Oatcake (`moved`) or outside it, as macOS told (`read`): the open meeting and what's typed in it,
+    /// the folder listed, the summaries and drafts being written and Who's who's screens, the call being
+    /// recorded, and Ask. Nothing here writes: the calls' own records (Recordings.folderMoved, in the
+    /// data folder) are followed by the caller.
+    private func follow(from: String, to: String) {
         let remap = { (p: String) in remapped(p, from: from, to: to) }
         folder = remap(folder)
         lastMeeting = lastMeeting.map(remap)
         jobs.moved(remap)
         edits.moved(remap)
-        // A call being recorded or waiting to be saved goes where its folder is now, and its screen says so.
-        Recordings.folderMoved(from: from, to: to)
         if let folder = recording.live?.folder { recording.live?.folder = remap(folder) }
         if case .folder(let asked) = ask.scope { ask.scope = .folder(remap(asked)) }
         ask.moved(remap)
         if case .meeting(let p, let jump) = selection { selection = .meeting(remap(p), jump: jump) }
-        refresh()
     }
 
     /// Move to Trash, from the meeting list or any meeting's menu. When the open meeting goes, the next

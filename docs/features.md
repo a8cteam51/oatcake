@@ -110,9 +110,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - A People page: everyone in your saved meetings and every voice Oatcake recognises, each a click
   from their meetings and to-dos, with a voice renamed, merged or forgotten, its email address
   added or changed, and a colour chosen from there. [People](how-it-works.md#people)
-- **Find Duplicates** on the People page: someone listed under a first name alone and under their
-  full name ("John" and "John Smith"), checked against their voices when Oatcake knows both, to
-  merge or to say they aren't the same person. [People](how-it-works.md#people)
+- **Find Duplicates** on the People page: someone other than you listed under a first name alone
+  and under their full name ("John" and "John Smith"), checked against their voices when Oatcake
+  knows both, to merge under either name or to say they aren't the same person.
+  [People](how-it-works.md#people)
 - The email address a calendar invite has for someone, kept with their voice once you've confirmed
   it's them. [People](settings.md#people)
 - Photos and public profiles from Gravatar for everyone with an email address, voices and invited

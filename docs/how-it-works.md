@@ -166,16 +166,19 @@ only **Show Meetings** and **Choose Colour…**.
 **Find Duplicates…**, in the **⋯** menu in the toolbar, looks for one person listed under two
 names: a name that's a single word ("John") and the one other person whose name starts with that
 word ("John Smith"). Case, accents and a note in brackets don't count. A first name that starts several
-people's names is left alone, as the names can't say which of them is meant. When Oatcake has
-fingerprints of both voices, they decide: a pair whose voices are as close as Oatcake needs to
-recognise someone is listed as the same voice too, and one whose voices are further apart isn't
-listed. When it hasn't, the names alone decide. Close spellings and email addresses aren't used,
-and nothing is looked for until you choose it. If it finds nobody, it says so.
+people's names is left alone, as the names can't say which of them is meant. You're left out too,
+under your name or your first name alone, so a "John" in some meeting isn't offered against you
+when you're John Doe. When Oatcake has fingerprints of both voices, they decide: a pair whose
+voices are as close as Oatcake needs to recognise someone is listed as the same voice too, and one
+whose voices are further apart isn't listed. When it hasn't, the names alone decide. Close
+spellings and email addresses aren't used, and nothing is looked for until you choose it. If it
+finds nobody, it says so.
 
 Each pair it lists has **Not the same person** and, when Oatcake keeps a voice for both,
 **Merge…**, which does what **Merge Into** does: it asks first, then makes the two voices one under
-the full name, and a colour chosen for the first name goes with it. Meetings already saved keep
-their names, so both can still be listed here; to make a pair one person in their meetings, or one
+the name you keep. Its question ("Merge John and John Smith?") offers **Keep John Smith** first,
+then **Keep John**, and a colour chosen for the name that goes is carried to the one kept. Meetings
+already saved keep their names, so both can still be listed here; to make a pair one person in their meetings, or one
 that has no voice to merge, use [Rename People](#rename-people) in each meeting with the first name.
 A pair merged here, or said not to be the same person, isn't listed again. Those pairs are kept in
 `checked-duplicates.json` in Oatcake's data folder, beside `voiceprints.json`, by the two names
@@ -372,7 +375,13 @@ first if you've typed notes. Neither throws away audio: if some has arrived afte
 that started late), the call ends as one whose recorder stopped by itself, and what was recorded is
 transcribed, with your notes. A call whose recorder never started holds nothing up: a recording
 started while its screen is still up (by a countdown, a reminder's button or a call notice) takes
-its place, as if you'd closed it, and its notes go to the top of the new call's. The recording
+its place, as if you'd closed it, and its notes go to the top of the new call's, after any prep
+notes of its own, under a line that names it ("Notes from “Weekly sync”, which wasn’t recorded:",
+or "Notes from a call that wasn’t recorded:" for one without a title). That line is a prep note
+like the rest, and can be edited or deleted like one. If audio turns up in the call that was
+replaced as it's put away, it's kept and transcribed as a meeting of its own, and its notes go
+with it: they leave the new call's, unless you've changed them there already or that call has
+ended. The recording
 starts when the first audio arrives, and so do the call's clock and every time in it: time spent
 on macOS's questions isn't in the transcript, the saved audio or the meeting's start time, and a
 point typed before then is stamped 00:00.
@@ -668,7 +677,9 @@ call saved by itself, and no notification says it's ready to check. A file you
 you but a voice recognised as you. A name guessed from the conversation, or a match that isn't sure
 enough (to you as well), means the call waits here as usual. So does a call in which no voice was
 heard but yours, so that this screen's note that no other voices were heard is seen, and one in
-which no speech was found. One that can't be saved (the
+which no speech was found. So does one with **Several people are on this microphone** on and no
+call audio, when the only voice told apart is you, however sure the match: the voices in the room
+may not have been told apart. One that can't be saved (the
 [Meetings folder](meetings-folder.md#where-it-is) isn't there, say) waits here too, with a note
 saying why.
 
@@ -707,7 +718,8 @@ half minute, each part with its own time.
 
 Saving doesn't involve the summary model: the meeting is written straight away with its transcript
 and notes, and its summary and to-dos are written in the background and appear in the meeting when
-they're ready. Your notes steer what the summary focuses on. The model on your Mac writes for one
+they're ready. Your notes steer what the summary focuses on; a paragraph or heading among them is
+given to the model as a note with no time, as a prep note is. The model on your Mac writes for one
 thing at a time, so while it's busy with something else (another meeting's summary, a question in
 Ask) the meeting says **Waiting for the language model…** until its turn; so do name suggestions,
 briefs and drafts for sharing. If the
@@ -833,8 +845,9 @@ and stays if it fails or is changed somewhere else meanwhile. A regenerated summ
 your notes as they are now under **Your notes**, whatever was done to that section before.
 Regenerate Summary asks for the
 meeting's chapters again too: the new ones take the place of those in `chapters.md`, and if none
-come back, the ones there stay. It asks for [tags to suggest](#tags) again as well: new ones go
-after the suggestions still there.
+come back, the ones there stay. It asks for [tags to suggest](#tags) again as well: the new ones
+take the place of the suggestions still there (none, if it suggests none), and the meeting's tags
+stay as they are.
 
 ### Change a summary by asking
 
@@ -925,13 +938,16 @@ Folders can hold folders. Click the arrow next to a folder's name, or press → 
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder** or **Move to Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 or meeting that can't be created or renamed (another already has the name, say) is asked about
-again with what you typed, and the note at the bottom of the window says why. A call being
-recorded, transcribed or checked for a folder you rename or move in Oatcake is saved where the
-folder is now, rather than making the old one again. Finder and
-the app stay in step: an open meeting renamed or moved in Finder, or in a folder that is, stays
-open where it went, with anything typed in it, as long as it's still in the Meetings folder.
-Otherwise a folder or meeting that goes from Finder while it's open gives way to the nearest
-folder that's still there. The meeting list's width drags, like the sidebar's.
+again with what you typed, and the note at the bottom of the window says why. Finder and the app
+stay in step: a folder or meeting renamed or moved, in Oatcake or in Finder, takes along what
+Oatcake is doing with it. The folder listed and an open meeting stay open where they went, with
+anything typed in it; a summary, draft or to-dos being written for a meeting are written where it
+is now; a call being recorded, transcribed or checked for a folder is saved where the folder is
+now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
+that's as long as it stays in the Meetings folder. Moved out of it, or deleted, a folder or meeting
+that's open gives way to the nearest folder that's still there, a summary or draft being written
+for it isn't written, and a call for it is saved in a folder made again under the old name. The
+meeting list's width drags, like the sidebar's.
 
 ### Tags
 
@@ -955,12 +971,15 @@ tags for it: one your other meetings have where it fits (it's given the 30 they 
 as they spell it, or a new one where none does. They're shown after **Add a tag**, each in a dashed
 outline with a **+**. Click one to tag the meeting with it, as typing it in would; its **×**
 dismisses it. The meeting's tags don't change until you choose one. A suggestion stays, across
-restarts, until it's added or dismissed (it's kept in `meeting.json` as `suggestedTags`). Dismissing
-isn't remembered, so a summary written again may suggest the same tag again. What the model
-suggests is checked as a tag you type is, and one longer than 40 characters, one with a character
-that could hide or reverse its text, or a tag the meeting has already, isn't suggested. A part
-[carried on](#carry-on-recording) has the meeting's tags, and isn't asked about. If the model's
-reply can't be read, there are no suggestions; the summary and to-dos are written all the same.
+restarts, until it's added or dismissed (it's kept in `meeting.json` as `suggestedTags`), or a
+summary written again (Regenerate Summary, say) suggests others in its place, so they don't pile up.
+Dismissing isn't remembered, so a summary written again may suggest the same tag again. What the
+model suggests is checked as a tag you type is, and one longer than 40 characters, one with a
+character that could hide or reverse its text, or a tag the meeting has already (when it was asked,
+or by the time the summary is written), isn't suggested. A part [carried on](#carry-on-recording)
+has the meeting's tags, and isn't asked about: its summary leaves the suggestions as they are, and
+so does **Change Summary…**. If the model's reply can't be read, there are no new suggestions and
+those there stay; the summary and to-dos are written all the same.
 
 With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a meeting has no Tags row
 under its title and no tags are suggested. The tags and suggestions in each `meeting.json` are left
