@@ -492,6 +492,25 @@ import Testing
         // address under a name, however often and however it's written, is theirs.
         #expect(photoAddresses(people) == ["jane doe": "jane.doe@example.com", "joe bloggs": "joe@example.com"])
     }
+
+    /// A name's photo is the person's, as people are told apart (personKey): "José Smith" and "Jose
+    /// Smith" are one person with one photo, and so is a name with a note in brackets after it. The
+    /// address saved with a voice is theirs, whatever an invite lists under another spelling of it.
+    @Test func aPhotoIsTheirsWhateverTheAccents() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = parseISO("2026-12-02T10:00:00.000Z")!
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let voices = [KnownVoice(name: "José Smith", calls: 2, email: "jose@example.com")]
+        let events = [CalendarEvent(id: "today", title: "Pitch", start: "2026-12-02T11:00:00.000Z", end: "2026-12-02T12:00:00.000Z", allDay: false,
+                                    attendees: [person("Jose Smith", "j.smith@example.org"), person("Renée Roe", "renee@example.com"),
+                                                person("RENEE ROE (Acme)", "Renee@example.com")])]
+        let people = gravatarPeople(voices: voices, events: events, now: now, calendar: calendar)
+        #expect(people.map(\.email) == ["jose@example.com", "renee@example.com"])
+        let shown = photoAddresses(people)
+        #expect(shown == [personKey("Jose Smith"): "jose@example.com", personKey("Renee Roe"): "renee@example.com"])
+        #expect(shown[personKey("JOSÉ SMITH (Acme)")] == "jose@example.com")
+    }
 }
 
 /// A pass for the people in voiceprints.json, as the app would give them, with what's found by name.

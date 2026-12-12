@@ -179,10 +179,8 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     }
     // A track that can't be read stops the analysis (missingAudio, when it isn't there): taken for
     // silence, the call would come out with no lines and could be saved that way, its audio deleted.
-    // Mapped, not read: a track's floats are made only for the transcriber, which takes them whole, and
-    // are let go as soon as it's done. Telling voices apart reads the mapped track a window at a time,
-    // and clips are cut from it at the end, so the microphone's floats are gone before the call
-    // audio's are made, and the call audio's before its voices are told apart.
+    // Mapped, not read: transcribing and telling voices apart read the mapped track a window at a time,
+    // and clips are cut from it at the end, so neither track's floats (230 MB an hour) are ever made whole.
     let micTrack = try PcmFile(dir.appendingPathComponent(RecorderFile.micTrack))
     let systemTrack = try PcmFile(dir.appendingPathComponent(RecorderFile.systemTrack))
 
@@ -194,7 +192,7 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     // With several people on the microphone, its voices are told apart too, as part of its step.
     let several = call.severalOnMic == true
     report(.init(stage: .transcribingMic, fraction: 0))
-    let micUtterances = try await transcriber.transcribe(micTrack.samples()) { report(.init(stage: .transcribingMic, fraction: several ? $0 * 0.8 : $0)) }
+    let micUtterances = try await transcriber.transcribe(micTrack) { report(.init(stage: .transcribingMic, fraction: several ? $0 * 0.8 : $0)) }
     var (micTurns, micPrints): ([Turn], [String: [Float]]) = ([], [:])
     if several, !micUtterances.isEmpty {
         report(.init(stage: .transcribingMic, fraction: 0.8))
@@ -202,7 +200,7 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     }
 
     report(.init(stage: .transcribingCall, fraction: 0))
-    let systemUtterances = try await transcriber.transcribe(systemTrack.samples()) { report(.init(stage: .transcribingCall, fraction: $0)) }
+    let systemUtterances = try await transcriber.transcribe(systemTrack) { report(.init(stage: .transcribingCall, fraction: $0)) }
 
     report(.init(stage: .tellingVoicesApart))
     let (turns, prints) = systemUtterances.isEmpty ? ([], [:]) : try await diarize(systemTrack, diarizer: diarizer)

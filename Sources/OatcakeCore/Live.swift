@@ -387,15 +387,29 @@ func nextPause(after sample: Int, in pauses: [Double]) -> Int? {
     pauses.map { Int(($0 * Double(sampleRate)).rounded()) }.filter { $0 > sample }.min()
 }
 
+/// What the recorder has said of each track, as the live transcript reads it.
+struct TrackTimes: Equatable {
+    /// Seconds into the recording at which the track starts: what the analysis adds to a track's
+    /// times to place the saved transcript's lines. Nil until the track has its first sample.
+    var micStart: Double?
+    var systemStart: Double?
+    /// Where the track was paused, in seconds into the track.
+    var micPauses: [Double]
+    var systemPauses: [Double]
+}
+
 /**
- * Seconds into the recording at which each track starts: what the analysis adds to a track's times
- * to place the saved transcript's lines, from meta.json. While the call goes on the recorder says
- * the same in its status, once a track has its first sample (nil until then). Nil when neither file
- * can be read.
+ * Where each track starts and was paused, from one read: meta.json once the recorder has finished,
+ * and its status until then, which says where a track starts once it has its first sample. Nil when
+ * neither file can be read.
  */
-func trackStarts(in dir: URL) -> (mic: Double?, system: Double?)? {
-    if let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)) { return (meta.micOffset, meta.systemOffset) }
-    return tryJSON(RecorderStatus.self, dir.appendingPathComponent(RecorderFile.status)).map { ($0.micOffset, $0.systemOffset) }
+func trackTimes(in dir: URL) -> TrackTimes? {
+    if let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)) {
+        return TrackTimes(micStart: meta.micOffset, systemStart: meta.systemOffset, micPauses: meta.micPauses ?? [], systemPauses: meta.systemPauses ?? [])
+    }
+    return tryJSON(RecorderStatus.self, dir.appendingPathComponent(RecorderFile.status)).map {
+        TrackTimes(micStart: $0.micOffset, systemStart: $0.systemOffset, micPauses: $0.micPauses ?? [], systemPauses: $0.systemPauses ?? [])
+    }
 }
 
 /**
@@ -426,7 +440,21 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
     while true {
         guard FileManager.default.exists(dir) else { return }
         let finished = FileManager.default.exists(dir.appendingPathComponent("meta.json"))
-        if let said = trackStarts(in: dir) { starts = (said.mic ?? starts.mic, said.system ?? starts.system) }
+        // What the recorder has said, read once a look and before any of the audio is, so that audio
+        // from after a pause is never read without the pause being known: the recorder says where it
+        // paused before it writes anything more.
+        if let said = trackTimes(in: dir) {
+            starts = (said.micStart ?? starts.mic, said.systemStart ?? starts.system)
+            paused = (said.micPauses, said.systemPauses)
+        }
+        // Where each track is next paused, after what's dealt with.
+        let nextPauses = done.map { nextPause(after: $0.tail.start, in: $0.track == .mic ? paused.mic : paused.system) }
+        // Each track that has started is read before either is transcribed: read after the call audio
+        // was, the microphone could have been paused and resumed meanwhile, unknown to this look.
+        for i in done.indices where (done[i].track == .mic ? starts.mic : starts.system) != nil {
+            let reach = min(liveStretch, nextPauses[i].map { $0 - done[i].tail.start } ?? liveStretch)
+            done[i].tail.read(dir.appendingPathComponent(done[i].file), upTo: reach)
+        }
         var lines: [LiveTranscriptLine] = []
         var voices: [LiveVoice] = []
         // A whole stretch read: there's more of the track after it, so it's gone on to straight away.
@@ -435,12 +463,7 @@ public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) as
             // A track's lines go after where it starts in the recording, as the saved transcript's do.
             // The recorder says so within a second of the track's first sample: until then it waits.
             guard let trackStart = done[i].track == .mic ? starts.mic : starts.system else { continue }
-            // Read before the audio is, so that audio from after a pause is never read without the pause
-            // being known: the recorder says where it paused before it writes anything more.
-            paused = Recordings.pauses(in: dir) ?? paused
-            let pause = nextPause(after: done[i].tail.start, in: done[i].track == .mic ? paused.mic : paused.system)
-            let reach = min(liveStretch, pause.map { $0 - done[i].tail.start } ?? liveStretch)
-            done[i].tail.read(dir.appendingPathComponent(done[i].file), upTo: reach)
+            let pause = nextPauses[i]
             let fresh = done[i].tail.samples
             // Everything up to a pause is in hand: it's finished, like the end of the recording.
             let atPause = pause.map { done[i].tail.start + fresh.count == $0 } ?? false

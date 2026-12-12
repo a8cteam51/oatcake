@@ -202,12 +202,14 @@
   event carries the invited people's names and addresses in its working folder in Oatcake's data
   folder (`call.json`, which goes with that folder once the call is saved and its voices have been
   checked), and when you confirm a voice in Who's who under the name the invite has for someone,
-  that person's entry in `voiceprints.json` gets the invite's address for them. Never from a name
-  the model guessed or one nobody checked, never for you, and only for someone Oatcake has a
-  fingerprint for. Or you type it on the People page (**Add Email…** or **Change Email…**). It's
-  kept there and nowhere else: not in a meeting's files, not in anything given to the language
-  model, and not where the MCP server reads. The People page shows it, and **Remove Email** takes
-  it away.
+  that person's entry in `voiceprints.json` gets the invite's address for them. So does a voice you
+  named during the call, or one Oatcake is sure it recognises, in a call saved without stopping at
+  Who's who because [every voice in it was known](how-it-works.md#when-everyone-is-known). Never
+  from a name the model guessed or a meeting saved without checking who's who (After a call), never
+  for you, and only for someone Oatcake has a fingerprint for. Or you type it on the People page
+  (**Add Email…** or **Change Email…**). It's kept there and nowhere else: not in a meeting's
+  files, not in anything given to the language model, and not where the MCP server reads. The
+  People page shows it, and **Remove Email** takes it away.
 - A fingerprint of your own voice is kept only once you've picked out your voice in Who's who for a
   meeting with [several people on the microphone](how-it-works.md#several-people-on-the-microphone)
   or a file you imported (**Merge With** and your name): that voice's fingerprint goes into

@@ -6,9 +6,9 @@ import OatcakeCore
 import SwiftUI
 
 struct JobProgress: Equatable {
-    /// Where the analysis has got to; nil before it has said ("Starting").
+    /// Where the analysis has got to; nil before it has said ("Starting"). How far into the stage it
+    /// is, is kept apart (Jobs.fractions).
     var stage: AnalysisStage?
-    var fraction: Double?
     var error: String?
     /// What kind of failure `error` is.
     var failure: AnalysisFailure?
@@ -38,6 +38,10 @@ final class Jobs {
     /// Recordings saved as meetings without checking who's who, whose voices can still be named.
     var unchecked: [Recording] = []
     var progress: [String: JobProgress] = [:]
+    /// How far each recording is into the stage it's at (0 to 1), as the analysis last said, and that
+    /// stage. Kept apart from `progress`: it changes many times a stage, and only the recording's own
+    /// screen shows it, so the rows under Who's who, which show the step, aren't drawn again for each.
+    var fractions: [String: (stage: AnalysisStage, fraction: Double)] = [:]
     /// What's kept by a meeting's path, or holds one: summaries and drafts being written, why they
     /// failed, what Try again asks for, and Who's who's screens (JobBook says what each is). Kept in
     /// the core, where a test checks that all of it follows a rename or move, and read and written here
@@ -96,8 +100,8 @@ final class Jobs {
     private var helpers: [String: ChildProcess.Handle] = [:]
     private var analyses: [String: Task<Void, Never>] = [:]
     private var autoStarted = Set<String>()
-    /// One analysis helper at a time: each loads the speech models and its whole call, so several at
-    /// once (recordings left from before a quit, back-to-back calls) would hold several of each.
+    /// One analysis helper at a time: each loads the speech models, so several at once (recordings
+    /// left from before a quit, back-to-back calls) would hold several copies of them.
     private var helperBusy = false
     private var helperQueue: [CheckedContinuation<Void, Never>] = []
     /// One at a time: two clear-ups at once could both be writing the same meeting's audio.
@@ -233,21 +237,48 @@ final class Jobs {
                 await ModelJob.$current.withValue(asking) { await suggestNames(rec.dir, config: config) }
             }
         }
-        // Settings › General › After a call: saved now, rather than waiting under Needs review. Still
-        // counted as being analysed meanwhile, so Who's who can't open and save it a second time.
-        if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled, config.afterCall != .review { await autoSave(id) }
+        // Settings › General › After a call: saved now, rather than waiting under Needs review. Left to
+        // wait, it's saved now too when there's nobody in it to name. Still counted as being analysed
+        // meanwhile, so Who's who can't open and save it a second time.
+        var saved = false
+        if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled {
+            if config.afterCall != .review { await autoSave(id) } else { saved = await saveIfEveryoneKnown(id) }
+        }
         if outcome?.done == true { Recordings.lastStepDone(rec) }
         analysing.remove(id)
         analyses.removeValue(forKey: id)
         // Discarded while it ran: nothing to report.
         guard Recordings.get(id) != nil else {
             progress.removeValue(forKey: id)
+            fractions.removeValue(forKey: id)
             return
         }
         if let outcome { apply(id, outcome) }
         // Waiting under Needs review. Away from Oatcake (its window closed, say) the Dock badge may
         // not be there to see, so it's said.
-        if outcome?.done == true, config.afterCall == .review, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
+        if outcome?.done == true, config.afterCall == .review, !saved, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
+    }
+
+    /// After a call left to wait for Who's who: a call whose voices are all accounted for
+    /// (everyoneAccountedFor) is saved now, as Who's who saves it when it's opened and saved as it is,
+    /// so its voices are remembered and its summary is written. It's said as a call saved by itself is.
+    /// Returns whether it was saved; one that can't be waits under Who's who as usual, and says why.
+    private func saveIfEveryoneKnown(_ id: String) async -> Bool {
+        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec),
+              let decisions = everyoneAccountedFor(analysis, myName: config.myName) else { return false }
+        let folder = rec.folder ?? ""
+        do {
+            let (path, addedTo) = try await saveRecording(rec, decisions: decisions, folder: folder, title: rec.title)
+            reviewDrafts.removeValue(forKey: id)
+            toast(addedTo.map { "Added to the end of “\($0)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
+            refresh()
+            // Watching it being processed: on to the meeting, where its summary arrives.
+            if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: .summary))) }
+            return true
+        } catch {
+            toast("Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
+            return false
+        }
     }
 
     /// Saves a processed recording as a meeting without stopping at who's who: a voice Oatcake
@@ -368,11 +399,15 @@ final class Jobs {
     private func apply(_ id: String, _ p: AnalysisProgress) {
         if p.done == true {
             progress.removeValue(forKey: id)
+            fractions.removeValue(forKey: id)
             refresh()
         } else if let error = p.error {
             progress[id] = JobProgress(stage: progress[id]?.stage, error: error, failure: p.failure ?? .other)
         } else if let stage = p.stage {
-            progress[id] = JobProgress(stage: stage, fraction: p.fraction)
+            fractions[id] = p.fraction.map { (stage, $0) }
+            // Written only when it changes: what reads it is drawn again for any write.
+            let now = JobProgress(stage: stage)
+            if progress[id] != now { progress[id] = now }
         }
         updateBadge()
     }
@@ -444,6 +479,7 @@ final class Jobs {
             reviewDrafts.removeValue(forKey: rec.id)
             Reminders.withdrawReadyToCheck(rec.id)
             progress.removeValue(forKey: rec.id)
+            fractions.removeValue(forKey: rec.id)
             app.showFolder()
             toast(imported ? "Recording discarded" : "Call discarded")
             refresh()
@@ -452,9 +488,9 @@ final class Jobs {
         app.confirm(question)
     }
 
-    /// Saves a reviewed recording as a meeting and starts writing its summary. Returns the meeting's
-    /// path, and when it was added to the end of a meeting there already (Carry On Recording), that
-    /// meeting's title as it is now.
+    /// Saves a reviewed recording as a meeting and starts writing its summary: Who's who's Save, and a
+    /// call with nobody in it to name (saveIfEveryoneKnown). Returns the meeting's path, and when it was
+    /// added to the end of a meeting there already (Carry On Recording), that meeting's title as it is now.
     func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
         saving += 1
@@ -503,7 +539,8 @@ final class Jobs {
     func takeUpWhatWasLeft() {
         let root = config.meetingsRoot
         Task {
-            let (parts, runs) = await offTaskThreads { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
+            // In the background: nothing on screen waits for it.
+            let (parts, runs) = await offTaskThreads(priority: .utility) { (carriedOnSummariesOwed(meetingsRoot: root), afterSaveOwed(meetingsRoot: root)) }
             for (meeting, part) in parts { writeSummary(meeting, carriedOn: CarriedOnJob(part: part)) }
             for (meeting, recordings) in runs { queueAfterSave(recordings, near: meeting) }
         }
@@ -783,7 +820,8 @@ final class Jobs {
             await withCheckedContinuation { done in tidying.async { done.resume() } }
             let config = config
             // Off the task threads: a meeting that has moved is looked for through the whole Meetings folder.
-            let turn = await offTaskThreads { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
+            // In the background, as the clear-up before it is: nothing on screen waits for it.
+            let turn = await offTaskThreads(priority: .utility) { Result { try afterSaveCommand(recordings: recordings, near: path, config: config) } }
             do {
                 guard let command = try turn.get() else { return }
                 if let problem = await OatcakeCore.runAfterSave(command, runner: AfterSaveProcess()) { toast(problem, isError: true) }

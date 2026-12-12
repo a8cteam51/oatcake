@@ -19,12 +19,12 @@ import Testing
     static let states: [RecorderStatus.State] = [.starting, .recording, .stopped, .error]
 
     /// A recorder that's running is left alone, whatever its status says. One that has gone, having
-    /// written meta.json, stopped by itself, in its own words if its status gives any; one that went
-    /// without, leaving audio, stopped part-way. Either way it's straight away: the quarter of a
+    /// written meta.json, stopped by itself; one that went without, leaving audio, stopped part-way.
+    /// Either way in its own words if its status gives any, and straight away: the quarter of a
     /// minute a recorder has to start is only for one that has recorded nothing.
     @Test func recorderThatStops() {
         func look(_ seen: RecorderCheck.Seen, launched: Date? = nil) -> RecorderCheck.Step? {
-            RecorderCheck.look(failure: .none, launchedAt: launched, seen: seen, at: start)
+            RecorderCheck.look(failure: .none, launchedAt: launched ?? start, seen: seen, at: start)
         }
         for state in Self.states {
             #expect(look(recorder(running: true, state, error: "The disk is full.", finished: true, audio: true), launched: at(-3600)) == nil)
@@ -35,31 +35,33 @@ import Testing
         // Finished counts whether or not anything was recorded, and whatever the status left says.
         #expect(look(recorder(.starting, finished: true)) == .stoppedByItself(reason: nil))
         #expect(look(recorder(.recording, finished: true)) == .stoppedByItself(reason: nil))
-        // Gone without finishing: stopped part-way, whatever its status says. Today, words in a status
-        // it left aren't passed on.
+        // Gone without finishing: stopped part-way, whatever its status says, in the words it left.
         for state in Self.states {
-            #expect(look(recorder(state, error: full, audio: true)) == .stoppedPartWay)
+            #expect(look(recorder(state, error: full, audio: true)) == .stoppedPartWay(reason: full))
         }
+        #expect(look(recorder(.recording, audio: true)) == .stoppedPartWay(reason: nil))
     }
 
-    /// Nothing recorded, and no recorder: one still starting has a quarter of a minute from when it
-    /// was launched, and all the time it needs while it's being launched. A status that has moved on
-    /// means it isn't going to start, straight away: in the recorder's words when it failed and said
-    /// why. A status left saying it's recording, by a recorder that has gone without recording
-    /// anything, counts as moved on.
+    /// Nothing recorded, and no recorder: one still starting has a quarter of a minute from when
+    /// Oatcake began launching it, however long `open` takes over that (a launch that hangs ends as a
+    /// recorder that never answers does, and one that gets there late is recording after all:
+    /// recorderThatTurnsUpLate). A status that has moved on means it isn't going to start, straight
+    /// away: in the recorder's words when it failed and said why. A status left saying it's
+    /// recording, by a recorder that has gone without recording anything, counts as moved on.
     @Test func recorderThatDoesNotStart() {
-        func look(_ seen: RecorderCheck.Seen, launched: Double? = 0, at now: Double) -> RecorderCheck.Step? {
-            RecorderCheck.look(failure: .none, launchedAt: launched.map(at), seen: seen, at: at(now))
+        func look(_ seen: RecorderCheck.Seen, launched: Double = 0, at now: Double) -> RecorderCheck.Step? {
+            RecorderCheck.look(failure: .none, launchedAt: at(launched), seen: seen, at: at(now))
         }
         #expect(look(recorder(.starting), at: 2) == nil)
         #expect(look(recorder(.starting), at: 15) == nil)
         #expect(look(recorder(.starting), at: 15.001) == .didNotStart(reason: nil, final: false))
-        #expect(look(recorder(.starting), launched: nil, at: 3600) == nil)
+        #expect(look(recorder(.starting), at: 3600) == .didNotStart(reason: nil, final: false))
+        #expect(look(recorder(.starting), launched: 3590, at: 3600) == nil)
         let denied = "Oatcake isn’t allowed to use the microphone."
         #expect(look(recorder(.error, error: denied), at: 0) == .didNotStart(reason: denied, final: true))
-        #expect(look(recorder(.error), launched: nil, at: 0) == .didNotStart(reason: nil, final: true))
+        #expect(look(recorder(.error), at: 0) == .didNotStart(reason: nil, final: true))
         #expect(look(recorder(.stopped, error: denied), at: 0) == .didNotStart(reason: nil, final: true))
-        #expect(look(recorder(.recording), launched: nil, at: 0) == .didNotStart(reason: nil, final: true))
+        #expect(look(recorder(.recording), at: 0) == .didNotStart(reason: nil, final: true))
     }
 
     /// A call taken for one whose recorder didn't start only because nothing had been heard from it:
@@ -84,18 +86,23 @@ import Testing
         }
     }
 
-    /// Today's behaviour, pinned so that changing it is a choice: while a call is taken for one whose
-    /// recorder didn't start (nothing heard from it), a recorder that came and went between two looks,
-    /// leaving audio or a meta.json, isn't noticed. The call goes on saying it couldn't be recorded,
-    /// and its folder is thrown away when it's closed; if its status says it failed, that's taken as
-    /// the last word.
-    @Test func lateRecorderThatComesAndGoesIsNotNoticed() {
+    /// While a call is taken for one whose recorder didn't start (nothing heard from it), a recorder
+    /// that turns up late, records and goes again between two looks is noticed by what it left: a
+    /// meta.json, it stopped by itself; audio without one, it stopped part-way; either way in its
+    /// own words if its status gives any, and what it recorded is processed rather than thrown away
+    /// with the call's folder when it's closed. Only one that left nothing and says it failed has
+    /// had the last word.
+    @Test func lateRecorderThatComesAndGoesIsNoticed() {
         func look(_ seen: RecorderCheck.Seen) -> RecorderCheck.Step? {
             RecorderCheck.look(failure: .unheard, launchedAt: at(0), seen: seen, at: at(60))
         }
-        #expect(look(recorder(.recording, audio: true)) == nil)
-        #expect(look(recorder(.stopped, finished: true, audio: true)) == nil)
-        #expect(look(recorder(.error, error: "The disk is full.", finished: true, audio: true)) == .failedAfterAll(reason: "The disk is full."))
+        let full = "The disk is full."
+        #expect(look(recorder(.recording, audio: true)) == .stoppedPartWay(reason: nil))
+        #expect(look(recorder(.error, error: full, audio: true)) == .stoppedPartWay(reason: full))
+        #expect(look(recorder(.stopped, finished: true, audio: true)) == .stoppedByItself(reason: nil))
+        #expect(look(recorder(.error, error: full, finished: true, audio: true)) == .stoppedByItself(reason: full))
+        #expect(look(recorder(.stopped, finished: true)) == .stoppedByItself(reason: nil))
+        #expect(look(recorder(.error, error: full)) == .failedAfterAll(reason: full))
     }
 
     /// What a look at the recording's folder reads: no status.json yet, or one caught mid-write, is
@@ -121,7 +128,7 @@ import Testing
         #expect(look() == .didNotStart(reason: nil, final: true))
         try writeAtomic(file(RecorderFile.systemTrack), Data([0, 0]))
         #expect(RecorderCheck.Seen(rec).hasAudio)
-        #expect(look() == .stoppedPartWay)
+        #expect(look() == .stoppedPartWay(reason: nil))
         try writeAtomic(file(RecorderFile.meta), "{}")
         #expect(RecorderCheck.Seen(rec).finished)
         #expect(look() == .stoppedByItself(reason: nil))
@@ -272,6 +279,23 @@ import Testing
         _ = looks(&check, call(["Slack"], recording: false), 0, 4)
         check.noticed.countDown(at: at(4))
         #expect(looks(&check, call(["Slack"]), 6, 600) == [6: [.withdrawCountdown]] && check.callSeen)
+    }
+
+    /// A call whose recorder didn't start, still on its screen, isn't being recorded: it holds up
+    /// nothing. A call noticed meanwhile is answered and, counted down to, recorded (the new recording
+    /// takes its place), and the failed call isn't taken for a recording that has had the calling app.
+    /// Its recorder turning up after all makes it a recording like any other: that calls a countdown off.
+    @Test func callWhoseRecorderDidNotStartHoldsNothingUp() {
+        var check = CallCheck()
+        #expect(looks(&check, call(["Zoom"], failed: true), 0, 4) == [4: [.answer(app: "Zoom")]])
+        check.noticed.countDown(at: at(4))
+        #expect(looks(&check, call(["Zoom"], failed: true), 6, 14) == [14: [.withdrawCountdown, .record(app: "Zoom")]])
+        // Not counted as a recording that has had the call, either.
+        #expect(!check.callSeen)
+        check = CallCheck()
+        _ = looks(&check, call(["Zoom"], failed: true), 0, 4)
+        check.noticed.countDown(at: at(4))
+        #expect(looks(&check, call(["Zoom"]), 6, 600) == [6: [.withdrawCountdown]] && check.callSeen)
     }
 
     /// "On a call?" goes once no calling app has had the microphone for a quarter of a minute, and

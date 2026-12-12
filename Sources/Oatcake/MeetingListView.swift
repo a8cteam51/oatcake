@@ -48,7 +48,7 @@ struct MeetingListView: View {
                 })) {
                     ForEach(rows, id: \.listRow) { m in
                         MeetingListRow(meeting: m, everything: everything, folder: folder?.path ?? "")
-                            .draggable(MeetingItem(m.path, in: model.library.meetings.root))
+                            .draggable(MeetingItem(m.path, in: model.library.meetings.root, times: model.config.timesWhenSharing))
                             .tag(m.path)
                     }
                 }
@@ -178,7 +178,9 @@ struct MeetingListRow: View {
                         }
                     }
                     if writing || !m.preview.isEmpty {
-                        Text(writing ? "Writing the summary…" : m.preview).font(.scaled(.caption1, textScale)).foregroundStyle(.secondary)
+                        // As the meeting's page says it: waiting its turn for the model (ModelServer), or writing.
+                        Text(writing ? (model.jobs.summaryWaitsForModel(m.path) ? "Waiting for the language model…" : "Writing the summary…") : m.preview)
+                            .font(.scaled(.caption1, textScale)).foregroundStyle(.secondary)
                             .lineLimit(titled ? 2 : 3)
                     }
                 }

@@ -30,7 +30,9 @@ Settings, with **Open notification settings**.
   the live transcript, and lets you click a line to say who said it. Turned off, the live
   transcript doesn't load the voice models: about 180 MB less memory during a call, and a little
   less CPU. It can only be changed while **Live transcript** is on.
-- **After a call:** wait for you to check who's who (the default), or save each call once it's
+- **After a call:** wait for you to check who's who (the default; a call in which Oatcake already
+  knows the other voices is saved straight away, see
+  [When everyone is known](how-it-works.md#when-everyone-is-known)), or save each call once it's
   transcribed, with a summary or with the transcript only (see
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).
 - **When a call starts:** **Do nothing**, **Offer to record** (to start with: a notification with
@@ -184,7 +186,9 @@ or removed.
   and **Check it works**: **Download now** fetches the
   chosen model straight away rather than at your first call (**Try again** after one failed, with
   the reason under it), **Stop** stops a download, **Remove…**
-  deletes it (or **Remove partial download…**), each asking first, and **Test** asks it for one word.
+  deletes it (or **Remove partial download…**), each asking first, and **Test** asks it for one word
+  (waiting its turn, and saying so, while a summary or another job has the model: its two minutes,
+  and the time it reports, start when its turn comes).
   When Oatcake has no copy of its own and Ollama has the identical file, the row says **Using
   Ollama's copy** of the model and shows the file's full path, rather than offering a download;
   **Checking the copy in Ollama…** shows while Oatcake reads the file to make sure it's identical
@@ -257,6 +261,16 @@ without the switch.
   `meeting.json` are left as they are, so turning it back on brings them back. `tag:` typed in
   search still finds the meetings tagged, and [other apps](#other-apps-local-mcp-server) are still
   given each meeting's tags.
+- **Include times when copying or sharing** (on to start with): what **Copy Summary** and
+  **Share** give, a meeting dragged into another app as text, and text selected in a summary and
+  copied or dragged out keep each point's time in the call, and each to-do's. Turned off, they're
+  left out, with what only held them (brackets with nothing else in them, a dash before one, the
+  space or separator after one that opens a line), so the summary is ready to paste into a post or
+  a mail for people who weren't on the call. Words stay, even one that only pointed at a time
+  ("at" in a line you wrote yourself). The summary in Oatcake still shows them, to click, and
+  `summary.md` keeps them. A time in code stays, and Copy and Share on the other tabs are as they
+  were: the transcript and your notes keep their times, and a
+  [draft for sharing](how-it-works.md#draft-for-sharing) is written from the summary without them.
 - **Summary templates:** other summary instructions, each with a name, for the meetings that need a
   different summary (a one-to-one you lead, one with your own lead, a team meeting). **Add
   template** starts one as a copy of the summary instructions; change its name and instructions in

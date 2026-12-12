@@ -12,6 +12,28 @@ import Testing
         #expect(remapped("", from: "Team", to: "Clients/Team") == "")
     }
 
+    /// A meeting renamed or moved outside Oatcake, itself or a folder it's in, is followed where macOS
+    /// said it went, when it's a meeting there now.
+    @Test func aMeetingFollowsTheRenamesThatTookIt() {
+        let meeting = TreeNode(name: "2026-11-05 1400 Weekly sync", path: "Clients/2026-11-05 1400 Weekly sync", kind: .meeting)
+        let clients = TreeNode(name: "Clients", path: "Clients", kind: .folder, children: [meeting])
+        let tree = TreeNode(name: "Meetings", path: "", kind: .folder, children: [clients])
+        let open = "Team/2026-11-05 1400 Weekly sync"
+        // Its folder renamed: the rename is the folder's, and everything in it goes with it.
+        let folder = Renamed(from: "Team", to: "Clients")
+        #expect(renames(of: open, in: [folder], to: tree) == [folder])
+        // Itself renamed, then moved: both, in turn. A rename of something else isn't taken.
+        let renamedItself = Renamed(from: open, to: "Team/2026-11-05 1400 Weekly sync (old)")
+        let moved = Renamed(from: "Team/2026-11-05 1400 Weekly sync (old)", to: meeting.path)
+        let elsewhere = Renamed(from: "Team 2", to: "Other")
+        #expect(renames(of: open, in: [elsewhere, renamedItself, moved], to: tree) == [renamedItself, moved])
+        // Gone somewhere macOS didn't say, or somewhere that isn't a meeting now: not followed.
+        #expect(renames(of: open, in: [], to: tree).isEmpty)
+        #expect(renames(of: open, in: [renamedItself], to: tree).isEmpty)
+        #expect(renames(of: open, in: [Renamed(from: "Team", to: "Archive")], to: tree).isEmpty)
+        #expect(renames(of: "Team/2026-11-05 1400", in: [Renamed(from: "Team/2026-11-05 1400", to: "Clients")], to: tree).isEmpty)
+    }
+
     @Test func aFolderThatHasGoneFallsBackToTheNearestThere() {
         let meeting = TreeNode(name: "2026-11-05 1400 Weekly sync", path: "Team/Leads/2026-11-05 1400 Weekly sync", kind: .meeting)
         let leads = TreeNode(name: "Leads", path: "Team/Leads", kind: .folder, children: [meeting])

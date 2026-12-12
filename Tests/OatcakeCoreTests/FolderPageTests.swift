@@ -65,13 +65,14 @@ import Testing
     }
 
     /// The most meetings first, A–Z among equals, without you. A name is the newest meeting's
-    /// spelling of it without the note in brackets, and counts once whatever its capitals.
+    /// spelling of it without the note in brackets, and counts once whatever its capitals. A voice
+    /// nobody named ("Voice 2") is someone different in each meeting, so it isn't one of them.
     @Test func whoWasInItsMeetings() throws {
         let (folder, tree, items) = try library()
         defer { folder.remove() }
         let page = folderPage("Clients/Acme", in: tree, items: items, myName: "John Doe")
         #expect(page.people == [PersonCount(name: "Jane Doe", meetings: 2), PersonCount(name: "Joe Bloggs", meetings: 2),
-                                PersonCount(name: "Richard Roe", meetings: 2), PersonCount(name: "Voice 2", meetings: 1)])
+                                PersonCount(name: "Richard Roe", meetings: 2)])
         // Someone else using Oatcake has you among the others, and themselves left out.
         let theirs = folderPage("Clients/Acme", in: tree, items: items, myName: "Jane Doe")
         #expect(theirs.people.first == PersonCount(name: "John Doe", meetings: 3) && !theirs.people.contains { $0.name == "Jane Doe" })
@@ -92,7 +93,7 @@ import Testing
         defer { folder.remove() }
         let page = folderPage("Clients/Acme", in: tree, items: items, myName: "John Doe", todos: false)
         #expect(page.open.isEmpty)
-        #expect(page.meetings == 4 && page.people.count == 4 && page.last != nil)
+        #expect(page.meetings == 4 && page.people.count == 3 && page.last != nil)
     }
 
     @Test func aFolderThatIsntThereHasAnEmptyPage() throws {

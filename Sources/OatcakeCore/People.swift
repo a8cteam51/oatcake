@@ -7,15 +7,39 @@ import Foundation
 /// note typed with the name in Who's who or Rename People, not part of it: a meeting's header has
 /// always left them out, and so do avatars' initials. A name that is nothing but brackets stays as it is.
 public func plainName(_ name: String) -> String {
-    let plain = name.trimmed.replacingOccurrences(of: #"\s*\(.*\)$"#, with: "", options: .regularExpression).trimmed
-    return plain.isEmpty ? name.trimmed : plain
+    let trimmed = name.trimmed
+    // Most names have no note: they're compared often (personKey, isMe), and the pattern is slower to try.
+    guard trimmed.hasSuffix(")") else { return trimmed }
+    let plain = trimmed.replacingOccurrences(of: #"\s*\(.*\)$"#, with: "", options: .regularExpression).trimmed
+    return plain.isEmpty ? trimmed : plain
 }
 
 /// A name as people are told apart by it: case, accents, the space around it and a note in brackets
 /// after it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doé who owns a to-do in
 /// another. Nothing else is folded away: "John" and "John Smith" are two people until one of them is
-/// renamed. Only compared, never saved: a voice is saved under its name as written.
+/// renamed. A voice is saved under its name as written; a colour you choose for someone is kept
+/// under this (Format.swift, in the app).
 public func personKey(_ name: String) -> String { foldedForSearch(plainName(name)) }
+
+/// A first name as personKey compares names: "jose" for "José Smith". The colour Oatcake gives
+/// someone is kept under it, so "Jose" and "José Smith" share it (a colour you choose is kept
+/// under personKey, the whole name).
+public func firstNameKey(_ name: String) -> String {
+    foldedForSearch(name.trimmed.split(separator: " ").first.map(String.init) ?? "")
+}
+
+/**
+ * What was kept under names as they were written (an avatar's colour, kept by the app under the name
+ * in lower case before names were compared as personKey compares them), kept under the key each name
+ * has now (`key`: personKey or firstNameKey), so what "José Smith" had is found for "Jose Smith".
+ * Where two spellings each had their own, the first in alphabetical order's is kept, so it's always
+ * the same one. Kept under these keys already, nothing changes.
+ */
+public func rekeyed<Value>(_ kept: [String: Value], by key: (String) -> String) -> [String: Value] {
+    var rekeyed: [String: Value] = [:]
+    for name in kept.keys.sorted() where rekeyed[key(name)] == nil { rekeyed[key(name)] = kept[name] }
+    return rekeyed
+}
 
 /**
  * The labels a transcript gives lines that aren't one person's: "Several people" (a voice more than
@@ -45,10 +69,12 @@ public func carriedOnAttendees(_ participants: [String], myName: String) -> [Str
     return participants.filter { $0 != me && isAPerson($0) }
 }
 
-/// Is this owner you? "John" counts for "John Smith".
+/// Is this owner you? "John" counts for "John Smith". Names are told apart as personKey has them,
+/// so "Jose" is you when you're José Smith.
 public func isMe(_ owner: String?, _ myName: String) -> Bool {
-    guard let owner = owner?.trimmed.lowercased(), !owner.isEmpty, !myName.isEmpty else { return false }
-    return [myName.lowercased(), (myName.split(separator: " ").first.map(String.init) ?? myName).lowercased()].contains(owner)
+    let me = personKey(myName)
+    guard let owner = owner.map(personKey), !owner.isEmpty, !me.isEmpty else { return false }
+    return owner == me || owner == me.split(separator: " ").first.map(String.init)
 }
 
 /// Whether a to-do with this owner is `person`'s. Yours are the ones the To-dos page lists under
@@ -97,14 +123,15 @@ public struct PersonCount: Equatable, Sendable {
 /**
  * The people who took part in `meetings`, each with how many of them, the most first and A–Z among
  * equals: Ask's pop-up and a folder's page rank them this way. A name is written as it's first met,
- * so the meetings' order decides the spelling. `me` is left out: nearly every meeting is yours.
+ * so the meetings' order decides the spelling. `me` is left out: nearly every meeting is yours. So
+ * is a label that isn't one person ("Voice 2", isAPerson), which is someone different in each meeting.
  */
 public func peopleByMeetings(_ meetings: [TreeNode], besides me: String) -> [PersonCount] {
     var people: [String: PersonCount] = [:]
     for meeting in meetings {
         // Once for a meeting, however often its meeting.json lists them.
         var seen: Set<String> = [personKey(me), ""]
-        for name in meeting.participants where seen.insert(personKey(name)).inserted {
+        for name in meeting.participants where isAPerson(name) && seen.insert(personKey(name)).inserted {
             people[personKey(name), default: PersonCount(name: name.trimmed, meetings: 0)].meetings += 1
         }
     }

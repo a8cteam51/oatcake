@@ -8,6 +8,8 @@ public enum Paths {
     public static let models = data.appendingPathComponent("models", isDirectory: true)
     public static let recordings = data.appendingPathComponent("recordings", isDirectory: true)
     public static let voiceprints = data.appendingPathComponent("voiceprints.json")
+    /// The pairs of people Find Duplicates isn't to list again (CheckedDuplicates).
+    public static let checkedDuplicates = data.appendingPathComponent("checked-duplicates.json")
     /// Photos and public profiles from Gravatar for the people with an email address (gravatarPeople), while
     /// Settings › People has Gravatar turned on (AvatarCache).
     public static let avatars = data.appendingPathComponent("avatars", isDirectory: true)
@@ -226,10 +228,11 @@ public func readTextIfThere(_ url: URL) throws -> String {
 }
 
 /// Runs `work`, which reads files, on a thread of its own: a read that waits for the disk would
-/// hold up one of the few threads Swift's tasks share.
-public func offTaskThreads<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+/// hold up one of the few threads Swift's tasks share. At `priority`: work someone is waiting for
+/// unless said otherwise, and less for work done in the background, which then gives way to it.
+public func offTaskThreads<T: Sendable>(priority: DispatchQoS.QoSClass = .userInitiated, _ work: @escaping @Sendable () -> T) async -> T {
     await withCheckedContinuation { continuation in
-        DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
+        DispatchQueue.global(qos: priority).async { continuation.resume(returning: work()) }
     }
 }
 
