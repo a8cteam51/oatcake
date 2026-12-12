@@ -157,12 +157,13 @@ public struct PersonSummary: Identifiable, Equatable, Sendable {
 }
 
 /**
- * Everyone on the People page: each person named in a saved meeting, and each person Oatcake
- * recognises by voice, whether or not a saved meeting has them. Whoever was met most recently comes
- * first; people in no meeting come last, by name. You are one of them, as you have a page like anyone
- * else's. With `todos` false (to-dos turned off in Settings) nobody has any counted.
+ * Everyone on the People page: each person named in a saved meeting, each person Oatcake recognises
+ * by voice, whether or not a saved meeting has them, and anyone with notes (`notes`: whose files are in
+ * the People folder, NotesFile.person), met or not. Whoever was met most recently comes first; people
+ * in no meeting come last, by name. You are one of them, as you have a page like anyone else's. With
+ * `todos` false (to-dos turned off in Settings) nobody has any counted.
  */
-public func people(in tree: TreeNode?, voices: [KnownVoice], items: [TodoItem], myName: String, todos: Bool = true) -> [PersonSummary] {
+public func people(in tree: TreeNode?, voices: [KnownVoice], items: [TodoItem], myName: String, todos: Bool = true, notes: [String] = []) -> [PersonSummary] {
     // The same few names come round in meeting after meeting: each is worked out once.
     var keys: [String: String] = [:]
     func key(_ name: String) -> String {
@@ -190,6 +191,11 @@ public func people(in tree: TreeNode?, voices: [KnownVoice], items: [TodoItem], 
             // its own, under its name in full, so it can still be merged or forgotten.
             found["voice " + voice.name] = PersonSummary(id: "voice " + voice.name, name: voice.name.trimmed, voice: voice)
         }
+    }
+    // Matched to a person as their file is (notesKey), so "AC-DC.md" is AC/DC's.
+    var noted = Set(found.values.map { notesKey($0.name) })
+    for name in notes where noted.insert(notesKey(name)).inserted && !key(name).isEmpty {
+        found[key(name)] = found[key(name)] ?? PersonSummary(id: key(name), name: plainName(name))
     }
     if todos {
         let me = key(myName)

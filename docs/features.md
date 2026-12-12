@@ -111,9 +111,14 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   voices later. [Saving without Who's who](how-it-works.md#saving-without-whos-who)
 - **Rename People** for a saved meeting: put a wrong name right, name a "Voice 2", swap two
   names or make two speakers one. [Rename People](how-it-works.md#rename-people)
-- A People page: everyone in your saved meetings and every voice Oatcake recognises, each a click
-  from their meetings and to-dos, with a voice renamed, merged or forgotten, its email address
-  added or changed, and a colour chosen from there. [People](how-it-works.md#people)
+- A People page: everyone in your saved meetings, every voice Oatcake recognises and anyone with a
+  file of notes, each a click from their notes, meetings and to-dos, with a voice renamed, merged
+  or forgotten, its email address added or changed, and a colour chosen from there.
+  [People](how-it-works.md#people)
+- Notes on each person, in a Markdown file of theirs in a `People` folder in the Meetings folder
+  (`People/Jane Smith.md`): read with their profile or edited on their page, or in any other
+  editor, and given to Ask and to a call's brief. [The window](how-it-works.md#the-window),
+  [The Meetings folder](meetings-folder.md#peoples-notes)
 - **Find Duplicates** on the People page: someone other than you listed under a first name alone
   and under their full name ("John" and "John Smith"), checked against their voices when Oatcake
   knows both, to merge under either name or to say they aren't the same person.
@@ -184,9 +189,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   right when it's open. It narrows to about half a laptop's screen, the meeting list folding away
   for Ask, the sidebar making way for the meeting, and a call's live transcript for Ask during the
   call. [The window](how-it-works.md#the-window)
-- A page for each person: the meetings they were in and the to-dos they own, a click away from
-  their name in a meeting, on a to-do or on the People page, made from the Meetings folder, with
-  their public Gravatar profile above them when Oatcake has their address.
+- A page for each person: your notes on them, the meetings they were in and the to-dos they own, a
+  click away from their name in a meeting, on a to-do or on the People page, made from the Meetings
+  folder, with their public Gravatar profile above them when Oatcake has their address.
   [The window](how-it-works.md#the-window)
 - A page for each folder, beside its meetings: how many and when the first and last were, the
   people in the most of them and the to-dos still open from them, the folders inside it counted

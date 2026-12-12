@@ -259,6 +259,20 @@ final class AppModel {
     /// Markdown typed in meetings and not written yet, kept here rather than by the meeting's view so
     /// that quitting and updating can write it too (saveEdits).
     var edits = MeetingEdits()
+    /// People's notes typed on their pages and not written yet, kept here for the same reason.
+    var noteEdits = PeopleNoteEdits()
+    /// Whether people's notes are kept, and the People folder's files, as the last look at them found
+    /// (lookAtNotes): for the People page. nil until the first.
+    private(set) var notesSeen: (state: PeopleNotesState, files: [NotesFile])?
+    /// Whose notes' files the last pass made sure of, by notesKey: someone new since gets one. nil
+    /// before the first pass, and again when another Meetings folder is chosen.
+    @ObservationIgnored private var notedPeople: Set<String>?
+    /// The voices Oatcake recognises, by name, for who has a page: nil to read them again.
+    @ObservationIgnored private var voiceNames: [String]?
+    /// A look at the notes is under way, and another has been asked for since (with `lookForNew`, a
+    /// look for someone new).
+    @ObservationIgnored private var lookingAtNotes = false
+    @ObservationIgnored private var notesWanted: Bool?
     var toastText: String?
     /// The toast showing says something went wrong: it stays until it's clicked.
     var toastIsError = false
@@ -324,6 +338,8 @@ final class AppModel {
                               peopleChanged: { [unowned self] in
                                   self.voicesChanged += 1
                                   self.photos.refresh()
+                                  self.voiceNames = nil
+                                  self.lookAtNotes(lookForNew: true)
                               },
                               gravatarNames: { [unowned self] in self.photos.names })
         photos.config = { [unowned self] in self.config }
@@ -524,6 +540,7 @@ final class AppModel {
             // Another Meetings folder was chosen while this one was being read: its read is on its way.
             guard library.meetings === meetings else { return }
             let previous = library.tree
+            let changeBefore = library.change
             // A folder's page comes or goes with what's read (its last meeting moved away, or one
             // added), and with it the list Ask folds away: the split view is made again (see `selection`).
             let listWas = listShown
@@ -559,6 +576,10 @@ final class AppModel {
             jobs.updateBadge()
             // Whatever changed in the folder, search by meaning follows.
             meaning.catchUp()
+            // Someone new may have a page (the tree changed), or the People folder's files changed.
+            if tree != nil || notesSeen == nil || library.change.touches([peopleFolder], since: changeBefore) {
+                lookAtNotes(lookForNew: tree != nil || notesSeen == nil)
+            }
         }
     }
 
@@ -570,16 +591,75 @@ final class AppModel {
         }
     }
 
-    /// Writes the Markdown edits waiting to be saved, in one meeting or in all. An edit whose file was
-    /// changed meanwhile is put beside it, and that's said; one that can't be written stays waiting.
+    /// Writes the Markdown edits waiting to be saved, in one meeting or in all (people's notes too). An
+    /// edit whose file was changed meanwhile is put beside it, and that's said; one that can't be
+    /// written stays waiting.
     @discardableResult
     func saveEdits(in meeting: String? = nil) -> [MeetingEdits.Outcome] {
+        if meeting == nil { saveNoteEdits() }
         let outcomes = edits.save(to: library.meetings, in: meeting)
         for case .setAside(let key, let name) in outcomes {
             toast("\(key.file.rawValue) changed while you were typing in it, so Oatcake didn’t save over it. What you typed is in “\(name)”, beside it in the meeting’s folder.",
                   isError: true)
         }
         return outcomes
+    }
+
+    /// Writes the people's notes typed and waiting to be saved, as saveEdits does a meeting's: those
+    /// typed in this Meetings folder. One typed in another waits until that's chosen again.
+    @discardableResult
+    func saveNoteEdits() -> [PeopleNoteEdits.Outcome] {
+        let outcomes = noteEdits.save(to: PeopleNotes(root: library.meetings.root))
+        for case .setAside(let file, let name) in outcomes {
+            toast("“\(file)” changed while you were typing in it, so Oatcake didn’t save over it. What you typed is in “\(name)”, beside it in the People folder.",
+                  isError: true)
+        }
+        return outcomes
+    }
+
+    /**
+     * Looks at people's notes off the main thread, one look at a time: whether they're kept and the
+     * People folder's files, for the People page. With `lookForNew` (the first look, a read that found
+     * the tree changed, the voices changed), it makes a file for each person with a page who has none
+     * (PeopleNotes.make), when someone's there whose file no pass has made sure of: at launch, and
+     * when someone new turns up. A file deleted in Finder is made again then.
+     */
+    func lookAtNotes(lookForNew: Bool) {
+        if lookingAtNotes {
+            notesWanted = (notesWanted ?? false) || lookForNew
+            return
+        }
+        lookingAtNotes = true
+        let meetings = library.meetings, tree = library.tree, noted = notedPeople, voices = voiceNames, voicesAt = voicesChanged
+        // Only once the Meetings folder is read: before that, nobody has a page.
+        let looking = lookForNew && tree != nil
+        Task {
+            let (seen, made, voicesRead) = await offTaskThreads { () -> ((PeopleNotesState, [NotesFile]), (NotesMade, Set<String>)?, [String]) in
+                let notes = PeopleNotes(root: meetings.root)
+                var made: (NotesMade, Set<String>)?
+                let voices = looking ? voices ?? knownVoices().map(\.name) : voices ?? []
+                if looking {
+                    let names = peopleWithPages(in: tree, voices: voices)
+                    let keys = Set(names.map(notesKey))
+                    if noted.map({ keys.isSubset(of: $0) }) != true { made = (notes.make(for: names), keys) }
+                }
+                return ((notes.state(), notes.files()), made, voices)
+            }
+            lookingAtNotes = false
+            defer {
+                if let wanted = notesWanted {
+                    notesWanted = nil
+                    lookAtNotes(lookForNew: wanted)
+                }
+            }
+            // Another Meetings folder was chosen meanwhile: its own look is on its way.
+            guard library.meetings === meetings else { return }
+            // Kept unless the voices changed meanwhile.
+            if looking, voicesChanged == voicesAt { voiceNames = voicesRead }
+            // Not after a pass that made nothing (notes off, or the folder can't be written): the next tries again.
+            if let (made, keys) = made, case .made = made { notedPeople = keys }
+            notesSeen = seen
+        }
     }
 
     /// Where Oatcake was when it last closed: the folder listed, and Home, To-dos, People, the folder's
@@ -947,6 +1027,8 @@ final class AppModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // Into the folder they were typed in, before it's another.
         saveEdits()
+        notedPeople = nil
+        notesSeen = nil
         config.outputDir = url.path
         config.mcpApprovedRoot = config.mcpEnabled ? try? MCPServer.RootIdentity.approve(config.meetingsRoot) : nil
         persistSettings(movingLibrary: true)
@@ -1068,7 +1150,9 @@ final class AppModel {
         if let title = library.importingRecording { work.append(.importingRecording(title: title)) }
         // Typed, and kept nowhere that outlasts Oatcake.
         if let title = notesOfCallNotRecorded { work.append(.unrecordedNotes(title: title)) }
-        if edits.hasFailed(in: library.meetings) { work.append(.failedEdits) }
+        // People's notes in any Meetings folder: one typed in a folder chosen before this waits for it,
+        // and isn't kept anywhere that outlasts Oatcake.
+        if edits.hasFailed(in: library.meetings) || noteEdits.hasFailed { work.append(.failedEdits) }
         // Not while an update is under way: it said so before it started, and its quit isn't asked again.
         if updater.installing == nil, jobs.hasNamesTyped { work.append(.namesTyped) }
         return work
