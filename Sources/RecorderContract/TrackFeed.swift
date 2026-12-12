@@ -103,13 +103,15 @@ public final class AudioRing: @unchecked Sendable {
     }
 
     /// The taking thread: hands the oldest chunk and its audio to `body`, then gives their room back.
-    /// The audio is only there during `body`. False when there's nothing to take.
+    /// The audio is only there during `body`. False when there's nothing to take, or when the oldest
+    /// arrived after `latest` (host-clock ticks), which leaves it there.
     @discardableResult
-    public func take(_ body: (AudioChunk, UnsafeRawBufferPointer) -> Void) -> Bool {
+    public func take(arrivedBy latest: UInt64 = .max, _ body: (AudioChunk, UnsafeRawBufferPointer) -> Void) -> Bool {
         let taken = takenCount.load(ordering: .relaxed)
         guard putCount.load(ordering: .acquiring) - taken >= Self.header else { return false }
         var chunk = AudioChunk()
         withUnsafeMutableBytes(of: &chunk) { copy(out: $0, from: taken) }
+        guard chunk.arrived <= latest else { return false }
         let start = (taken + Self.header) % capacity
         if start + chunk.bytes <= capacity {
             body(chunk, UnsafeRawBufferPointer(start: storage + start, count: chunk.bytes))
@@ -273,9 +275,6 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     /// that does. A chunk that gave nothing is owed as dropped audio is, which no key counts.
     private var owed = (skipped: 0.0, dropped: 0.0)
     private var sleep: SleepWatch
-    /// After the Mac has slept: the host clock when that was found, until a chunk that arrived after
-    /// then (so after waking, for certain) has been taken.
-    private var wokeBy: UInt64?
 
     /// 4 MiB holds more than 20 seconds of a 48 kHz mono capture in 32-bit floats, more than 5 of an
     /// eight-channel one: what's taken a few times a second needs only a sliver of it, and the rest is
@@ -320,15 +319,21 @@ public final class TrackFeed<Format>: @unchecked Sendable {
      * `convert`, which is given the chunk, its format and its audio and hands back 16 kHz mono
      * samples (as often as it has any). Before a chunk, the track is lined up by the clock when it's
      * from a new start of the capture or comes after buffers that were left out; what a cycle the
-     * Mac skipped, or what there was no room for, is filled with silence. Time the Mac slept is left
-     * out of the track (SleepWatch), as a pause is, before anything heard after it is written. `now`
-     * tells the chunks' host-clock stamps by the Mac's clock. Says whether the format should be looked
-     * at now: the stamps went back or changed rate (BufferGap.restarted), or buffers didn't fit it.
+     * Mac skipped, or what there was no room for, is filled with silence. `now` is when the drain
+     * began, by both of the Mac's clocks: it tells the chunks' host-clock stamps by the Mac's clock,
+     * and only what arrived by then is taken. Says whether the format should be looked at now: the
+     * stamps went back or changed rate (BufferGap.restarted), or buffers didn't fit it.
+     *
+     * A sleep pauses the recording (TrackWriter.pauseForSleep). It's looked for first, so that a drain
+     * after waking pauses before it takes anything; and only what arrived by `now` is taken, so that a
+     * drain already under way as the Mac went to sleep, which carries on as it wakes, takes nothing
+     * heard after waking either. What arrived after the last drain before the sleep began goes with
+     * the pause: as a rule no more than the moment between two drains.
      */
     public func drain(at now: HostMoment, convert: (AudioChunk, Format, UnsafeRawBufferPointer, (UnsafeBufferPointer<Int16>) -> Void) -> Void) -> Bool {
         var doubt = false
-        if let slept = sleep.look(asleep: now.asleep), writer.leaveOut(slept) { wokeBy = now.ticks }
-        while ring.take({ chunk, audio in
+        if let slept = sleep.look(asleep: now.asleep) { writer.pauseForSleep(slept, at: now.date) }
+        while ring.take(arrivedBy: now.ticks, { chunk, audio in
             guard let start = lock.withLock({ starts.indices.contains(chunk.generation) ? starts[chunk.generation] : nil }) else { return }
             let rate = start.producer.sampleRate
             let dropped = Double(chunk.droppedBefore) / rate
@@ -353,10 +358,6 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             case .none:
                 break
             }
-            // Waking, a device takes a moment to come back, and counts it or starts its count again:
-            // either way it's lined up by the clock, which has the sleep left out, so only that moment
-            // is filled (and not counted as skipped). One whose count follows straight on is written on.
-            if wokeBy != nil, gap != .none { writer.markGap() }
             let arrived = now.date(of: chunk.arrived)
             owed.skipped += skipped
             owed.dropped += dropped
@@ -372,8 +373,6 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             // would come up short by it. A chunk that gives an empty buffer isn't one of these: a
             // converter that changes the rate can hold a sliver back and give it with the next.
             if !gave { owed.dropped += Double(chunk.frames) / rate }
-            // One that arrived after the sleep was found is from after waking: the capture is back.
-            if let woke = wokeBy, chunk.arrived > woke { wokeBy = nil }
         }) {}
         // Finishing: no chunk will come now to carry what was dropped since the last one, or what's
         // owed, so it's filled at the end, as it would have been before another chunk.

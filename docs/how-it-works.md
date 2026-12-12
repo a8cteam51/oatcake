@@ -400,13 +400,15 @@ and a meeting's length under its title is the time recorded. Nothing marks where
 the saved transcript starts a new paragraph there. (One stretch of speech that the speech model
 heard as one line across a pause stays one line.)
 
-A Mac that sleeps during a recording (its lid closed, say) is treated as if the recording had been
-paused for as long as it slept: nothing of that time is in either track or on the call's clock,
-the transcript starts a new paragraph there, and the recording carries on by itself when the Mac
-wakes. The recorder tells how long it slept from the Mac's own count of time asleep, so a sleep of
-any length is left out exactly, and nothing heard before or after it is thrown away. The moment the
-microphone or the call audio takes to come back after waking is filled with silence, as after a
-change of microphone, so the two stay lined up.
+A Mac that sleeps during a recording (its lid closed, say) pauses it, as if you'd chosen **Pause**
+the moment it went to sleep. When it wakes the recording is still paused, and the call's screen,
+the sidebar and the menu bar item say **Paused**, until you choose **Resume**, which carries on as
+after any pause. Neither the time asleep nor the time from waking to **Resume** is in either track
+or on the call's clock, and the transcript starts a new paragraph there. The recorder tells that
+the Mac slept from the Mac's own count of time asleep, and looks for a sleep before it saves
+anything heard after waking, so none of that is kept. What was heard before the sleep is kept,
+though the last twentieth of a second or so before it can be lost. A Mac that sleeps while the
+recording is already paused leaves it paused, as one pause.
 
 Pausing doesn't close the microphone or the call audio: the recorder keeps both open, so they're
 there the moment you resume and the tracks can't fall out of step, and throws away what arrives

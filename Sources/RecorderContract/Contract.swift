@@ -17,6 +17,7 @@ public enum RecorderFile {
     /// Written by Oatcake: the microphone to record. Looked at once a second, and read when it has changed.
     public static let mic = "mic.json"
     /// Written by Oatcake: whether the recording is paused. Looked at five times a second, and read when it has changed.
+    /// The recorder writes it too when a sleep pauses the recording, so that it stays paused until Oatcake says otherwise.
     public static let pause = "pause.json"
     /// The recorder's process ID, while it runs.
     public static let pid = "recorder.pid"
@@ -51,8 +52,9 @@ public struct MicRequest: Codable, Equatable, Sendable {
     }
 }
 
-/// pause.json: whether Oatcake wants the recording paused. The recorder says in its status when it
-/// is. No file, or one that can't be read, asks for nothing: the recording stays as it is.
+/// pause.json: whether Oatcake wants the recording paused (or, after a sleep paused it, the recorder
+/// does). The recorder says in its status when it is. No file, or one that can't be read, asks for
+/// nothing: the recording stays as it is.
 public struct PauseRequest: Codable, Equatable, Sendable {
     public var paused: Bool
     public init(paused: Bool) { self.paused = paused }
@@ -68,13 +70,13 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
     /// Why it stopped, in words for the person recording.
     public var error: String?
     /// Seconds recorded so far: the time since the first audio arrived on either track, without the
-    /// time spent paused or with the Mac asleep. 0 until some has.
+    /// time spent paused. 0 until some has.
     public var elapsed: Double?
-    /// True while the recording is paused (the state is still `recording`): nothing is being written
-    /// to either track.
+    /// True while the recording is paused, by Pause or by the Mac sleeping (the state is still
+    /// `recording`): nothing is being written to either track.
     public var paused: Bool?
-    /// Seconds into each track at which the recording was paused, or the Mac slept, earliest first:
-    /// what's either side of one wasn't said together, so the live transcript doesn't make one line of it.
+    /// Seconds into each track at which the recording was paused, earliest first: what's either side
+    /// of one wasn't said together, so the live transcript doesn't make one line of it.
     public var micPauses: [Double]?
     public var systemPauses: [Double]?
     /// Peak levels (0 to 1) since the last status.
@@ -134,8 +136,8 @@ public struct RecorderMeta: Codable, Equatable, Sendable {
     /// Written by Oatcake, not the recorder: the recorder went without finishing and without saying
     /// where a track that has audio starts, so the offsets are a guess.
     public var interrupted: Bool?
-    /// Seconds into each track at which the recording was paused or the Mac slept, as in the status;
-    /// nil when it never was and never did.
+    /// Seconds into each track at which the recording was paused (by Pause or a sleep), as in the
+    /// status; nil when it never was.
     public var micPauses: [Double]?
     public var systemPauses: [Double]?
     /// Seconds of each track that the Mac skipped, filled with silence (RecorderStatus); nil when

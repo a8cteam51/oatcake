@@ -42,7 +42,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   meeting's. [Carry on recording](how-it-works.md#carry-on-recording)
 - **Pause** and **Resume** during a call, on its screen, in the Recording menu and in the menu
   bar: nothing is recorded or transcribed in between, the pause takes no time in the transcript,
-  and a paused recording isn't stopped for being quiet. [Record](how-it-works.md#1-record)
+  and a paused recording isn't stopped for being quiet. The Mac going to sleep pauses a recording
+  too. [Record](how-it-works.md#1-record)
 - An offer to record when a calling app or a browser starts using the microphone, or a 10-second
   countdown to recording with **Don't record** (off to start with, and never during a calendar
   event you've ignored), and an automatic stop when the call ends, with **Keep recording** and

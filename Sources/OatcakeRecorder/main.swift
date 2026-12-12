@@ -7,9 +7,10 @@
 // once a second, and meta.json on stop. Looks at <dir>/mic.json every second for the
 // chosen input, so it can be changed mid-call, and at <dir>/pause.json five times a
 // second (reading each only when it has changed): while that says paused, the audio
-// that arrives is thrown away and nothing is written to either track. Time the Mac
-// sleeps is left out of both tracks and the clock, as a pause is. The files'
-// names and shapes are RecorderContract's, which Oatcake reads them with.
+// that arrives is thrown away and nothing is written to either track. A sleep pauses
+// the recording as if Pause had been pressed as the Mac went to sleep, and it writes
+// pause.json to say so, as Oatcake does: it stays paused until Oatcake says to carry
+// on. The files' names and shapes are RecorderContract's, which Oatcake reads them with.
 //
 // It records only for Oatcake: before anything is captured it asks, on the socket it
 // was given, whether Oatcake wants this recording, having checked by code signature
@@ -55,7 +56,7 @@ final class Track: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var doubtSaidAt = Date.distantPast
 
-    /// `asleep`: SleepClock.asleep as the recording starts, which the time the Mac sleeps is counted from.
+    /// `asleep`: SleepClock.asleep as the recording starts, which a sleep is looked for from.
     init(path: String, asleep: Double) throws {
         feed = TrackFeed(writer: TrackWriter(output: try TrackFile(path: path)), asleep: asleep)
     }
@@ -137,8 +138,8 @@ extension ChunkProducer {
 /// Everything the Mac plays, via a global process tap on an aggregate device.
 /// Checked once a second, as the microphone is: it's started again when its audio stops arriving
 /// or its format changes (headphones connected), with the time that took filled with silence, so the
-/// call stays lined up with your track. (Time the Mac slept isn't filled: TrackFeed.drain leaves it
-/// out.) A change of format is looked at the moment Core Audio says so, too (PropertyWatch).
+/// call stays lined up with your track. (A sleep pauses the recording, so nothing is filled for it:
+/// TrackFeed.drain.) A change of format is looked at the moment Core Audio says so, too (PropertyWatch).
 final class SystemAudioCapture: @unchecked Sendable {
     private let track: Track
     private var tapID = AudioObjectID(0)
@@ -607,8 +608,8 @@ try? "\(getpid())".write(toFile: "\(outDir)/\(RecorderFile.pid)", atomically: tr
 
 /// Only for a recording that never gets any audio: the times of one that does start with its first (RecordingStart).
 let launchedAt = Date()
-/// How long the Mac had slept before the recording: what it sleeps from now on is left out of the
-/// tracks (by the writer) and of the recording's clock (by the main queue), each counting from here.
+/// How long the Mac had slept before the recording: a sleep from now on pauses it (TrackFeed.drain,
+/// pauseIfSlept), the writer and the main queue each counting from here.
 let asleepAtStart = SleepClock.asleep
 let micTrack: Track
 let systemTrack: Track
@@ -670,10 +671,10 @@ var spaceAskedAt: Date?
 /// and finishing run on it too, after taking what's there, so they fall between the right buffers.
 let writerQueue = DispatchQueue(label: "oatcake-recorder.writer", qos: .userInitiated)
 
-/// On the writer queue: takes what's waiting in each track, and has the main queue look at a capture's
-/// format when its buffers suggest it changed.
-@Sendable func drain(_ tracks: [Track]) {
-    let now = HostMoment.now
+/// On the writer queue: takes what had arrived in each track by `now`, and has the main queue look at a
+/// capture's format when its buffers suggest it changed. Both tracks are drained at the same moment, so
+/// a sleep pauses both from the same moment too (TrackFeed.drain).
+@Sendable func drain(_ tracks: [Track], at now: HostMoment = .now) {
     for track in tracks where track.drain(at: now) {
         DispatchQueue.main.async { MainActor.assumeIsolated { formatInDoubt(track) } }
     }
@@ -701,32 +702,43 @@ do {
 mic.wanted = wantedMic()
 mic.check()
 
-/// The recording's clock, which the two tracks' own clocks are kept in step with (setPaused).
-var clock = RecordingClock()
+/// The recording's clock: the tracks', which are paused and resumed at the same moments, by setPaused
+/// and, for a sleep, by the writer (TrackFeed.drain). There's no other: whether the recording is paused,
+/// and how long it has recorded, are what the tracks say.
+var clock: RecordingClock { micTrack.writer.clock }
 let iso = ISO8601DateFormatter()
 
-/// Time the Mac slept is left out of the recording's clock as the writer leaves it out of the tracks'
-/// (TrackFeed.drain), the two looking for themselves: so it's looked for before the clock is read or
-/// paused, as the writer looks before it writes. A sleep while paused is left out by the pause, here
-/// and in the tracks alike.
+/**
+ * A sleep pauses the recording, as if Pause had been pressed the moment the Mac went to sleep. The
+ * writer pauses both tracks the first time it looks after waking, before it takes anything heard
+ * since (TrackFeed.drain); the main queue looks for itself too, before every status and every look at
+ * pause.json, and has the writer look at once if it hasn't yet, so that the pause is in place before
+ * it's asked for and no status counts the sleep. It then asks for the pause in pause.json, as Oatcake
+ * does (the next look at pause.json would undo it otherwise), so that the recording stays paused
+ * until Oatcake asks for it to carry on (Resume), which carries on from it as from any other pause.
+ * Asleep while already paused, it stays paused: the pause is all there is, and a Resume asked for in
+ * the moment before the sleep and not yet followed is outdone by it. Says whether the Mac had slept.
+ */
 var sleeps = SleepWatch(asleep: asleepAtStart)
-@MainActor func leaveOutSleep() {
-    if let slept = sleeps.look(asleep: SleepClock.asleep) { clock.leaveOut(slept) }
+@MainActor @discardableResult func pauseIfSlept() -> Bool {
+    guard sleeps.look(asleep: SleepClock.asleep) != nil else { return false }
+    writerQueue.sync { drain([micTrack, systemTrack]) }
+    if clock.isPaused, wantsPause() != true { writeJSON(PauseRequest(paused: true), to: pauseFile.path) }
+    return true
 }
 
 /// Pauses the recording or carries on with it. The captures stay open either way, so the tracks
 /// can't lose their place to a device that's slow to start again: while paused, the tracks throw
 /// away what arrives. Both are told the same moment, so the same stretch is missing from each. On
-/// the writer queue, once it has written what arrived before now: that's from before the pause (or,
-/// resuming, from during it).
+/// the writer queue, once it has written what arrived before that moment: that's from before the
+/// pause (or, resuming, from during it). The moment is when the writer looked for a sleep, so one it
+/// finds is counted before the change (a sleep while paused is that pause), and any after it, after.
 @MainActor func setPaused(_ paused: Bool) {
-    leaveOutSleep()
-    let now = Date()
-    if paused { clock.pause(at: now) } else { clock.resume(at: now) }
     writerQueue.sync {
-        drain([micTrack, systemTrack])
+        let now = HostMoment.now
+        drain([micTrack, systemTrack], at: now)
         for track in [micTrack, systemTrack] {
-            if paused { track.writer.pause(at: now) } else { track.writer.resume(at: now) }
+            if paused { track.writer.pause(at: now.date) } else { track.writer.resume(at: now.date) }
         }
     }
 }
@@ -751,8 +763,9 @@ var sleeps = SleepWatch(asleep: asleepAtStart)
 
 /// The offsets and pauses go in every status too, so a recorder that's killed or crashes still leaves them.
 @MainActor func writeStatus() {
-    leaveOutSleep()
+    pauseIfSlept()
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
+    let clock = micTrack.writer.clock
     writeJSON(RecorderStatus(state: .recording, elapsed: start.elapsed(by: clock, at: Date()),
                              micLevel: Double(micTrack.writer.takePeak()), systemLevel: Double(systemTrack.writer.takePeak()),
                              micDevice: mic.device.map { MicChoice(uid: $0.uid, name: $0.name) },
@@ -767,6 +780,8 @@ let statusTimer = DispatchSource.makeTimerSource(queue: .main)
 statusTimer.schedule(deadline: .now() + 1, repeating: 1)
 // The timer and the signals below are all handled on the main queue, which is where this program's state lives.
 statusTimer.setEventHandler { MainActor.assumeIsolated {
+    // Before the captures are looked at, which can be slow just after waking.
+    pauseIfSlept()
     // Oatcake quitting stops the recorder itself; the ten minutes are for an Oatcake that crashed and wasn't opened again.
     let seen = RecorderSurroundings(folderExists: folderExists(), writeFailure: micTrack.writer.failure ?? systemTrack.writer.failure,
                                     ownerIsRunning: ownerIsRunning(), freeSpace: freeSpaceByNow())
@@ -794,14 +809,19 @@ statusTimer.setEventHandler { MainActor.assumeIsolated {
 statusTimer.resume()
 
 // Pause and Resume are looked for oftener than anything else, and said straight away in a status
-// of their own, so Oatcake's window can say "Paused" only once it's true. Everything that stops a
-// recording by itself (above) goes on while it's paused: a recorder that never hears Resume still
-// finishes when Oatcake has been gone ten minutes.
+// of their own, so Oatcake's window can say "Paused" only once it's true; so is a sleep, which pauses
+// the recording too, looked for first. Everything that stops a recording by itself (above) goes on
+// while it's paused: a recorder that never hears Resume still finishes when Oatcake has been gone ten
+// minutes.
 let pauseTimer = DispatchSource.makeTimerSource(queue: .main)
 pauseTimer.schedule(deadline: .now() + recorderPauseLook, repeating: recorderPauseLook)
 pauseTimer.setEventHandler { MainActor.assumeIsolated {
-    guard let wanted = wantsPause(), wanted != clock.isPaused else { return }
-    setPaused(wanted)
+    let slept = pauseIfSlept()
+    if let wanted = wantsPause(), wanted != clock.isPaused {
+        setPaused(wanted)
+    } else if !slept {
+        return
+    }
     writeStatus()
 } }
 pauseTimer.resume()

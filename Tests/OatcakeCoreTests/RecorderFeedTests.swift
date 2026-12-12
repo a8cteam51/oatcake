@@ -455,7 +455,7 @@ import Testing
         _ = drain(feed, zero, at: 0.5)
         feed.writer.resume(at: zero.1.addingTimeInterval(0.5))
         capture.put(3, frame: 8_000, halfASampleLate: true)
-        _ = drain(feed, zero, at: 0.6)
+        _ = drain(feed, zero, at: 0.65)
         #expect(!file.samples.contains(9) && file.samples.count == 4_800 && file.samples.suffix(1_600).allSatisfy { $0 == 3 })
         #expect(feed.writer.pauses == [0.2])
     }
@@ -468,11 +468,13 @@ import Testing
         HostMoment(ticks: zero.0 + ticks(awake), date: zero.1.addingTimeInterval(awake + slept), asleep: slept)
     }
 
-    /// The Mac sleeps for a minute mid-call. Waking, the call audio's device starts its count again and
-    /// the microphone is started again: the moment each takes to come back is filled with silence, as a
-    /// change of source is, but the minute isn't, in either track. The two stay in step, and where the
-    /// Mac slept is marked in each as a pause is.
-    @Test func aSleepIsLeftOutOfBothTracks() {
+    /// The Mac sleeps for a minute mid-call, and the recording is paused as if Pause had been pressed as
+    /// it went to sleep: nothing heard after waking is kept, in either track, until it's resumed. What
+    /// was heard before the sleep is kept, also by a drain that was under way as the Mac slept and
+    /// carries on as it wakes. Resumed, both tracks follow on from before the sleep, in step, with only
+    /// the moment the writer took to find the sleep after waking filled with silence; neither the
+    /// minute asleep nor the time until Resume takes any. Where it was paused is marked in each.
+    @Test func aSleepPausesBothTracks() {
         let zero = (ticks(5_000), Date(timeIntervalSince1970: 1_000))
         let callFile = Memory(), youFile = Memory()
         let call = TrackFeed<Void>(writer: TrackWriter(output: callFile)), you = TrackFeed<Void>(writer: TrackWriter(output: youFile))
@@ -489,42 +491,48 @@ import Testing
             youCapture.put(1, frame: n * 1_600)
         }
         drainBoth(awake: 0.55)
-        // One more buffer of the call audio arrives, and the Mac sleeps before it's written.
+        // One more buffer of each arrives, and the Mac sleeps (a moment after 0.6 s awake) before it's written.
         callCapture.put(2, frame: 8_000)
+        youCapture.put(2, frame: 8_000)
         // Awake again: the call audio's count starts afresh, and the microphone has been started again.
-        let callAgain = Capture(producer: callCapture.producer, zero: zero.0 + ticks(0.8), ticks: ticks)
-        callAgain.put(3, frame: 0, halfASampleLate: true)
-        let youAgain = Capture(producer: you.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0 + ticks(0.8), ticks: ticks)
-        youAgain.put(3, frame: 0, halfASampleLate: true)
-        drainBoth(awake: 0.95, slept: 60)
+        let callAgain = Capture(producer: callCapture.producer, zero: zero.0 + ticks(0.6), ticks: ticks)
+        let youAgain = Capture(producer: you.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0 + ticks(0.6), ticks: ticks)
+        callAgain.put(3, frame: 0)
+        youAgain.put(3, frame: 0)
 
-        #expect(callFile.samples.count == 12_800 && youFile.samples.count == 12_800,
-                "call \(callFile.samples.count), you \(youFile.samples.count)")
-        #expect(callFile.samples[8_000..<9_600].allSatisfy { $0 == 2 } && callFile.samples[9_600..<11_200].allSatisfy { $0 == 0 }
-            && callFile.samples[11_200...].allSatisfy { $0 == 3 })
-        #expect(youFile.samples[..<8_000].allSatisfy { $0 == 1 } && youFile.samples[8_000..<11_200].allSatisfy { $0 == 0 }
-            && youFile.samples[11_200...].allSatisfy { $0 == 3 })
-        #expect(call.writer.pauses == [0.5] && you.writer.pauses == [0.5])
-        #expect(call.writer.skipped == 0 && you.writer.skipped == 0)
-        let start = RecordingStart(mic: you.writer, system: call.writer)
-        #expect(start.micOffset == 0 && start.systemOffset == 0)
+        // A drain that began before the Mac slept, and carries on after it wakes: it takes only what
+        // arrived before it began, so what was heard before the sleep is written and nothing after it is.
+        drainBoth(awake: 0.61)
+        #expect(callFile.samples.count == 9_600 && youFile.samples.count == 9_600)
+        #expect(callFile.samples[8_000...].allSatisfy { $0 == 2 } && youFile.samples[8_000...].allSatisfy { $0 == 2 })
 
-        // A second sleep, after which both captures carry on as if nothing happened (their counts follow
-        // on): written straight on, nothing filled, and marked again.
+        // The first to look after waking finds the minute asleep, and pauses both before taking anything.
+        drainBoth(awake: 0.75, slept: 60)
         callAgain.put(4, frame: 1_600)
         youAgain.put(4, frame: 1_600)
-        drainBoth(awake: 1.05, slept: 60 + 600)
-        #expect(callFile.samples.count == 14_400 && youFile.samples.count == 14_400)
-        #expect(call.writer.pauses == [0.5, 0.8] && you.writer.pauses == [0.5, 0.8])
+        drainBoth(awake: 0.85, slept: 60)
+        #expect(callFile.samples.count == 9_600 && youFile.samples.count == 9_600)
+        #expect(call.writer.pauses == [0.6] && you.writer.pauses == [0.6])
+        // Both tracks' clocks, which are the recording's, stand still at the moment the sleep was found
+        // less the minute asleep: as the Mac went to sleep, give or take the moment the writer took to look.
+        let later = moment(zero, awake: 0.85, slept: 60).date
+        #expect(call.writer.clock.isPaused && you.writer.clock.isPaused && call.writer.clock.time(later) == you.writer.clock.time(later))
+        #expect(abs(call.writer.clock.time(later).timeIntervalSince(zero.1) - 0.75) < 0.000_01)
 
-        // A third, after which each device counts the moment it took to come back: lined up by the
-        // clock like the first, not filled and counted as a skipped cycle.
+        // Resumed, as the recorder does it (taking what's there first, then both at the same moment).
+        drainBoth(awake: 0.9, slept: 60)
+        for feed in [call, you] { feed.writer.resume(at: moment(zero, awake: 0.9, slept: 60).date) }
         callAgain.put(5, frame: 4_800, halfASampleLate: true)
         youAgain.put(5, frame: 4_800, halfASampleLate: true)
-        drainBoth(awake: 1.25, slept: 60 + 600 + 60)
-        #expect(callFile.samples.count == 17_600 && youFile.samples.count == 17_600)
-        #expect(callFile.samples[14_400..<16_000].allSatisfy { $0 == 0 } && youFile.samples[14_400..<16_000].allSatisfy { $0 == 0 })
-        #expect(call.writer.pauses == [0.5, 0.8, 0.9] && call.writer.skipped == 0 && you.writer.skipped == 0)
+        drainBoth(awake: 1.05, slept: 60)
+        #expect(callFile.samples.count == 12_000 && youFile.samples.count == 12_000,
+                "call \(callFile.samples.count), you \(youFile.samples.count)")
+        #expect(!callFile.samples.contains(3) && !callFile.samples.contains(4) && !youFile.samples.contains(3) && !youFile.samples.contains(4))
+        #expect(callFile.samples[9_600..<10_400].allSatisfy { $0 == 0 } && callFile.samples[10_400...].allSatisfy { $0 == 5 })
+        #expect(youFile.samples[9_600..<10_400].allSatisfy { $0 == 0 } && youFile.samples[10_400...].allSatisfy { $0 == 5 })
+        #expect(call.writer.pauses == [0.6] && call.writer.skipped == 0 && you.writer.skipped == 0)
+        let start = RecordingStart(mic: you.writer, system: call.writer)
+        #expect(start.micOffset == 0 && start.systemOffset == 0)
     }
 
     /// A host-clock stamp told by the Mac's clock, before and after the moment it's told from.

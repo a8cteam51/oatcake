@@ -245,7 +245,9 @@
   again and again. They add no other way in: no socket, no signal and no argument. While paused,
   the recorder keeps the microphone and the call audio open and throws away what arrives, in
   memory, without writing it anywhere; macOS still shows its microphone indicator. It says in
-  `status.json` when it has paused, and Oatcake says **Paused** only then. A file that's missing
+  `status.json` when it has paused, and Oatcake says **Paused** only then. When the Mac sleeps
+  mid-call the recorder pauses by itself and writes `pause.json` as Oatcake would, so the
+  recording stays paused until you resume. A file that's missing
   or can't be read changes nothing, so a paused recording isn't resumed by one. Another program
   running as you could write `pause.json` itself and resume a recording you had paused (Oatcake's
   window and menu bar item would then say it's recording, as they show what the recorder says

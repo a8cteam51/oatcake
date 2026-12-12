@@ -56,14 +56,6 @@ public struct RecordingClock: Sendable {
     public func elapsed(since start: Date, at now: Date) -> Double {
         max(0, time(now).timeIntervalSince(start))
     }
-
-    /// `seconds` the Mac slept (SleepWatch) are taken out, as a pause's are. Not while paused: the pause
-    /// takes them out already. Says whether they were.
-    @discardableResult public mutating func leaveOut(_ seconds: Double) -> Bool {
-        guard pausedSince == nil, seconds > 0 else { return false }
-        pausedFor += seconds
-        return true
-    }
 }
 
 // MARK: - Tracks
@@ -79,10 +71,9 @@ public protocol TrackOutput: AnyObject {
  * first buffer arrived; after its source changes (another microphone, the call audio started again
  * after a stall) the time that took is filled with silence, so the two stay lined up. While the
  * recording is paused its buffers are thrown away, and the pause takes no time in the track: both
- * tracks are paused and resumed at the same moments, so they stay lined up across it too. Time the
- * Mac slept takes none either, in both alike (leaveOut). Buffers come from the recorder's writer
- * queue (TrackFeed), which pausing, resuming and closing run on as well; the main queue reads how
- * it's going.
+ * tracks are paused and resumed at the same moments, so they stay lined up across it too. A sleep
+ * pauses it as Pause does (pauseForSleep). Buffers come from the recorder's writer queue (TrackFeed),
+ * which pausing, resuming and closing run on as well; the main queue reads how it's going.
  */
 public final class TrackWriter: @unchecked Sendable {
     private let output: TrackOutput
@@ -95,7 +86,7 @@ public final class TrackWriter: @unchecked Sendable {
     private var peak: Float = 0
     private var closed = false
     private var _failure: String?
-    private var clock = RecordingClock()
+    private var _clock = RecordingClock()
     private var _pauses: [Int] = []
     /// When the recording was last resumed, until the first buffer that ends after it has been taken.
     private var resumedAt: Date?
@@ -114,7 +105,7 @@ public final class TrackWriter: @unchecked Sendable {
         guard !closed, _failure == nil else { return }
         // Paused: nothing of it is kept, not its samples and not how loud it was. It only shows that
         // the capture is still alive, so that isn't started again for want of audio.
-        guard !clock.isPaused else {
+        guard !_clock.isPaused else {
             _lastBufferAt = now
             return
         }
@@ -137,7 +128,7 @@ public final class TrackWriter: @unchecked Sendable {
             let level = v == Int16.min ? Int16.max : abs(v)
             if level > bufferPeak { bufferPeak = level }
         }
-        let heard = clock.time(now)
+        let heard = _clock.time(now)
         do {
             if let first = _firstBufferAt {
                 let expected = Int(heard.timeIntervalSince(first) * Double(recorderSampleRate)) - count
@@ -180,7 +171,7 @@ public final class TrackWriter: @unchecked Sendable {
     /// paused, or where the next buffer would have been lined up by the clock instead.
     public func fill(skipped: Double, dropped: Double) {
         lock.withLock {
-            guard !closed, _failure == nil, !clock.isPaused, !gapPending, _firstBufferAt != nil, skipped > 0 || dropped > 0 else { return }
+            guard !closed, _failure == nil, !_clock.isPaused, !gapPending, _firstBufferAt != nil, skipped > 0 || dropped > 0 else { return }
             do {
                 try writeLost(skipped: skipped, dropped: dropped)
             } catch {
@@ -202,46 +193,54 @@ public final class TrackWriter: @unchecked Sendable {
     public var elapsed: Double { lock.withLock { Double(samplesWritten) / Double(recorderSampleRate) } }
     /// Seconds of silence written for audio the Mac skipped while the track was recording.
     public var skipped: Double { lock.withLock { Double(skippedSamples) / Double(recorderSampleRate) } }
+    /// The track's clock, which is the recording's: both tracks are paused and resumed at the same
+    /// moments (for a sleep as for Pause), so the recorder reads either for whether it's paused and
+    /// how long it has recorded.
+    public var clock: RecordingClock { lock.withLock { _clock } }
 
     /// The source is changing: pad with silence before the next buffer.
     public func markGap() { lock.withLock { gapPending = true } }
 
-    /// The Mac slept for `seconds` (SleepWatch). Nothing was heard, so nothing is thrown away: the time
-    /// is only taken out of the track's clock, as a pause's is, so a buffer lined up by the clock after
-    /// it isn't put that far on, and where it was is marked as a pause is. Says whether it was taken
-    /// out: while paused, the pause already leaves it out.
-    @discardableResult public func leaveOut(_ seconds: Double) -> Bool {
-        lock.withLock {
-            guard clock.leaveOut(seconds) else { return false }
-            if samplesWritten > 0, _pauses.last != samplesWritten { _pauses.append(samplesWritten) }
-            return true
-        }
-    }
-
     /// The recording is paused: buffers are thrown away until `resume`. Both tracks are given the
     /// same `now`, so the same stretch of time is left out of each.
     public func pause(at now: Date = Date()) {
-        lock.withLock {
-            guard !clock.isPaused else { return }
-            clock.pause(at: now)
-            resumedAt = nil
-            // Not at the very start, where there's nothing before it to keep apart, nor twice in one place.
-            if samplesWritten > 0, _pauses.last != samplesWritten { _pauses.append(samplesWritten) }
-        }
+        lock.withLock { _ = pauseHeld(at: now) }
+    }
+
+    /**
+     * The Mac slept for `seconds` (SleepWatch), found at `now`, after it woke: the recording is paused
+     * as if Pause had been pressed the moment it went to sleep, `seconds` before. Nothing heard from
+     * then on is kept until `resume`, which carries on from it as from any pause: neither the time
+     * asleep nor the time from waking to Resume takes any time in the track. Both tracks are given the
+     * same `now`. Says whether it paused: while already paused, that pause is all there is.
+     */
+    @discardableResult public func pauseForSleep(_ seconds: Double, at now: Date) -> Bool {
+        lock.withLock { seconds > 0 && pauseHeld(at: now.addingTimeInterval(-seconds)) }
+    }
+
+    /// Under the lock.
+    private func pauseHeld(at moment: Date) -> Bool {
+        guard !_clock.isPaused else { return false }
+        _clock.pause(at: moment)
+        resumedAt = nil
+        // Not at the very start, where there's nothing before it to keep apart, nor twice in one place.
+        if samplesWritten > 0, _pauses.last != samplesWritten { _pauses.append(samplesWritten) }
+        return true
     }
 
     /// The recording carries on. The track is lined up afresh by the recording's clock, as after a
     /// change of source: if its audio is slow to come back, that time is filled with silence.
     public func resume(at now: Date = Date()) {
         lock.withLock {
-            guard clock.isPaused else { return }
-            clock.resume(at: now)
+            guard _clock.isPaused else { return }
+            _clock.resume(at: now)
             resumedAt = now
             gapPending = true
         }
     }
 
-    /// Seconds into the track at which the recording was paused or the Mac slept, earliest first.
+    /// Seconds into the track at which the recording was paused (by you, or by the Mac sleeping),
+    /// earliest first.
     public var pauses: [Double] { lock.withLock { _pauses.map { Double($0) / Double(recorderSampleRate) } } }
 
     /// Peak level (0–1) since the last call.
@@ -421,11 +420,11 @@ public enum SleepClock {
 }
 
 /**
- * Finds the time the Mac slept during a recording, so it can be left out as a pause is (TrackWriter
- * .leaveOut, RecordingClock.leaveOut). Nothing is heard while it sleeps; left in the recording's clock,
- * the whole of it would be written as silence the next time a track was lined up by the clock (a
- * capture started again after waking, say): hours of it, in one go, for a Mac that slept overnight,
- * and in one track and not the other. Each look is given SleepClock.asleep, or a stand-in for it.
+ * Finds a sleep during a recording, which pauses it from the moment the Mac went to sleep
+ * (TrackWriter.pauseForSleep). Nothing is heard while it sleeps; left in the recording's clock, the
+ * whole of it would be written as silence the next time a track was lined up by the clock (a capture
+ * started again after waking, say): hours of it, in one go, for a Mac that slept overnight, and in one
+ * track and not the other. Each look is given SleepClock.asleep, or a stand-in for it.
  */
 public struct SleepWatch: Sendable {
     /// Less than this isn't a sleep: the Mac's two clocks read a moment apart. A sleep is never this short.
