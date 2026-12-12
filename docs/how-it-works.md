@@ -1087,8 +1087,11 @@ count for more. From Home it searches the whole library without favouring a fold
 may draw on is placed by how close it is in meaning to the question as well as by those phrases'
 words, so a meeting that talks about the same thing in other words can be read too, and one that
 has the words still comes first when it's about the question as well. One found by its meaning
-alone is given the part of its transcript nearest the question. Until the model is here, and
-during a call, it's by the words alone. Search results
+alone is given the part of its transcript nearest the question. A conversation's first question
+from Home is then looked for by its own words, without the model choosing phrases first, so the
+answer starts a few seconds sooner; a follow-up still has the model choose them, as its own words
+often leave out what it's about. Until the model is here, and during a call, it's by the words
+alone. Search results
 include summaries, to-dos and matching transcript lines, with an equal share of the room each
 ([Language model](models.md#language-model) says how much). Where a meeting doesn't fit its
 share, its matching lines and open to-dos come first, then its done to-dos, and its summary is

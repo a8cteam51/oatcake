@@ -3,9 +3,10 @@
 // every question is answered from the words that were said. The model is first asked whether the
 // question reaches beyond that meeting. If it does, or if asked from Home, Oatcake searches for
 // the names and topics the model gives and adds what it finds: summaries, to-dos and the transcript
-// lines that match. The other meetings can be narrowed to one folder's or one person's, or left out
-// so only the open meeting is read (AskScope). The model never opens a file or runs anything: it
-// only sees the text it's handed.
+// lines that match. (A conversation's first question from Home, when search by meaning can help,
+// is searched for by its own words, without asking the model first.) The other meetings can be
+// narrowed to one folder's or one person's, or left out so only the open meeting is read
+// (AskScope). The model never opens a file or runs anything: it only sees the text it's handed.
 
 import Foundation
 
@@ -176,9 +177,9 @@ private let otherMeetingsCount = 5
  * the library. `scope` narrows the other meetings to one folder's or one person's, or to none: the
  * open meeting is read all the same. `history` is what has been asked and answered so far. `meetings` is the
  * app's own, so what it keeps for search is there for each question. With `meaning`, the other
- * meetings are found by the question's meaning as well as the search's words (otherMeetings); nil,
- * or while it can't say, by the words alone. The Markdown answer links to the meetings it cites
- * (see citationLinks).
+ * meetings are found by the question's meaning as well as the search's words (otherMeetings), and
+ * a first question from Home by its own words, without the model's search; nil, or while it can't
+ * say, by the words alone. The Markdown answer links to the meetings it cites (see citationLinks).
  */
 public func ask(_ config: Config, meeting rel: String?, question: String, history: [AskExchange] = [], meetings: Meetings? = nil,
                 scope: AskScope = .everything, meaning: MeaningSearch? = nil, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
@@ -215,17 +216,25 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
             // only once it says the question reaches beyond it.
             let paths = others.map(\.path)
             async let early = rel == nil ? meaningScores(meaning, question, paths) : nil
-            do {
-                let reply = try await model.complete([system, ChatMessage("user", routePrompt)], schema: routeSchema, think: think, maxTokens: 4_096)
-                if let route = try? parseJsonObject(AskRoute.self, reply), rel == nil || route.beyond {
-                    if rel != nil { onStep("Looking through your other meetings") }
-                    let scores = rel == nil ? await early : await meaningScores(meaning, question, paths)
-                    found = otherMeetings(meetings, others: others, besides: rel, phrases: route.search, tokens: extra, todos: config.todosEnabled, meaning: scores)
+            // A conversation's first question from Home is looked for by its own words and its meaning
+            // alone (just below): on real questions the model's search phrases found no more, and
+            // asking for them took seconds. A follow-up's own words often leave out what it's about,
+            // so the model is asked for those; beside a meeting, its reply also says whether to look
+            // beyond it.
+            let firstFromHome = rel == nil && history.isEmpty ? await early != nil : false
+            if !firstFromHome {
+                do {
+                    let reply = try await model.complete([system, ChatMessage("user", routePrompt)], schema: routeSchema, think: think, maxTokens: 4_096)
+                    if let route = try? parseJsonObject(AskRoute.self, reply), rel == nil || route.beyond {
+                        if rel != nil { onStep("Looking through your other meetings") }
+                        let scores = rel == nil ? await early : await meaningScores(meaning, question, paths)
+                        found = otherMeetings(meetings, others: others, besides: rel, phrases: route.search, tokens: extra, todos: config.todosEnabled, meaning: scores)
+                    }
+                } catch {
+                    // With no open meeting there's nothing to fall back on if the search request fails. A
+                    // reply cut off for room is like one that can't be read: the question's own words are searched.
+                    if (rel == nil && !(error is ModelOutOfRoom)) || isCancellation(error) { throw error }
                 }
-            } catch {
-                // With no open meeting there's nothing to fall back on if the search request fails. A
-                // reply cut off for room is like one that can't be read: the question's own words are searched.
-                if (rel == nil && !(error is ModelOutOfRoom)) || isCancellation(error) { throw error }
             }
             if rel == nil, found.isEmpty {
                 found = otherMeetings(meetings, others: others, besides: nil, phrases: questionWords(question), tokens: extra, todos: config.todosEnabled,

@@ -187,6 +187,51 @@ import Testing
         #expect(model.texts.last == meaningQuery(question))
     }
 
+    /// A conversation's first question from Home, with meaning to go on, is ranked by its own words
+    /// and its meaning: the model isn't asked what to search for first. A follow-up, a question
+    /// beside a meeting, and one that meaning can't help with still ask it.
+    @Test func aFirstQuestionFromHomeSkipsTheModelsSearch() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        let lunch = "Team/2026-11-10 1200 Lunch", sync = "Team/2026-11-09 1000 Sync", review = "Team/2026-11-08 0900 Review"
+        try meetings.write(lunch, .transcript, "**[03:10] Jane Smith:** I'm on holiday from Friday.\n",
+                           meta: #"{"title":"Lunch","startedAt":"\#(localISO("2026-11-10 12:00"))"}"#)
+        try meetings.write(sync, .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Sync","startedAt":"\#(localISO("2026-11-09 10:00"))"}"#)
+        try meetings.write(review, .summary, "## Gizmo\n- The gizmo ships in March.\n", meta: #"{"title":"Review","startedAt":"\#(localISO("2026-11-08 09:00"))"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        // What the model would search for is the review, which the question has nothing to do with.
+        let server = try await StandIn.model { $0.json["response_format"] != nil ? #"{"beyond":true,"search":["gizmo"]}"# : "Jane Smith [M2 03:10]." }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        let question = "Who is on time off while the budget is tight?"
+        let searchAsked = { (after: Int) in server.requests.dropFirst(after).contains { $0.json["response_format"] != nil } }
+
+        _ = try await OatcakeCore.ask(config, meeting: nil, question: question, meetings: lib, meaning: meaning)
+        #expect(!searchAsked(0) && server.requests.count == 1)
+        // The question's own word finds the sync, which comes first; its meaning, the lunch, with the
+        // lines nearest it.
+        let given = try #require(server.requests.last).messages.user
+        #expect(given.hasPrefix("[M1] Sync"))
+        #expect(given.contains("[M2] Lunch") && given.contains("**[03:10] Jane Smith:** I'm on holiday from Friday."))
+
+        let failing = MeaningSearch(index: MeaningIndex(file: file, model: "stand-in"), embed: { _, _ in throw URLError(.cannotConnectToHost) },
+                                    available: { true })
+        let earlier = [AskExchange(question: "What did the sync decide?", answer: "The budget is set [M1].")]
+        let asks: [(rel: String?, history: [AskExchange], meaning: MeaningSearch?)] = [
+            (nil, [], nil), (nil, [], search(model, file: file, there: false)), (nil, [], failing), (nil, earlier, meaning), (review, [], meaning),
+        ]
+        for each in asks {
+            let before = server.requests.count
+            _ = try await OatcakeCore.ask(config, meeting: each.rel, question: question, history: each.history, meetings: lib, meaning: each.meaning)
+            #expect(searchAsked(before))
+        }
+    }
+
     /// Search's line for a meeting found by its meaning: the start of its closest piece, the file it's
     /// in and the time of its first turn. Only meetings the words didn't find, close enough, the
     /// closest first and a handful at most.

@@ -289,6 +289,15 @@ whatever words they use.
   as by the words alone). One question lost its answering meeting (3 times in 66): it matched the
   words, second, but was far from the question in meaning. The mix and its weights were chosen
   from the same measurement (0.3 and 0.5 for the words found the same number).
+- **A first question from Home** skips the model's search: the question's own words (the first
+  four of four letters or more that aren't common ones) stand in for its phrases. On the same 22
+  questions that found the answering meeting 45 times in 66, against 44 with the model's phrases,
+  and the five to read were ready 0.33 seconds after the question was asked, with the language
+  model already loaded (the median; 0.43 at most), where the model's phrases had taken a median
+  of 5.8 seconds before that (Gemma 4 26B, reasoning on, M5 Max). A follow-up, a question beside
+  a meeting (where the model also says whether to look beyond it), and any question while meaning
+  can't help still have the model choose. On 11 follow-ups that lean on the question before, the
+  model's phrases found the answering meeting 31 times in 33, and the follow-up's own words 27.
 - **How search shows it.** Under the meetings with the words, up to five others close in meaning
   to them, closest first, if any is close enough: a cosine of 0.68 or more (`meaningSearchFloor`).
   This model puts any search between about 0.6 and 0.8 from any meeting, so the floor is high: on
