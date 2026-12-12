@@ -485,9 +485,11 @@ public struct SummaryDraft: Sendable, Equatable {
     /// The call's chapters, checked against its transcript. None for a short call, when they weren't
     /// asked for (Regenerate to-dos), or when the model's reply for them couldn't be read.
     public var chapters: [Chapter] = []
-    /// Tags suggested for the meeting, checked as a typed tag is. None when they weren't asked for
-    /// (Settings › Summaries › Tags is off, Regenerate to-dos, a part carried on) or couldn't be read.
-    public var suggestedTags: [String] = []
+    /// Tags suggested for the meeting, checked as a typed tag is: they take the place of those still
+    /// waiting (writeSuggestedTags). nil when they weren't asked for (Settings › Summaries › Tags is
+    /// off, Regenerate to-dos, Change Summary…, a part carried on) or couldn't be read, which leaves
+    /// those waiting as they are.
+    public var suggestedTags: [String]?
     /// Whether your notes go under their own heading at the end of the summary when it's written
     /// (withYourNotes). Not after Change Summary…: its summary ends with the section it had already.
     public var addsYourNotes = true
@@ -801,7 +803,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var topics: [ChapterTopic] = []
     let topicsTask = asksChapters ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
     // Tags to suggest are asked once: of a call done in parts, after its first part (Tags.swift).
-    var suggested: [String] = []
+    var suggested: [String]?
     for (i, part) in parts.enumerated() {
         let which = parts.count > 1 ? ", part \(i + 1) of \(parts.count)" : ""
         let prompt = "\(lead)\(which):\n\(part)\n\n"

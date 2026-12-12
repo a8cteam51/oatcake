@@ -831,8 +831,9 @@ and stays if it fails or is changed somewhere else meanwhile. A regenerated summ
 your notes as they are now under **Your notes**, whatever was done to that section before.
 Regenerate Summary asks for the
 meeting's chapters again too: the new ones take the place of those in `chapters.md`, and if none
-come back, the ones there stay. It asks for [tags to suggest](#tags) again as well: new ones go
-after the suggestions still there.
+come back, the ones there stay. It asks for [tags to suggest](#tags) again as well: the new ones
+take the place of the suggestions still there (none, if it suggests none), and the meeting's tags
+stay as they are.
 
 ### Change a summary by asking
 
@@ -953,12 +954,15 @@ tags for it: one your other meetings have where it fits (it's given the 30 they 
 as they spell it, or a new one where none does. They're shown after **Add a tag**, each in a dashed
 outline with a **+**. Click one to tag the meeting with it, as typing it in would; its **×**
 dismisses it. The meeting's tags don't change until you choose one. A suggestion stays, across
-restarts, until it's added or dismissed (it's kept in `meeting.json` as `suggestedTags`). Dismissing
-isn't remembered, so a summary written again may suggest the same tag again. What the model
-suggests is checked as a tag you type is, and one longer than 40 characters, one with a character
-that could hide or reverse its text, or a tag the meeting has already, isn't suggested. A part
-[carried on](#carry-on-recording) has the meeting's tags, and isn't asked about. If the model's
-reply can't be read, there are no suggestions; the summary and to-dos are written all the same.
+restarts, until it's added or dismissed (it's kept in `meeting.json` as `suggestedTags`), or a
+summary written again (Regenerate Summary, say) suggests others in its place, so they don't pile up.
+Dismissing isn't remembered, so a summary written again may suggest the same tag again. What the
+model suggests is checked as a tag you type is, and one longer than 40 characters, one with a
+character that could hide or reverse its text, or a tag the meeting has already (when it was asked,
+or by the time the summary is written), isn't suggested. A part [carried on](#carry-on-recording)
+has the meeting's tags, and isn't asked about: its summary leaves the suggestions as they are, and
+so does **Change Summary…**. If the model's reply can't be read, there are no new suggestions and
+those there stay; the summary and to-dos are written all the same.
 
 With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a meeting has no Tags row
 under its title and no tags are suggested. The tags and suggestions in each `meeting.json` are left
