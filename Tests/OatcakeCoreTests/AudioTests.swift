@@ -176,6 +176,57 @@ import Testing
         }
     }
 
+    /// Voice detection reads the mapped track a window at a time, where FluidAudio's segmentSpeech was
+    /// given all of it as floats and cut them into chunks of 4,096 samples (`heardWhole`, below, is that
+    /// way). Every chunk is heard as it was there, in the same order, after what was heard of the same
+    /// chunk before it: across the edges of windows, on a track shorter than a window or a chunk, and on
+    /// lengths that are neither. Windows of three chunks here, so a short track crosses several.
+    @Test func voiceDetectionReadsTheMappedTrackAWindowAtATime() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-audio-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let chunk = VadManager.chunkSize
+        for length in [0, 1, chunk - 1, chunk, chunk + 1, 3 * chunk - 1, 3 * chunk, 3 * chunk + 1, 10 * chunk + 2_049] {
+            // Made-up samples all over the 16-bit range, the loudest of both signs included.
+            var samples = (0..<length).map { Int16(truncatingIfNeeded: $0 * 7 - 32_768) }
+            if length > 2 { (samples[1], samples[2]) = (.max, .min) }
+            let track = tmp.appendingPathComponent("\(length).pcm")
+            try samples.withUnsafeBytes { Data($0) }.write(to: track)
+            let mapped = try PcmFile(track)
+            var heard: [[Float]] = []
+            let results = await mapped.detected(window: 3) { chunk, before in
+                heard.append(chunk)
+                return madeUpHearing(chunk, before)
+            }
+            let whole = heardWhole(try readPcm(track))
+            #expect(heard == whole.chunks, "\(length) samples")
+            #expect(results.map(\.probability) == whole.results.map(\.probability), "\(length) samples")
+            // What's kept is the probability alone; the state went on to the next chunk.
+            #expect(results.allSatisfy { $0.outputState.hiddenState.isEmpty && $0.outputState.context.isEmpty })
+        }
+
+        // A window is the track's samples from where it starts, as floats as they always were, and only as
+        // many as there are; a half sample left at the end of the file isn't one.
+        var samples = (0..<(2 * chunk + 3)).map { Int16(truncatingIfNeeded: $0 * 13 - 32_768) }
+        (samples[1], samples[2]) = (.max, .min)
+        let track = tmp.appendingPathComponent("odd.pcm")
+        try (samples.withUnsafeBytes { Data($0) } + Data([0x7F])).write(to: track)
+        let mapped = try PcmFile(track)
+        let whole = try readPcm(track)
+        #expect(mapped.count == samples.count && whole.count == samples.count)
+        #expect(mapped.samples(from: 0, count: 3) == [-1, Float(Int16.max) / 32768, -1])
+        for (first, count) in [(0, chunk), (chunk, chunk), (2 * chunk, chunk), (chunk - 1, 2), (5, 0), (5, -2), (-3, 4), (samples.count, 10)] {
+            let from = max(0, min(samples.count, first)), to = max(from, min(samples.count, first + max(0, count)))
+            #expect(mapped.samples(from: first, count: count) == Array(whole[from..<to]), "from \(first), \(count)")
+        }
+        var heard: [[Float]] = []
+        _ = await mapped.detected(window: 1) { chunk, before in
+            heard.append(chunk)
+            return madeUpHearing(chunk, before)
+        }
+        #expect(heard == heardWhole(whole).chunks && heard.last?.count == 3)
+    }
+
     // MARK: - Parts carried on
 
     /// A part carried on goes on the end of the meeting's audio.m4a without what's there being decoded
@@ -389,5 +440,25 @@ import Testing
     /// The first sample after `after` that's clearly sound.
     private func onset(_ samples: [Float], after: Int) -> Int? {
         (after..<samples.count).first { abs(samples[$0]) > 0.05 }
+    }
+
+    /// How voice detection went through a track before, as FluidAudio's segmentSpeech does with floats
+    /// it's given: all of them cut into chunks of 4,096 from the first, each heard after the one before.
+    private func heardWhole(_ samples: [Float]) -> (chunks: [[Float]], results: [VadResult]) {
+        var chunks: [[Float]] = [], results: [VadResult] = []
+        for from in stride(from: 0, to: samples.count, by: VadManager.chunkSize) {
+            chunks.append(Array(samples[from..<min(from + VadManager.chunkSize, samples.count)]))
+            results.append(madeUpHearing(chunks[chunks.count - 1], results.last))
+        }
+        return (chunks, results)
+    }
+
+    /// A made-up voice detector that carries what it heard from one chunk to the next, as Silero does:
+    /// what it says of a chunk depends on every chunk before it, so a chunk heard out of turn, after
+    /// the wrong one or without what was heard before it, says something else.
+    private func madeUpHearing(_ chunk: [Float], _ before: VadResult?) -> VadResult {
+        let level = 0.5 * (before?.outputState.hiddenState.first ?? 0) + chunk.reduce(0) { $0 + abs($1) } / Float(VadManager.chunkSize)
+        return VadResult(probability: level / (level + 0.05), isVoiceActive: level > 0.05, processingTime: 0,
+                         outputState: VadState(hiddenState: [level], cellState: [], context: Array(chunk.suffix(64))))
     }
 }

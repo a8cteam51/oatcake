@@ -7,8 +7,9 @@ public let sampleRate = recorderSampleRate
 /**
  * A raw 16 kHz mono PCM16 track, mapped rather than read. Its samples are made floats (twice the
  * size) when they're wanted, and only as many as are: an hour of a track is about 115 MB as samples
- * and 230 MB as floats, so analysing a call holds one track's floats at a time, not both, and only
- * while they're being transcribed. The voice model reads it a window at a time (AudioSampleSource).
+ * and 230 MB as floats, so analysing a call never holds a track's floats whole. Voice detection reads
+ * it a window at a time (`detected`), the speech model a stretch of speech at a time, and the voice
+ * model a window at a time (AudioSampleSource).
  */
 struct PcmFile {
     private let data: Data
@@ -22,6 +23,13 @@ struct PcmFile {
 
     /// Every sample, as floats in [-1, 1].
     func samples() -> [Float] { floats(data) }
+
+    /// `count` samples from sample `first` on, as floats in [-1, 1]: fewer where the track ends first.
+    func samples(from first: Int, count wanted: Int) -> [Float] {
+        let from = max(0, min(count, first))
+        let to = max(from, min(count, first + max(0, wanted)))
+        return floats(data[(data.startIndex + from * 2)..<(data.startIndex + to * 2)])
+    }
 
     /// The samples between two times in seconds, clamped to the track.
     func samples(_ start: Double, _ end: Double) -> [Float] {
