@@ -216,8 +216,12 @@ struct PersonView: View {
             // the file as it is now is shown.
             status = .quiet
             load()
-        } else if status == .saving {
-            status = .saved
+        } else {
+            // Written. A read begun before this has the file as it was, and would show that over what
+            // was typed (and the next keystroke take it as what's on disk), so it's dropped. The write
+            // is heard as a change to the People folder, which reads it again.
+            loads += 1
+            if status == .saving { status = .saved }
         }
     }
 
