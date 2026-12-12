@@ -51,9 +51,6 @@ final class RecordingController {
     var folderForEvent: @MainActor (CalendarEvent) throws -> String = { _ in "" }
     /// The summary template an event's recording starts with, as Record a call would suggest it.
     var summaryTemplateForEvent: @MainActor (CalendarEvent) -> String? = { _ in nil }
-    /// A recording has started, for this calendar event or for none, however it was started (Record a
-    /// call, a reminder's button, the "On a call?" notice, or a countdown when a call started).
-    var began: @MainActor (_ eventId: String?) -> Void = { _ in }
     /// The call is over and its recording is on its way to being processed.
     var ended: @MainActor (Recording) -> Void = { _ in }
     private var config: Config { app.config() }
@@ -268,7 +265,6 @@ final class RecordingController {
         if let eventId = options.eventId { recordedEvents[rec.id] = eventId }
         // The prep is in the call's notes now.
         if !options.prep.isEmpty { try? PrepNotes.save(options.eventId, []) }
-        began(options.eventId)
         goLive(rec)
         launch(rec, socket: socket)
     }
