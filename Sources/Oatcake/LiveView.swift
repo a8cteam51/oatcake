@@ -1026,7 +1026,8 @@ private struct LiveMeters: View {
 /**
  * A warning sign beside a meter once its track has been quiet for as long as the notice above takes
  * to say so, so an empty meter isn't the only sign. Its room is kept when it isn't shown, so the field
- * beside it doesn't move. It looks at the clock once a second only while the track is quiet.
+ * beside it doesn't move. It looks at the clock once, when the half minute is up: shown, it stays until
+ * the track has sound again, so a microphone muted for the rest of the call costs nothing more.
  */
 private struct SilenceMark: View {
     let since: Date?
@@ -1034,7 +1035,9 @@ private struct SilenceMark: View {
 
     var body: some View {
         if let since {
-            TimelineView(.periodic(from: .now, by: 1)) { context in mark(shown: context.date.timeIntervalSince(since) >= 30) }
+            // Drawn with the time now until then, and from then on with the moment it's due.
+            let due = since.addingTimeInterval(30)
+            TimelineView(.explicit([due])) { context in mark(shown: context.date >= due) }
         } else {
             mark(shown: false)
         }
