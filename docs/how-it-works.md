@@ -335,9 +335,14 @@ and the points start nearer the edge, in line with the field. The recorder is a 
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
-first if you've typed notes. The recording starts when the first audio arrives, and so do the
-call's clock and every time in it: time spent on macOS's questions isn't in the transcript, the
-saved audio or the meeting's start time, and a point typed before then is stamped 00:00.
+first if you've typed notes. Neither throws away audio: if some has arrived after all (a recorder
+that started late), the call ends as one whose recorder stopped by itself, and what was recorded is
+transcribed, with your notes. A call whose recorder never started holds nothing up: a recording
+started while its screen is still up (by a countdown, a reminder's button or a call notice) takes
+its place, as if you'd closed it, and its notes go to the top of the new call's. The recording
+starts when the first audio arrives, and so do the call's clock and every time in it: time spent
+on macOS's questions isn't in the transcript, the saved audio or the meeting's start time, and a
+point typed before then is stamped 00:00.
 
 Pick the microphone from the menu at the end of the strip, on Record a call and during the call,
 or in Settings › General: "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's unplugged,
@@ -386,8 +391,10 @@ that cuts out room noise is silent whenever you aren't talking); the call's scre
 so for as long as the mic is silent. The recorder stops by itself before the disk is full (with
 100 MB left), so there's room to finish and process the call. If the recorder stops or never starts
 (no permission, a full disk), Oatcake notices (within a couple of seconds once it stops, or 15
-seconds after it was launched if it hasn't started; time spent on macOS's permission questions
-isn't counted), says so the same two ways, and keeps and processes whatever was recorded. A
+seconds after it began launching it if it hasn't started, however long macOS takes to launch it;
+time spent on macOS's permission questions isn't counted), says so the same two ways, in the
+recorder's words when it gave a reason, and keeps and processes whatever was recorded, by a
+recorder that started late and was gone again by the next look too. A
 recorder that's stopped part-way still leaves where each track starts, so the two stay lined up;
 when it couldn't, Who's who says your lines may be out of step with the call's. Stop asks
 first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft
@@ -478,13 +485,14 @@ or misheard, the quietest people's most. Telling the voices apart holds up (see
 ### Calls are noticed
 
 When a calling app or a browser has been using your microphone for a few seconds and nothing is
-being recorded, Oatcake does what **When a call starts** in Settings › General says. To start
-with, a notification offers **Start recording** (under the calendar event happening now, or
-starting in the next ten minutes, if there is one: of two that overlap, the one that started
-last, so a call inside a day-long block is the call). The offer is taken back once a recording
-starts, or once the calling app has let go of the microphone for 15 seconds; **Start recording**
-pressed after its call is over (from Notification Centre, or after Oatcake was quit) opens Record
-a call instead of recording whatever is on then. With **Record unless I say no**, the
+being recorded (a call whose recorder never started isn't), Oatcake does what **When a call
+starts** in Settings › General says. To start with, a notification offers **Start recording**
+(under the calendar event happening now, or starting in the next ten minutes, if there is one: of
+two that overlap, the one that started last, so a call inside a day-long block is the call). The
+offer is taken back once a recording starts, or once the calling app has let go of the microphone
+for 15 seconds; **Start recording** pressed after its call is over (from Notification Centre, or
+after Oatcake was quit) opens Record a call instead of recording whatever is on then. With
+**Record unless I say no**, the
 notification says **Oatcake will start recording in 10 seconds**, with **Don't record**. Press
 it, and nothing is recorded or written. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
