@@ -605,7 +605,7 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
         files.transcript = joinedParts(Array(all.prefix(max(1, parts))))
     }
     guard !files.transcript.trimmed.isEmpty else { throw OatcakeError("This meeting has no transcript to summarise.") }
-    let notes = parseNotes(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text, added: $0.added) }
+    let notes = notesForSummary(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text, added: $0.added) }
     let name: String? = switch template {
     case .meetings: files.meta.template
     case .picked(let name): name

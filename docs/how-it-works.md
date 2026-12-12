@@ -702,7 +702,8 @@ half minute, each part with its own time.
 
 Saving doesn't involve the summary model: the meeting is written straight away with its transcript
 and notes, and its summary and to-dos are written in the background and appear in the meeting when
-they're ready. Your notes steer what the summary focuses on. The model on your Mac writes for one
+they're ready. Your notes steer what the summary focuses on; a paragraph or heading among them is
+given to the model as a note with no time, as a prep note is. The model on your Mac writes for one
 thing at a time, so while it's busy with something else (another meeting's summary, a question in
 Ask) the meeting says **Waiting for the language model…** until its turn; so do name suggestions,
 briefs and drafts for sharing. If the

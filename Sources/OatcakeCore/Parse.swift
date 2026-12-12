@@ -104,9 +104,13 @@ public func parseNotes(_ markdown: String) -> [NoteLine] {
 /// A line of notes.md read as a note: a point, with its time or its mark if it has one. Nil for any
 /// other line, and for a point whose text starts like a transcript line (`**Name:**`).
 private func noteLine(_ line: String) -> NoteLine? {
-    guard let g = firstMatch(noteFormat, line), let text = g[3]?.trimmed, !text.isEmpty,
-          text.range(of: #"^\*\*[^*]+:\*\*"#, options: .regularExpression) == nil else { return nil }
+    guard let g = firstMatch(noteFormat, line), let text = g[3]?.trimmed, !text.isEmpty, !startsLikeSaid(text) else { return nil }
     return NoteLine(stamp: g[1].map(padStamp), text: text, added: g[2] != nil)
+}
+
+/// Text that starts like a line of a transcript (`**Name:**`).
+private func startsLikeSaid(_ text: String) -> Bool {
+    text.range(of: #"^\*\*[^*]+:\*\*"#, options: .regularExpression) != nil
 }
 
 /// A line of notes.md as My notes shows it.
@@ -136,6 +140,24 @@ public func noteRows(_ markdown: String) -> [NoteRow] {
         if let note = noteLine(raw) { return .note(note) }
         if let heading = firstMatch(noteHeading, line) { return heading[1].map(\.trimmed).flatMap { $0.isEmpty ? nil : .heading($0) } }
         return line.isEmpty || line == "-" || line == "*" ? nil : .plain(line)
+    }
+}
+
+/**
+ * What the summary's model is given of notes.md: every line My notes shows (noteRows), in order, each
+ * note as it is, and a paragraph or a heading's words as a note with no time, as a prep note written
+ * before the call has none. A line that starts like a transcript line (`**Name:**`), point or not, is
+ * left out, as it isn't a note: My notes shows it as written, but the model would take it for a line
+ * someone said.
+ */
+func notesForSummary(_ markdown: String) -> [NoteLine] {
+    noteRows(markdown).compactMap { row in
+        switch row {
+        case .note(let note): note
+        case .heading(let words): NoteLine(stamp: nil, text: words)
+        case .plain(let line):
+            startsLikeSaid(line.replacingOccurrences(of: #"^[-*]\s+"#, with: "", options: .regularExpression)) ? nil : NoteLine(stamp: nil, text: line)
+        }
     }
 }
 

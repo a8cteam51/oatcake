@@ -310,7 +310,9 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - A line that isn't a list item isn't a note, and nor is one whose text starts like a transcript
   line (`**Name:**`). **My notes** shows such a line as it's written, where it is among the notes:
   a heading (`## Action items`, as a Granola import can have) as a heading, without its `#`s, and a
-  line that's only a rule (`---`) not at all.
+  line that's only a rule (`---`) not at all. The summary's model is given what My notes shows, a
+  paragraph or a heading's words as a note with no time, as a prep note has none, but not a line
+  that starts like a transcript line.
 - `notes.md` is yours. Oatcake writes it at the save, and after that only adds lines to its end:
   for a part carried on (timed on the meeting's clock), and for an app over MCP.
 

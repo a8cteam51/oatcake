@@ -142,6 +142,20 @@ import Testing
         #expect(noteRows("---\n***\n## \n").isEmpty)
     }
 
+    /// The summary's model is given what My notes shows: a paragraph or a heading's words as a note
+    /// with no time, as a prep note has none. What My notes leaves out stays out (a title block, a
+    /// rule, an empty heading), and so does a line that starts like a transcript line, point or not.
+    @Test func notesForSummaryKeepParagraphsAndHeadings() {
+        let md = "# Weekly sync\n- **Date:** 5 Nov 2026\n\nAgreed to ship in March.\n\n## Action items\n- [03:09] Budget agreed\n"
+            + "  Jane Smith to send the deck.  \n---\n## \n- Prep question\n- **Jane Smith:** as said\n**John Doe:** as said\n- [added] Room booked\n"
+        #expect(notesForSummary(md) == [
+            NoteLine(stamp: nil, text: "Agreed to ship in March."), NoteLine(stamp: nil, text: "Action items"),
+            NoteLine(stamp: "03:09", text: "Budget agreed"), NoteLine(stamp: nil, text: "Jane Smith to send the deck."),
+            NoteLine(stamp: nil, text: "Prep question"), NoteLine(stamp: nil, text: "Room booked", added: true),
+        ])
+        #expect(notesForSummary("\n---\n- \n").isEmpty)
+    }
+
     @Test func previews() {
         #expect(previewOf("# Title\n- **Date:** x\n\n## Summary\n- Updates \\& **Welcomes** [12:34] [link](http://x)") == "Updates & Welcomes link")
         #expect(forReading("## Summary\nBody") == "Body")
