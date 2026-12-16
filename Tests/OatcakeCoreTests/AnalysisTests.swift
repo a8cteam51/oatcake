@@ -274,4 +274,32 @@ import Testing
         let letters = speakerLetters(turns)
         #expect(Set(letters.values).count == 30 && letters["s0"] == "A" && letters["s26"] == "AA")
     }
+
+    /// A proxy's failure is found however it arrives: bare, as FluidAudio passes on URLSession's
+    /// (#390), inside a Foundation error, inside an error enum's associated values (FluidAudio's
+    /// DownloadError.downloadFailed) or the analysis's own wrapper. A connection that just failed isn't one.
+    @Test func proxyFailures() {
+        let https = NSError(domain: "kCFErrorDomainCFNetwork", code: 310)
+        #expect(isProxyFailure(https))
+        for code in [306, 307, 311] { #expect(isProxyFailure(NSError(domain: "kCFErrorDomainCFNetwork", code: code))) }
+        #expect(isProxyFailure(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnknown, userInfo: [NSUnderlyingErrorKey: https])))
+        #expect(isProxyFailure(DownloadFailure.downloadFailed(path: "parakeet/Encoder.mlmodelc", underlying: https)))
+        #expect(isProxyFailure(AnalysisError(failure: .speechModels, underlying: DownloadFailure.downloadFailed(path: "x", underlying: https))))
+
+        #expect(!isProxyFailure(NSError(domain: "kCFErrorDomainCFNetwork", code: -1004)))
+        #expect(!isProxyFailure(URLError(.cannotConnectToHost)))
+        #expect(!isProxyFailure(NSError(domain: "kCFErrorDomainCFNetwork", code: 308)))
+        #expect(!isProxyFailure(DownloadFailure.downloadFailed(path: "x", underlying: URLError(.notConnectedToInternet))))
+    }
+
+    /// The helper says a proxy stopped it in a word the app reads.
+    @Test func proxyFailureTravels() throws {
+        let line = try JSONEncoder().encode(AnalysisProgress(error: "stopped", failure: .proxy))
+        #expect(try JSONDecoder().decode(AnalysisProgress.self, from: line).failure == .proxy)
+    }
+}
+
+/// Shaped like FluidAudio's DownloadError, which the tests don't import.
+private enum DownloadFailure: Error {
+    case downloadFailed(path: String, underlying: Error)
 }

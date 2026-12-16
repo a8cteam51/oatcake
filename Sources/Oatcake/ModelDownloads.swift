@@ -1,4 +1,5 @@
 // The language model's file, and search by meaning's: whether it's on this Mac, fetching it, and removing it.
+// And the speech models' download from Settings › Models.
 
 import Foundation
 import OatcakeCore
@@ -123,4 +124,79 @@ final class ModelDownloads {
 
     /// Whether any model is on its way down.
     var isDownloading: Bool { !modelDownloadTasks.isEmpty }
+
+    // MARK: - Speech models
+
+    /// Why the last download from Settings stopped: a proxy, or the helper's own words.
+    struct SpeechDownloadFailure: Equatable {
+        var message: String
+        var proxy: Bool
+    }
+
+    /// The transcription model Settings › Models is fetching now.
+    var speechDownload: String?
+    var speechDownloadFailure: SpeechDownloadFailure?
+    /// Bumps when a download from Settings ends, so Settings looks at the disk again.
+    var speechVersion = 0
+    /// Calls whose own helper is fetching the speech models (the analysis's by recording id, the live
+    /// transcript's as "live <id>"). Settings doesn't start a second download into the same folders meanwhile.
+    var callsFetchingSpeech: Set<String> = []
+    @ObservationIgnored private var speechTask: Task<Void, Never>?
+    @ObservationIgnored private var speechHelper: ChildProcess.Handle?
+    @ObservationIgnored private var speechStopped = false
+
+    /// Whether Settings is fetching the speech models now.
+    var isFetchingSpeech: Bool { speechTask != nil }
+
+    /**
+     * Fetches a transcription model's speech models in a helper (Oatcake --speech-models <key>), as a
+     * call's analysis would. A helper, not here, because FluidAudio makes its download session once
+     * per process from the environment, and the helper starts without a SOCKS proxy FluidAudio would
+     * misread (ShellEnvironment.speechModelEnvironment), while this process keeps it for the
+     * after-save command. Not while a call's helper is fetching them.
+     */
+    func downloadSpeechModels(_ key: String) {
+        guard speechTask == nil, callsFetchingSpeech.isEmpty else { return }
+        speechDownloadFailure = nil
+        speechDownload = key
+        speechStopped = false
+        speechTask = Task {
+            let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.speechModels, key],
+                                                     environment: ShellEnvironment.speechModelEnvironment(), onStart: { process in
+                Task { @MainActor in
+                    // Stopped before its handle got here.
+                    if self.speechStopped { process.terminate() } else { self.speechHelper = process }
+                }
+            })
+            let outcome = (result?.stdout ?? "").split(separator: "\n").reversed()
+                .compactMap { try? JSONDecoder().decode(AnalysisProgress.self, from: Data($0.utf8)) }
+                .first { $0.done == true || $0.error != nil }
+            if !speechStopped, outcome?.done != true {
+                speechDownloadFailure = SpeechDownloadFailure(
+                    message: outcome?.error ?? "The download stopped unexpectedly (code \(result?.status ?? -1)).",
+                    proxy: outcome?.failure == .proxy)
+            }
+            speechHelper = nil
+            speechDownload = nil
+            speechTask = nil
+            speechVersion += 1
+        }
+    }
+
+    /// Stops the download from Settings. FluidAudio carries on from the files already here next time.
+    func stopSpeechDownload() {
+        speechStopped = true
+        speechHelper?.terminate()
+    }
+
+    /// Waits for the download from Settings, when there is one, so a call's helper doesn't fetch the
+    /// same files into the same folders beside it.
+    func waitForSpeechDownload() async { await speechTask?.value }
+
+    /// A call's helper has started (or stopped) fetching the speech models itself.
+    func callFetchingSpeech(_ id: String, _ fetching: Bool) {
+        // Written only when it changes: what reads it is drawn again for any write.
+        if fetching, !callsFetchingSpeech.contains(id) { callsFetchingSpeech.insert(id) }
+        if !fetching, callsFetchingSpeech.contains(id) { callsFetchingSpeech.remove(id) }
+    }
 }

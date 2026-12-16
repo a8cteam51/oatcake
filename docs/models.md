@@ -19,6 +19,18 @@ speaker separation on a known meeting.
 | pyannote community-1 (segmentation and its WeSpeaker-based embedding) | speaker turns and voice fingerprints | CC-BY-4.0 |
 | Parakeet TDT-CTC 110M (NVIDIA; its CTC half) | listening for your jargon, with the Parakeet models and Bark; about 100 MB, fetched only once there's jargon listed | CC-BY-4.0 |
 
+### Downloading them
+
+A call fetches the chosen model the first time it needs it, or Settings › Models' **Download
+now** fetches it beforehand (`Oatcake --speech-models <model>`, a helper of its own). Downloads go
+through the proxy that System Settings › Network › Proxies gives. FluidAudio also reads
+`https_proxy` and `http_proxy` itself, but takes any address there for an HTTP proxy, so a SOCKS
+one (`socks5://localhost:8080`, set in a shell profile and passed on to Oatcake when a Terminal
+opens it, as the install line does) made every download fail. The helpers that fetch speech
+models start without a SOCKS address in either (`ShellEnvironment.speechModelEnvironment`);
+an `http://` or `https://` one stays, and the after-save command keeps them all. When a proxy
+stops a download anyway, the call's screen says so, with a button to Settings › Models.
+
 ### Jargon in the transcript
 
 The terms in Settings › Summaries › Jargon are put right in the transcript by FluidAudio's

@@ -130,6 +130,8 @@ public enum AnalysisFailure: String, Codable, Sendable {
     case missingAudio
     /// The speech models couldn't be downloaded or loaded.
     case speechModels
+    /// A proxy on this Mac stopped the speech models downloading (isProxyFailure).
+    case proxy
     /// The helper process went without saying why (the app's own finding, not the helper's).
     case helperStopped
     case other
@@ -150,9 +152,48 @@ public func analysisFailure(_ error: Error) -> AnalysisFailure {
     return .other
 }
 
-/// Runs one part of the analysis, marking whatever it throws as that kind of failure.
+/// Runs one part of the analysis, marking whatever it throws as that kind of failure: a proxy's, when
+/// a proxy stopped the speech models downloading.
 private func during<T>(_ failure: AnalysisFailure, _ work: () async throws -> T) async throws -> T {
-    do { return try await work() } catch { throw AnalysisError(failure: failure, underlying: error) }
+    do {
+        return try await work()
+    } catch {
+        throw AnalysisError(failure: failure == .speechModels && isProxyFailure(error) ? .proxy : failure, underlying: error)
+    }
+}
+
+/**
+ * Whether a proxy stopped this: CFNetwork's 306 (an HTTP proxy couldn't be reached), 307 (it wanted
+ * other credentials), 310 (an HTTPS proxy couldn't be reached) or 311 (it answered CONNECT with
+ * something else), anywhere in the error. FluidAudio passes them on bare, or inside its own errors
+ * (DownloadError.downloadFailed's `underlying`), and Foundation inside NSUnderlyingErrorKey; both are
+ * looked through. The domain is spelled out: it's kCFErrorDomainCFNetwork's value.
+ */
+public func isProxyFailure(_ error: Error) -> Bool {
+    proxyFailure(in: error, depth: 0)
+}
+
+private let proxyFailureCodes: Set<Int> = [306, 307, 310, 311]
+
+private func proxyFailure(in error: Error, depth: Int) -> Bool {
+    guard depth < 8 else { return false }
+    let ns = error as NSError
+    if ns.domain == "kCFErrorDomainCFNetwork", proxyFailureCodes.contains(ns.code) { return true }
+    if let under = ns.userInfo[NSUnderlyingErrorKey] as? Error, proxyFailure(in: under, depth: depth + 1) { return true }
+    return proxyFailure(inside: error, depth: depth + 1)
+}
+
+/// The errors held in a value's stored parts (an enum case's associated values, a struct's fields).
+private func proxyFailure(inside value: Any, depth: Int) -> Bool {
+    guard depth < 8 else { return false }
+    for child in Mirror(reflecting: value).children {
+        if let error = child.value as? Error {
+            if proxyFailure(in: error, depth: depth + 1) { return true }
+        } else if proxyFailure(inside: child.value, depth: depth + 1) {
+            return true
+        }
+    }
+    return false
 }
 
 /// One progress message from the analysis helper (a JSON line on its standard output).

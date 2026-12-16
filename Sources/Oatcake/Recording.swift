@@ -982,7 +982,16 @@ final class RecordingController {
         liveRunNamesVoices = config.liveVoices
         startRelated(rec)
         Task {
-            let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.live, rec.dir.path], onStart: { process in
+            // Settings › Models is fetching the speech models: this helper would fetch the same files
+            // into the same folders beside it.
+            if downloads.isFetchingSpeech {
+                liveState = .at(.downloadingModels)
+                await downloads.waitForSpeechDownload()
+                guard liveRun == run else { return }
+            }
+            // Started without a SOCKS proxy that the speech models' download would misread (#391).
+            let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.live, rec.dir.path],
+                                                     environment: ShellEnvironment.speechModelEnvironment(), onStart: { process in
                 Task { @MainActor in
                     // The call may have ended (or the switch been turned off) before the helper got going.
                     if self.live?.id == rec.id, self.liveTranscriptFor == rec.id, self.config.liveTranscript { self.liveHelper = process } else { process.terminate() }
@@ -993,7 +1002,10 @@ final class RecordingController {
                     guard self.live?.id == rec.id, self.liveRun == run else { return }
                     if let line = event.line { self.liveTranscript.add(line) }
                     for change in event.names ?? [] { self.liveTranscript.name(change.line, change.name) }
-                    if let stage = event.stage { self.liveState = .at(stage) }
+                    if let stage = event.stage {
+                        self.liveState = .at(stage)
+                        self.downloads.callFetchingSpeech("live \(rec.id)", stage == .downloadingModels)
+                    }
                     if let error = event.error { self.liveState = .stopped(error) }
                 }
             })
@@ -1001,6 +1013,7 @@ final class RecordingController {
             // models). The pane says so, in the helper's words if it said why (read from its output: its
             // last line may not have been shown yet), and saving Settings with the live transcript on
             // starts another.
+            downloads.callFetchingSpeech("live \(rec.id)", false)
             guard liveRun == run else { return }
             liveHelper = nil
             liveTranscriptFor = nil

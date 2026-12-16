@@ -1,8 +1,9 @@
 // Oatcake.app's one executable: the app, or with --analyse <recording folder> the helper that
 // analyses one recording, or with --live <recording folder> the one that transcribes a call while
 // it's recorded, or with --menu-bar the one that draws the menu bar item, or with --mcp the MCP
-// server another app on this Mac starts to read your saved meetings. All report as JSON lines on
-// standard output.
+// server another app on this Mac starts to read your saved meetings, or with --speech-models <model>
+// the one that fetches a transcription model's speech models for Settings › Models. All report as
+// JSON lines on standard output.
 
 import Foundation
 import OatcakeCore
@@ -44,7 +45,32 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
             try await transcribeLive(dir, report: post)
             exit(0)
         } catch {
-            post(LiveEvent(error: error.localizedDescription))
+            // Shown after "The live transcript stopped: ".
+            post(LiveEvent(error: isProxyFailure(error)
+                ? "a proxy on this Mac stopped the speech models downloading. Download them in Settings › Models, then turn the live transcript off and on in Settings › General."
+                : error.localizedDescription))
+            exit(1)
+        }
+    }
+    withExtendedLifetime(parentCheck) { dispatchMain() }
+} else if let flag = CommandLine.arguments.firstIndex(of: HelperMode.speechModels), flag + 1 < CommandLine.arguments.count {
+    // Settings › Models' Download now. A helper of its own, started without a SOCKS proxy that
+    // FluidAudio would misread (ShellEnvironment.speechModelEnvironment), as the two that fetch them
+    // during and after a call are. It says how it went as the analysis does (done, or error).
+    let key = CommandLine.arguments[flag + 1]
+    let output = FileHandle.standardOutput
+    let post: @Sendable (AnalysisProgress) -> Void = { progress in
+        if let data = try? JSONEncoder().encode(progress) { output.write(data + Data("\n".utf8)) }
+    }
+    // Oatcake quitting ends this too: nothing would read it, and the next download carries on.
+    let parentCheck = whenParentChanges { exit(0) }
+    Task {
+        do {
+            try await SpeechModels.fetch(key, jargon: Config.load().jargon)
+            post(AnalysisProgress(done: true))
+            exit(0)
+        } catch {
+            post(AnalysisProgress(error: error.localizedDescription, failure: isProxyFailure(error) ? .proxy : .speechModels))
             exit(1)
         }
     }
