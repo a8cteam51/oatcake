@@ -127,8 +127,10 @@ final class ModelDownloads {
 
     // MARK: - Speech models
 
-    /// Why the last download from Settings stopped: a proxy, or the helper's own words.
+    /// Why the last download from Settings stopped, and for which transcription model: a proxy, or
+    /// the helper's own words.
     struct SpeechDownloadFailure: Equatable {
+        var key: String
         var message: String
         var proxy: Bool
     }
@@ -173,6 +175,7 @@ final class ModelDownloads {
                 .first { $0.done == true || $0.error != nil }
             if !speechStopped, outcome?.done != true {
                 speechDownloadFailure = SpeechDownloadFailure(
+                    key: key,
                     message: outcome?.error ?? "The download stopped unexpectedly (code \(result?.status ?? -1)).",
                     proxy: outcome?.failure == .proxy)
             }

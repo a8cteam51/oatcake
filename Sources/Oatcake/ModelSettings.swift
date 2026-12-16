@@ -278,7 +278,8 @@ private struct SpeechModelRow: View {
                 Text("The call’s transcript fetches it now.")
             }
         } else {
-            let failure = downloads.speechDownloadFailure
+            // Only the chosen model's: another one's failure says nothing about it.
+            let failure = downloads.speechDownloadFailure.flatMap { $0.key == choice.key ? $0 : nil }
             LabeledContent {
                 Button(failure == nil ? "Download now" : "Try again") { downloads.downloadSpeechModels(choice.key) }
             } label: {

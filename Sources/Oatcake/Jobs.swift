@@ -198,6 +198,9 @@ final class Jobs {
             await downloads.waitForSpeechDownload()
             guard Recordings.get(id) != nil, !Task.isCancelled else { return nil }
         }
+        // Counted as fetching from here, not from its first line: Settings could start a download
+        // beside it while it reads the recording. Its first stage line corrects this.
+        if SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) { downloads.callFetchingSpeech(id, true) }
         // A recorder that went without meta.json when one couldn't be written: there may be room now.
         Recordings.finishInterrupted(rec)
         // Steps arrive as they happen; the outcome is read from the full output once it exits. Started

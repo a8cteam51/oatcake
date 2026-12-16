@@ -989,6 +989,9 @@ final class RecordingController {
                 await downloads.waitForSpeechDownload()
                 guard liveRun == run else { return }
             }
+            // Counted as fetching from here, not from its first line: Settings could start a download
+            // beside it while it starts. Its first stage line corrects this.
+            if SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) { downloads.callFetchingSpeech("live \(rec.id)", true) }
             // Started without a SOCKS proxy that the speech models' download would misread (#391).
             let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.live, rec.dir.path],
                                                      environment: ShellEnvironment.speechModelEnvironment(), onStart: { process in
