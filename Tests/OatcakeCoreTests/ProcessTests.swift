@@ -14,6 +14,24 @@ import Testing
         #expect(ShellEnvironment.childEnvironment()["PATH"] == ProcessInfo.processInfo.environment["PATH"])
     }
 
+    /// The helpers that fetch the speech models don't get a SOCKS proxy, which FluidAudio would use as
+    /// an HTTP one (#391); an http:// or https:// one is theirs as it's meant. Everything else is as
+    /// every helper has it, the calendar's address left out.
+    @Test func speechModelEnvironments() {
+        let calendar = CalendarSource.environmentVariable
+        let socks = ShellEnvironment.speechModelEnvironment([
+            "https_proxy": "socks5://localhost:8080", "http_proxy": "socks5h://127.0.0.1:1080",
+            "HTTPS_PROXY": "socks5://localhost:8080", "PATH": "/usr/bin:/bin", calendar: "https://calendar.example.com/private.ics",
+        ])
+        // FluidAudio reads only the lower-case names, so the upper-case one is left for anything else.
+        #expect(socks == ["HTTPS_PROXY": "socks5://localhost:8080", "PATH": "/usr/bin:/bin"])
+
+        let http = ["https_proxy": "http://proxy.example:3128", "http_proxy": "HTTPS://proxy.example:3129"]
+        #expect(ShellEnvironment.speechModelEnvironment(http) == http)
+        // No scheme, or not an address: FluidAudio can't use it either way.
+        #expect(ShellEnvironment.speechModelEnvironment(["https_proxy": "proxy.example:3128", "http_proxy": ""]).isEmpty)
+    }
+
     /// A helper notices that its Oatcake has gone, from a background queue, and isn't stopped for
     /// looking from there. While its parent is still its parent, nothing is said.
     @Test func helperNoticesItsParentGoing() async {

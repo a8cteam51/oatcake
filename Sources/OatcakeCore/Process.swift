@@ -10,6 +10,26 @@ public enum ShellEnvironment {
         env.removeValue(forKey: CalendarSource.environmentVariable)
         return env
     }
+
+    /**
+     * What the helpers that fetch the speech models start with: `childEnvironment`, without an
+     * `https_proxy` or `http_proxy` that FluidAudio would misread. It reads both itself and takes any
+     * address's host and port for an HTTP proxy, so a SOCKS one (`socks5://localhost:8080`, from a
+     * shell profile, which `open` passes on to the app) sends its downloads to a port that doesn't
+     * speak HTTP, and they fail every time. Without them the downloads follow System Settings, as
+     * everything else Oatcake fetches does (URLSession ignores these variables). http:// and https://
+     * addresses stay: FluidAudio uses those as they're meant. Only for these helpers: the after-save
+     * command keeps the variables, since someone's own script may want them.
+     */
+    public static func speechModelEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        var env = childEnvironment(env)
+        for name in ["https_proxy", "http_proxy"] {
+            guard let value = env[name] else { continue }
+            let scheme = URL(string: value.trimmed)?.scheme?.lowercased()
+            if scheme != "http", scheme != "https" { env.removeValue(forKey: name) }
+        }
+        return env
+    }
 }
 
 /// How long one of the system's tools (ditto, unzip, sqlite3, codesign, open) gets before it's stopped.
@@ -158,6 +178,8 @@ public enum HelperMode {
     public static let live = "--live"
     /// Lets the app that started it read the saved meetings over MCP (MCPServer).
     public static let mcp = "--mcp"
+    /// Fetches a transcription model's speech models, for Settings › Models' Download now.
+    public static let speechModels = "--speech-models"
 }
 
 /// A helper process with its output collected, line by line if wanted, without blocking a thread.
@@ -181,12 +203,12 @@ public enum ChildProcess {
      * raced a reader that had the helper's last piece of output in hand, and lost its last line (an
      * analysis helper's reason for failing, say).
      */
-    public static func run(_ executable: URL, _ arguments: [String],
+    public static func run(_ executable: URL, _ arguments: [String], environment: [String: String] = ShellEnvironment.childEnvironment(),
                            onStart: (@Sendable (Handle) -> Void)? = nil, onLine: (@Sendable (String) -> Void)? = nil) async throws -> Result {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
-        process.environment = ShellEnvironment.childEnvironment()
+        process.environment = environment
         let stdout = Pipe(), stderr = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = stdout

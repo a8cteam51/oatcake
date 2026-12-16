@@ -20,6 +20,8 @@ extension SettingsView {
         } footer: {
             Text("Runs on your Mac. Audio never leaves it for transcription.").settingsHint()
         }
+        // The chosen model's download, in a group under the list, as the language model's is.
+        Section { SpeechModelRow() }
     }
 
     @ViewBuilder var llmSection: some View {
@@ -239,6 +241,57 @@ private final class CheckClock: @unchecked Sendable {
 
     /// Seconds of its own so far: nil while it waits its turn.
     var spent: TimeInterval? { lock.withLock { queued ? nil : Date().timeIntervalSince(from) } }
+}
+
+/**
+ * Settings › Models › Speech to text: whether the chosen transcription model is on this Mac, with
+ * Download now when it isn't. A call fetches it by itself when it isn't; this is for having it before
+ * the call, and for seeing why it can't be fetched (#392).
+ */
+private struct SpeechModelRow: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let downloads = model.downloads
+        let _ = downloads.speechVersion
+        let choice = SpeechModels.asrChoice(model.config.asrModel)
+        if let key = downloads.speechDownload {
+            // How long it takes depends on the connection, so the bar doesn't pretend to know
+            // (SpeechModels.fetch says why there's no percentage).
+            LabeledContent {
+                Button("Stop") { downloads.stopSpeechDownload() }
+            } label: {
+                Text("Downloading \(SpeechModels.asrChoice(key).title)")
+                ProgressView().progressViewStyle(.linear).accessibilityLabel("Downloading")
+                Text("From Hugging Face. This can take several minutes.")
+            }
+        } else if !SpeechModels.needsDownload(choice.key, jargon: model.config.jargon) {
+            LabeledContent {} label: {
+                Text("\(choice.title) is on this Mac")
+                Text("\(ByteCountFormatter.string(fromByteCount: SpeechModels.sizeOnDisk(choice.key), countStyle: .file)), in Oatcake’s own folder.")
+            }
+        } else if !downloads.callsFetchingSpeech.isEmpty {
+            LabeledContent {
+                ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+            } label: {
+                Text("Downloading \(choice.title) for a call")
+                Text("The call’s transcript fetches it now.")
+            }
+        } else {
+            // Only the chosen model's: another one's failure says nothing about it.
+            let failure = downloads.speechDownloadFailure.flatMap { $0.key == choice.key ? $0 : nil }
+            LabeledContent {
+                Button(failure == nil ? "Download now" : "Try again") { downloads.downloadSpeechModels(choice.key) }
+            } label: {
+                Text("\(choice.title) isn’t downloaded yet")
+                Text(failure.map { $0.proxy
+                        ? "A proxy on this Mac stopped the download. Check System Settings › Network › Proxies, then try again."
+                        : "The download stopped: \($0.message)" }
+                     ?? "From Hugging Face. It downloads by itself during your first call, or download it now to have it ready.")
+                    .foregroundStyle(failure == nil ? Color.secondary : Color.red)
+            }
+        }
+    }
 }
 
 /// Settings › Models › Search by meaning: its model's download, and then how far it has got

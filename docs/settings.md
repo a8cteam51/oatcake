@@ -176,7 +176,11 @@ or removed.
 - **Speech to text:** Parakeet English; Bark English, which leaves out "um", false starts and
   repeated words; Parakeet for 25 European languages; or SenseVoice for Chinese, Cantonese,
   Japanese, Korean and English (`SpeechModels.asr`). A model you haven't used yet downloads
-  before the next call is transcribed. See [Speech models](models.md#speech-models).
+  before the next call is transcribed. Under the choices, whether the chosen one is on this Mac
+  and the room it takes: **Download now** fetches it straight away rather than during your first
+  call (**Try again** after one failed, with the reason under it: a proxy that stopped it is named
+  as one), and **Stop** stops it. A call that starts meanwhile waits for it, and while a call is
+  fetching it the row says so. See [Speech models](models.md#speech-models).
 - **Language model:** what writes summaries, to-dos and drafts for sharing, suggests names and answers questions.
   Qwen3.6 35B-A3B or Qwen3.5 4B, which Oatcake downloads and runs on this Mac (the one that suits
   its memory is chosen to start with, and marked "recommended for this Mac"; one this Mac has too
