@@ -388,12 +388,16 @@ Its heading folds it away, and it stays folded for later calls until it's opened
 more than a third of the notes' height, and scrolls within that. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
-where it is. Until the first point, a line just above the field says how it works. The field is
-in a strip across the bottom, with the levels of your microphone and the call audio before it and
-the microphone menu after it. Where the call's screen is narrower than about 700 points (with
+where it is. Until the first point, a line just above the field says how it works. The field
+starts a strip across the bottom (it's the same strip on Record a call, so nothing in it moves when
+recording starts), with the levels of your microphone and the call audio after it and the
+microphone menu at the strip's end. The brief, the points and anything else in the notes start in
+line with the field and run the width of their column: as far as the
+[live transcript](#live-transcript), or the window's edge when that isn't beside them. Where the
+call's screen is narrower than about 700 points (with
 [Ask](#ask-during-a-call) open beside it in a small window, say), the field has a row of its own
-under the levels and the menu, which shows only the microphone's symbol (its name is in its tip),
-and the points start nearer the edge, in line with the field. The recorder is a small helper app
+under the levels and the menu, which are at either end of theirs; the menu shows only the
+microphone's symbol (its name is in its tip). The recorder is a small helper app
 (`Sources/OatcakeRecorder`) inside Oatcake; macOS asks for microphone and system-audio permission in Oatcake's name, once. Until the recorder has sent any audio the toolbar says **Not recording
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until

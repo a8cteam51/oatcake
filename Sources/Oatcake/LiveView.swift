@@ -14,8 +14,9 @@ struct LiveView: View {
     @ViewState private var knownVoices: [String] = []
     @ViewState private var paneWidth: CGFloat = 900
     /// Where the field's time is, from the screen's leading edge, as laid out: the points start there
-    /// too, so their times and words line up with the field's. The design's figure until then.
-    @ViewState private var notesInset: CGFloat = 190
+    /// too, so their times and words line up with the field's. The design's figure until then (the
+    /// strip's edge, then the field's own).
+    @ViewState private var notesInset: CGFloat = 36
     /// The notes' column, as laid out: the brief at its top takes no more than a third of it.
     @ViewState private var notesHeight: CGFloat = 600
     /// The line with the keyboard: the field, or one of the points above it.
@@ -31,15 +32,15 @@ struct LiveView: View {
     @ViewState private var pauseWidth: CGFloat = 0
     @ViewState private var endWidths: [EndButton: CGFloat] = [:]
 
-    /// Too narrow for the strip's levels, field and microphone side by side, with room in the field for
+    /// Too narrow for the strip's field, levels and microphone side by side, with room in the field for
     /// its "Type a point, then Return" (Ask's column open in a small window, say): the field gets a row
-    /// of its own (LiveBar), and the points, which start where it does, come out to the edge with it.
+    /// of its own (LiveBar).
     private var narrow: Bool { paneWidth < 690 }
 
     /// Whether the live transcript has room beside the notes. While Ask's column is open and the call
     /// screen is narrow, it makes way, as the meeting list does beside a meeting, and comes back when
-    /// Ask closes or the window is wider. (Measured against the strip's width, not the notes' inset:
-    /// the inset comes in when the strip stacks, and the transcript would then keep itself room.)
+    /// Ask closes or the window is wider. (Measured against the strip's width, as the strip's own
+    /// stacking is.)
     private var transcriptFits: Bool { !model.askShown || !narrow }
 
     /// The live transcript is beside the notes: it's on in Settings, not hidden, and has room.
@@ -59,6 +60,8 @@ struct LiveView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
+                // Each as wide as the column: from where the field starts to the live transcript, or to
+                // the window's edge without it.
                 VStack(alignment: .leading, spacing: 0) {
                     actions.padding(.trailing, 24).padding(.top, 16)
                     LiveBrief(rec: rec, inset: notesInset, most: notesHeight / 3)
@@ -768,7 +771,6 @@ private struct LiveBrief: View {
                         .frame(height: min(max(height, 1), most))
                     }
                 }
-                .frame(maxWidth: 620, alignment: .leading)
                 .padding(.leading, inset)
                 .padding(.trailing, 24)
                 .padding(.top, 12)
@@ -817,7 +819,6 @@ private struct LiveRelated: View {
                         .accessibilityAddTraits(.isHeader)
                     ForEach(related.shown) { RelatedCardView(card: $0) }
                 }
-                .frame(maxWidth: 620, alignment: .leading)
                 .padding(.leading, inset)
                 .padding(.trailing, 24)
                 .padding(.top, 12)
@@ -924,7 +925,6 @@ private struct LiveNotes: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(points) { line in row(line, editing) }
                     }
-                    .frame(maxWidth: 620, alignment: .leading)
                     .padding(.leading, inset)
                     .padding(.trailing, 24)
                     .padding(.top, 12)
@@ -1022,15 +1022,15 @@ private struct PendingChip: View {
 
 // MARK: Bottom strip
 
-/// Across the bottom, under the notes and the transcript: the levels, the field points are typed into,
+/// Across the bottom, under the notes and the transcript: the field points are typed into, the levels,
 /// and the microphone. Each reads what it shows and the strip itself reads nothing, so the recorder's
 /// status draws the meters and the microphone again, not the field.
 private struct LiveBar: View {
     let rec: Recording
     var focus: FocusState<NoteFocus?>.Binding
     @Binding var notesInset: CGFloat
-    /// Too narrow for the three side by side: the field on a row of its own, and the microphone's
-    /// symbol, as on Record a call (its name can be any length).
+    /// Too narrow for the three side by side: the field on a row of its own under the other two, and
+    /// the microphone's symbol, as on Record a call (its name can be any length).
     var narrow = false
 
     var body: some View {
@@ -1041,10 +1041,10 @@ private struct LiveBar: View {
 }
 
 /**
- * The strip across the bottom of the call screen, and of Record a call before it: the levels, a field
- * in a glass capsule, and the microphone. One view for both, so nothing in it moves when recording
- * starts. Before the call the levels are unlit (the microphone isn't opened) and the microphone named
- * is the one that will record (MicSource).
+ * The strip across the bottom of the call screen, and of Record a call before it: a field in a glass
+ * capsule, from the strip's leading edge, then the levels and the microphone together at its end. One
+ * view for both, so nothing in it moves when recording starts. Before the call the levels are unlit
+ * (the microphone isn't opened) and the microphone named is the one that will record (MicSource).
  */
 struct CallStrip<Field: View>: View {
     let mic: MicSource
@@ -1058,11 +1058,11 @@ struct CallStrip<Field: View>: View {
         // One layout or the other, not two stacks, so the field isn't made again as the window's
         // width crosses over: a point being typed keeps the keyboard.
         let layout = stacked ? AnyLayout(StackedStrip()) : AnyLayout(HStackLayout(spacing: 16))
-        // Before the call, read in the order they go: the levels, the field, then the microphone. (The
+        // Before the call, read in the order they go: the field, the levels, then the microphone. (The
         // call screen's are left in the order VoiceOver finds them.)
         layout {
-            LiveMeters(lit: mic.isRecording).accessibilitySortPriority(mic.isRecording ? 0 : 3)
-            field.accessibilitySortPriority(mic.isRecording ? 0 : 2)
+            field.accessibilitySortPriority(mic.isRecording ? 0 : 3)
+            LiveMeters(lit: mic.isRecording).accessibilitySortPriority(mic.isRecording ? 0 : 2)
             LiveMicPicker(source: mic, compact: compactMic).accessibilitySortPriority(mic.isRecording ? 0 : 1)
         }
         .padding(.leading, 24)
@@ -1074,25 +1074,27 @@ struct CallStrip<Field: View>: View {
     }
 }
 
-/// A stacked strip: the first (the levels) and the last (the microphone) at either end of a row, and
-/// what's between them (the field) under it, the whole width.
+/// A stacked strip: the last two (the levels and the microphone) at either end of a row, and what's
+/// before them (the field) under it, the whole width. They're apart here, not together at the end as
+/// they are side by side: a row with nothing at its start would look as if something were missing.
 private struct StackedStrip: Layout {
     let gap: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let ends = [subviews.first, subviews.count > 1 ? subviews.last : nil].compactMap { $0?.sizeThatFits(.unspecified) }
+        let ends = subviews.suffix(2).map { $0.sizeThatFits(.unspecified) }
         let width = proposal.width ?? ends.map(\.width).reduce(16, +)
-        let below = subviews.dropFirst().dropLast().map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height + gap }
+        let below = subviews.dropLast(2).map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height + gap }
         return CGSize(width: width, height: (ends.map(\.height).max() ?? 0) + below.reduce(0, +))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count > 1, let levels = subviews.first, let mic = subviews.last else { return }
+        guard subviews.count > 1, let mic = subviews.last else { return }
+        let levels = subviews[subviews.count - 2]
         let row = max(levels.sizeThatFits(.unspecified).height, mic.sizeThatFits(.unspecified).height)
         levels.place(at: CGPoint(x: bounds.minX, y: bounds.minY + row / 2), anchor: .leading, proposal: .unspecified)
         mic.place(at: CGPoint(x: bounds.maxX, y: bounds.minY + row / 2), anchor: .trailing, proposal: .unspecified)
         var y = bounds.minY + row
-        for field in subviews.dropFirst().dropLast() {
+        for field in subviews.dropLast(2) {
             let size = ProposedViewSize(width: bounds.width, height: nil)
             y += gap
             field.place(at: CGPoint(x: bounds.minX, y: y), proposal: size)
@@ -1144,7 +1146,7 @@ private struct LiveMeters: View {
 /**
  * A warning sign beside a meter once its track has been quiet for as long as the notice above takes
  * to say so, so an empty meter isn't the only sign. Its room is kept when it isn't shown, so the field
- * beside it doesn't move. It looks at the clock once, when the half minute is up: shown, it stays until
+ * before the meters doesn't change width. It looks at the clock once, when the half minute is up: shown, it stays until
  * the track has sound again, so a microphone muted for the rest of the call costs nothing more.
  */
 private struct SilenceMark: View {
