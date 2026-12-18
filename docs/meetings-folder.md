@@ -307,6 +307,10 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - The due date is what was said: a date (`Fri, Nov 6`) or a day (`Friday`, `tomorrow`, `end of the
   week`), counted from the day of the meeting. A date with no year is in the meeting's year, or the
   next year when that would put it more than 60 days before the meeting.
+- A date in numbers is read year first (`2026-11-06`) or month first (`11/6/2026`, `11/6`).
+  It's read day first only when its first number is past 12 (`18/11/2026`).
+- A due date that isn't a day (`ASAP`, `Nov 31`), or whose year is a century or more from the
+  meeting's, is kept as the words it is: the to-do has no day to be grouped by or reminded on.
 - A to-do is found by its text, to tick it, wherever its line has moved to. Lines that aren't
   to-dos, such as headings, are left as they are.
 - The Meetings folder's own `todo.md` is written the same way. It has no meeting, so its due dates
