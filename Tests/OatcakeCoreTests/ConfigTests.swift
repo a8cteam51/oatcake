@@ -1,4 +1,5 @@
 import AVFoundation
+import FluidAudio
 import Foundation
 @testable import OatcakeCore
 import Testing
@@ -242,6 +243,7 @@ import Testing
         changed.relatedMeetings = false
         changed.afterCall = .saveTranscript
         changed.jargon = ["Oatcake"]
+        changed.asrLanguage = "hi"
         changed.menuBarNextCall = false
         changed.summaryInstructions = "Three bullet points."
         changed.todoInstructions = "Only my own action items."
@@ -339,11 +341,74 @@ import Testing
     /// The speech-to-text setting: each choice, the Electron version's name for one, and a name this
     /// version doesn't know (from a newer one), which is the default.
     @Test func speechModels() {
-        #expect(SpeechModels.asr.map(\.key) == ["parakeet-en", "bark-en", "parakeet-multilingual", "sensevoice"])
+        #expect(SpeechModels.asr.map(\.key) == ["parakeet-en", "bark-en", "parakeet-multilingual", "sensevoice", "nemotron"])
+        #expect(SpeechModels.asrChoice("nemotron").decoder == .nemotron)
         #expect(SpeechModels.asrChoice("bark-en").decoder == .parakeet(.bark3Clean))
         #expect(SpeechModels.asrChoice("sensevoice").decoder == .senseVoice)
         #expect(SpeechModels.asrChoice("parakeet-tdt-v3").key == "parakeet-multilingual")
         #expect(SpeechModels.asrChoice("whisper-large").key == SpeechModels.defaultAsr)
+    }
+
+    /// Nemotron is told its language, one of the two offered and never "auto", whatever the settings hold.
+    @Test func speechModelLanguage() throws {
+        // Only Nemotron asks for one.
+        #expect(SpeechModels.asr.filter { !$0.languages.isEmpty }.map(\.key) == ["nemotron"])
+        #expect(SpeechModels.asrChoice("nemotron").languages.map(\.title) == ["Arabic", "Hindi"])
+        #expect(SpeechModels.language("ar").code == "ar-AR" && SpeechModels.language("hi").code == "hi-IN")
+        // A value this version doesn't know, "auto" among them, is the first language: the model is never left to guess.
+        for unknown in ["", "auto", "AUTO", "ur", "hi-IN", "Hindi"] { #expect(SpeechModels.language(unknown).key == "ar") }
+        #expect(SpeechModels.languages.allSatisfy { $0.code.lowercased() != "auto" && $0.key.lowercased() != "auto" })
+
+        // The settings: Arabic until one is chosen, anything that isn't text read as that, and a
+        // value from a newer version kept as it is (and used as Arabic here).
+        let language = { (json: String) in try JSONDecoder().decode(Config.self, from: Data(json.utf8)).asrLanguage }
+        #expect(Config.defaults().asrLanguage == "ar")
+        #expect(try language("{}") == "ar" && language(#"{"asrLanguage":"hi"}"#) == "hi" && language(#"{"asrLanguage":7}"#) == "ar" && language(#"{"asrLanguage":null}"#) == "ar")
+        #expect(try language(#"{"asrModel":"nemotron","asrLanguage":"ur"}"#) == "ur")
+        let chosen = try JSONDecoder().decode(Config.self, from: Data(#"{"asrModel":"nemotron","asrLanguage":"hi","myName":"Jane Doe"}"#.utf8))
+        #expect(SpeechModels.asrChoice(chosen.asrModel).decoder == .nemotron && SpeechModels.language(chosen.asrLanguage).code == "hi-IN")
+        #expect(try encodeJSON(chosen).contains(#""asrLanguage" : "hi""#))
+
+        // The model that was loaded has to list the language as one of its own: FluidAudio would
+        // quietly use "auto" for one it doesn't, so that's refused. Here, the model's metadata as
+        // it's published (its two languages, and "auto"), then one without Hindi, then one where
+        // Hindi is only another name for "auto".
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-nemotron-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let metadata = { (prompts: String) -> NemotronMultilingualStreamingConfig in
+            let file = dir.appendingPathComponent("metadata.json")
+            try Data(#"{"default_prompt_id":101,"num_prompts":128,"prompt_dictionary":\#(prompts)}"#.utf8).write(to: file)
+            return try NemotronMultilingualStreamingConfig(from: file)
+        }
+        let published = try metadata(#"{"auto":101,"ar-AR":7,"ar":7,"hi-IN":6,"hi":6}"#)
+        #expect(SpeechModels.languages.allSatisfy { SpeechModels.nemotronKnows($0, published) })
+        #expect(published.promptId(forLanguage: "hi-IN") == 6 && published.promptId(forLanguage: "ar-AR") == 7)
+        let withoutHindi = try metadata(#"{"auto":101,"ar-AR":7}"#)
+        #expect(SpeechModels.nemotronKnows(SpeechModels.language("ar"), withoutHindi) && !SpeechModels.nemotronKnows(SpeechModels.language("hi"), withoutHindi))
+        #expect(!SpeechModels.nemotronKnows(SpeechModels.language("hi"), try metadata(#"{"auto":101,"hi-IN":101}"#)))
+        #expect(!SpeechModels.nemotronKnows(SpeechModels.language("hi"), NemotronMultilingualStreamingConfig()))
+    }
+
+    /// Nemotron counts as downloaded only with every file it opens: a download that stopped
+    /// part-way is carried on, not taken for the whole.
+    @Test func nemotronFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-nemotron-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(!SpeechModels.nemotronModelsExist(at: dir))
+        for file in SpeechModels.nemotronFiles {
+            #expect(!SpeechModels.nemotronModelsExist(at: dir))
+            let url = dir.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        #expect(SpeechModels.nemotronModelsExist(at: dir))
+        #expect(SpeechModels.nemotronFiles.contains("metadata.json") && SpeechModels.nemotronFiles.contains("encoder_v2.mlmodelc/weights/weight.bin") && SpeechModels.nemotronFiles.count == 14)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("decoder_joint.mlmodelc/weights/weight.bin"))
+        #expect(!SpeechModels.nemotronModelsExist(at: dir))
+        // Where it's kept and which published copy it is: Oatcake's own folder, a fixed commit.
+        #expect(SpeechModels.nemotronBuild.path.hasSuffix("/FluidAudio/nemotron-multilingual/multilingual/2240ms"))
+        #expect(SpeechModels.pinnedRevisions["FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML"]?.count == 40)
     }
 
     /// Jargon reaches the transcript with the Parakeet-family models only, each term once, and only
@@ -353,7 +418,7 @@ import Testing
         for key in ["parakeet-en", "bark-en", "parakeet-multilingual", "parakeet-tdt-v3", "whisper-large"] {
             #expect(SpeechModels.hearsJargon(key, ["Akismet"]) && !SpeechModels.hearsJargon(key, []) && !SpeechModels.hearsJargon(key, [" ", "P2"]))
         }
-        #expect(!SpeechModels.hearsJargon("sensevoice", ["Akismet"]))
+        #expect(!SpeechModels.hearsJargon("sensevoice", ["Akismet"]) && !SpeechModels.hearsJargon("nemotron", ["Akismet"]))
         #expect(SpeechModels.pinnedRevisions["FluidInference/\(SpeechModels.jargonDirectory.lastPathComponent)"]?.count == 40)
     }
 }

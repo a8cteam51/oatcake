@@ -15,6 +15,17 @@ extension SettingsView {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
+            // Only for a model that has to be told the language (Nemotron). A language this version
+            // doesn't know shows as the one it would use.
+            let chosen = SpeechModels.asrChoice(model.config.asrModel)
+            if !chosen.languages.isEmpty {
+                Picker(selection: Binding(get: { SpeechModels.language(model.config.asrLanguage).key }, set: { bind(\.asrLanguage).wrappedValue = $0 })) {
+                    ForEach(chosen.languages, id: \.key) { Text($0.title).tag($0.key) }
+                } label: {
+                    Text("Language")
+                    Text("The language your calls are in. Nemotron is told which to expect, and writes every call in it until you change this.")
+                }
+            }
         } header: {
             Text("Speech to text")
         } footer: {

@@ -421,7 +421,7 @@ func trackTimes(in dir: URL) -> TrackTimes? {
 public func transcribeLive(_ dir: URL, report: @escaping (LiveEvent) -> Void) async throws {
     let config = Config.load()
     report(LiveEvent(stage: SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) ? .downloadingModels : .loadingModels))
-    let transcriber = try await SpeechModels.loadTranscriber(config.asrModel, jargon: config.jargon)
+    let transcriber = try await SpeechModels.loadTranscriber(config.asrModel, language: config.asrLanguage, jargon: config.jargon)
     // The voice models (about 180 MB of memory) only when voices are named. If they won't load, the
     // transcript goes on without names.
     var fingerprints: OfflineDiarizerManager?

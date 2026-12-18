@@ -176,8 +176,11 @@ or removed.
 ## Models
 
 - **Speech to text:** Parakeet English; Bark English, which leaves out "um", false starts and
-  repeated words; Parakeet for 25 European languages; or SenseVoice for Chinese, Cantonese,
-  Japanese, Korean and English (`SpeechModels.asr`). A model you haven't used yet downloads
+  repeated words; Parakeet for 25 European languages; SenseVoice for Chinese, Cantonese,
+  Japanese, Korean and English; or Nemotron for Arabic or Hindi (`SpeechModels.asr`). With
+  Nemotron chosen, **Language** under the list says which of the two your calls are in
+  (`asrLanguage`): it writes every call in that language until you change it, and doesn't work
+  out the language by itself. A model you haven't used yet downloads
   before the next call is transcribed. Under the choices, whether the chosen one is on this Mac
   and the room it takes: **Download now** fetches it straight away rather than during your first
   call (**Try again** after one failed, with the reason under it: a proxy that stopped it is named
@@ -251,8 +254,8 @@ without the switch.
   - A term that sounds like an everyday word takes that word's place: with "Automattic" listed,
     someone saying "automatic" is written "Automattic". Take a term off the list if it does more
     harm than good.
-  - Terms shorter than three letters are left to the language model, and SenseVoice's transcripts
-    keep what it heard.
+  - Terms shorter than three letters are left to the language model, and SenseVoice's and
+    Nemotron's transcripts keep what they heard.
   - Meetings already saved aren't changed.
 
   [Jargon in the transcript](models.md#jargon-in-the-transcript) has how it was measured.

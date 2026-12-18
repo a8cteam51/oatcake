@@ -230,6 +230,9 @@ public struct Config: Codable, Equatable, Sendable {
     public var outputDir: String
     /// Speech-to-text model, a key of SpeechModels.asr.
     public var asrModel: String
+    /// The language a model that has to be told one is told to expect (Nemotron): a key of
+    /// SpeechModels.languages. The other models don't read it.
+    public var asrLanguage = SpeechModels.defaultLanguage
     public var llm: LlmConfig
     /// Keep the call's audio after it's saved: it goes into the meeting's folder as audio.m4a.
     public var keepAudio: Bool
@@ -417,6 +420,7 @@ public struct Config: Codable, Equatable, Sendable {
         myName = value(String.self, .myName) ?? base.myName
         outputDir = value(String.self, .outputDir) ?? base.outputDir
         asrModel = value(String.self, .asrModel) ?? base.asrModel
+        asrLanguage = value(String.self, .asrLanguage) ?? base.asrLanguage
         llm = value(LlmConfig.self, .llm) ?? base.llm
         keepAudio = value(Bool.self, .keepAudio) ?? base.keepAudio
         // null is no microphone chosen, as the Electron version wrote it.
@@ -477,6 +481,7 @@ public struct Config: Codable, Equatable, Sendable {
         try c.encode(myName, forKey: .myName)
         try c.encode(outputDir, forKey: .outputDir)
         try c.encode(asrModel, forKey: .asrModel)
+        try c.encode(asrLanguage, forKey: .asrLanguage)
         try c.encode(llm, forKey: .llm)
         try c.encode(keepAudio, forKey: .keepAudio)
         // null, as the Electron version wrote it, rather than leaving the key out.
@@ -523,7 +528,7 @@ public struct Config: Codable, Equatable, Sendable {
         case mcpEnabled, mcpApprovedRoot, mcpWritesEnabled, recordingNotice, askQuestions, gravatarPhotos, gravatarOnByDefault
         case todosToReminders, remindersList, callStart
         case afterSave, afterSaveScript, afterSaveShortcut
-        case chaptersEnabled, tagsEnabled, timesWhenSharing
+        case chaptersEnabled, tagsEnabled, timesWhenSharing, asrLanguage
         case myName, outputDir, asrModel, llm, keepAudio, mic, callReminders, updateCheck, runInBackground, callNotice, autoStop, liveTranscript, liveVoices, relatedMeetings, jargon, menuBarNextCall, summaryInstructions, todoInstructions, summaryTemplates, sharingInstructions, ignoredEvents, ignoredCalendarEvents, afterCall, todosEnabled, reminderMinutes, dismissedIgnoreSuggestions
     }
 
