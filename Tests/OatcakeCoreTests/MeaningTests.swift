@@ -239,6 +239,98 @@ import Testing
         }
     }
 
+    // MARK: The lines a first question from Home is given
+
+    static let acme = "Clients/2026-11-12 1400 Acme review"
+    static let acmeQuestion = "Remind me what Jane Smith agreed to send about costs after the Acme review"
+    static let acmeAnswer = "**[31:40] Jane Smith:** I'll send the revised cost breakdown and the discount table to John by Friday."
+
+    /// A made-up library for acmeQuestion: three weekly syncs and the Acme review, where Jane Smith
+    /// makes small talk for ten minutes and says what she'll send half an hour in. With `long`, each
+    /// of those early turns is a long one that says one of the question's words ("agreed"). With
+    /// `opening`, the call starts with those turns, a minute each, and the small talk follows.
+    func writeAcmeLibrary(_ meetings: TestMeetings, summary: String, long: Bool = false, opening: [String] = []) throws {
+        let more = long ? String(repeating: " As we agreed, we should catch up properly about all of that some other time when things are calmer.", count: 6) : ""
+        var turns = opening
+        for n in 0..<10 {
+            let minute = String(format: "%02d", opening.count + n)
+            turns.append("**[\(minute):10] Jane Smith:** Small talk number \(n + 1) about the weekend, the weather and the football.\(more)")
+            turns.append("**[\(minute):40] John Doe:** Yes, quite.")
+        }
+        turns += ["**[31:20] John Doe:** So where did we land on the new tiers?", Self.acmeAnswer, "**[31:55] John Doe:** Good, that settles it."]
+        try meetings.write(Self.acme, .summary, summary,
+                           meta: #"{"title":"Acme review","startedAt":"\#(localISO("2026-11-12 14:00"))","participants":["Jane Smith","John Doe"]}"#)
+        try meetings.write(Self.acme, .transcript, turns.joined(separator: "\n\n") + "\n")
+        for day in 1...3 {
+            let sync = "Team/2026-11-0\(day) 1000 Weekly sync"
+            try meetings.write(sync, .summary, "## Hiring\n- Two interviews this week.\n", meta: #"{"title":"Weekly sync","startedAt":"\#(localISO("2026-11-0\(day) 10:00"))"}"#)
+            try meetings.write(sync, .transcript, "**[00:05] John Doe:** Two interviews this week.\n\n**[00:20] Richard Roe:** The hiring plan is on track.\n")
+        }
+    }
+
+    /// What the model is given of the Acme review when acmeQuestion is a conversation's first, from
+    /// Home. With `indexed` false, the review isn't in the index yet, as while the index is being built.
+    func givenOfAcme(_ meetings: TestMeetings, indexed: Bool = true) async throws -> String {
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        let lib = Meetings(root: meetings.root)
+        let server = try await StandIn.model { _ in "The cost breakdown [M1 31:40]." }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let meaning = search(Model(), file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings.filter { indexed || $0.path != Self.acme })
+        _ = try await OatcakeCore.ask(config, meeting: nil, question: Self.acmeQuestion, meetings: lib, meaning: meaning)
+        let given = try #require(server.requests.last).messages.user
+        let rest = given[try #require(given.range(of: #"\[M\d\] Acme review"#, options: .regularExpression)).lowerBound...]
+        let end = rest.range(of: #"\n\n(\[M\d\] |Today is )"#, options: .regularExpression)?.lowerBound ?? rest.endIndex
+        return String(rest[..<end])
+    }
+
+    /// A first question from Home that names someone on the call isn't answered from that person's
+    /// opening turns: their name on a line isn't one of the question's words being said. The meeting
+    /// is given the part of its call nearest the question, which is where the answer is.
+    @Test func aFirstQuestionFromHomeIsGivenTheNearestLines() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        try writeAcmeLibrary(meetings, summary: "## Tiers\n- The new tiers were talked through.\n")
+        let given = try await givenOfAcme(meetings)
+        #expect(given.contains("Transcript lines nearest the question ([mm:ss] is the time into that call):\n"))
+        #expect(given.contains(Self.acmeAnswer))
+        #expect(!given.contains("**[00:10] Jane Smith:**") && !given.contains("Transcript lines that match the search"))
+    }
+
+    /// Lines that say one of the question's words are given as well as the nearest ones, but share
+    /// the room with the summary rather than going before it: here they're long and early, and the
+    /// summary's last point, which answers the question, is still given.
+    @Test func aFirstQuestionFromHomeKeepsTheSummary() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let background = (1...12).map { "- Background point \($0) about the account's history and how the relationship has gone so far this year.\n" }.joined()
+        let point = "- Jane Smith will send the revised cost breakdown by Friday."
+        try writeAcmeLibrary(meetings, summary: "## Background\n\(background)\n## Next steps\n\(point)\n", long: true)
+        let given = try await givenOfAcme(meetings)
+        #expect(given.contains(point))
+        #expect(given.contains(Self.acmeAnswer))
+        #expect(given.contains("Transcript lines that match the search ([mm:ss] is the time into that call):\n**[00:10] Jane Smith:** Small talk number 1"))
+    }
+
+    /// A meeting the index hasn't reached has no nearest part to give. When no line says one of the
+    /// question's words either, the excerpt it's given is the call's start: the name the question
+    /// has doesn't choose that person's turns here either.
+    @Test func aFirstQuestionFromHomeBeforeTheIndexReachesAMeeting() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        // Longer than the excerpt has room for, before Jane Smith says anything.
+        let opening = (0..<8).map { minute in
+            "**[0\(minute):05] \(minute % 2 == 0 ? "Richard Roe" : "John Doe"):** Item \(minute + 1) on the agenda is the office move: the lift is booked for the first week, "
+                + "the desks go up in the second, and whoever needs a parking permit for the new building should ask at the front desk by the end of the month."
+        }
+        try writeAcmeLibrary(meetings, summary: "## Tiers\n- The new tiers were talked through.\n", opening: opening)
+        let given = try await givenOfAcme(meetings, indexed: false)
+        #expect(given.contains("Transcript excerpt ([mm:ss] is the time into that call):\n\(opening[0])"))
+        #expect(!given.contains("Jane Smith:**"))
+    }
+
     /// Search's line for a meeting found by its meaning: the start of its closest piece, the file it's
     /// in and the time of its first turn. Only meetings the words didn't find, close enough, the
     /// closest first and a handful at most.

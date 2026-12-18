@@ -1352,12 +1352,17 @@ has the words still comes first when it's about the question as well. One found 
 alone is given the part of its transcript nearest the question. A conversation's first question
 from Home is then looked for by its own words, without the model choosing phrases first, so the
 answer starts a few seconds sooner; a follow-up still has the model choose them, as its own words
-often leave out what it's about. Until the model is here, and during a call, it's by the words
-alone. Search results
+often leave out what it's about. Each meeting read for that first question is given the part of
+its transcript nearest the question, and with it the lines where one of the question's words is
+said. The name a line starts with, saying who spoke, doesn't count, so naming someone who was on
+the call doesn't bring in whatever they said first. Until the model is here, and during a call,
+it's by the words alone. Search results
 include summaries, to-dos and matching transcript lines, with an equal share of the room each
 ([Language model](models.md#language-model) says how much). Where a meeting doesn't fit its
 share, its matching lines and open to-dos come first, then its done to-dos, and its summary is
-cut to what's left, after a whole line. After the meetings come your notes on the people in the
+cut to what's left, after a whole line. (For a first question from Home, the part nearest the
+question comes first, and the lines that say one of its words share what's left with the
+summary.) After the meetings come your notes on the people in the
 meetings it reads (not your own) and on anyone the question names in full, from their files in the
 `People` folder (see [People](#people)): within a fifth of the room other meetings have (1,200 to
 2,000 tokens), split equally between them and each cut after a whole line. A file with only its

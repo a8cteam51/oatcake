@@ -358,6 +358,10 @@ whatever words they use.
   a meeting (where the model also says whether to look beyond it), and any question while meaning
   can't help still have the model choose. On 11 follow-ups that lean on the question before, the
   model's phrases found the answering meeting 31 times in 33, and the follow-up's own words 27.
+  These count whether the answering meeting was among the five read, not which of its lines the
+  model was given. Those are its transcript's piece nearest the question and, sharing the
+  summary's room, up to eight lines where one of those words is said (the name a line starts
+  with doesn't count). Answers haven't been measured with them.
 - **How search shows it.** Under the meetings with the words, up to five others close in meaning
   to them, closest first, if any is close enough: a cosine of 0.68 or more (`meaningSearchFloor`).
   This model puts any search between about 0.6 and 0.8 from any meeting, so the floor is high: on
