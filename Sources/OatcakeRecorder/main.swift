@@ -723,14 +723,40 @@ var sleeps = SleepWatch(asleep: asleepAtStart)
 /// The recording is paused because the Mac slept, and nobody had asked for a pause: said in every
 /// status until it's resumed, so that Oatcake can say so when the Mac wakes.
 var pausedBySleep = false
+/// macOS has said the Mac is about to sleep, and the tracks are being paused for it (powerWatch).
+let sleepNotice = SleepNotice()
 @MainActor @discardableResult func pauseIfSlept() -> Bool {
-    guard sleeps.look(asleep: SleepClock.asleep) != nil else { return false }
-    writerQueue.sync { drain([micTrack, systemTrack]) }
+    let noticed = sleepNotice.pending
+    let slept = sleeps.look(asleep: SleepClock.asleep) != nil
+    guard noticed || slept else { return false }
+    // After the notice's own pause if that's still on its way (it's on this queue too), and pausing
+    // here as well in case it is: paused twice at the same place is paused once.
+    writerQueue.sync {
+        let now = HostMoment.now
+        drain([micTrack, systemTrack], at: now)
+        if noticed { for track in [micTrack, systemTrack] { track.writer.pause(at: now.date) } }
+    }
     if clock.isPaused, wantsPause() != true {
         writeJSON(PauseRequest(paused: true), to: pauseFile.path)
         pausedBySleep = true
     }
+    if noticed { sleepNotice.settle() }
     return true
+}
+
+/// macOS says so before the Mac sleeps, and the recording is paused then, on a queue of the notice's
+/// own: the main queue can be held up for seconds as the audio devices close for the sleep. The
+/// notice is noted first, so that the main queue, which asks for the pause in pause.json and says it
+/// in the status (pauseIfSlept), doesn't resume a recording it finds paused before it has.
+let powerQueue = DispatchQueue(label: "oatcake-recorder.power", qos: .userInitiated)
+// @Sendable, as for the writer's timer: it runs on another queue.
+let powerWatch = PowerWatch(queue: powerQueue) { @Sendable [micTrack, systemTrack, sleepNotice, writerQueue] in
+    sleepNotice.note()
+    writerQueue.sync {
+        let now = HostMoment.now
+        drain([micTrack, systemTrack], at: now)
+        for track in [micTrack, systemTrack] { track.writer.pause(at: now.date) }
+    }
 }
 
 /// Pauses the recording or carries on with it. The captures stay open either way, so the tracks
@@ -825,7 +851,9 @@ let pauseTimer = DispatchSource.makeTimerSource(queue: .main)
 pauseTimer.schedule(deadline: .now() + recorderPauseLook, repeating: recorderPauseLook)
 pauseTimer.setEventHandler { MainActor.assumeIsolated {
     let slept = pauseIfSlept()
-    if let wanted = wantsPause(), wanted != clock.isPaused {
+    // Not a resume while a sleep's notice is still to be dealt with: the tracks are paused for it
+    // and pause.json doesn't say so yet. The next look deals with it.
+    if let wanted = wantsPause(), wanted != clock.isPaused, wanted || !sleepNotice.pending {
         setPaused(wanted)
     } else if !slept {
         return

@@ -4,6 +4,8 @@
 // top-level code in an app of its own, which tests can't reach.
 
 import Foundation
+import IOKit
+import IOKit.pwr_mgt
 
 /// The programs' names, as their paths end: a process ID is only believed when it's one of these.
 public enum ProgramName {
@@ -427,8 +429,11 @@ public enum SleepClock {
  * track and not the other. Each look is given SleepClock.asleep, or a stand-in for it.
  */
 public struct SleepWatch: Sendable {
-    /// Less than this isn't a sleep: the Mac's two clocks read a moment apart. A sleep is never this short.
-    public static let shortest: Double = 1
+    /// Less than this isn't a sleep: the Mac's two clocks read a moment apart, which is millionths of
+    /// a second, or thousandths for a recorder that's kept waiting between the two. A sleep can be
+    /// short: one that's woken straight away has stood the clock still for under a second (0.92 s,
+    /// measured), which a whole second here once took for no sleep at all.
+    public static let shortest: Double = 0.1
     private var seen: Double?
 
     /// `asleep` is SleepClock.asleep now; without it, the first look only takes note.
@@ -441,6 +446,80 @@ public struct SleepWatch: Sendable {
         seen = max(before ?? asleep, asleep)
         guard let before, asleep - before >= Self.shortest else { return nil }
         return asleep - before
+    }
+}
+
+/**
+ * macOS has said the Mac is about to sleep (PowerWatch), and the recording is being paused for it
+ * there and then, on the queue the notice came on: the recorder's main queue can be held up for
+ * seconds as the Mac goes to sleep, by the audio devices closing. Noted before the tracks are paused,
+ * and kept until the main queue has asked for the pause in pause.json as well, so that it doesn't take
+ * a recording that's paused, with a pause.json that doesn't say so yet, for one to resume.
+ */
+public final class SleepNotice: @unchecked Sendable {
+    private let lock = NSLock()
+    private var noted = false
+
+    public init() {}
+
+    /// The Mac is about to sleep.
+    public func note() { lock.withLock { noted = true } }
+
+    /// A sleep has been announced and the main queue hasn't dealt with it yet.
+    public var pending: Bool { lock.withLock { noted } }
+
+    /// The main queue has: the pause is asked for in pause.json, and said in the status.
+    public func settle() { lock.withLock { noted = false } }
+}
+
+/**
+ * Hears from macOS that the Mac is about to sleep, before it does: `onSleep` is run on `queue`, and
+ * the sleep waits for it (up to half a minute, macOS's limit). The recording is paused from this
+ * moment, not from the moment the Mac's clocks stop, for two reasons. No audio arrives in between
+ * (the devices close first, about seven seconds before the clocks stop, measured), so nothing is
+ * lost; and a sleep that's woken at once, or called off after the devices have closed, may stop the
+ * clocks for under a second or not at all, which SleepWatch alone can't see. SleepWatch still looks
+ * after waking, for a sleep that came with no notice.
+ */
+public final class PowerWatch: @unchecked Sendable {
+    // IOKit's message numbers (IOMessage.h), which are macros Swift doesn't see.
+    static let canSleep: UInt32 = 0xE000_0270
+    static let willSleep: UInt32 = 0xE000_0280
+
+    private let onSleep: @Sendable () -> Void
+    private var port: IONotificationPortRef?
+    private var notifier: io_object_t = 0
+    private var root: io_connect_t = 0
+
+    /// nil when macOS won't say (the recorder then has SleepWatch alone, as before).
+    public init?(queue: DispatchQueue, onSleep: @escaping @Sendable () -> Void) {
+        self.onSleep = onSleep
+        root = IORegisterForSystemPower(Unmanaged.passUnretained(self).toOpaque(), &port, { context, _, message, argument in
+            guard let context else { return }
+            Unmanaged<PowerWatch>.fromOpaque(context).takeUnretainedValue().heard(message, argument)
+        }, &notifier)
+        guard root != 0, let port else { return nil }
+        IONotificationPortSetDispatchQueue(port, queue)
+    }
+
+    deinit {
+        if notifier != 0 { IODeregisterForSystemPower(&notifier) }
+        if root != 0 { IOServiceClose(root) }
+        if let port { IONotificationPortDestroy(port) }
+    }
+
+    private func heard(_ message: UInt32, _ argument: UnsafeMutableRawPointer?) {
+        switch message {
+        case Self.willSleep:
+            onSleep()
+            // macOS waits for this before sleeping.
+            IOAllowPowerChange(root, Int(bitPattern: argument))
+        case Self.canSleep:
+            // Asked whether an idle Mac may sleep: the recorder never says no.
+            IOAllowPowerChange(root, Int(bitPattern: argument))
+        default:
+            break
+        }
     }
 }
 

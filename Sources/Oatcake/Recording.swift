@@ -117,7 +117,8 @@ final class RecordingController {
     /// Pause or Resume has been chosen and the recorder hasn't said yet that it has.
     private(set) var pauseAsk: PauseAsk?
     /// The recording whose pause for a sleep has been said in a notification (followSleep): once for
-    /// each such pause, and taken back when the recording carries on or ends.
+    /// each such pause and once more when the Mac wakes, and taken back when the recording carries on
+    /// or ends.
     @ObservationIgnored private var saidSleptFor: String?
     /// Why the notes typed during the call couldn't be saved, until a save works.
     var liveNotesError: String?
@@ -181,6 +182,11 @@ final class RecordingController {
     init(calendar: CalendarController, downloads: ModelDownloads) {
         self.calendar = calendar
         self.downloads = downloads
+        // The Mac has woken: a recording its sleep paused is said again (followSleep), since the first
+        // saying may have come as it went to sleep, with nobody there to see it.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saidSleptFor = nil }
+        }
     }
 
     /// From launch on, every couple of seconds: is the recorder still there, and is there a call?

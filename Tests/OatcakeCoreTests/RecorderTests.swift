@@ -234,17 +234,27 @@ import Testing
     }
 
     /// How long the Mac slept is told by its own count of time asleep, which grows by exactly that much
-    /// and by nothing else: less than a second isn't a sleep, and each sleep is found once.
+    /// and by nothing else: a moment's difference between two readings isn't a sleep, a sleep of under
+    /// a second is, and each sleep is found once.
     @Test func sleepsAreFoundByTheMacsCount() {
         var watch = SleepWatch(asleep: 100)
         // Looked at again and again, as the recorder's writer does: the readings it's given, and what it found.
         func looks(_ readings: [Double]) -> [Double?] { readings.map { watch.look(asleep: $0) } }
         // Not moved; then the two clocks read a moment apart; then an hour asleep, found once.
-        let found = looks([100, 100.25, 3_700.25, 3_700.25])
+        let found = looks([100, 100.0625, 3_700.0625, 3_700.0625])
         #expect(found == [nil, nil, 3_600, nil])
         // A reading somehow behind changes nothing, and isn't taken for a sleep when it catches up.
-        let behind = looks([3_000, 3_700.25, 3_701.5])
+        let behind = looks([3_000, 3_700.0625, 3_701.3125])
         #expect(behind == [nil, nil, 1.25])
+        // A Mac woken straight away: 0.92 s was measured, and a second was once the least looked for.
+        #expect(looks([3_702.25]) == [0.9375])
+        // A sleep's notice is kept until it's dealt with, however often it's asked after.
+        let notice = SleepNotice()
+        #expect(!notice.pending)
+        notice.note()
+        #expect(notice.pending && notice.pending)
+        notice.settle()
+        #expect(!notice.pending)
         // With no reading to start from, the first look only takes note.
         var fresh = SleepWatch()
         let first = [fresh.look(asleep: 50), fresh.look(asleep: 80)]
