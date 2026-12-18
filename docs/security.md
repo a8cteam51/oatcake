@@ -260,7 +260,9 @@
   (over a full-screen app, or with the item not fitting in it). Oatcake doesn't look for either,
   so it records when the 10 seconds are up as it would otherwise, and the **Oatcake is
   recording** notification is held back the same way. The recording is in Oatcake's window and
-  in the menu bar item the next time either is on screen, and can be stopped and discarded there.
+  in the menu bar item the next time either is on screen, and can be stopped from either. To get
+  rid of it, choose **Discard…** when Oatcake asks you to check who's who, or move the meeting
+  to the Trash if it was saved without asking.
   **Offer to record** never records a call nobody clicked to record: it's the setting to use if
   you take calls in full screen with a Focus on.
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives

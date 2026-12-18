@@ -46,7 +46,8 @@ Settings, with **Open notification settings**.
   seconds, with **Don't record**, and the menu bar counts the seconds down, with **Don't Record**
   in its menu; during a calendar event you've ignored or left out, it only offers, and without
   notifications nothing is recorded, as the menu bar isn't always on screen to say no; a Focus
-  over a full-screen app hides both, and the call is still recorded). Settings saved
+  or a shared screen can hold the notification back while a full-screen app hides the menu bar,
+  and the call is still recorded: see [Security](security.md)). Settings saved
   while this was the **Offer to record when a call starts** switch keep what it said: on is the
   offer, off is nothing. See [Calls are noticed](how-it-works.md#calls-are-noticed).
 - **Stop recording when the call ends** (on to start with): see
