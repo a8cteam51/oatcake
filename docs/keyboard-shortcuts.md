@@ -66,7 +66,7 @@ it as it was.
 
 | Keys | What it does | Menu |
 |---|---|---|
-| ↑ and ↓ | The meeting, or folder, before or after | |
+| ↑ and ↓ | The meeting, or the folder, category or tag, before or after | |
 | ⌘⌫ | Move the meetings selected in the list to the Trash, and open the next one, as in Mail; in the sidebar, the folder or meeting selected (a folder with meetings in it asks first) | File › Move to Trash |
 | → and ← | Show or hide a folder's folders; ← on a closed folder goes up to the folder it's in | |
 | Return | Rename the folder or meeting selected in the sidebar | |

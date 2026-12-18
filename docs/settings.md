@@ -280,7 +280,7 @@ without the switch.
 - **Tags** (on to start with): a meeting's [tags](how-it-works.md#tags), under its title, and with
   each summary written or regenerated, up to three tags the model suggests for the meeting, for you
   to add or dismiss. The suggestions go by the summary's reasoning switch. Turned off, no meeting
-  shows its Tags row and none are suggested; the tags and suggestions in each meeting's
+  shows its Tags row, the sidebar has no Tags section and none are suggested; the tags and suggestions in each meeting's
   `meeting.json` are left as they are, so turning it back on brings them back. `tag:` typed in
   search still finds the meetings tagged, and [other apps](#other-apps-local-mcp-server) are still
   given each meeting's tags. A meeting's [category](how-it-works.md#categories) doesn't go by this
