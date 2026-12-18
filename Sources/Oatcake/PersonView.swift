@@ -64,6 +64,9 @@ struct PersonView: View {
                         // No narrower than nothing: the text alone would ask for 400 points (SelectableMarkdown.narrowest).
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 16)
+                        // A web link goes to openWebLink with its text. Nothing else in a profile or
+                        // in notes is opened: left to the system, a file or another app's link would be.
+                        .environment(\.openURL, OpenURLAction { _ in .discarded })
                 }
                 notesLines
                 if model.library.tree == nil {
