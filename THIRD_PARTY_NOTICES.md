@@ -58,9 +58,9 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ## llama.cpp
 
 The language model, and search by meaning's model, are run by llama.cpp's server (github.com/ggml-org/llama.cpp): `llama-server`
-and the libraries it loads, unchanged from llama.cpp's own macOS release, are inside Oatcake.app
-(`Contents/Resources/llama`, with this license beside them). `Scripts/bundle.sh` names the build
-and its checksum.
+and the libraries it loads, unchanged from llama.cpp's own macOS release but for their code
+signatures, are inside Oatcake.app (`Contents/Resources/llama`, with this license beside them).
+`Scripts/bundle.sh` names the build and its checksum.
 
 MIT License
 
@@ -94,6 +94,7 @@ From FluidInference's Core ML conversions on Hugging Face:
   [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)
 - NVIDIA Nemotron 3.5 ASR Streaming Multilingual 0.6B, when chosen:
   [OpenMDW-1.1](https://openmdw.ai/license/1-1/)
+- NVIDIA Parakeet TDT-CTC 110M (its CTC half), to listen for jargon, when there's any: CC-BY-4.0
 - pyannote speaker-diarization-community-1 (segmentation and WeSpeaker-based embedding): CC-BY-4.0
 - Silero VAD: MIT
 

@@ -305,7 +305,8 @@ whatever words they use.
   the language model is here, after its download, or at the next launch on a Mac that already had
   it. It isn't one to choose, and there's no switch for it. With a server of your own, it isn't
   fetched, and Ask and search find meetings by their words, as before (Settings › Models › Search
-  by meaning says so). Until it's here, they work by words alone.
+  by meaning says so); one that's on this Mac already is still used, here on the Mac. Until it's
+  here, they work by words alone.
 - **What it reads.** Each meeting's summary, cut at its headings (small sections together, without
   your notes), and its transcript, in whole turns packed to about 1,000 characters, without times
   or bold; a turn longer than that is cut between sentences. Not notes or to-dos. Each piece is

@@ -33,10 +33,12 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   call's chat, asked for on the call's screen as each recording starts until you copy it or
   dismiss it. [The menu bar](how-it-works.md#the-menu-bar), [General](settings.md#general)
 - Microphone choice, following the Mac's or a chosen mic, changeable mid-call without a gap in the
-  recording. [Record](how-it-works.md#1-record)
+  recording, beside a level for your microphone and one for the call.
+  [Record](how-it-works.md#1-record)
 - Warnings for a silent microphone, no call audio, or a recorder that stopped or never started, on
   the call's screen (one at a time, in a band above the field) and as notifications; what was
-  recorded is kept, and a recording stops by itself before the disk is full. [Record](how-it-works.md#1-record)
+  recorded is kept, and a recording stops by itself before the disk is full. Who's who says when a
+  second or more of a track couldn't be recorded. [Record](how-it-works.md#1-record)
 - Your microphone and the call audio stay lined up through a change of microphone, a pause, the
   Mac sleeping, or headphones connecting. [Record](how-it-works.md#1-record)
 - **Carry On Recording** in a saved meeting's menu, for a call that stopped and started again:
@@ -47,10 +49,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   bar: nothing is recorded or transcribed in between, the pause takes no time in the transcript,
   and a paused recording isn't stopped for being quiet. The Mac going to sleep pauses a recording
   too, and a notification with **Resume** says so when it wakes. [Record](how-it-works.md#1-record)
-- An offer to record when a calling app or a browser starts using the microphone, or a 10-second
-  countdown to recording with **Don't record**, in a notification and in the menu bar (off to
-  start with, and never during a calendar event you've ignored), and an automatic stop when the
-  call ends, with **Keep recording** and **Stop now**.
+- An offer to record when a calling app or a browser starts using the microphone, or, if you
+  choose it instead, a 10-second countdown to recording with **Don't record**, in a notification
+  and in the menu bar (never during a calendar event you've ignored), and an automatic stop when
+  the call ends, with **Keep recording** and **Stop now**.
   [Calls are noticed](how-it-works.md#calls-are-noticed)
 - An option to keep call notices working after you close the window. Reopen or quit Oatcake from
   its menu bar icon. [The menu bar](how-it-works.md#the-menu-bar)
@@ -59,9 +61,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [The menu bar](how-it-works.md#the-menu-bar)
 - A recording carries on if Oatcake crashes, and is picked up if it opens again within ten minutes.
   [Security](security.md)
-- **Several people are on this microphone**, for a meeting in a room with or without a call: the
-  microphone's voices are told apart after the call instead of all being you, the call's echo on
-  it is dropped, and Oatcake learns your voice the first time you pick it out.
+- **Several people are on this microphone**, on Record a call, during the call or in Who's who,
+  for a meeting in a room with or without a call: the microphone's voices are told apart after the
+  call instead of all being you, the call's echo on it is dropped, and Oatcake learns your voice
+  the first time you pick it out.
   [Several people on the microphone](how-it-works.md#several-people-on-the-microphone)
 - An audio or video file recorded somewhere else (a voice memo, a call from another app) imported
   as a recording: transcribed, split into voices and named in Who's who like a call, with nobody
@@ -113,7 +116,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   sure) saved without stopping at Who's who. [When everyone is known](how-it-works.md#when-everyone-is-known)
 - Saving straight after processing instead, with a summary or the transcript only, and naming the
   voices later. [Saving without Who's who](how-it-works.md#saving-without-whos-who)
-- **Rename People** for a saved meeting: put a wrong name right, name a "Voice 2", swap two
+- **Rename People…** for a saved meeting: put a wrong name right, name a "Voice 2", swap two
   names or make two speakers one. [Rename People](how-it-works.md#rename-people)
 - A People page: everyone in your saved meetings, every voice Oatcake recognises and anyone with a
   file of notes, each a click from their notes, meetings and to-dos, with a voice renamed, merged
@@ -123,7 +126,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   (`People/Jane Smith.md`): read with their profile or edited on their page, or in any other
   editor, and given to Ask and to a call's brief. [The window](how-it-works.md#the-window),
   [The Meetings folder](meetings-folder.md#peoples-notes)
-- **Find Duplicates** on the People page: someone other than you listed under a first name alone
+- **Find Duplicates…** on the People page: someone other than you listed under a first name alone
   and under their full name ("John" and "John Smith"), checked against their voices when Oatcake
   knows both, to merge under either name or to say they aren't the same person.
   [People](how-it-works.md#people)
@@ -148,11 +151,13 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [To-dos](settings.md#to-dos)
 - Jargon spelled as you listed it in the transcript too, not only in what the language model
   writes: a second, small speech model listens again where a word looks like one of your terms.
+  Not with SenseVoice or Nemotron.
   [Jargon in the transcript](models.md#jargon-in-the-transcript)
 - Reasoning on or off for each task, for Oatcake's own models and for a server of your own once
   you've said which switch it takes (Ollama or llama.cpp). [Summaries](settings.md#summaries)
 - Summary templates for different kinds of meeting, picked before recording or when regenerating.
-  For calendar calls, Oatcake suggests the choice from the latest saved meeting with that title.
+  For calendar calls, Oatcake suggests the choice from the latest saved meeting of the call's series
+  (the same recurring calendar event, or else the same title).
   [Regenerate and summary templates](how-it-works.md#regenerate-and-summary-templates)
 - Regenerate the summary or the to-dos alone. [Regenerate and summary
   templates](how-it-works.md#regenerate-and-summary-templates)
@@ -206,6 +211,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Each meeting a folder of Markdown (`summary.md`, `todo.md`, `transcript.md`, `notes.md`) and
   `meeting.json` in a Meetings folder you choose, kept in step with Finder.
   [Save](how-it-works.md#4-save), [The Meetings folder](meetings-folder.md)
+- A Meetings folder that isn't there (moved or renamed in Finder, or on a drive that isn't plugged
+  in) said so in the window, with **Choose folder…** and **Look again**; calls are still recorded,
+  and wait under Who's who until it's back. [Where it is](meetings-folder.md#where-it-is)
 - Summary, Transcript and My notes tabs (and Draft where there's a draft for sharing), each to read
   laid out or to edit as Markdown. An edit never saves over a file that changed meanwhile (a
   summary arriving, another app): yours is kept beside it. Quitting asks first when work is under
@@ -264,17 +272,17 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   first question, so a call nobody asks about takes no more memory.
   [Ask during a call](how-it-works.md#ask-during-a-call)
 - Choose what Ask looks through: this meeting alone (where a conversation beside a meeting
-  starts), all meetings, one folder and the folders inside it (where one on its page starts), or
-  one person's meetings.
+  starts), all meetings, one folder and the folders inside it (where one on its page starts), one
+  category's meetings, or one person's meetings.
   [Ask](how-it-works.md#5-ask)
-- Saved questions: keep the ones you ask often under a name, and ask one from the Ask field.
-  [Summaries](settings.md#summaries)
+- Saved questions: keep the ones you ask often under a name, and ask one from the Ask field or
+  Edit › Ask a Saved Question. [Summaries](settings.md#summaries)
 
 ## Accessibility
 
 - VoiceOver: headings, a name for every button and note line, the notes at the bottom of the
-  window read out, a word when an answer in Ask or a brief is ready, and the menu bar item's
-  countdown. [The window](how-it-works.md#the-window)
+  window read out, a word when an answer in Ask or a brief is ready or a related meeting is shown
+  during a call, and the menu bar item's countdown. [The window](how-it-works.md#the-window)
 - Reduce motion and Increase contrast followed, errors told from warnings by their symbol as well
   as their colour, and Bigger Text for lists, to-dos and transcripts as well as what you read.
   [The window](how-it-works.md#the-window)

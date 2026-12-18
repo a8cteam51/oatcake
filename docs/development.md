@@ -34,9 +34,9 @@ build it again.
 macOS draws an app the way apps built with its SDK look: one that says it was built before
 macOS 26 gets no Liquid Glass. Swift 6.4's default build system records the deployment target
 (15.0) as the SDK, so a copy run straight from `swift build` looks like a macOS 15 app.
-`Scripts/bundle.sh` records the SDK it built with (`xcrun --show-sdk-version`), so its copy looks
-the way a release does; releases are built with Xcode 27.2 and its macOS 27.2 SDK. Check what a
-program says with `vtool -show-build`.
+`Scripts/bundle.sh` records the SDK it built with (`xcrun --sdk macosx --show-sdk-version`), so
+its copy looks the way a release does; releases are built with Xcode 27.2 and its macOS 27.2 SDK.
+Check what a program says with `vtool -show-build`.
 
 With only the command line tools, SwiftUI's `@State` macro isn't available (its plugin ships with
 Xcode), so views use the `State` property wrapper through the `ViewState` alias.
@@ -53,7 +53,9 @@ open -n --env OATCAKE_DATA_DIR=/tmp/oatcake-test build/Oatcake.app
 Environment variables that help when trying things out:
 
 - `OATCAKE_DATA_DIR` points a development copy at another data folder, with its own saved calendar
-  address. A copy started with it doesn't move a calendar address out of the login Keychain.
+  address. A copy started with it doesn't move a calendar address out of the login Keychain. The
+  models are kept in the data folder too (`models`), so a copy on a new folder downloads them
+  again, apart from a language model it can use from Ollama's folder.
 - `OATCAKE_LLAMA_DIR` names the folder llama.cpp's server is in, for a copy that isn't a bundle.
 - `OATCAKE_CALENDAR_URL` supplies a calendar address without saving the URL or an on-disk feed cache
   (a local `.ics` served over HTTP will do). Oatcake keeps the calendar’s local badge ID separately
@@ -97,23 +99,27 @@ stops, so it never touches your own Oatcake, settings or meetings. The terminal 
 needs Accessibility and Screen Recording (System Settings › Privacy & Security), given once; the
 script says if either is missing.
 
-`Scripts/sample-library.py <folder>` writes the made-up library on its own: `<folder>/data`, whose
-`config.json` keeps a copy to `<folder>/Meetings`, dated back from today. Open a build on it with
-`OATCAKE_DATA_DIR=<folder>/data`, as above.
+`python3 -I Scripts/sample-library.py <folder>` writes the made-up library on its own:
+`<folder>/data`, whose `config.json` keeps a copy to `<folder>/Meetings`, dated back from today.
+Open a build on it with `OATCAKE_DATA_DIR=<folder>/data`, as above.
 
 ## Layout
 
 - `Sources/OatcakeRecorder/` — system-audio + mic recorder (helper app)
 - `Sources/RecorderContract/` — the files the recorder and Oatcake pass between them, the
-  check that the recorder only records for Oatcake, and the recorder's decisions (where its times
-  start, keeping its tracks lined up, pausing, restarting a capture, stopping by itself), where
-  tests can reach them
-- `Sources/OatcakeCore/` — recordings, speech pipeline, voiceprints, the language model and its
-  download, summaries and templates, meeting folders, renaming speakers, calendar and its private
-  address, imports (an audio or video file, Granola, Quill), noticing calls, carrying a meeting on,
-  to-dos for Reminders, the script or Shortcut run after a save, Ask, updates, the MCP server
+  check that the recorder only records for Oatcake, how audio gets from Core Audio to a track's
+  file, and the recorder's decisions (where its times start, keeping its tracks lined up, pausing,
+  as it does while the Mac sleeps, restarting a capture, stopping by itself), where tests can reach
+  them
+- `Sources/OatcakeCore/` — recordings, speech pipeline, the live transcript, voiceprints, the
+  language model and its download, summaries and templates, meeting folders, categories and tags,
+  renaming speakers, regenerating a transcript, calendar and its private address, imports (an audio
+  or video file, Granola, Quill), noticing calls, carrying a meeting on, to-dos for Reminders, the
+  script or Shortcut run after a save, Ask and search by meaning, updates, the MCP server
 - `Sources/Oatcake/` — the app (SwiftUI); `--analyse` runs the analysis helper, `--live` the live
-  transcript's, `--menu-bar` the menu bar item's and `--mcp` the MCP server other apps start
+  transcript's, `--speech-models <model>` the one that fetches a transcription model's speech
+  models for Settings › Models, `--menu-bar` the menu bar item's and `--mcp` the MCP server other
+  apps start
 - `Tests/OatcakeCoreTests/` — tests, a file for each area, including the calendar against
   ical.js's output
 - `Sources/OatcakeBench/`, `Benchmark/` — the language-model benchmark: Oatcake's own summary,

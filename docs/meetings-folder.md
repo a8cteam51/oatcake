@@ -57,8 +57,8 @@ Meetings/
   way, without the date and without any dots the title starts with, which would hide the folder.
 - **Rename…** changes `title` in `meeting.json` and the folder's name, which keeps its date. A
   folder whose name doesn't start with a date keeps it, and so does one whose new name is taken.
-- **Imports** go in `Granola/` and `Quill/`. Meetings in one export that share a title, like a
-  weekly meeting, go in a subfolder named after it.
+- **Imports** from Granola and Quill go in `Granola/` and `Quill/`. Meetings in one export that
+  share a title, like a weekly meeting, go in a subfolder named after it.
 - **Moving** a meeting, in Oatcake or in Finder, is an ordinary move. Oatcake finds its meetings
   wherever they've gone, by `recording` in `meeting.json`. A meeting or folder renamed or moved
   within the Meetings folder takes along what Oatcake is doing with it: a summary or draft being
@@ -104,6 +104,10 @@ An hour's call, saved with notes and with **Keep call audio after saving** on:
 | `summary (your version).md`, and the same for the other `.md` files | What you typed, kept beside a file that changed while you typed it | When typing couldn't be saved over its file | Nearly always |
 
 Each Markdown file is UTF-8 text.
+
+Saving a transcript made with [Regenerate Transcript…](how-it-works.md#regenerate-the-transcript)
+empties `summary.md`, `chapters.md`, `draft.md` and, with **Collect to-dos** on, `todo.md`. They're
+written again from the new transcript: the draft only when there was one.
 
 ## `meeting.json`
 
@@ -153,7 +157,7 @@ a summary template and has been tagged:
 | `series` | string | The recurring calendar event's own identifier, which every occurrence shares: how the series' later calls find this meeting, for their folder and summary template. | The save, of a call from a recurring event | No |
 | `tags` | array of strings | What the meeting is tagged, in the order the tags were added: words to find it by across folders, with `tag:` in search. Each is kept with no `#` in front, no space at either end, one space between words and no double quotes, and once, whatever its capitals and accents: the first spelling stays. | **Tags** under the meeting's title | Yes |
 | `suggestedTags` | array of strings | Tags the model suggested with a summary, kept as `tags` are, until each is added to `tags` or dismissed, or the next summary asked for them suggests others in their place: none the meeting has. A meeting's tags don't change until you choose one. | Writing or regenerating the summary; **Tags** under the meeting's title | Yes |
-| `category` | string | The one category the meeting is in: calls about the same subject, whose briefs and Ask draw on each other, found with `category:` in search. Kept as a tag is (no `#` in front, no space at either end, one space between words, no double quotes), and the same category whatever its capitals and accents. Only ever set by you, never by the model. Not there for a meeting with none. | The save (the category chosen on Record a call); **Category** under the meeting's title; a folder's **Apply Category to All Meetings** | Yes |
+| `category` | string | The one category the meeting is in: calls about the same subject, whose briefs and Ask draw on each other, found with `category:` in search. Kept as a tag is (no `#` in front, no space at either end, one space between words, no double quotes), and the same category whatever its capitals and accents. Only ever set by you, never by the model. Not there for a meeting with none. | The save (the call's: the one its series' latest meeting has, or the one chosen on Record a call); **Category** under the meeting's title; a folder's **Apply Category to All Meetings** | Yes |
 | `imported` | boolean | `true`: saved from an audio or video file, so there's no call to carry on. Files imported before Carry On Recording came along don't say. | The save, of a file | No |
 | `carriedOn` | array of objects | The parts recorded after the first, in order ([below](#parts-carried-on)). | **Carry On Recording** | No |
 | `carriedOn[].recording` | string | That part's recording. | **Carry On Recording** | No |
@@ -179,10 +183,12 @@ other parts of Oatcake depend on them:
   carried on later starts where they say the meeting ended.
 
 Keys Oatcake doesn't know are kept when a meeting is renamed, given a template, has its people
-renamed, is tagged, has a tag taken off or suggested, is given a category or taken out of one, or is carried on. They're lost when **Check
-who's who…** › **Update meeting** names the voices of a meeting that was saved without checking and
-hasn't been carried on: that writes its `meeting.json` again, whole, from what Oatcake knows, its
-tags, suggested tags and category included. Keep your own data in a file of your own (see [What may change](#what-may-change)).
+renamed, is tagged, has a tag taken off or suggested, is given a category or taken out of one, is
+carried on, or has its transcript regenerated. They're lost when **Check who's who…** › **Update
+meeting** names the voices of a meeting that was saved without checking and hasn't been carried
+on: that writes its `meeting.json` again, whole, from what Oatcake knows, its tags, suggested tags
+and category included. Keep your own data in a file of your own (see
+[What may change](#what-may-change)).
 
 ### Parts carried on
 
@@ -240,8 +246,9 @@ Reminders, and a script or Shortcut set for saved meetings doesn't run for it. J
 parse also stops **Rename…**. `null` is the same as leaving a key out, and a key Oatcake doesn't
 know can have any value.
 
-Nothing is written over what can't be read. Saving into the meeting (naming its voices later, or
-a part carried on) stops and says which key it is, and the recording waits until it's put right.
+Nothing is written over what can't be read. Saving into the meeting (naming its voices later, a
+part carried on, or a transcript regenerated) stops and says which key it is, and the recording
+waits until it's put right.
 Which recordings the meeting was saved from is still read from `recording` and `carriedOn` when
 another key is the wrong type, so a part's audio still goes on the end of the meeting's; when one
 of those two can't be read, the recording's audio stays where it is, and Oatcake says so.
@@ -439,7 +446,7 @@ Ask about the offsite venue.
   meeting's folder, once the meeting is ready: its summary and to-dos first written (or just saved,
   for one saved with the transcript only) and its kept audio in place. That's the time to read a
   meeting. It runs once for each meeting saved while it's set, and again for each part carried on
-  later; not for meetings imported from Granola or Quill.
+  later; not for meetings imported from Granola or Quill, nor when a transcript is regenerated.
 - **MCP.** The [local MCP server](settings.md#other-apps-local-mcp-server) gives an app each
   meeting's path, title, `startedAt`, `tags` and `category`, and its `summary.md` without the Your notes section,
   `transcript.md`, `notes.md` and, with **Collect to-dos** on, `todo.md`. It doesn't give the
@@ -466,10 +473,10 @@ Ask about the offsite venue.
   stays on screen. It shows again as soon as it can be read.
 - **Take the lock.** Oatcake and its MCP server hold an exclusive `flock` on the Meetings folder
   itself (not a file in it) from reading a Markdown file to writing it back, and from reading a
-  meeting's `meeting.json` to writing back its tags, suggested tags or category. To change a file the same way, open the
-  Meetings folder (`O_RDONLY | O_DIRECTORY`), `flock` it with `LOCK_EX`, read, write, and close it.
-  Be quick: after two seconds Oatcake goes ahead without the lock. Saving a call writes most of its
-  files without it, and nothing else Oatcake changes in `meeting.json` takes it.
+  meeting's `meeting.json` to writing it back. To change a file the same way, open the Meetings
+  folder (`O_RDONLY | O_DIRECTORY`), `flock` it with `LOCK_EX`, read, write, and close it. Be
+  quick: after two seconds Oatcake goes ahead without the lock. Saving a call, or a transcript
+  regenerated, writes `transcript.md`, and a new meeting's `notes.md`, without it.
 - **Write a file whole.** Write it under a name starting with `.` in the same folder, which Oatcake
   passes over, then rename it over the old one: nobody reads half a file. Replace a link rather than
   writing through it.

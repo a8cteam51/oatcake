@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-    subgraph record["1 · Record: OatcakeRecorder helper app"]
+    subgraph record["1 · Record: Oatcake and its OatcakeRecorder helper app"]
         mic["Your microphone<br/>mic.pcm"]
         sys["Everything the Mac plays<br/>system.pcm"]
         notes["Your notes<br/>notes.json"]
@@ -52,7 +52,8 @@ a script or a Shortcut to run [when a meeting is saved](settings.md#when-a-meeti
 given the meeting's folder, and what it does with it is up to it.
 [Security](security.md) lists it all. Silero,
 Parakeet (or the
-Bark, SenseVoice or Nemotron you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
+Bark, SenseVoice or Nemotron you choose instead), the smaller Parakeet that listens for your
+jargon, pyannote and WeSpeaker are small speech models (Parakeet
 is 0.6B parameters), run on the Neural Engine
 through [FluidAudio](https://github.com/FluidInference/FluidAudio)'s Core ML builds: they turn
 audio into text and voices into fingerprints, take no prompts, and can't write anything else. The
@@ -215,8 +216,9 @@ different addresses gives neither. It's kept with their fingerprints in `voicepr
 in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
 takes the other's if they have none.
 
-Oatcake opens where it was when it was last closed: Home, To-dos, People or the meeting that was open (on
-the tab last chosen), with the folder that was listed; or on a recording that was still going.
+Oatcake opens where it was when it was last closed: Home, To-dos, People, a folder's page or the meeting
+that was open (on the tab last chosen), with the folder that was listed; or on a recording that was
+still going.
 Closed on a person's page, it opens on Home. Home
 shows your next two calls (the rest are under Upcoming in the sidebar), each with **Record**,
 which opens Record a call for it, and **Join the call** beside the one on now or next;
@@ -274,9 +276,10 @@ the capitals, and with more than one, a meeting needs them all. On their own the
 meetings at once, newest first. Any other word with a colon in it, such as 12:30, is looked for as
 it is.
 
-The window's commands are in the menus: File (New Folder, Refresh Calendars, Import Recording…, Move to Trash), Edit (Find, Search
-Meetings, Ask About Your Meetings, Ask a Saved Question), View (the meeting's tabs, the To-dos page's Open, Done and All,
-and Bigger Text, Smaller Text and Actual Size for what you read and type), Go (Back, Forward,
+The window's commands are in the menus: File (New Folder, Refresh Calendars, Import Recording…,
+Move to Trash), Edit (Find…, Find Next, Find Previous, Search Meetings, Ask About Your Meetings, Ask
+a Saved Question), View (the meeting's tabs, the To-dos page's Open To-dos, Done To-dos and All
+To-dos, and Bigger Text, Smaller Text and Actual Size for what you read and type), Go (Back, Forward,
 Home, To-dos, People, All Meetings), Meeting (everything in the open meeting's **⋯** menu), Recording
 (Record a Call…, Pause Recording or Resume Recording, Stop Recording…, Join Call, Show Live Notes, Copy Recording Notice) and Help, which opens these pages. [Keyboard shortcuts](keyboard-shortcuts.md)
 lists the keys. Bigger Text (⌘+), Smaller Text (⌘-) and Actual Size (⌘0) change the size of
@@ -290,9 +293,10 @@ than slide in, and a transcript or Ask jumps to a line rather than scrolling smo
 notices and times get an edge of their own. An error's symbol is an octagon, not the warning's
 triangle, so the two differ in more than colour. VoiceOver reads out each note at the bottom of
 the window (an error's note goes when you press it) and says when an answer in Ask or a brief on
-Record a call or Home is ready, and
-the menu bar item says the time until the next call, how long a call has been recorded, that
-its recording is paused, or how long until a call is recorded.
+Record a call, Home or a call's screen is ready or a
+[related meeting](#related-meetings-during-a-call) turns up during a call, and the menu bar item
+says the time until the next call, how long a call has been recorded, that its recording is
+paused, or how long until a call is recorded.
 
 By default, closing the window keeps Oatcake running in the background, checking for calls and
 sending reminders. It stops appearing as a running app in the Dock and stays in the menu bar.
@@ -372,12 +376,12 @@ other meetings that share its folder or its title (everyone's "1:1"):
   starts from. Oatcake leaves that ending out, so it's still the same series.
 
 A brief is only written when you ask for one, here or with **Write brief** under the call on
-Home, and **Write it again** replaces it. It's shown as on Home: named after the newest meeting
-it's written from, with what was agreed last time beside what's still open (one above the other in
-a narrow window). Each is text to select and copy, and web links in it are shown as text. A link to
+Home, and **Write it again** replaces it. It's laid out as on Home, with what was agreed last time
+beside what's still open (one above the other in a narrow window), under a line saying what it's
+written from. It's one text to select and copy, and web links in it are shown as text. A link to
 a meeting opens it, and ⌘[ comes back to Record a call. Coming back to the call's screen, the
-brief, the folder it was written for and your prep notes are there; a title you had typed isn't,
-and nor is a brief written for that title. The brief is kept until the call is over, however it
+brief, the folder it was written for and your prep notes are there; a title you had typed isn't.
+The brief is kept until the call is over, however it
 was started, or you quit Oatcake, and the call's screen shows it during the call. It's never saved,
 and isn't carried into the call's notes.
 Choosing another folder clears it.
@@ -411,7 +415,8 @@ recording starts), with the levels of your microphone and the call audio after i
 microphone menu at the strip's end. The brief, the points and anything else in the notes start in
 line with the field and run the width of their column: as far as the
 [live transcript](#live-transcript), or the window's edge when that isn't beside them. A point
-too long for one line runs on to the next. The strip is as tall as the one under
+too long for one line runs on to the next, and a line break typed or pasted into it is a space:
+it's still one point. The strip is as tall as the one under
 [Ask](#ask-during-a-call) when that's open beside it, so the two fields are level. Where the
 call's screen is narrower than about 700 points (with
 [Ask](#ask-during-a-call) open beside it in a small window, say), the field has a row of its own
@@ -455,6 +460,9 @@ recorder counts it in its status and in the recording's `meta.json` (`micDropped
 `systemDropped`, in seconds, beside `micSkipped` and `systemSkipped` for cycles the Mac skipped).
 When a track is missing a second or more this way, Who's who says how much, and that what was
 said then isn't in the transcript; a recorder that went without finishing keeps the count too.
+It's said in Who's who and nowhere else: a call saved without it (every voice known, or
+**After a call** set to save) is saved without saying so, and only one saved without checking
+shows it afterwards, under **Check who's who…**.
 
 **Pause**, on the call's screen, stops recording until you choose **Resume** (both are in the
 Recording menu and the menu bar item's menu too). Nothing is recorded or transcribed in between,
@@ -469,9 +477,10 @@ heard as one line across a pause stays one line.)
 A Mac that sleeps during a recording (its lid closed, say) pauses it, as if you'd chosen **Pause**
 the moment it went to sleep. When it wakes the recording is still paused, and the call's screen,
 the sidebar and the menu bar item say **Paused**, until you choose **Resume**, which carries on as
-after any pause. A notification says so too when the Mac wakes, with a **Resume** button, since
-nothing is recorded until then; it isn't shown for a recording you'd paused yourself before the
-Mac slept. Neither the time asleep nor the time from waking to **Resume** is in either track
+after any pause. A notification, **Recording paused**, says so too when the Mac wakes, with a
+**Resume** button, since nothing is recorded until then (clicking the notification itself opens
+the call's screen, and it's taken back once the recording carries on or ends); it isn't shown for
+a recording you'd paused yourself before the Mac slept. Neither the time asleep nor the time from waking to **Resume** is in either track
 or on the call's clock, and the transcript starts a new paragraph there. The recorder pauses
 when macOS says the Mac is about to sleep, which is when the microphone and the call audio stop
 arriving, some seconds before the Mac is actually asleep; a sleep that's woken straight away, or
@@ -506,8 +515,8 @@ recorder's words when it gave a reason, and keeps and processes whatever was rec
 recorder that started late and was gone again by the next look too. A
 recorder that's stopped part-way still leaves where each track starts, so the two stay lined up;
 when it couldn't, Who's who says your lines may be out of step with the call's. Stop asks
-first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed or summarised, a draft
-for sharing or an answer is being written, meetings or a recording are being imported, a saved call's
+first (Return stops), and so does quitting Oatcake while a call is being recorded, analysed, summarised or saved, a draft
+for sharing, a brief or an answer is being written, meetings or a recording are being imported, a saved call's
 audio is being put into its meeting, or a script or Shortcut set to run when a meeting is saved is
 running or waiting its turn. Quitting also asks when
 it would lose something you've typed: notes for a call that couldn't be recorded, edits that
@@ -552,7 +561,7 @@ starts from them after the call (see [Review](#3-review-whos-who)).
 
 One line gives a rougher fingerprint than a whole call, and can hold two people, so the live names
 are for following the call; the voices are told apart properly once it's over. When the live
-transcript starts again partway through a call (Name voices turned on, or Oatcake reopened), it
+transcript starts again partway through a call (Name voices turned on or off, or Oatcake reopened), it
 catches up from the start two minutes at a time, showing lines as it goes. If its helper stops,
 the pane says so; turning the live transcript off and on again starts another. Matching uses the same rule
 as review (see [Accuracy](models.md#accuracy)). Settings › General turns the live transcript off,
@@ -609,7 +618,8 @@ split, so someone talking alone is never made into two people.
 
 You're one of the microphone's voices. The first time, choose **Merge With** and your name on your
 voice's card, as for an [imported file](importing.md#an-audio-or-video-file). Saving keeps that
-voice's fingerprint under your name from Settings, and from then on, in a meeting like this or an
+voice's fingerprint under your name from Settings, if it has at least half a minute of you, and
+from then on, in a meeting like this or an
 imported file, the voice that matches it starts merged into you: your card says Oatcake recognised
 your voice, and "Includes Voice 2." with **Undo**. A meeting saved without checking who's who gives
 it your name only when the match is as close as any name needs then. The fingerprint is on the
@@ -687,8 +697,8 @@ recording. When the countdown is called off it goes back to what it showed befor
 out, to the recording. When not recording, the Oatcake icon is there if **Run in the
 background** is on or calendar details are shown. **Show my next call in the menu bar** in Settings
 › Calendars › Reminders adds the time until your next call and lists up to six calls today and
-tomorrow (click one to open its Record a call screen). The menu offers **Record a Call…** when not
-recording, then
+tomorrow (click one to open its Record a call screen). The menu offers **Record a Call…** when
+nothing is being recorded or counted down to, then
 **Settings…** in its own section, then **Open Oatcake** and **Quit Oatcake**. The menu bar item is
 drawn by a third helper, `Oatcake
 --menu-bar`, a menu-bar-only app: macOS doesn't show a Dock app's menu bar menu while another app
@@ -808,7 +818,7 @@ suggestion. No voice is remembered from names nobody checked, and no email addre
 
 The meeting says it was saved without checking who's who: **Check who's who…** opens this screen for
 it, and **Update meeting** writes its transcript and `meeting.json` again in place, puts the new
-names where the old ones were in its summary and to-dos (as whole words: each "Voice N" stands for
+names where the old ones were in its summary, to-dos, chapters and draft for sharing (as whole words: each "Voice N" stands for
 one voice, so it's an exact swap wherever the model wrote it that way), and leaves your notes
 (`notes.md`, and the summary's copy of them) and its title as they are. Name them while the summary is still being written and it's written again
 from the named transcript. **Keep these names…** keeps the names it has, once you've confirmed
@@ -971,25 +981,28 @@ model on a call that came out badly, or after adding [jargon](settings.md#summar
 It needs the meeting's audio, its `audio.m4a`. A call's audio is kept only when
 [Keep call audio after saving](settings.md#storage) was on as it was saved. For a meeting without
 it (one imported from Granola, or from Quill without its recording, too) the command is still
-there, and says why it can't be done.
+there, and says why it can't be done. It says so as well for a meeting whose `meeting.json` can't
+be read, and for one whose audio is still being put in its folder just after a save.
 
-The sheet asks which **speech-to-text model** to use, and the language for a model that needs
+The sheet asks which **Speech to text** model to use, and the **Language** for a model that needs
 telling. It starts on the one in Settings › Models, and the choice is for this transcript only:
 the setting stays as it is. A model that isn't on this Mac yet is downloaded first. The sheet says
 what's replaced and what's kept:
 
-- **Replaced**: the transcript, then the summary, the to-dos, the chapters and the
-  [draft for sharing](#draft-for-sharing) when there is one, which are written again from the new
-  transcript. Your edits to them are lost, and so are to-dos you've ticked or added. With to-dos
-  turned off in Settings, the to-dos there are left alone.
+- **Replaced**: the transcript, then the summary, the to-dos, the chapters, the
+  [tags suggested](#tags) and the [draft for sharing](#draft-for-sharing) when there is one, which
+  are written again from the new transcript. Your edits to them are lost, and so are to-dos you've
+  ticked or added. With to-dos turned off in Settings, the to-dos there are left alone.
 - **Kept**: the audio, the meeting's details (title, date, folder, tags and the rest of
-  `meeting.json`) and **My notes**.
+  `meeting.json`, but for who was in it, which is taken from the new transcript) and **My notes**.
 
 Oatcake copies the audio into a recording of its own, which goes through
 [Process](#2-process) under **Who's who** like a file that's imported, as **Transcribing again**.
 The meeting isn't touched until the new transcript is saved: if transcribing fails, or you choose
-**Discard…**, the meeting stays exactly as it was. One meeting is regenerated at a time, and a
-second try says the first is still under Who's who. The meeting says so too, with **Show**.
+**Discard…**, the meeting stays exactly as it was. A meeting's transcript is regenerated once at a
+time: until the first is saved or discarded, the meeting says it's under Who's who, with **Show**,
+and asking again says so too. While Oatcake is copying another meeting's audio, or importing a
+file, asking says to try again when that's done.
 
 The saved audio has everyone in one track, so your own voice is one of the voices this time.
 Oatcake names the voices from the transcript the meeting has: the audio is the same, so a voice
@@ -1018,7 +1031,9 @@ to-dos are written again with the meeting's own template, as after any save. The
 again once the summary is. If the summary can't be written, the Summary tab says **No summary
 yet** and why, with **Write summary**; the draft is then asked for again with
 **Draft for Sharing…**. To-dos already sent to Reminders stay there, and a script or Shortcut set
-to run when a meeting is saved doesn't run again. Someone whose fingerprint was kept
+to run when a meeting is saved doesn't run again. A meeting
+[saved without checking who's who](#saving-without-whos-who) has nothing left to check: its names
+are the ones this transcript was saved with. Someone whose fingerprint was kept
 from the call keeps that one: it's from the call's own track, and the meeting's audio has everyone
 mixed. A voice with none from the call (yours, on a call you recorded) is remembered from this
 transcript.
@@ -1026,8 +1041,8 @@ transcript.
 If no speech is found in the audio, the transcript is left as it is. If the meeting has gone to
 the Trash by the time the new transcript is saved, it isn't saved as a meeting of its own: put the
 meeting back and save again, or discard it. And it isn't saved while the meeting's summary or draft
-for sharing is being written from the transcript it has: it waits under Who's who, to be saved
-once that's done.
+for sharing is being written from the transcript it has: it waits under Who's who, saying why,
+for you to press **Save** there once that's done.
 
 ### Change a summary by asking
 
@@ -1051,9 +1066,8 @@ the old summary back, and Redo the changed one, unless the summary has been edit
 
 ### Draft for sharing
 
-**Draft for Sharing…** (⇧⌘D) in the **⋯** menu on the Summary tab has the model write the meeting's
-summary and
-to-dos again for other people to read, following your
+**Draft for Sharing…** (⇧⌘D) in the **⋯** menu on the Summary or Draft tab has the model write
+the meeting's summary and to-dos again for other people to read, following your
 [draft for sharing instructions](settings.md#summaries), plus anything you ask for that draft alone
 ("shorter, and leave out the budget"). It's given the summary and to-dos as they are, with your
 edits, the meeting's title, its people and your jargon, and nothing else: not the transcript and
@@ -1112,16 +1126,18 @@ Meetings to Trash…** (with however many are selected), which asks first.
 ⌘⌫ (File › Move to Trash) moves the meetings selected in the list to the Trash (asking first for
 several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved. Renaming a meeting changes its title (in
 `meeting.json`) and its folder's name, which keeps its date. A title too long for a folder's name
-is cut short there and kept whole in `meeting.json`. Dragged out of Oatcake, a meeting is
+is cut short there and kept whole in `meeting.json`. If another folder there has the new name
+already, only the title changes. Dragged out of Oatcake, a meeting is
 its folder (into Finder or a mail, say), or its summary where only text goes.
 Folders can hold folders. Click the arrow next to a folder's name, or press → and ←, to show or hide
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder**, **Apply Category to All Meetings** ([Categories](#categories)) or **Move to
 Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
-or meeting that can't be created or renamed (another already has the name, say) is asked about
-again with what you typed, and the note at the bottom of the window says why. Finder and the app
-stay in step: a folder or meeting renamed or moved, in Oatcake or in Finder, takes along what
-Oatcake is doing with it. The folder listed and an open meeting stay open where they went, with
+that can't be created or renamed (another already has the name, say), or a meeting that can't be
+renamed, is asked about again with what you typed, and the note at the bottom of the window says
+why. Finder and the app stay in step: a folder or meeting renamed or moved, in Oatcake or in
+Finder, takes along what Oatcake is doing with it.
+The folder listed and an open meeting stay open where they went, with
 anything typed in it; a summary, draft or to-dos being written for a meeting are written where it
 is now; a call being recorded, transcribed or checked for a folder is saved where the folder is
 now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
@@ -1170,7 +1186,7 @@ meetings tagged, and the MCP server still gives each meeting's tags.
 ### Categories
 
 A category says that calls are about the same subject, whatever series or folder they're in: the
-weekly call with a client, the pricing call and the contract review, say. It has one job. A call's
+weekly call with a client, the pricing call and the contract review, say. It does two things. A call's
 [brief](#1-record) reads the latest other call in its category as well as its own series, and
 [Ask](#5-ask) can look through one category's meetings. A meeting has one category or none, and
 only you give it one: the model never sets or suggests a category, and isn't told its name.
@@ -1180,30 +1196,33 @@ Return; the categories your other meetings have are offered as you type. With on
 is **Change category**, and what you type takes its place. Click the category to search for every
 meeting in it (`category:acme`). Its **×** takes the meeting out of it. A meeting with none says
 what a category is for beside the field. The row is always there: it doesn't go by the **Tags**
-switch in Settings, which is for what the model suggests.
+switch in Settings, which is for tags and the ones the model suggests.
 
 A category carries from one call to the next. On **Record a call**, a call from a recurring
 calendar event starts in the category its series' latest saved meeting has (none, if that has
 none), found as its summary template is. Choose another there, **None**, or **New Category…**
 before recording; the choice is saved with the meeting. Like the template, it isn't kept if you
 leave the screen before starting. A recording started from a reminder's button, a call notice or a
-countdown takes the series' category without asking. A one-off event, a call with no event and an
-imported file start with none: give the meeting one afterwards. A part
+countdown takes the series' category without asking. A one-off event starts with none, which you
+can change on **Record a call**. A call with no event has no Category row there, and it and an imported
+file start with none: give the meeting one afterwards. A part
 [carried on](#carry-on-recording) keeps the meeting's.
 
 To put a whole folder's meetings in a category, right-click the folder and choose **Apply Category
 to All Meetings**, then a category your meetings have, **New Category…** or **No Category**. It
 takes in the meetings in the folders inside it. Oatcake asks first, saying how many meetings would
 change and how many of those have another category now, which is replaced; **No Category** takes
-it from every meeting that has one. Meetings already in the category aren't counted. It's done
+it from every meeting that has one. Meetings already in the category aren't counted; when none
+would change, the note at the bottom of the window says so instead. It's done
 once, for the meetings there now: a meeting saved or moved into the folder later isn't changed. A
 meeting whose `meeting.json` can't be read or changed is skipped and left exactly as it was, and
-the note at the bottom of the window says how many were changed and names those skipped; it stays
-until you click it.
+the note at the bottom of the window says how many were changed and names those skipped (up to
+three, then how many more); it stays until you click it.
 
-A category is kept as a tag is: as you first typed it, without a `#` in front, extra spaces or
-double quotes, and one your other meetings have takes the spelling they have it in, whatever its
-capitals and accents. It's kept in the meeting's `meeting.json`
+A category is kept as a tag is: without a `#` in front, extra spaces or double quotes, and one
+your other meetings have takes the spelling they have it in, whatever its capitals and accents.
+Typed again in other capitals or accents, one only this meeting has takes the new spelling. It's
+kept in the meeting's `meeting.json`
 ([The Meetings folder](meetings-folder.md#meetingjson)), so it goes wherever the meeting is moved
 and stays when its summary is written again or its voices are named later. Categories are listed
 from the meetings: one goes when its last meeting leaves it. The
@@ -1215,7 +1234,7 @@ from the meetings: one goes when its last meeting leaves it. The
 or
 names a "Voice 2": it lists the transcript's speakers, each with their first words, and a field for
 another name. Only that meeting changes: the transcript's labels (never what was said), the names
-in its summary and to-dos, and its people in `meeting.json`. Your notes keep your words, in
+in its summary, to-dos, chapters and draft for sharing, and its people in `meeting.json`. Your notes keep your words, in
 `notes.md` and in the summary's **Your notes** section. Two names can swap, and giving two
 speakers one name makes them one, which the sheet says before you choose Rename, since it can't be
 undone; "Several people" stays as it is. The fingerprint saved from that
@@ -1302,8 +1321,9 @@ view beside it. From Home, ask across saved meetings without opening one first (
 first raise the launch date?"). Beside a meeting, Ask starts with that call alone, so you can ask
 "what did we decide about hiring?" without naming the meeting. The model
 gets the open call’s summary, to-dos, notes and transcript (or the closest parts of a long transcript).
-If the question reaches beyond the open call, the model chooses up to four phrases to search other
-meetings for, and Oatcake gives it up to five that match them best. A word few meetings have counts
+If Ask looks through more than **This meeting** (see below) and the question reaches beyond the open
+call, the model chooses up to four phrases to search other meetings for, and Oatcake gives it up
+to five that match them best. A word few meetings have counts
 for more than one most of them have, a meeting that says it more often counts for more, and a long
 meeting needs to say it more often than a short one. Meetings in the same folder as the open call
 count for more. From Home it searches the whole library without favouring a folder. Once

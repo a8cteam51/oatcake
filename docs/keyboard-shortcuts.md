@@ -14,12 +14,13 @@ describes the menus.
 | ⌘R | Refresh calendars | File › Refresh Calendars |
 | ⌥⌘F | Search every meeting | Edit › Search Meetings |
 | ⌘L | Open Ask's column, with the keyboard in its field, on Home, in a meeting, on a folder's page or during a call; close it again | Edit › Ask About Your Meetings (Ask About This Call on a call's screen; Hide Ask while it's open) |
+| Return | In Ask's field: send the question | |
 | Escape | Close Ask's column, wherever the keyboard is | |
 | Escape | Put away a note at the bottom of the window that says something went wrong, before Escape does anything else | |
 | ⌘[ and ⌘] | Back and Forward, after following a to-do's link, a citation in Ask, a search result, a link in a summary or a person's name, or opening a meeting beside a folder's page | Go › Back, Go › Forward |
 | ⌘+, ⌘- and ⌘0 | Bigger text, smaller text and actual size | View |
 | ⌃⌘S | Hide or show the sidebar | View › Hide Sidebar |
-| ⌘Z | Put back what was just moved to the Trash, untick the to-do just ticked, or put back the summary from before a change you asked for | Edit › Undo |
+| ⌘Z | Put back what was just moved to the Trash, untick the to-do just ticked (or tick back the one just unticked), or put back the summary from before a change you asked for | Edit › Undo |
 | ⌘, | Settings | Oatcake › Settings… |
 
 The sidebar’s Record a call button shows ⌘N, and so does Record a Call… in Oatcake’s menu in the
@@ -39,6 +40,7 @@ Recording Notice, and Help › Oatcake Help (these pages) have no keys of their 
 | ⇧⌘D | Open the Draft for Sharing setup from Summary or Draft | Meeting or **⋯** › Draft for Sharing… |
 | ⌘F | Find on the tab showing: its words are marked | Edit › Find… |
 | ⌘G and ⇧⌘G | The next and previous line with the words, on the Transcript tab | Edit › Find Next, Find Previous |
+| Return | In Find's field on the Transcript tab: the next line with the words | |
 | Escape | Close Find, wherever the keyboard is (while Ask's column is open, Escape closes that first) | |
 | Space | Play or pause the recording, when no text field has the keyboard | |
 | ⌥← and ⌥→ | Back and on 15 seconds in the recording, when no text field has the keyboard | |
