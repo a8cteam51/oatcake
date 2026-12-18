@@ -7,7 +7,7 @@ let package = Package(
     dependencies: [
         // Speech models on the Neural Engine. Only the Diarizer trait: no text-to-speech and no
         // prebuilt text-normalisation library. Pinned exactly; see docs/models.md › Speech models.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.3", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6", traits: ["Diarizer"]),
     ],
     targets: [
         // What Oatcake and its recorder agree on: the files they pass between them and what's in
