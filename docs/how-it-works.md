@@ -426,7 +426,9 @@ microphone's symbol (its name is in its tip). The recorder is a small helper app
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
-first if you've typed notes. Neither throws away audio: if some has arrived after all (a recorder
+first if you've typed notes. If audio arrives while that question is still up, the question is
+taken back and a note says recording has started: the call is being recorded now, and **Stop**
+ends it. Neither throws away audio: if some has arrived after all (a recorder
 that started late), the call ends as one whose recorder stopped by itself, and what was recorded is
 transcribed, with your notes. A call whose recorder never started holds nothing up: a recording
 started while its screen is still up (by a countdown, a reminder's button or a call notice) takes
@@ -653,7 +655,10 @@ countdown off, and so does changing the setting. Clicking the notification calls
 opens Record a call, as the offer does. When recording starts, a second notification, **Oatcake is recording**, takes
 the countdown's place, with **Stop**. That stops the recording without asking first, and what was
 recorded is transcribed as after any Stop (before any audio has arrived it's **Cancel**, as on
-the call's screen: there's nothing to keep). Clicking it shows the call's screen. Nobody clicked
+the call's screen: there's nothing to keep). The one time it asks first is when that Cancel
+would delete notes you've typed for the call: then Oatcake's window comes in front of the call
+with the question, opening first if it was closed, so that it's seen, and nothing is thrown
+away until you answer. Clicking the notification shows the call's screen. Nobody clicked
 to start this recording, so tell the people on the call: the screen asks you to, as it does for
 every recording (below). The countdown is only shown, and the call only recorded, when Oatcake's
 notifications are allowed and shown as banners or alerts: the menu bar isn't always on screen

@@ -364,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // recording; clicking it shows the call's notes.
         if category == Reminders.recordingCategory {
             if action == Reminders.stopAction, let recording = Reminders.recording(started: id) {
-                model.recording.stopFromNotification(recording)
+                model.stopFromNotification(recording)
             } else if action == UNNotificationDefaultActionIdentifier {
                 model.showWindow()
                 if model.recording.live != nil { model.selection = .live }

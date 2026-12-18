@@ -1107,6 +1107,28 @@ final class AppModel {
         }
     }
 
+    /// Stop, on the notification that said a counted-down call was being recorded. Mostly it asks
+    /// nothing, and Oatcake stays behind the call (RecordingController.stopFromNotification). When it
+    /// does ask (notes typed for a call that has recorded nothing would be deleted), the question is
+    /// asked in the window, which nobody who has just pressed a notification is looking at: left
+    /// behind the call, or waiting for a window that was closed, it went unseen while the call went
+    /// on to be recorded. So the window comes forward first, and one that was closed is waited for, as
+    /// for stopFromMenuBar. What Stop does is decided once it's there: audio may have arrived by
+    /// then, or the call ended. If no window comes the question is asked all the same, for when one
+    /// does: the notes aren't deleted unasked.
+    func stopFromNotification(_ id: String) {
+        guard recording.stopFromNotificationAsks(id) else { return recording.stopFromNotification(id) }
+        let wasUp = mainWindowIsUp
+        showWindow()
+        if wasUp { return recording.stopFromNotification(id) }
+        Task {
+            for _ in 0..<30 where !mainWindowIsUp { try? await Task.sleep(for: .milliseconds(100)) }
+            // The window is there a moment before what's in it is.
+            if mainWindowIsUp { try? await Task.sleep(for: .milliseconds(300)) }
+            recording.stopFromNotification(id)
+        }
+    }
+
     /// New recording (⌘N, the sidebar button, the menu bar): the screen to start one, or the call already being recorded.
     func newRecording(_ event: CalendarEvent? = nil) {
         showWindow()
