@@ -75,6 +75,9 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
     /// True while the recording is paused, by Pause or by the Mac sleeping (the state is still
     /// `recording`): nothing is being written to either track.
     public var paused: Bool?
+    /// True while the recording is paused because the Mac slept, not because Pause was chosen: until
+    /// it's resumed. Oatcake says so when the Mac wakes, since nothing is recorded until Resume.
+    public var pausedBySleep: Bool?
     /// Seconds into each track at which the recording was paused, earliest first: what's either side
     /// of one wasn't said together, so the live transcript doesn't make one line of it.
     public var micPauses: [Double]?
@@ -101,11 +104,12 @@ public struct RecorderStatus: Codable, Equatable, Sendable {
     public init(state: State, error: String? = nil, elapsed: Double? = nil, micLevel: Double? = nil, systemLevel: Double? = nil, micDevice: MicChoice? = nil,
                 micOffset: Double? = nil, systemOffset: Double? = nil, startedAt: String? = nil, paused: Bool? = nil, micPauses: [Double]? = nil,
                 systemPauses: [Double]? = nil, micSkipped: Double? = nil, systemSkipped: Double? = nil, micDropped: Double? = nil,
-                systemDropped: Double? = nil) {
+                systemDropped: Double? = nil, pausedBySleep: Bool? = nil) {
         self.state = state
         self.error = error
         self.elapsed = elapsed
         self.paused = paused
+        self.pausedBySleep = pausedBySleep
         self.micPauses = micPauses
         self.systemPauses = systemPauses
         self.micLevel = micLevel

@@ -116,6 +116,9 @@ final class RecordingController {
     var stoppingAt: Date?
     /// Pause or Resume has been chosen and the recorder hasn't said yet that it has.
     private(set) var pauseAsk: PauseAsk?
+    /// The recording whose pause for a sleep has been said in a notification (followSleep): once for
+    /// each such pause, and taken back when the recording carries on or ends.
+    @ObservationIgnored private var saidSleptFor: String?
     /// Why the notes typed during the call couldn't be saved, until a save works.
     var liveNotesError: String?
     /// Notes typed during each call, kept here so leaving the live view and coming back keeps them.
@@ -336,6 +339,7 @@ final class RecordingController {
                 guard let live = self.live else { return }
                 self.status = Recordings.status(live)
                 self.followPause()
+                self.followSleep()
                 self.trackSilence()
                 self.updateMenuBar()
             }
@@ -402,6 +406,8 @@ final class RecordingController {
         liveQuestion = nil
         stopLiveTranscript()
         if let live { Reminders.withdrawRecordingStarted(live.id) }
+        if let saidSleptFor { Reminders.withdrawPausedBySleep(saidSleptFor) }
+        saidSleptFor = nil
         live = nil
         statusTimer?.invalidate()
         statusTimer = nil
@@ -580,6 +586,28 @@ final class RecordingController {
             try? Recordings.setPaused(live.dir, paused)
             toast(ask.paused ? "Oatcake couldn’t pause the recording. It’s still recording." : "Oatcake couldn’t resume the recording. It’s still paused.", isError: true)
         }
+    }
+
+    /// With each status: the Mac slept, which paused the recording (the recorder does that itself, and
+    /// says so), and it stays paused now the Mac is awake. That's said once, in a notification with
+    /// Resume, since the call may be carrying on with nothing recorded; it's taken back when the
+    /// recording carries on. A pause you chose yourself isn't one of these, asleep or not.
+    private func followSleep() {
+        guard let live else { return }
+        let slept = status.paused == true && status.pausedBySleep == true
+        if slept, saidSleptFor != live.id {
+            saidSleptFor = live.id
+            Reminders.pausedBySleep(live.title, recording: live.id)
+        } else if !slept, let said = saidSleptFor {
+            saidSleptFor = nil
+            Reminders.withdrawPausedBySleep(said)
+        }
+    }
+
+    /// Resume, pressed on the notification that said a sleep had paused this recording.
+    func resumeFromNotification(_ id: String) {
+        guard let live, live.id == id else { return }
+        setPaused(false)
     }
 
     func confirmStop() {

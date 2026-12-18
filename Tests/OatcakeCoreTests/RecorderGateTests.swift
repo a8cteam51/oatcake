@@ -85,6 +85,10 @@ import Testing
         #expect(try JSONDecoder().decode(PauseRequest.self, from: Data(#"{"paused":false}"#.utf8)).paused == false)
         let paused = RecorderStatus(state: .recording, elapsed: 12, paused: true, micPauses: [11.5], systemPauses: [12])
         #expect(try JSONDecoder().decode(RecorderStatus.self, from: JSONEncoder().encode(paused)) == paused)
+        // A pause the Mac's sleep made says so; one that was chosen, and a status from before it could, don't.
+        #expect(paused.pausedBySleep == nil && earlier.pausedBySleep == nil)
+        let slept = RecorderStatus(state: .recording, elapsed: 12, paused: true, micPauses: [12], systemPauses: [12], pausedBySleep: true)
+        #expect(try JSONDecoder().decode(RecorderStatus.self, from: JSONEncoder().encode(slept)) == slept)
         let meta = RecorderMeta(startedAt: "2026-11-05T14:00:00Z", endedAt: "2026-11-05T15:00:00Z", micOffset: 0.4, systemOffset: 0.1, micPauses: [11.5], systemPauses: [12])
         #expect(try JSONDecoder().decode(RecorderMeta.self, from: JSONEncoder().encode(meta)) == meta)
     }

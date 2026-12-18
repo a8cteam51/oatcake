@@ -720,10 +720,16 @@ let iso = ISO8601DateFormatter()
  * the moment before the sleep and not yet followed is outdone by it. Says whether the Mac had slept.
  */
 var sleeps = SleepWatch(asleep: asleepAtStart)
+/// The recording is paused because the Mac slept, and nobody had asked for a pause: said in every
+/// status until it's resumed, so that Oatcake can say so when the Mac wakes.
+var pausedBySleep = false
 @MainActor @discardableResult func pauseIfSlept() -> Bool {
     guard sleeps.look(asleep: SleepClock.asleep) != nil else { return false }
     writerQueue.sync { drain([micTrack, systemTrack]) }
-    if clock.isPaused, wantsPause() != true { writeJSON(PauseRequest(paused: true), to: pauseFile.path) }
+    if clock.isPaused, wantsPause() != true {
+        writeJSON(PauseRequest(paused: true), to: pauseFile.path)
+        pausedBySleep = true
+    }
     return true
 }
 
@@ -734,6 +740,7 @@ var sleeps = SleepWatch(asleep: asleepAtStart)
 /// pause (or, resuming, from during it). The moment is when the writer looked for a sleep, so one it
 /// finds is counted before the change (a sleep while paused is that pause), and any after it, after.
 @MainActor func setPaused(_ paused: Bool) {
+    if !paused { pausedBySleep = false }
     writerQueue.sync {
         let now = HostMoment.now
         drain([micTrack, systemTrack], at: now)
@@ -772,7 +779,8 @@ var sleeps = SleepWatch(asleep: asleepAtStart)
                              micOffset: start.micOffset, systemOffset: start.systemOffset, startedAt: start.startedAt.map { iso.string(from: $0) },
                              paused: clock.isPaused ? true : nil, micPauses: pauses(micTrack), systemPauses: pauses(systemTrack),
                              micSkipped: skipped(micTrack), systemSkipped: skipped(systemTrack),
-                             micDropped: dropped(micTrack), systemDropped: dropped(systemTrack)), to: statusPath)
+                             micDropped: dropped(micTrack), systemDropped: dropped(systemTrack),
+                             pausedBySleep: clock.isPaused && pausedBySleep ? true : nil), to: statusPath)
 }
 
 var watch = RecorderWatch()

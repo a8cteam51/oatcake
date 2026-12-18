@@ -444,7 +444,9 @@ heard as one line across a pause stays one line.)
 A Mac that sleeps during a recording (its lid closed, say) pauses it, as if you'd chosen **Pause**
 the moment it went to sleep. When it wakes the recording is still paused, and the call's screen,
 the sidebar and the menu bar item say **Paused**, until you choose **Resume**, which carries on as
-after any pause. Neither the time asleep nor the time from waking to **Resume** is in either track
+after any pause. A notification says so too when the Mac wakes, with a **Resume** button, since
+nothing is recorded until then; it isn't shown for a recording you'd paused yourself before the
+Mac slept. Neither the time asleep nor the time from waking to **Resume** is in either track
 or on the call's clock, and the transcript starts a new paragraph there. The recorder tells that
 the Mac slept from the Mac's own count of time asleep, and looks for a sleep before it saves
 anything heard after waking, so none of that is kept. What was heard before the sleep is kept,
