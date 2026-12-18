@@ -31,6 +31,17 @@ import Testing
         #expect(SecretName.allCases.map(\.rawValue) == ["calendar"])
     }
 
+    /// Settings › Models says nothing is sent anywhere only for a model Oatcake runs itself.
+    @Test func whereTheModelRuns() {
+        for choice in LocalModels.all {
+            #expect(whereModelRuns(LlmConfig(model: choice.id)) == "It runs on this Mac; nothing from your calls is sent anywhere.", "\(choice.id)")
+        }
+        // A server of your own is sent what the model reads, on this Mac or not: docs/security.md lists it.
+        let own = whereModelRuns(LlmConfig(model: LlmConfig.ownServer))
+        #expect(!own.contains("on this Mac") && !own.contains("nothing"))
+        for sent in ["transcripts", "summaries", "to-dos", "your notes"] { #expect(own.contains(sent), "\(sent)") }
+    }
+
     /// Which model a Mac starts with, and how much it's given to read at once, go by its memory.
     @Test func modelsByMemory() throws {
         // The list is best first: the recommendation is the first that fits and isn't an older model

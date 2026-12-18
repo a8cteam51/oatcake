@@ -64,7 +64,7 @@ extension SettingsView {
         } header: {
             Text("Language model")
         } footer: {
-            Text("Writes summaries, to-dos and drafts for sharing, suggests names and answers questions. It runs on this Mac; nothing from your calls is sent anywhere.")
+            Text("Writes summaries, to-dos and drafts for sharing, suggests names and answers questions. \(whereModelRuns(llm))")
                 .settingsHint()
         }
         // The chosen model's download (or the server's details) and Test, in a group under the list:

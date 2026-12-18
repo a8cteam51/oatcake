@@ -194,7 +194,10 @@ or removed.
   (marked "older model": kept for those who chose them), or a model server of your own: Ollama, LM Studio or another with the same
   chat API: **Endpoint** is its address (`http://localhost:11434/v1` for Ollama) and **Model** the
   model's name there. Its address has to be this Mac, a machine on
-  your network or a private IP address, and no key is sent to it. **Context**, for a server of your
+  your network or a private IP address, and no key is sent to it. It's sent what the model reads
+  from your calls: transcripts, summaries, to-dos and your notes. The line under the choices says
+  so while it's chosen; with one of Oatcake's models it says nothing from your calls is sent
+  anywhere (see [Security](security.md)). **Context**, for a server of your
   own, is how many tokens it's set to hold (Ollama's `num_ctx`, llama.cpp's `-c`): Oatcake sends no
   more than that at once, splitting a long call into parts if it has to. It doesn't change the
   server's setting, so match it to the server. Empty means 32,768, and Oatcake needs at least
