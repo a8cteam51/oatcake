@@ -462,7 +462,10 @@ import Testing
                            meta: #"{"title":"Launch review","startedAt":"2026-11-30T10:00:00.000Z","recording":"call-a","#
                            + #""carriedOn":[{"recording":"call-b","startedAt":"2026-11-30T10:25:00.000Z","at":1200},"#
                            + #"{"recording":"call-c","startedAt":"2026-12-07T22:00:00.000Z","at":2200}]}"#)
-        let summary = "## Engineering Status\n- The iOS build is feature complete [01:16].\n\n## Carried on at 10:25\n\n\(partTwo)\n"
+        // The second part's heading as this Mac writes it, in its time zone and by its clock: the third
+        // part is given the second's section by it.
+        let second = carriedOnHeading(try #require(carriedOnWords(try Meetings(root: meetings.root).read(rel).meta, part: 1)))
+        let summary = "## Engineering Status\n- The iOS build is feature complete [01:16].\n\n\(second)\n\n\(partTwo)\n"
         try meetings.write(rel, .summary, summary)
         try meetings.write(rel, .todo, "- [ ] Fix the sync bug — Joe Bloggs — [28:38]\n")
         let server = try await StandIn.model { [copied] request in
@@ -549,6 +552,100 @@ import Testing
         #expect(withoutRepeats(new, of: withoutTimes(partTwo)) == new)
         // With no summary before it to repeat, there's nothing to leave out.
         #expect(withoutRepeats(copied, of: "") == copied)
+    }
+
+    /// A meeting carried on at each of `starts` (call-a, then call-b and so on), with one line said in
+    /// each part, and a summary with a section for the first part and for each later part given one in
+    /// `sections` (nil: it added nothing). The later parts' headings, in order.
+    @discardableResult
+    private func launchReview(_ meetings: TestMeetings, _ rel: String, carriedOn starts: [String], sections: [String?]) throws -> [String] {
+        let said = ["Jane Smith:** The budget is approved for the third quarter.", "John Doe:** Okay, thanks everyone.",
+                    "Jane Smith:** The launch moves to March the ninth.", "Jane Smith:** Hiring is frozen until April."]
+        let later = starts.enumerated().map { i, start in #"{"recording":"call-\#(["b", "c", "d"][i])","startedAt":"\#(start)","at":\#((i + 1) * 600)}"# }
+        let meta = #"{"title":"Launch review","startedAt":"2026-11-30T10:00:00.000Z","participants":["John Doe","Jane Smith"],"#
+            + #""recording":"call-a","carriedOn":[\#(later.joined(separator: ","))]}"#
+        let decoded = try JSONDecoder().decode(MeetingMeta.self, from: Data(meta.utf8))
+        let words = try starts.indices.map { try #require(carriedOnWords(decoded, part: $0 + 1)) }
+        let parts = ["**[00:05] \(said[0])"] + words.indices.map { "\(carriedOnLine(words[$0]))\n\n**[\($0 + 1)0:05] \(said[$0 + 1])" }
+        try meetings.write(rel, .transcript, parts.joined(separator: "\n\n") + "\n", meta: meta)
+        let headed = zip(words, sections).compactMap { words, section in section.map { carriedOnHeading(words) + "\n\n" + $0 } }
+        try meetings.write(rel, .summary, (["## Budget\n- Jane Smith said the budget is approved for the third quarter [00:05]."] + headed).joined(separator: "\n\n") + "\n")
+        return words.map(carriedOnHeading)
+    }
+
+    private let launch = "### Launch\n- Jane Smith said the launch moves to March the ninth [20:05]."
+
+    /// A part's summary written again (a voice left out of it) is given the summary of the parts
+    /// before it, and never its own section. A part before it that added nothing has no section, so
+    /// the sections can't be counted off: given its own, a reply that says the same again would be
+    /// left out as a repeat of it, and the section would go.
+    @Test func writtenAgainAfterAPartThatAddedNothing() async throws {
+        for thanks in [nil, "### Thanks\n- John Doe thanked everyone [10:05]."] {
+            let meetings = TestMeetings()
+            defer { meetings.remove() }
+            let rel = "Team/2026-11-30 1000 Launch review"
+            try launchReview(meetings, rel, carriedOn: ["2026-11-30T10:30:00.000Z", "2026-11-30T11:00:00.000Z"], sections: [thanks, launch])
+            let library = Meetings(root: meetings.root)
+            let summary = try library.read(rel).summary
+            // The model says what the part's section says already.
+            let server = try await StandIn.model { request in
+                request.messages.user.contains("List the main topics") ? #"{"chapters":[]}"# : "## Launch\n- Jane Smith said the launch moves to March the ninth [20:05].\n"
+            }
+            var config = server.config
+            config.outputDir = meetings.root.path
+            let draft = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c", only: .summary))
+            let given = server.requests[0].messages.user
+            #expect(given.contains("said the budget is approved") && given.contains("thanked everyone") == (thanks != nil))
+            #expect(!given.contains("said the launch moves") && !draft.nothingNew)
+            try writeCarriedOn(draft, config: config, meeting: rel, part: "call-c", only: .summary)
+            #expect(try library.read(rel).summary == summary)
+        }
+    }
+
+    /// A part still owed its summary at launch, after a part that added nothing and before one that
+    /// has its section: it's given the first part's summary and not the later part's, and its own
+    /// section goes above that part's.
+    @Test func owedBeforeAPartThatHasItsSection() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let record = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-carried-on-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: record) }
+        let rel = "Team/2026-11-30 1000 Launch review"
+        let hiring = "### Hiring\n- Jane Smith said hiring is frozen until April [30:05]."
+        let headings = try launchReview(meetings, rel, carriedOn: ["2026-11-30T10:30:00.000Z", "2026-11-30T11:00:00.000Z", "2026-11-30T11:30:00.000Z"],
+                                        sections: [nil, nil, hiring])
+        try expectCarriedOnSummary(part: "call-c", file: record)
+        #expect(carriedOnSummariesOwed(meetingsRoot: meetings.root, file: record).map(\.part) == ["call-c"])
+        let server = try await StandIn.model { request in
+            request.messages.user.contains("List the main topics") ? #"{"chapters":[]}"# : "## Launch\n- Jane Smith said the launch moves to March the ninth [20:05].\n"
+        }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        config.todosEnabled = false
+        let draft = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c"))
+        let given = server.requests[0].messages.user
+        #expect(given.contains("said the budget is approved") && !given.contains("said hiring is frozen"))
+        try writeCarriedOn(draft, config: config, meeting: rel, part: "call-c")
+        #expect(try Meetings(root: meetings.root).read(rel).summary == "## Budget\n- Jane Smith said the budget is approved for the third quarter [00:05].\n\n"
+            + "\(headings[1])\n\n\(launch)\n\n\(headings[2])\n\n\(hiring)\n")
+    }
+
+    /// Two parts carried on in the same minute have the same heading, and with one section under it
+    /// nothing says whose it is: it may be the part's own, so it isn't given as the summary before it.
+    @Test func aSectionThatMayBeItsOwnIsntGiven() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-30 1000 Launch review"
+        let headings = try launchReview(meetings, rel, carriedOn: ["2026-11-30T10:30:05.000Z", "2026-11-30T10:30:40.000Z"], sections: [nil, launch])
+        #expect(headings[0] == headings[1])
+        let server = try await StandIn.model { request in
+            request.messages.user.contains("List the main topics") ? #"{"chapters":[]}"# : "## Launch\n- Jane Smith said the launch moves to March the ninth [20:05].\n"
+        }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let draft = try #require(try await draftCarriedOn(config, meeting: rel, part: "call-c", only: .summary))
+        let given = server.requests[0].messages.user
+        #expect(given.contains("said the budget is approved") && !given.contains("said the launch moves") && !draft.nothingNew)
     }
 
     /// With Keep call audio on, a part carried on goes on the end of the meeting's audio, where the
