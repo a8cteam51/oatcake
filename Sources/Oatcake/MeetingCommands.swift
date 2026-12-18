@@ -10,6 +10,7 @@ enum MeetingCommand: Equatable {
     case find, findNext, findPrevious
     case draftForSharing
     case regenerate(SummaryPart, SummaryTemplateChoice)
+    case regenerateTranscript
     case changeSummary
     case renameSpeakers
     case copy
@@ -125,6 +126,10 @@ struct MeetingMenuItems: View {
                 .disabled(!canRegenerate || summarising)
                 .help("Write the to-dos again with the current instructions in Settings")
         }
+        // Always there for the open meeting: one whose audio wasn't kept is told why it can't be done.
+        Button { perform(.regenerateTranscript) } label: { Label("Regenerate Transcript…", systemImage: "waveform") }
+            .disabled(open == nil)
+            .help("Transcribe this meeting’s audio again, with the speech-to-text model you pick")
         Button { perform(.renameSpeakers) } label: { Label("Rename People…", systemImage: "person.2") }
             .disabled(!(open?.canRenameSpeakers ?? false) || summarising)
             .help(todos ? "Change who’s who in this meeting: the names in its transcript, summary and to-dos"

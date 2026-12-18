@@ -1147,7 +1147,9 @@ final class AppModel {
         if ask.running != nil { work.append(.answering) }
         if briefs.isWriting { work.append(.writingBrief) }
         if let importing = library.importing { work.append(.importing(from: importing)) }
-        if let title = library.importingRecording { work.append(.importingRecording(title: title)) }
+        // Not a meeting's own audio being read (Regenerate Transcript…): cut short, nothing is lost or
+        // changed, and there's no file to import again.
+        if let title = library.importingRecording, !library.importingToRegenerate { work.append(.importingRecording(title: title)) }
         // Typed, and kept nowhere that outlasts Oatcake.
         if let title = notesOfCallNotRecorded { work.append(.unrecordedNotes(title: title)) }
         // People's notes in any Meetings folder: one typed in a folder chosen before this waits for it,

@@ -516,7 +516,7 @@ private struct LiveRow: View {
     }
 }
 
-/// A file being imported as a recording. Nothing to open yet: once it's whole, its recording's row
+/// A file being imported as a recording, or a meeting's audio being made one (Regenerate Transcript…). Nothing to open yet: once it's whole, its recording's row
 /// takes this one's place. A view of its own, as it reads how far the import has got, which changes a
 /// hundred times in one: the rest of the sidebar isn't drawn again each time.
 private struct ImportingRow: View {
@@ -528,7 +528,8 @@ private struct ImportingRow: View {
             ProgressView().controlSize(.mini).frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).lineLimit(1)
-                Text("Importing · \(Int(model.library.importFraction * 100))%").font(.caption).foregroundStyle(.secondary)
+                Text("\(model.library.importingToRegenerate ? "Reading its audio" : "Importing") · \(Int(model.library.importFraction * 100))%")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -565,7 +566,7 @@ private struct JobRows: View {
 
     private func jobStatus(_ job: Jobs.Job) -> String {
         switch job.status {
-        case .processing: "Transcribing · step \(job.step) of 5"
+        case .processing: "\(job.rec.regenerates != nil ? "Transcribing again" : "Transcribing") · step \(job.step) of 5"
         case .review: "Ready to check"
         case .failed: "Couldn’t finish"
         }
