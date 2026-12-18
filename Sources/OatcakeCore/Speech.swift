@@ -1,6 +1,6 @@
-// The speech models: FluidAudio's Core ML builds of Silero (finds speech), Parakeet, Bark or
-// SenseVoice (speech to text), a small second Parakeet that listens for your jargon, and pyannote +
-// WeSpeaker (who spoke when, and voice fingerprints).
+// The speech models: FluidAudio's Core ML builds of Silero (finds speech), Parakeet, Bark,
+// SenseVoice or Nemotron (speech to text), a small second Parakeet that listens for your jargon, and
+// pyannote + WeSpeaker (who spoke when, and voice fingerprints).
 // They run on the Mac, mostly on the Neural Engine, and download from Hugging Face on first use:
 // nothing else goes over the network.
 
@@ -9,10 +9,12 @@ import Foundation
 
 public enum SpeechModels {
     /// What decodes the speech: a Parakeet-family model (Parakeet itself, or Bark, a retraining of
-    /// it), which gives each word's time, or SenseVoice, which gives the text alone.
+    /// it), which gives each word's time, SenseVoice, which gives the text alone, or Nemotron, which
+    /// gives each word's time and is told which language to expect.
     enum Decoder: Sendable, Equatable {
         case parakeet(AsrModelVersion)
         case senseVoice
+        case nemotron
     }
 
     public struct AsrChoice: Sendable {
@@ -20,6 +22,35 @@ public enum SpeechModels {
         public let title: String
         public let detail: String
         let decoder: Decoder
+        /// The languages to choose between for this model (Config.asrLanguage); none for a model
+        /// that works the language out by itself or has only one.
+        public var languages: [Language] { decoder == .nemotron ? SpeechModels.languages : [] }
+    }
+
+    /// A language Nemotron is told to expect.
+    public struct Language: Sendable, Equatable {
+        /// What config.json holds.
+        public let key: String
+        public let title: String
+        /// The model's own name for it (a key of its metadata.json's `prompt_dictionary`).
+        let code: String
+    }
+
+    /**
+     * The languages offered for Nemotron: the two asked for that no other model here covers (#188).
+     * Always one of these, never the model's "auto": left to guess, it began about one Hindi clip in
+     * fifteen with words in another script, and it only names the language it heard after a
+     * sentence has ended (docs/models.md).
+     */
+    public static let languages = [
+        Language(key: "ar", title: "Arabic", code: "ar-AR"),
+        Language(key: "hi", title: "Hindi", code: "hi-IN"),
+    ]
+    public static let defaultLanguage = "ar"
+
+    /// A config value. One this version doesn't know (from a newer version, say) is the first.
+    public static func language(_ key: String) -> Language {
+        languages.first { $0.key == key } ?? languages[0]
     }
 
     /// The transcription models Settings offers.
@@ -34,6 +65,9 @@ public enum SpeechModels {
         AsrChoice(key: "sensevoice", title: "SenseVoice — Chinese, Cantonese, Japanese, Korean and English",
                   detail: "Detects the language of each line. Each stretch of speech goes to one voice, so a quick back-and-forth is split less finely. About 460 MB more to download.",
                   decoder: .senseVoice),
+        AsrChoice(key: "nemotron", title: "Nemotron — Arabic or Hindi",
+                  detail: "For calls in one of the two, which you choose. It makes more mistakes than Parakeet does with English, and writes little punctuation. About 670 MB more to download.",
+                  decoder: .nemotron),
     ]
     public static let defaultAsr = "parakeet-en"
 
@@ -50,6 +84,12 @@ public enum SpeechModels {
     }
     /// SenseVoice's files, in Oatcake's models folder rather than FluidAudio's own.
     static let senseVoiceDirectory = root.appendingPathComponent(Repo.senseVoiceSmall.folderName, isDirectory: true)
+    /// Nemotron's files, in Oatcake's models folder too. Its repository holds eight builds: this is
+    /// the one with every language's letters (the other is Latin script only), hearing 2.24 seconds
+    /// at a time, which its makers recommend and the 12 December check measured (#188).
+    static let nemotronDirectory = root.appendingPathComponent(Repo.nemotronMultilingual.folderName, isDirectory: true)
+    static let nemotronChunkMs = 2240
+    static let nemotronBuild = nemotronDirectory.appendingPathComponent("multilingual/\(nemotronChunkMs)ms", isDirectory: true)
     static let diarizerDirectory = root.appendingPathComponent("speaker-diarization-coreml", isDirectory: true)
     /// The model that listens for jargon (about 100 MB), fetched the first time there's jargon to listen for.
     static let jargonDirectory = root.appendingPathComponent(CtcModels.defaultCacheDirectory(for: .ctc110m).lastPathComponent, isDirectory: true)
@@ -59,6 +99,7 @@ public enum SpeechModels {
         let speech = switch asrChoice(key).decoder {
         case .parakeet(let version): AsrModels.modelsExist(at: asrDirectory(version), version: version)
         case .senseVoice: SenseVoiceModels.modelsExist(at: senseVoiceDirectory)
+        case .nemotron: nemotronModelsExist(at: nemotronBuild)
         }
         return !speech
             || !FileManager.default.exists(root.appendingPathComponent("Models/silero-vad"))
@@ -93,12 +134,14 @@ public enum SpeechModels {
         "FluidInference/parakeet-ultra-coreml": "95eaa59a39d4394f047a4dc5cce480388a60d1b6",
         "FluidInference/bark-3.0-coreml": "73b0c0da665d29ea0332e9f0d32da8e26a4cdb38",
         "FluidInference/sensevoice-small-coreml": "74bdbe74b2258f25b5400db72f6cbfbef7c74ded",
+        "FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML": "a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59",
         "FluidInference/silero-vad-coreml": "b419383c55c110e2c9271fa6ee0ea83d03c70d96",
         "FluidInference/parakeet-ctc-110m-coreml": "accdafd8cf8a2ff1cabe3c11e54416b405d409aa",
     ]
 
+    /// `language`: the one Nemotron is told to expect (Config.asrLanguage); the other models don't ask.
     /// `jargon`: names and terms the transcript should spell as written (Config.jargon).
-    static func loadTranscriber(_ key: String, jargon: [String] = []) async throws -> Transcriber {
+    static func loadTranscriber(_ key: String, language: String = defaultLanguage, jargon: [String] = []) async throws -> Transcriber {
         ModelRegistry.revisionOverrides = pinnedRevisions
         let vad = try await VadManager(config: .default, modelDirectory: root)
         switch asrChoice(key).decoder {
@@ -129,7 +172,49 @@ public enum SpeechModels {
             ) { try SenseVoiceModels.load(from: directory) }
             // "withitn": punctuation, and numbers written as numbers. FluidAudio's default leaves both out.
             return Transcriber(vad: vad, decoder: .senseVoice(SenseVoiceManager(models: models, textNorm: 14)))
+        case .nemotron:
+            return Transcriber(vad: vad, decoder: .nemotron(try await loadNemotron(self.language(language))))
         }
+    }
+
+    /// The files of Nemotron's build that Oatcake opens: the encoder the older Neural Engines can
+    /// run (FluidAudio 0.18.4 fetches it in place of the build's own), the decoder, and its word list.
+    static let nemotronFiles: [String] = {
+        let names = ModelNames.NemotronMultilingualStreaming.self
+        let models = [names.encoderV2File, names.decoderFile, names.jointFile, "decoder_joint.mlmodelc"]
+        return [names.metadata, names.tokenizer] + models.flatMap { model in ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(model)/\($0)" } }
+    }()
+
+    /// Whether the whole of Nemotron's build is in `directory`. A file is only there under its own
+    /// name once it has all arrived (FluidAudio downloads to a name beside it).
+    static func nemotronModelsExist(at directory: URL) -> Bool {
+        nemotronFiles.allSatisfy { FileManager.default.exists(directory.appendingPathComponent($0)) }
+    }
+
+    /**
+     * Nemotron, downloaded if need be and told its language. FluidAudio's own downloader takes the
+     * build's metadata.json being there for all of it being there, and the files arrive several at a
+     * time, so a download that stopped part-way would never be finished: the metadata is removed
+     * while anything is missing, and the download carries on from the files that are there.
+     */
+    private static func loadNemotron(_ language: Language) async throws -> StreamingNemotronMultilingualAsrManager {
+        if !nemotronModelsExist(at: nemotronBuild) {
+            try? FileManager.default.removeItem(at: nemotronBuild.appendingPathComponent(ModelNames.NemotronMultilingualStreaming.metadata))
+        }
+        let directory = try await StreamingNemotronMultilingualAsrManager.downloadVariant(languageCode: language.code, chunkMs: nemotronChunkMs, to: root)
+        let manager = StreamingNemotronMultilingualAsrManager()
+        try await manager.loadModels(from: directory)
+        // FluidAudio falls back to "auto" for a language the model's own list doesn't have. Never that.
+        guard nemotronKnows(language, await manager.config) else {
+            throw OatcakeError("The Nemotron model on this Mac doesn’t list \(language.title) (\(language.code)) among its languages.")
+        }
+        await manager.setLanguage(language.code)
+        return manager
+    }
+
+    /// Whether the model that was loaded has this language as one of its own, apart from "auto".
+    static func nemotronKnows(_ language: Language, _ config: NemotronMultilingualStreamingConfig) -> Bool {
+        config.promptDictionary[language.code].map { $0 != config.defaultPromptId } ?? false
     }
 
     /**
@@ -172,8 +257,8 @@ public enum SpeechModels {
      * progress: FluidAudio's counts files, not bytes, so it sat at 0% for minutes while the
      * transcription model came, then at 100% while the rest came and loaded.
      */
-    public static func fetch(_ key: String, jargon: [String] = []) async throws {
-        _ = try await loadTranscriber(key, jargon: jargon)
+    public static func fetch(_ key: String, language: String = defaultLanguage, jargon: [String] = []) async throws {
+        _ = try await loadTranscriber(key, language: language, jargon: jargon)
         _ = try await loadDiarizer()
     }
 
@@ -183,6 +268,7 @@ public enum SpeechModels {
         let speech = switch asrChoice(key).decoder {
         case .parakeet(let version): asrDirectory(version)
         case .senseVoice: senseVoiceDirectory
+        case .nemotron: nemotronDirectory
         }
         return [speech, root.appendingPathComponent("Models/silero-vad"), diarizerDirectory].reduce(0) { $0 + bytes(in: $1) }
     }
@@ -231,6 +317,7 @@ final class Transcriber {
     enum Decoder {
         case parakeet(AsrManager)
         case senseVoice(SenseVoiceManager)
+        case nemotron(StreamingNemotronMultilingualAsrManager)
     }
 
     private let vad: VadManager
@@ -279,6 +366,11 @@ final class Transcriber {
             // Text alone, without each word's time: the stretch goes to one voice whole.
             let text = try await senseVoice(manager, chunk)
             return text.isEmpty ? nil : Utterance(start: start, end: end, text: text, words: [])
+        case .nemotron(let manager):
+            let heard = try await nemotron(manager, chunk)
+            // A word can't have been said after the stretch ended, whenever the model wrote it.
+            let words = heard.words.map { Word(text: $0.text, start: min(end, start + $0.start), end: min(end, start + $0.end)) }
+            return heard.text.isEmpty ? nil : Utterance(start: start, end: end, text: heard.text, words: words)
         }
         var state = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
         let result = try await asr.transcribe(chunk, decoderState: &state)
@@ -311,6 +403,19 @@ final class Transcriber {
         let first = try await senseVoice(manager, Array(chunk[..<half]), halved: true)
         let second = try await senseVoice(manager, Array(chunk[half...]), halved: true)
         return [first, second].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /**
+     * Nemotron's text and words for a stretch of speech. It's a streaming model, used here a stretch
+     * at a time like the others: each stretch starts afresh (the language it was told stays), is
+     * heard whole, and is finished, which is how it was measured (#188). The words' times are from
+     * the start of the stretch, without the punctuation's (wordsWithMarksUntimed).
+     */
+    private func nemotron(_ manager: StreamingNemotronMultilingualAsrManager, _ chunk: [Float]) async throws -> (text: String, words: [Word]) {
+        await manager.reset()
+        _ = try await manager.process(samples: chunk)
+        let heard = try await manager.finishWithTokenTimings()
+        return (heard.text.trimmed, wordsWithMarksUntimed(heard.timings.map { TimedPiece(text: $0.token, start: $0.startTime, end: $0.endTime) }))
     }
 
     /**
@@ -485,6 +590,66 @@ func respelled(_ words: [Word], as text: String) -> [Word] {
         if old == firstOld, at == firstNew { break }
     }
     return result
+}
+
+/// A piece of a word as a speech model wrote it (a SentencePiece token: "▁" or a space begins a
+/// word), with when it wrote it, in seconds.
+struct TimedPiece {
+    var text: String
+    var start: Double
+    var end: Double
+}
+
+/**
+ * Words from the pieces a model wrote, each from its first piece's start to its last piece's end, as
+ * FluidAudio's buildWordTimings makes them, except that punctuation doesn't count towards a word's
+ * time. Nemotron writes a full stop or a danda late, sometimes after the next person has begun, and
+ * a word stretched to it has its middle in their turn, so it went to the wrong voice (4 Hindi words
+ * of 315 in the check for #188, none once the marks were left out).
+ *
+ * A mark keeps its place in the text: on the word it follows, or, written as a word of its own, on
+ * the word before it (the word after, when it comes first).
+ */
+func wordsWithMarksUntimed(_ pieces: [TimedPiece]) -> [Word] {
+    var words: [Word] = []
+    /// Marks written before any word, waiting for the first one, and when they were written.
+    var opening = ""
+    var openingTimes: (start: Double, end: Double)?
+    var text = ""
+    var times: (start: Double, end: Double)?
+    /// When the word's pieces were written, marks included.
+    var written: (start: Double, end: Double)?
+
+    func finish() {
+        let word = text.trimmed
+        defer { (text, times, written) = ("", nil, nil) }
+        guard !word.isEmpty else { return }
+        if let times {
+            words.append(Word(text: opening + word, start: times.start, end: times.end))
+            opening = ""
+        } else if words.isEmpty {
+            opening += word
+            if let written { openingTimes = (openingTimes?.start ?? written.start, written.end) }
+        } else {
+            words[words.count - 1].text += word
+        }
+    }
+
+    for piece in pieces where piece.text != "<blank>" && piece.text != "<pad>" {
+        let begins = piece.text.hasPrefix("▁") || piece.text.hasPrefix(" ")
+        if begins { finish() }
+        let body = begins ? String(piece.text.dropFirst()) : piece.text
+        text += body
+        guard !body.trimmed.isEmpty else { continue }
+        written = (written?.start ?? piece.start, piece.end)
+        if !body.unicodeScalars.allSatisfy({ CharacterSet.punctuationCharacters.contains($0) || CharacterSet.symbols.contains($0) || CharacterSet.whitespaces.contains($0) }) {
+            times = (times?.start ?? piece.start, piece.end)
+        }
+    }
+    finish()
+    // Nothing but marks in the whole stretch: they're its one word, when they were written.
+    if words.isEmpty, !opening.isEmpty, let openingTimes { words.append(Word(text: opening, start: openingTimes.start, end: openingTimes.end)) }
+    return words
 }
 
 /// A stretch of speech still going this close to the end of the audio so far may not be over.

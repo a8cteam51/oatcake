@@ -15,7 +15,7 @@ extension SettingsView {
         } header: {
             Text("Jargon")
         } footer: {
-            Text("Names, products and acronyms, separated by commas. Summaries, to-dos, name suggestions and answers spell them as written here, and so do transcripts from now on (not SenseVoice’s). A term that sounds like an everyday word is written in place of it too: “Automattic” for “automatic”.")
+            Text("Names, products and acronyms, separated by commas. Summaries, to-dos, name suggestions and answers spell them as written here, and so do transcripts from now on (not SenseVoice’s or Nemotron’s). A term that sounds like an everyday word is written in place of it too: “Automattic” for “automatic”.")
                 .settingsHint()
         }
     }

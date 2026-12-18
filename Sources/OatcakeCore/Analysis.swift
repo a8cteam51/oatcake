@@ -227,7 +227,7 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
 
     report(.init(stage: SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) ? .downloadingModels : .loadingModels))
     let (transcriber, diarizer) = try await during(.speechModels) {
-        (try await SpeechModels.loadTranscriber(config.asrModel, jargon: config.jargon), try await SpeechModels.loadDiarizer())
+        (try await SpeechModels.loadTranscriber(config.asrModel, language: config.asrLanguage, jargon: config.jargon), try await SpeechModels.loadDiarizer())
     }
 
     // With several people on the microphone, its voices are told apart too, as part of its step.

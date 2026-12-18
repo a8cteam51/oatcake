@@ -45,7 +45,9 @@ Settings, with **Open notification settings**.
   **Start recording**), or **Record unless I say no** (a notification says recording starts in 10
   seconds, with **Don't record**, and the menu bar counts the seconds down, with **Don't Record**
   in its menu; during a calendar event you've ignored or left out, it only offers, and without
-  notifications nothing is recorded, as the menu bar isn't always on screen to say no). Settings saved
+  notifications nothing is recorded, as the menu bar isn't always on screen to say no; a Focus
+  or a shared screen can hold the notification back while a full-screen app hides the menu bar,
+  and the call is still recorded: see [Security](security.md)). Settings saved
   while this was the **Offer to record when a call starts** switch keep what it said: on is the
   offer, off is nothing. See [Calls are noticed](how-it-works.md#calls-are-noticed).
 - **Stop recording when the call ends** (on to start with): see
@@ -174,8 +176,11 @@ or removed.
 ## Models
 
 - **Speech to text:** Parakeet English; Bark English, which leaves out "um", false starts and
-  repeated words; Parakeet for 25 European languages; or SenseVoice for Chinese, Cantonese,
-  Japanese, Korean and English (`SpeechModels.asr`). A model you haven't used yet downloads
+  repeated words; Parakeet for 25 European languages; SenseVoice for Chinese, Cantonese,
+  Japanese, Korean and English; or Nemotron for Arabic or Hindi (`SpeechModels.asr`). With
+  Nemotron chosen, **Language** under the list says which of the two your calls are in
+  (`asrLanguage`): it writes every call in that language until you change it, and doesn't work
+  out the language by itself. A model you haven't used yet downloads
   before the next call is transcribed. Under the choices, whether the chosen one is on this Mac
   and the room it takes: **Download now** fetches it straight away rather than during your first
   call (**Try again** after one failed, with the reason under it: a proxy that stopped it is named
@@ -249,8 +254,8 @@ without the switch.
   - A term that sounds like an everyday word takes that word's place: with "Automattic" listed,
     someone saying "automatic" is written "Automattic". Take a term off the list if it does more
     harm than good.
-  - Terms shorter than three letters are left to the language model, and SenseVoice's transcripts
-    keep what it heard.
+  - Terms shorter than three letters are left to the language model, and SenseVoice's and
+    Nemotron's transcripts keep what they heard.
   - Meetings already saved aren't changed.
 
   [Jargon in the transcript](models.md#jargon-in-the-transcript) has how it was measured.

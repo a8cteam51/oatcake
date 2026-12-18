@@ -9,7 +9,7 @@ flowchart TD
     end
 
     subgraph process["2 · Process: speech models on this Mac's Neural Engine (FluidAudio)"]
-        asr["Silero VAD finds speech,<br/>Parakeet (or Bark, or SenseVoice)<br/>turns it into text"]
+        asr["Silero VAD finds speech,<br/>Parakeet (or Bark, SenseVoice<br/>or Nemotron) turns it into text"]
         voices["pyannote finds speaker turns,<br/>WeSpeaker fingerprints each voice<br/>→ speakers A, B, C…"]
         combine["Who said what<br/>call-audio text split by speaker turns;<br/>mic lines that echo the call dropped"]
         match["Voiceprint match against<br/>people you've confirmed before"]
@@ -52,7 +52,7 @@ a script or a Shortcut to run [when a meeting is saved](settings.md#when-a-meeti
 given the meeting's folder, and what it does with it is up to it.
 [Security](security.md) lists it all. Silero,
 Parakeet (or the
-Bark or SenseVoice you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
+Bark, SenseVoice or Nemotron you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
 is 0.6B parameters), run on the Neural Engine
 through [FluidAudio](https://github.com/FluidInference/FluidAudio)'s Core ML builds: they turn
 audio into text and voices into fingerprints, take no prompts, and can't write anything else. The
@@ -388,12 +388,16 @@ Its heading folds it away, and it stays folded for later calls until it's opened
 more than a third of the notes' height, and scrolls within that. During the call, type each point into the field at the bottom and press Return: it's
 stamped with the time you started typing it (shown at the start of the field), and goes up above
 the field, so the points stack upwards with the newest at the bottom. Every point stays editable
-where it is. Until the first point, a line just above the field says how it works. The field is
-in a strip across the bottom, with the levels of your microphone and the call audio before it and
-the microphone menu after it. Where the call's screen is narrower than about 700 points (with
+where it is. Until the first point, a line just above the field says how it works. The field
+starts a strip across the bottom (it's the same strip on Record a call, so nothing in it moves when
+recording starts), with the levels of your microphone and the call audio after it and the
+microphone menu at the strip's end. The brief, the points and anything else in the notes start in
+line with the field and run the width of their column: as far as the
+[live transcript](#live-transcript), or the window's edge when that isn't beside them. Where the
+call's screen is narrower than about 700 points (with
 [Ask](#ask-during-a-call) open beside it in a small window, say), the field has a row of its own
-under the levels and the menu, which shows only the microphone's symbol (its name is in its tip),
-and the points start nearer the edge, in line with the field. The recorder is a small helper app
+under the levels and the menu, which are at either end of theirs; the menu shows only the
+microphone's symbol (its name is in its tip). The recorder is a small helper app
 (`Sources/OatcakeRecorder`) inside Oatcake; macOS asks for microphone and system-audio permission in Oatcake's name, once. Until the recorder has sent any audio the toolbar says **Not recording
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
@@ -624,7 +628,11 @@ every recording (below). The countdown is only shown, and the call only recorded
 notifications are allowed and shown as banners or alerts: the menu bar isn't always on screen
 (macOS hides it over a full-screen app until the pointer goes to the top of the screen), so it
 can't be the only way to say no. Otherwise the call is offered instead, which also needs
-notifications. A call during a calendar event you've
+notifications. With both out of sight at once (a Focus, or a screen being shared, holding the
+notification back while a full-screen app hides the menu bar), nothing on screen counts down,
+and the call is still recorded when the 10 seconds are up: Oatcake doesn't look for a Focus or
+for full screen. If that's how you take calls, **Offer to record** is the setting that never
+records unasked ([Security](security.md)). A call during a calendar event you've
 ignored, or left out as not a call ([Calendars](settings.md#calendars)), is never counted down
 to: it's offered instead, and so is one during an event that has been recorded already, which may
 be the call you've just stopped, joined again. Each call is offered or counted down to once:
@@ -682,7 +690,7 @@ people is yours to do (see [Before you record](install.md#before-you-record)).
 
 On this Mac, in the background. The speech model (Parakeet unless you've chosen another)
 transcribes both tracks, spelling your [jargon](settings.md#summaries) as you listed it where it
-hears it (not with SenseVoice). The call audio is split into
+hears it (not with SenseVoice or Nemotron). The call audio is split into
 voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerprints, VBx
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the

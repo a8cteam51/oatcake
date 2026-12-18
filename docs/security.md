@@ -255,6 +255,16 @@
   Oatcake does this only while its notifications are allowed and shown as banners or alerts, and
   never during a calendar event you've ignored or left out, or one recorded already: those calls
   are offered instead (see [Calls are noticed](how-it-works.md#calls-are-noticed)).
+  One case is left where a call is recorded with nothing on screen to say so: a Focus, or a
+  screen being shared, holding the notification back while the menu bar is out of sight as well
+  (over a full-screen app, or with the item not fitting in it). Oatcake doesn't look for either,
+  so it records when the 10 seconds are up as it would otherwise, and the **Oatcake is
+  recording** notification is held back the same way. The recording is in Oatcake's window and
+  in the menu bar item the next time either is on screen, and can be stopped from either. To get
+  rid of it, choose **Discard…** when Oatcake asks you to check who's who, or move the meeting
+  to the Trash if it was saved without asking.
+  **Offer to record** never records a call nobody clicked to record: it's the setting to use if
+  you take calls in full screen with a Focus on.
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives
   them to Oatcake, which it is inside), so it records only for Oatcake. As it starts it connects to a socket Oatcake gave it, checks from the system's own
   record of the process at the other end that it is Oatcake, signed with the recorder's own
