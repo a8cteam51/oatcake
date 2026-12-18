@@ -436,6 +436,8 @@ holds up the saving, not the recording. That memory holds several seconds of aud
 stall for longer than that, what there was no room for is filled with silence as well, and the
 recorder counts it in its status and in the recording's `meta.json` (`micDropped`,
 `systemDropped`, in seconds, beside `micSkipped` and `systemSkipped` for cycles the Mac skipped).
+When a track is missing a second or more this way, Who's who says how much, and that what was
+said then isn't in the transcript; a recorder that went without finishing keeps the count too.
 
 **Pause**, on the call's screen, stops recording until you choose **Resume** (both are in the
 Recording menu and the menu bar item's menu too). Nothing is recorded or transcribed in between,

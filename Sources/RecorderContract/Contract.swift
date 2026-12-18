@@ -139,7 +139,7 @@ public struct RecorderMeta: Codable, Equatable, Sendable {
     public var systemPauses: [Double]?
     /// Seconds of each track that the Mac skipped, filled with silence (RecorderStatus); nil when
     /// none, and from recorders that didn't count them. The tracks are whole without them: they're
-    /// for saying that some of the call wasn't heard (Who's who's warnings could), which nothing does yet.
+    /// for saying that some of the call wasn't heard, which Who's who does (lostAudioWarning).
     public var micSkipped: Double?
     public var systemSkipped: Double?
     /// Seconds of each track the recorder had no room for, filled with silence (RecorderStatus); nil

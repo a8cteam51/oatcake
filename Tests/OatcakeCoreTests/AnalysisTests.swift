@@ -203,6 +203,21 @@ import Testing
         #expect(warnings(with(finished) { $0.interrupted = true }, jargonMissed: true).count == 2)
     }
 
+    /// A track the recorder had to fill with silence for a second or more says so in Who's who: what
+    /// the Mac skipped and what there was no room for are counted together, a track at a time.
+    @Test func lostAudioWarns() {
+        let whole = RecorderMeta(startedAt: "2026-11-10T14:00:00Z", endedAt: "2026-11-10T14:30:00Z", micOffset: 0.2, systemOffset: 0.1)
+        // A skipped cycle or two isn't worth saying, on either track or both.
+        #expect(lostAudioWarning(with(whole) { $0.micSkipped = 0.04; $0.systemSkipped = 0.6; $0.systemDropped = 0.3 }) == nil)
+        let mic = with(whole) { $0.micSkipped = 0.5; $0.micDropped = 11.6 }
+        #expect(lostAudioWarning(mic) == "The recording is missing about 12 seconds of your microphone: the Mac couldn’t keep up for a moment. What was said then isn’t in the transcript.")
+        let both = with(mic) { $0.systemDropped = 95 }
+        #expect(lostAudioWarning(both)?.contains("about 12 seconds of your microphone and 1 minute of the call’s audio:") == true)
+        // With the others, between a recording that stopped and a transcript without its jargon.
+        let all = warnings(with(both) { $0.interrupted = true }, jargonMissed: true)
+        #expect(all.count == 3 && all[1] == lostAudioWarning(both) && warnings(whole).isEmpty)
+    }
+
     /// A voice with only a few seconds of speech goes to the voice with more that it sounds most like;
     /// with nobody speaking that long, every voice stays.
     @Test func smallVoicesFold() {
