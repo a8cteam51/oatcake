@@ -25,9 +25,13 @@ to quit, swaps the two, and opens it. Its log is
 `~/Library/Application Support/Oatcake/update.log`. The mechanics are in
 `Sources/OatcakeCore/Update.swift`.
 
-A copy that can't replace itself says why in Settings: one on a version of macOS older than the
-release needs, a development copy, one macOS is running from a quarantined download (move it to
-Applications), one built without the release certificate, or one in a folder you can't write to.
-For the last two it offers the install line instead. Oatcake also remembers the newest release it
+A copy that can't replace itself shows **Details** in the sidebar in place of **Update…**, and says
+why in Settings: one on a version of macOS older than the release needs, a development copy, one
+macOS is running from a quarantined download (move it to Applications), one built without the
+release certificate, or one in a folder you can't write to.
+For the last two it offers the install line instead. An update that can't finish leaves the copy
+you had: if Oatcake hasn't quit two minutes after you chose to install, the update is given up,
+and if the new copy can't be moved into place, the old one is put back and opened. Either way
+`update.log` in Oatcake's data folder says which. Oatcake also remembers the newest release it
 has been offered, and treats a feed that later names an older one as an error rather than as
 "up to date".

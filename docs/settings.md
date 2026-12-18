@@ -15,14 +15,14 @@ Settings, with **Open notification settings**.
 
 ## General
 
-- **Your name:** labels your microphone track in every transcript, and is who "Mine" means on the
-  To-dos page.
+- **Your name** (to start with, the name of your account on this Mac): labels your microphone
+  track in every transcript, and is who "Mine" means on the To-dos page.
 - **Run in the background** (on to start with): closing the last window takes Oatcake out of the
   Dock and keeps it in the menu bar so it can still check for calls and send reminders. Turn it
   off to quit when the last window closes, once any recording or work has finished.
-- **Microphone:** "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's
-  unplugged, then the Mac's input until it's back. It can also be changed on the record screen
-  and during the call (see [Record](how-it-works.md#1-record)).
+- **Microphone:** "Same as Mac" (to start with) follows System Settings › Sound; a chosen mic is
+  used until it's unplugged, then the Mac's input until it's back. It can also be changed on the
+  record screen and during the call (see [Record](how-it-works.md#1-record)).
 - **Live transcript** (on to start with): shows what's being said beside your notes during the
   call (see [Live transcript](how-it-works.md#live-transcript)). Turned off,
   [Ask during a call](how-it-works.md#ask-during-a-call) reads only your notes.
@@ -135,7 +135,7 @@ Settings, with **Open notification settings**.
   doesn't say which events are Google's focus-time or out-of-office blocks, so a block renamed to
   something else still appears, and a call whose title starts with one of those names doesn't.
 - **Ignored events:** a call you can't rename (someone else's recurring meeting) can be ignored on
-  its own: right-click it in Upcoming for **Ignore This Event**, or for a recurring one **Ignore
+  its own: right-click it in Upcoming, or its card under **Next calls** on Home, for **Ignore This Event**, or for a recurring one **Ignore
   This One** or **Ignore This and Following Events**. That's kept in `config.json`, nothing changes
   in your calendar, and **Stop ignoring** here brings one back (the list shows once there are
   some). An occurrence its organiser moves shows again (its ID includes its start), and so does the
@@ -175,12 +175,12 @@ or removed.
 
 ## Models
 
-- **Speech to text:** Parakeet English; Bark English, which leaves out "um", false starts and
-  repeated words; Parakeet for 25 European languages; SenseVoice for Chinese, Cantonese,
+- **Speech to text:** Parakeet English (to start with); Bark English, which leaves out "um", false
+  starts and repeated words; Parakeet for 25 European languages; SenseVoice for Chinese, Cantonese,
   Japanese, Korean and English; or Nemotron for Arabic or Hindi (`SpeechModels.asr`). With
   Nemotron chosen, **Language** under the list says which of the two your calls are in
-  (`asrLanguage`): it writes every call in that language until you change it, and doesn't work
-  out the language by itself. A model you haven't used yet downloads
+  (`asrLanguage`, Arabic to start with): it writes every call in that language until you change
+  it, and doesn't work out the language by itself. A model you haven't used yet downloads
   before the next call is transcribed. [Regenerate Transcript…](how-it-works.md#regenerate-the-transcript)
   transcribes one saved meeting again with a model picked there, and leaves this setting alone. Under the choices, whether the chosen one is on this Mac
   and the room it takes: **Download now** fetches it straight away rather than during your first
@@ -511,7 +511,7 @@ start, end and prep notes, not who's invited.
 
 ## Updates
 
-- **Check now**, and what's new in a release that's waiting, with **Install and relaunch…**, which asks first as the sidebar's **Update…** does (or the
-  install line to copy, for a copy that can't update itself).
+- **Check now**, and what's new in a release that's waiting, with **Install and relaunch…**, which asks first as the sidebar's **Update…** does (or, for a
+  copy that can't update itself, why, with the install line to copy where that helps).
 - **Check for updates automatically** (on to start with): once a day. Nothing is installed until
   you choose to. See [Updates](updates.md).

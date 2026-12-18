@@ -154,16 +154,21 @@
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
   transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
   to-dos to Reminders** (above). A model server of your own on your network, if you've set one,
-  is sent the transcript and your notes (your notes on people too, for Ask and briefs), and a
+  is sent what Oatcake's own model would be: transcripts, summaries, to-dos and your notes (your
+  notes on people too, for Ask and briefs), unencrypted if its address starts `http://`, and a
   script or Shortcut you've set to run when a meeting
   is saved (above) is given the meeting's folder, to do with as it's written to. An app you've let
   read your meetings over MCP (Settings › Storage › Other apps, off to start with) can do as it
-  likes with what it reads, including sending it to an online model. What does go out, and why:
+  likes with what it reads, including sending it to an online model. Oatcake's MCP server is
+  started by that app and talks to it alone, over its standard input and output: nothing listens
+  on the network. What does go out, and why:
   - **Models:** the speech models, the language model and, with Oatcake's own language model,
     search by meaning's model are downloaded once each, from Hugging Face at fixed revisions (see
     [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
-    Oatcake fetches the newest release's `latest.json` from GitHub (see [Updates](updates.md)).
+    and when you press **Check now**, Oatcake fetches the newest release's `latest.json` from
+    GitHub. When you choose to install a release, its zip is downloaded from the address that file
+    names (see [Updates](updates.md)).
   - **Calendar feeds:** a calendar added by its private address is fetched from that address when
     you add it or paste a new address, then once an hour while Oatcake is open, and whenever you
     press ↻ next to Upcoming (⌘R), unless a fetch is already under way. A fetch that fails is tried
@@ -190,9 +195,10 @@
     gravatar.com or a host of its own, never anywhere else.
     - **Who:** the people Oatcake recognises by voice who have an email address, then everyone
       invited to the calls under Upcoming (today's and tomorrow's) and to those of the last day,
-      you among them under your name when an invite lists you by it. Not rooms, not anyone who
-      declined, and one address for each name. An invitee's address isn't kept for this: it's read
-      from the calendar each time.
+      you among them under your name when an invite lists you by it. Not rooms, and not anyone who
+      declined. Someone Oatcake recognises by voice is asked about by their own address alone; a
+      name only invites have is asked about once for each address listed under it. An invitee's
+      address isn't kept for this: it's read from the calendar each time.
     - **When:** a photo is asked about again 30 days after it last was, and a profile after 7. An
       address with no photo or no profile isn't asked about again for 30 days, even if its person
       leaves the calendar and comes back sooner. A request that fails (offline, no answer) is tried

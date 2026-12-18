@@ -17,8 +17,8 @@ of Oatcake's own code or its dependency's is built or run where the certificate 
 key are. It zips the app, writes and signs
 `latest.json` (`Scripts/sign-manifest.swift`) with the commit subjects since the previous tag as
 notes, attaches the zip, `latest.json` and `install.sh` to a new GitHub release, and checks the
-public feed serves them. It stops if the tag doesn't match `VERSION`. Running it by hand from the
-Actions tab builds and signs without releasing.
+public feed serves that `latest.json` and `install.sh`. It stops if the tag doesn't match
+`VERSION`. Running it by hand from the Actions tab builds and signs without releasing.
 
 Who can release is settled on GitHub, not in the workflow file:
 
@@ -46,8 +46,10 @@ The release environment needs three secrets:
 
 Keep copies of the certificate and the update key somewhere safe outside GitHub (secrets can't be
 read back). If the certificate is lost, installed copies won't accept releases signed with a new
-one and need the install line once. To replace the update key, add the new public key to
-`Update.publicKeys`, release, and only then sign with the new key.
+one and need the install line once; `install.sh` names the certificate by its fingerprint
+(`CERTIFICATE`), so change that in the same release, or the Release workflow stops. To replace
+the update key, add the new public key to `Update.publicKeys`, release, and only then sign with
+the new key.
 
 To build release-signed copies locally (so a rebuilt recorder keeps its permissions), import the
 `.p12` into your login keychain; `Scripts/bundle.sh` then uses it. To try an update before
