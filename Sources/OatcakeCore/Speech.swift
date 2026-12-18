@@ -129,6 +129,16 @@ public enum SpeechModels {
      * change what Oatcake runs. FluidAudio pins the diarisation models itself. Moving to a newer
      * model means updating a commit here (and checking the results), like updating a dependency.
      */
+    static let pinnedRevisions = [
+        "FluidInference/parakeet-tdt-0.6b-v2-coreml": "ee09c569f73759e6d44c9bd16766f477b2b36d39",
+        "FluidInference/parakeet-ultra-coreml": "95eaa59a39d4394f047a4dc5cce480388a60d1b6",
+        "FluidInference/bark-3.0-coreml": "73b0c0da665d29ea0332e9f0d32da8e26a4cdb38",
+        "FluidInference/sensevoice-small-coreml": "74bdbe74b2258f25b5400db72f6cbfbef7c74ded",
+        "FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML": "a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59",
+        "FluidInference/silero-vad-coreml": "b419383c55c110e2c9271fa6ee0ea83d03c70d96",
+        "FluidInference/parakeet-ctc-110m-coreml": "accdafd8cf8a2ff1cabe3c11e54416b405d409aa",
+    ]
+
     /**
      * Has FluidAudio fetch the speech models from Hugging Face, at the commits above, whatever this
      * process was started with. Left to itself it takes another address from `REGISTRY_URL` or
@@ -142,16 +152,6 @@ public enum SpeechModels {
     }
 
     static let source = "https://huggingface.co"
-
-    static let pinnedRevisions = [
-        "FluidInference/parakeet-tdt-0.6b-v2-coreml": "ee09c569f73759e6d44c9bd16766f477b2b36d39",
-        "FluidInference/parakeet-ultra-coreml": "95eaa59a39d4394f047a4dc5cce480388a60d1b6",
-        "FluidInference/bark-3.0-coreml": "73b0c0da665d29ea0332e9f0d32da8e26a4cdb38",
-        "FluidInference/sensevoice-small-coreml": "74bdbe74b2258f25b5400db72f6cbfbef7c74ded",
-        "FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML": "a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59",
-        "FluidInference/silero-vad-coreml": "b419383c55c110e2c9271fa6ee0ea83d03c70d96",
-        "FluidInference/parakeet-ctc-110m-coreml": "accdafd8cf8a2ff1cabe3c11e54416b405d409aa",
-    ]
 
     /// `language`: the one Nemotron is told to expect (Config.asrLanguage); the other models don't ask.
     /// `jargon`: names and terms the transcript should spell as written (Config.jargon).
