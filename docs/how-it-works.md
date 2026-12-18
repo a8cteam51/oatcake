@@ -851,7 +851,13 @@ to try again later. **Write summary** on a summary that was written and has been
 for the summary alone when the meeting has to-dos, and leaves those as they are. If the summary
 is written but its to-dos can't be (the model's reply for them can't be read, or the request for
 them fails), the summary is kept and the meeting says why above its to-dos: **Regenerate To-dos**
-in the **⋯** menu asks for them again.
+in the **⋯** menu asks for them again. A call too long for the model to read at once is
+[summarised in parts](models.md#language-model), and the model then joins its notes on each part
+into one summary. If it can't (the notes are too long between them for the model to read at once,
+or that last request fails), the summary is the notes on each part, one after another in the order
+of the call, with every part's to-dos: longer, and a topic the call came back to is written up
+more than once, but nothing the model wrote is lost. **Regenerate Summary** asks again from the
+start.
 
 With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
