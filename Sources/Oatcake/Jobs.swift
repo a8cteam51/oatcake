@@ -84,6 +84,8 @@ final class Jobs {
     }
     /// Jobs regenerating a meeting's to-dos that are followed by its summary: a voice was left out meanwhile.
     private var summaryAgain = Set<UUID>()
+    /// Summaries of a transcript just regenerated that are followed by a draft for sharing: the meeting had one.
+    private var draftsToFollow = Set<UUID>()
     /// Names typed (or anything else set) in Who's who that haven't been saved.
     var hasNamesTyped: Bool { reviewDrafts.values.contains(where: \.edited) }
     /// Meetings being written from a call now that the work is off the main thread: quitting part-way
@@ -200,7 +202,7 @@ final class Jobs {
         }
         // Counted as fetching from here, not from its first line: Settings could start a download
         // beside it while it reads the recording. Its first stage line corrects this.
-        if SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) { downloads.callFetchingSpeech(id, true) }
+        if SpeechModels.needsDownload(rec.asrModel(config), jargon: config.jargon) { downloads.callFetchingSpeech(id, true) }
         // A recorder that went without meta.json when one couldn't be written: there may be room now.
         Recordings.finishInterrupted(rec)
         // Steps arrive as they happen; the outcome is read from the full output once it exits. Started
@@ -236,13 +238,22 @@ final class Jobs {
     /// so, then saying how it went.
     private func finish(_ rec: Recording, _ outcome: AnalysisProgress?) async {
         let id = rec.id
+        // A meeting's transcript regenerated is never saved with a voice unnamed, whatever After a call
+        // says: it waits for Who's who, as a call left to wait does, unless every voice is known.
+        let review = config.afterCall == .review || rec.regenerates != nil
+        // Its voices are named from the transcript it's to replace, where they talk when those people
+        // did (nameVoicesFromBefore). Here rather than in the helper, as it reads the Meetings folder.
+        if outcome?.done == true, rec.regenerates != nil, Recordings.get(id) != nil, !Task.isCancelled {
+            let root = config.meetingsRoot
+            await offTaskThreads { nameVoicesFromBefore(rec, meetingsRoot: root) }
+        }
         // Step 5, here rather than in the helper: the language model is the app's to run. A model
         // that's still downloading isn't waited for; the names can be typed. Saving the transcript only
         // asks nothing of the model: the call is saved without its guesses anyway (suggestedDecisions),
         // and waiting for them held the save up. Naming its voices later starts without them.
         if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled, hasUnnamedVoices(rec.dir) {
             if let chosenModel = downloads.chosenModel, !(await LocalModels.isReady(chosenModel)) { downloads.downloadModel(chosenModel) }
-            if config.afterCall != .saveTranscript {
+            if config.afterCall != .saveTranscript || rec.regenerates != nil {
                 progress[id] = JobProgress(stage: .suggestingNames)
                 let asking = ModelJob(doing: "suggesting names for the voices in “\(rec.title)”") { wait in
                     Task { @MainActor in self.progress[id]?.waitingForModel = wait != .over }
@@ -255,7 +266,7 @@ final class Jobs {
         // meanwhile, so Who's who can't open and save it a second time.
         var saved = false
         if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled {
-            if config.afterCall != .review { await autoSave(id) } else { saved = await saveIfEveryoneKnown(id) }
+            if !review { await autoSave(id) } else { saved = await saveIfEveryoneKnown(id) }
         }
         if outcome?.done == true { Recordings.lastStepDone(rec) }
         analysing.remove(id)
@@ -269,7 +280,7 @@ final class Jobs {
         if let outcome { apply(id, outcome) }
         // Waiting under Needs review. Away from Oatcake (its window closed, say) the Dock badge may
         // not be there to see, so it's said.
-        if outcome?.done == true, config.afterCall == .review, !saved, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
+        if outcome?.done == true, review, !saved, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
     }
 
     /// After a call left to wait for Who's who: a call whose voices are all accounted for
@@ -283,13 +294,14 @@ final class Jobs {
         do {
             let (path, addedTo) = try await saveRecording(rec, decisions: decisions, folder: folder, title: rec.title)
             reviewDrafts.removeValue(forKey: id)
-            toast(addedTo.map { "Added to the end of “\($0)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
+            toast(rec.regenerates != nil ? "Transcript of “\(rec.title)” regenerated" : addedTo.map { "Added to the end of “\($0)”" } ?? "“\(rec.title)” saved to \(folderPath(folder))")
             refresh()
             // Watching it being processed: on to the meeting, where its summary arrives.
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: .summary))) }
             return true
         } catch {
-            toast("Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
+            toast(rec.regenerates != nil ? "Couldn’t put the new transcript into “\(rec.title)”: \(error.localizedDescription) It’s waiting under Who’s who."
+                  : "Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
             return false
         }
     }
@@ -474,9 +486,12 @@ final class Jobs {
             return toast(why, isError: true)
         }
         // An imported file isn't a call, and what goes is Oatcake's copy of its sound: the file itself is what you'd fear for.
+        // So it is for a meeting's transcript being regenerated: the meeting is what you'd fear for.
         let imported = rec.imported == true
-        let question = Confirmation(title: imported ? "Discard this recording?" : "Discard this call?",
-                                    text: imported ? "Oatcake’s copy of the audio and its transcript will be deleted. The file you imported stays where it is."
+        let regenerating = rec.regenerates != nil
+        let question = Confirmation(title: regenerating ? "Discard this new transcript?" : imported ? "Discard this recording?" : "Discard this call?",
+                                    text: regenerating ? "The new transcript and Oatcake’s copy of the audio it was made from will be deleted. “\(rec.title)” stays as it is, with its audio."
+                                        : imported ? "Oatcake’s copy of the audio and its transcript will be deleted. The file you imported stays where it is."
                                         : "The audio, transcript and your notes will be deleted. This can’t be undone.",
                                     ok: "Discard", cancel: "Cancel") { [self] in
             discardQuestions.removeValue(forKey: rec.id)
@@ -495,7 +510,7 @@ final class Jobs {
             progress.removeValue(forKey: rec.id)
             fractions.removeValue(forKey: rec.id)
             app.showFolder()
-            toast(imported ? "Recording discarded" : "Call discarded")
+            toast(regenerating ? "New transcript discarded. “\(rec.title)” is as it was." : imported ? "Recording discarded" : "Call discarded")
             refresh()
         }
         discardQuestions[rec.id] = question.id
@@ -505,27 +520,54 @@ final class Jobs {
     /// Saves a reviewed recording as a meeting and starts writing its summary: Who's who's Save, and a
     /// call with nobody in it to name (saveIfEveryoneKnown). Returns the meeting's path, and when it was
     /// added to the end of a meeting there already (Carry On Recording), that meeting's title as it is now.
+    /// A meeting's transcript regenerated (Regenerate Transcript…) goes in place of the one it had, and
+    /// its summary and to-dos are written afresh from it, then its draft for sharing if it had one.
     func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
+        // A meeting's transcript isn't replaced while its summary or draft for sharing is being written
+        // from the one it has: what that wrote would be read as being of the new one. It waits under
+        // Who's who to be saved once that's done.
+        // From here until its new summary is asked for below, the meeting counts as having its summary
+        // written, so nothing else is started from the transcript on its way out meanwhile.
+        var held: UUID?
+        if rec.regenerates != nil, let meeting = await offTaskThreads({ meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot) }) {
+            guard !summarising.contains(meeting), !drafting.contains(meeting) else {
+                throw OatcakeError("Its summary or draft for sharing is being written just now. Save this once that’s done.")
+            }
+            summarising.insert(meeting)
+            let hold = UUID()
+            book.held[hold] = meeting
+            held = hold
+        }
         saving += 1
         savingRecordings.insert(rec.id)
         defer { saving -= 1; savingRecordings.remove(rec.id) }
         // It isn't one to discard now: a question about that is taken back.
         if let question = discardQuestions.removeValue(forKey: rec.id) { app.withdraw(question) }
         // Off the main thread, as when a call is saved by itself (autoSave).
-        let (path, into) = try await offTaskThreads {
+        let saved = await offTaskThreads {
             Result {
+                // Asked before the save, which empties it.
+                let hadDraft = meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot)
+                    .flatMap { try? Meetings(root: config.meetingsRoot).read($0) }.map { !$0.draft.trimmed.isEmpty } ?? false
                 let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
-                let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
+                let into = rec.regenerates == nil ? carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot) : nil
                 // Its summary is to come: noted, so it's written even if Oatcake quits first.
                 if into != nil { try? expectCarriedOnSummary(part: rec.id) }
-                return (path, into)
+                return (path, into, hadDraft)
             }
-        }.get()
+        }
+        // By the path it has now: it may have been renamed or moved while it was saved.
+        if let held, let meeting = book.held.removeValue(forKey: held) { summarising.remove(meeting) }
+        let (path, into, hadDraft) = try saved.get()
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)
         callSaved(rec.id, path, into?.at ?? 0)
-        writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: rec.id) : nil)
+        if rec.regenerates != nil {
+            writeSummary(path, thenDraft: hadDraft)
+        } else {
+            writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: rec.id) : nil)
+        }
         tidySavedRecordings()
         app.peopleChanged()
         return (path, into?.title)
@@ -641,9 +683,10 @@ final class Jobs {
     /// `change`, the summary is changed as that asks rather than written afresh (Change Summary…).
     /// With `carriedOn`, it's the summary and to-dos of a part of the meeting carried on (Carry On
     /// Recording), below the meeting's (writeCarriedOn); while another of the meeting's summaries is
-    /// being written, it waits for that one.
+    /// being written, it waits for that one. With `thenDraft`, the meeting's draft for sharing is
+    /// written again once the summary is there (after Regenerate Transcript…, for a meeting that had one).
     func writeSummary(_ path: String, only part: SummaryPart? = nil, template: SummaryTemplateChoice = .meetings,
-                      change request: String? = nil, carriedOn later: CarriedOnJob? = nil) {
+                      change request: String? = nil, carriedOn later: CarriedOnJob? = nil, thenDraft: Bool = false) {
         guard !summarising.contains(path) else {
             if let later { carriedOnWaiting.append((path, later)) }
             return
@@ -659,6 +702,7 @@ final class Jobs {
         carryingOn[path] = later
         let job = UUID()
         summaryJobs[job] = path
+        if thenDraft { draftsToFollow.insert(job) }
         let config = config
         Task {
             defer { staleSummaries.remove(job) }
@@ -774,6 +818,7 @@ final class Jobs {
             summarising.remove(meeting)
             summaryJobs.removeValue(forKey: job)
             waitingForModel.remove(job)
+            let thenDraft = draftsToFollow.remove(job) != nil
             if summaryAgain.remove(job) != nil {
                 writeSummary(meeting, only: .summary)
             } else if carryingOn[meeting] == nil, let next = carriedOnWaiting.firstIndex(where: { $0.path == meeting }) {
@@ -781,7 +826,10 @@ final class Jobs {
                 // summary has failed (it's still carryingOn): starting the next would put its notice and
                 // Try again in place of that one's, and its section would never be written. The parts
                 // waiting go on in turn once Try again writes it.
-                writeSummary(meeting, carriedOn: carriedOnWaiting.remove(at: next).job)
+                writeSummary(meeting, carriedOn: carriedOnWaiting.remove(at: next).job, thenDraft: thenDraft)
+            } else if thenDraft, summaryErrors[meeting] == nil {
+                // No draft for sharing from a summary that wasn't written: Draft for Sharing… asks for it again.
+                draftForSharing(meeting, request: "")
             }
         }
     }

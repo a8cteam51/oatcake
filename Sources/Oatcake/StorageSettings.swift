@@ -258,7 +258,8 @@ private struct RecordingImportRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let importing = model.library.importingRecording
+        // Not a meeting's own audio being read (Regenerate Transcript…), which isn't an import.
+        let importing = model.library.importingToRegenerate ? nil : model.library.importingRecording
         LabeledContent {
             Button(importing == nil ? "Import…" : "Importing…") { model.importRecording() }
                 .disabled(model.library.isImporting)

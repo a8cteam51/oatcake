@@ -722,7 +722,8 @@ finish it (the disk was full) still waits here, rather than being hidden until O
 
 An audio or video file [imported as a recording](importing.md#an-audio-or-video-file) goes through
 the same steps. All of its sound is the call audio and its microphone track is empty, so every
-voice in it is told apart, yours included.
+voice in it is told apart, yours included. So does a saved meeting's audio when its
+[transcript is regenerated](#regenerate-the-transcript), with the speech model picked for it.
 
 ## 3. Review (Who's who)
 
@@ -766,7 +767,9 @@ the title it was recorded with, its voices remembered and the invite's email add
 save here keeps them, and its summary and to-dos written. A note says where it was saved, as for a
 call saved by itself, and no notification says it's ready to check. A file you
 [imported](importing.md#an-audio-or-video-file) goes by the same rule, with nobody in it taken to be
-you but a voice recognised as you. A name guessed from the conversation, or a match that isn't sure
+you but a voice recognised as you. A meeting's audio
+[transcribed again](#regenerate-the-transcript) goes by it too, with a voice named from the
+transcript it replaces counted as known. A name guessed from the conversation, or a match that isn't sure
 enough (to you as well), means the call waits here as usual. So does a call in which no voice was
 heard but yours, so that this screen's note that no other voices were heard is seen, and one in
 which no speech was found. So does one with **Several people are on this microphone** on and no
@@ -891,7 +894,8 @@ Everything else that can be done to the meeting is in
 the **⋯** menu at the right of the toolbar, and the same commands are in the Meeting menu and the
 meeting's right-click menu in the list. Those for one tab (**Regenerate Summary**, **Change
 Summary…**, **Draft for Sharing…**) are greyed out on a tab they don't apply to, and in the
-right-click menu of a meeting that isn't open. Copy is named for the tab you're on (**Copy Summary**, **Copy Transcript**,
+right-click menu of a meeting that isn't open. **Regenerate Transcript…** is there on every tab of
+the open meeting. Copy is named for the tab you're on (**Copy Summary**, **Copy Transcript**,
 **Copy My Notes**, **Copy Draft**) and puts that tab (the summary with its
 to-dos and without its **Your notes** section, the transcript, your notes or the draft) on the clipboard under the meeting's title and date,
 formatted for Google Docs, Pages or mail and as Markdown for anything that only takes plain text,
@@ -940,6 +944,73 @@ meeting's chapters again too: the new ones take the place of those in `chapters.
 come back, the ones there stay. It asks for [tags to suggest](#tags) again as well: the new ones
 take the place of the suggestions still there (none, if it suggests none), and the meeting's tags
 stay as they are.
+
+### Regenerate the transcript
+
+**Regenerate Transcript…** in a meeting's **⋯** menu transcribes the meeting's audio again, on this
+Mac, and puts the new transcript in place of the one it has. Use it to try another speech-to-text
+model on a call that came out badly, or after adding [jargon](settings.md#summaries).
+
+It needs the meeting's audio, its `audio.m4a`. A call's audio is kept only when
+[Keep call audio after saving](settings.md#storage) was on as it was saved. For a meeting without
+it (one imported from Granola, or from Quill without its recording, too) the command is still
+there, and says why it can't be done.
+
+The sheet asks which **speech-to-text model** to use, and the language for a model that needs
+telling. It starts on the one in Settings › Models, and the choice is for this transcript only:
+the setting stays as it is. A model that isn't on this Mac yet is downloaded first. The sheet says
+what's replaced and what's kept:
+
+- **Replaced**: the transcript, then the summary, the to-dos, the chapters and the
+  [draft for sharing](#draft-for-sharing) when there is one, which are written again from the new
+  transcript. Your edits to them are lost, and so are to-dos you've ticked or added. With to-dos
+  turned off in Settings, the to-dos there are left alone.
+- **Kept**: the audio, the meeting's details (title, date, folder, tags and the rest of
+  `meeting.json`) and **My notes**.
+
+Oatcake copies the audio into a recording of its own, which goes through
+[Process](#2-process) under **Who's who** like a file that's imported, as **Transcribing again**.
+The meeting isn't touched until the new transcript is saved: if transcribing fails, or you choose
+**Discard…**, the meeting stays exactly as it was. One meeting is regenerated at a time, and a
+second try says the first is still under Who's who. The meeting says so too, with **Show**.
+
+The saved audio has everyone in one track, so your own voice is one of the voices this time.
+Oatcake names the voices from the transcript the meeting has: the audio is the same, so a voice
+that talks when the old transcript says Jane Smith did is Jane Smith. A voice gets a name this way
+when at least 80% of what it said, and at least 20 seconds of it, falls in one person's
+paragraphs. Only a person's name is carried, never "Voice 2" or "Several people". A voice that
+talks where your lines are is merged into you. Two new voices can get the same name, and are one
+person in the new transcript. A name from the old transcript is used in place of one a fingerprint
+gave the voice: it was put to this very audio. A voice the times say nothing of keeps its
+fingerprint match.
+
+- **Every voice named** this way, or recognised for sure by its fingerprint: the new transcript is
+  saved straight away, with no question, as [when everyone is known](#when-everyone-is-known).
+- **Any voice without a name**: the recording waits in [Who's who](#3-review-whos-who), which says
+  which meeting it's for, with the names it found filled in and where each came from. Its title
+  and folder can't be changed there. **Save** puts the transcript in the meeting. It waits there
+  whatever **After a call** is set to: a regenerated transcript is never saved with unnamed voices
+  by itself.
+
+Saving replaces `transcript.md` in the same meeting, wherever it has been moved to and whatever
+it's called now. A meeting [recorded in parts](#carry-on-recording) stays in parts: each part's
+lines are replaced, its `*Carried on at …*` line stays, and a part in which nothing was heard this
+time keeps the lines it had. The summary, to-dos, chapters and draft are emptied at that moment,
+so nothing written from the old transcript is shown as if it were current, and the summary and
+to-dos are written again with the meeting's own template, as after any save. The draft is written
+again once the summary is. If the summary can't be written, the Summary tab says **No summary
+yet** and why, with **Write summary**; the draft is then asked for again with
+**Draft for Sharing…**. To-dos already sent to Reminders stay there, and a script or Shortcut set
+to run when a meeting is saved doesn't run again. Someone whose fingerprint was kept
+from the call keeps that one: it's from the call's own track, and the meeting's audio has everyone
+mixed. A voice with none from the call (yours, on a call you recorded) is remembered from this
+transcript.
+
+If no speech is found in the audio, the transcript is left as it is. If the meeting has gone to
+the Trash by the time the new transcript is saved, it isn't saved as a meeting of its own: put the
+meeting back and save again, or discard it. And it isn't saved while the meeting's summary or draft
+for sharing is being written from the transcript it has: it waits under Who's who, to be saved
+once that's done.
 
 ### Change a summary by asking
 
@@ -1158,7 +1229,8 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
 **Check who's who…** and **Update meeting** for a part saved without checking rename only that
 part's lines, and a name that's in another part too is left as it is in the summary and to-dos.
 **Rename People** renames across every part, and moves the fingerprints of each. **Regenerate
-Summary** writes one summary of the whole meeting, in place of the parts' sections. Throw the part
+Summary** writes one summary of the whole meeting, in place of the parts' sections, and so does
+[Regenerate Transcript…](#regenerate-the-transcript), which keeps the transcript in its parts. Throw the part
 away instead of saving it and the meeting doesn't change. If the meeting has gone (to the Trash,
 say) by the time the part is saved, it's saved as a meeting of its own in that folder.
 

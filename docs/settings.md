@@ -181,7 +181,8 @@ or removed.
   Nemotron chosen, **Language** under the list says which of the two your calls are in
   (`asrLanguage`): it writes every call in that language until you change it, and doesn't work
   out the language by itself. A model you haven't used yet downloads
-  before the next call is transcribed. Under the choices, whether the chosen one is on this Mac
+  before the next call is transcribed. [Regenerate Transcript…](how-it-works.md#regenerate-the-transcript)
+  transcribes one saved meeting again with a model picked there, and leaves this setting alone. Under the choices, whether the chosen one is on this Mac
   and the room it takes: **Download now** fetches it straight away rather than during your first
   call (**Try again** after one failed, with the reason under it: a proxy that stopped it is named
   as one), and **Stop** stops it. A call that starts meanwhile waits for it, and while a call is
@@ -378,6 +379,8 @@ without the switch.
 - **Keep call audio after saving** (off to start with): audio is deleted once a meeting is saved.
   When on, the call's audio (both sides, mixed) is saved in the meeting's folder as `audio.m4a`,
   and a part [carried on](how-it-works.md#carry-on-recording) later goes on its end.
+  A meeting's kept audio is what [Regenerate Transcript…](how-it-works.md#regenerate-the-transcript)
+  transcribes again; a meeting saved with this off can't have its transcript regenerated.
   If it can't be written there, Oatcake says why and tries again after the next save or launch. A
   meeting deleted before its audio was written sends that audio to the Trash.
 

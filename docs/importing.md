@@ -34,7 +34,9 @@ file was created (or last changed, when that isn't known). It's saved into the f
 list is showing when you import; the title and the folder can be changed in Who's who. With
 **Keep call audio after saving** on, the sound is kept in the meeting as `audio.m4a`, as a call's is.
 It has no call to [carry on](how-it-works.md#carry-on-recording), so it doesn't offer
-**Carry On Recording**, and nor does a meeting imported from Granola or Quill.
+**Carry On Recording**, and nor does a meeting imported from Granola or Quill. With its audio kept,
+its transcript can be [regenerated](how-it-works.md#regenerate-the-transcript) like a call's; so
+can a Quill meeting's that came with its recording, but not a Granola meeting's, which has no audio.
 
 Oatcake says why, and imports nothing, when a file has no sound in it, can't be read, is longer
 than 8 hours, or needs more room than the disk has free. Quit while a file is being imported and

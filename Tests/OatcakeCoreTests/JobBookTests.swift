@@ -18,6 +18,7 @@ import Testing
         book.carryingOn = [meeting: JobBook.CarriedOnJob(part: "rec-2")]
         book.carriedOnWaiting = [(meeting, JobBook.CarriedOnJob(part: "rec-3", only: .summary))]
         book.summaryJobs = [summary: meeting]
+        book.held = [UUID(): meeting]
         book.todoProblems = [meeting: "The model’s reply had no to-dos in it."]
         book.drafting = [meeting]
         book.draftErrors = [meeting: "The model stopped before it finished."]
