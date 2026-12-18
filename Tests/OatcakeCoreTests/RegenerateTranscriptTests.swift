@@ -249,8 +249,14 @@ import Testing
         var rec = try analysed(try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings),
                                place, lines: [Line(speaker: "A", start: 0.2, end: 1, text: "One again."), Line(speaker: "A", start: 1.5, end: 2.8, text: "Still the first part."),
                                               Line(speaker: "A", start: 3.1, end: 3.6, text: "Two again."), Line(speaker: "B", start: 3.7, end: 4, text: "Yes.")],
-                               speakers: [speaker("A", 60), speaker("B", 20)])
+                               speakers: [speaker("A", 60, [1, 0, 0]), speaker("B", 40, [0, 0, 1])])
+        // Someone remembered from the second part keeps that fingerprint: it's from the call's own
+        // track, under the part's recording, and isn't joined by one from the meeting's mixed audio.
+        try addVoiceprints([("Joe Bloggs", [0, 1, 0])], call: second.id, file: place.voiceprints)
         #expect(try place.save(config, rec, ["A": .name("Jane Smith"), "B": .name("Joe Bloggs")]) == rel)
+        let prints = Voiceprints.load(place.voiceprints)
+        #expect(prints.people["Joe Bloggs"]?.samples.map(\.call) == [second.id] && prints.people["Joe Bloggs"]?.samples.map(\.embedding) == [[0, 1, 0]])
+        #expect(prints.people["Jane Smith"]?.samples.map(\.call) == [first.id])
         var files = try library.read(rel)
         let partTwo = "**[00:03] Jane Smith:** Two again.\n\n**[00:03] Joe Bloggs:** Yes."
         #expect(files.transcript == "**[00:00] Jane Smith:** One again. Still the first part.\n\n\(line)\n\n\(partTwo)\n")
