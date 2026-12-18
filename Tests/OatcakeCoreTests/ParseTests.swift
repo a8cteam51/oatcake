@@ -176,6 +176,43 @@ import Testing
         #expect(day("soon") == nil && day("Fri, Jan 8") == [1, 8])
     }
 
+    /// A due date is the day its own numbers say, in whichever form it's written, and text that isn't a
+    /// day is kept as words. A date in numbers was once read as month, day, year whatever its form:
+    /// "2026-12-18" came out as a day in the year 186, overdue from the start.
+    @Test func dueDatesAreReadAsWritten() throws {
+        // Counted from the day of the meeting: Friday the 18th of December 2026, at noon here.
+        let met = try #require(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 12)))
+        let day = { (said: String) in dueDate(said, meetingDate: met).map { gregorian.dateComponents([.year, .month, .day], from: $0) }.map { [$0.year!, $0.month!, $0.day!] } }
+        // Read as they always were: a month by name, month first in numbers, a day as it's said.
+        for said in ["Dec 18", "18 Dec", "December 18", "Fri, Dec 18", "Dec 18 2026", "Dec 18, 2026", "18 December 2026", "18 Dec, 2026", "18-Dec-2026",
+                     "12/18", "12/18/2026", "12-18-2026", "Friday", "next Friday", "by Friday", "end of week"] {
+            #expect(day(said) == [2026, 12, 18], "\(said)")
+        }
+        #expect(day("tomorrow") == [2026, 12, 19] && day("next Tuesday") == [2026, 12, 22] && day("Jan 8") == [2027, 1, 8])
+        // A date that could be either way round is month first.
+        #expect(day("5/6/2026") == [2026, 5, 6] && day("5/6") == [2027, 5, 6])
+        // Year first.
+        #expect(day("2026-12-18") == [2026, 12, 18] && day("2026/12/18") == [2026, 12, 18] && day("2027-01-15") == [2027, 1, 15])
+        // Not a day, more than a day, or a year nobody meant: words, as "ASAP" is.
+        for said in ["Feb 30", "2/30/2026", "13/13/2026", "2026-13-01", "Dec 18 0186", "12/18/2126", "December 18th", "Dec 18th", "18th December", "the 18th",
+                     "EOD Friday", "COB Friday", "Fri 18 Dec", "2026-12-18T17:00", "in two weeks", "next month"] {
+            #expect(day(said) == nil, "\(said)")
+        }
+        // On the To-dos page and in Reminders, a to-do due the day of the meeting is due that day.
+        let todo = "- [ ] Send the deck — John Doe — due 2026-12-18\n"
+        let items = allTodoItems([MeetingTodos(path: "Team/2026-12-18 1200 Weekly sync", title: "Weekly sync", startedAt: met, todo: todo)])
+        #expect(items.map { $0.dueGroup(today: met) } == [.today])
+        #expect(reminders(from: todo, meeting: "Weekly sync", startedAt: met, myName: "John Doe").map(\.due) == [DateComponents(year: 2026, month: 12, day: 18)])
+    }
+
+    /// A date in numbers whose first number is past 12 can only be day first, and is read so.
+    @Test func dueDatesDayFirst() throws {
+        let met = try #require(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 12)))
+        for said in ["18/12/2026", "18.12.2026", "18-12-2026", "18/12"] {
+            #expect(dueDate(said, meetingDate: met) == gregorian.date(from: DateComponents(year: 2026, month: 12, day: 18)), "\(said)")
+        }
+    }
+
     @Test func clocks() {
         #expect(clock(189) == "03:09")
         #expect(clock(3729) == "1:02:09")

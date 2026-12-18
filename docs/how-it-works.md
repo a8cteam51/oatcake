@@ -1086,7 +1086,8 @@ renames them in the draft too.
 
 ### To-dos
 
-Tick to-dos off in place, and ⌘Z ticks one back; a due date can be a date ("Fri, Oct 30") or a
+Tick to-dos off in place, and ⌘Z ticks one back; a due date can be a date ("Fri, Oct 30", or in
+numbers "2026-10-30" or, month first, "10/30/2026") or a
 day as it was said ("Friday", "tomorrow", "end of the week"), counted from the day of the meeting;
 a to-do's time (on the line under it, after its owner and due date) jumps to that moment in the
 transcript. **To-dos** at the top of the sidebar gathers every meeting's to-dos (open and overdue

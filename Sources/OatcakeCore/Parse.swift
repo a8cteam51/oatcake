@@ -394,12 +394,25 @@ private final class DueFormatters: @unchecked Sendable {
         return f
     }
 
-    /// The year, month and day of the first format that reads one of `texts`.
+    /**
+     * The year, month and day of the first format that reads one of `texts` as the day written in it.
+     * A lenient format reads many spellings of a date, and also makes a date of text that isn't in
+     * its form ("2026-12-18" read as month, day, year is a day in the year 186) or isn't a day at all
+     * ("Feb 30" is the 2nd of March). So a reading counts only when its numbers are the ones written:
+     * a day and a year beside a month's name, or in numbers alone, month first or year first.
+     */
     func day(_ texts: [String]) -> DateComponents? {
         lock.withLock {
             for formatter in formatters {
-                if let d = texts.lazy.compactMap({ formatter.date(from: $0) }).first {
-                    return formatter.calendar.dateComponents(in: formatter.timeZone, from: d)
+                for text in texts {
+                    guard let read = formatter.date(from: text) else { continue }
+                    let day = formatter.calendar.dateComponents(in: formatter.timeZone, from: read)
+                    guard let y = day.year, let m = day.month, let d = day.day else { continue }
+                    // Digits of any script, as the formats read them. A run too long for an Int wraps round rather than trapping.
+                    let written = text.split(whereSeparator: { !$0.isWholeNumber }).map { $0.reduce(0) { $0 &* 10 &+ ($1.wholeNumberValue ?? 0) } }
+                    if written.sorted() == [y, d].sorted() || written == [m, d, y] || written == [y, m, d] { return day }
+                    // Day first: the formats come to this reading only once month first has failed, so "18/12/2026" and never "5/6/2026".
+                    if written == [d, m, y] { return day }
                 }
             }
             return nil
@@ -420,8 +433,10 @@ public func dueDate(_ due: String, meetingDate: Date? = nil) -> Date? {
     let text = due.replacingOccurrences(of: #"^[A-Za-z]+,\s*"#, with: "", options: .regularExpression).trimmed
     let hasYear = text.range(of: #"\d{4}"#, options: .regularExpression) != nil
     let candidates = hasYear ? [text] : ["\(text) \(calendar.component(.year, from: met))"]
-    guard let day = dueFormatters.day(candidates),
-          var date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day)) else { return nil }
+    guard let day = dueFormatters.day(candidates), let year = day.year,
+          // A year a century or more from the meeting is a slip of the hand, and no day to group by or be reminded on.
+          abs(year - calendar.component(.year, from: met)) < 100,
+          var date = calendar.date(from: DateComponents(year: year, month: day.month, day: day.day)) else { return nil }
     if !hasYear, date < met.addingTimeInterval(-60 * 86_400) { date = calendar.date(byAdding: .year, value: 1, to: date)! }
     return calendar.startOfDay(for: date)
 }
