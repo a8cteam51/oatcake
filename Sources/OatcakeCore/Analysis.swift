@@ -321,11 +321,29 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     try writeAtomic(dir.appendingPathComponent("analysis.json"), try encodeJSON(analysis))
 }
 
+/// Less than this missing from a track isn't said: a cycle or two the Mac skipped is hundredths of
+/// a second, which costs no words.
+let lostAudioWorthSaying = 1.0
+
+/**
+ * What Who's who says when the recorder had to fill part of a track with silence: cycles the Mac
+ * skipped and audio there was no room for (RecorderMeta's Skipped and Dropped keys), a track at a
+ * time. The tracks are whole and in step without it; what was said then isn't in them.
+ */
+func lostAudioWarning(_ meta: RecorderMeta) -> String? {
+    let mic = (meta.micSkipped ?? 0) + (meta.micDropped ?? 0), system = (meta.systemSkipped ?? 0) + (meta.systemDropped ?? 0)
+    let missing = [mic >= lostAudioWorthSaying ? "\(longDuration(mic)) of your microphone" : nil,
+                   system >= lostAudioWorthSaying ? "\(longDuration(system)) of the call’s audio" : nil].compactMap { $0 }
+    guard !missing.isEmpty else { return nil }
+    return "The recording is missing about \(missing.joined(separator: " and ")): the Mac couldn’t keep up for a moment. What was said then isn’t in the transcript."
+}
+
 /// What Who's who says about the recording itself, and about a step its transcript went without.
 func warnings(_ meta: RecorderMeta, jargonMissed: Bool = false) -> [String] {
     (meta.interrupted == true
         ? ["Recording stopped unexpectedly, so your lines may be slightly out of step with the call’s."]
         : [])
+        + (lostAudioWarning(meta).map { [$0] } ?? [])
         + (jargonMissed
             ? ["This transcript was made without your jargon: the model that listens for it couldn’t be downloaded or opened. Oatcake tries again at your next call."]
             : [])
