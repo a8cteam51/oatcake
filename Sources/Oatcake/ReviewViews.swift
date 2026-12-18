@@ -691,7 +691,7 @@ struct ReviewView: View {
                 // On to the meeting now, as saving by itself does: it shows as soon as the folder has been read
                 // again, however long that takes. On its summary, whichever tab you last read another meeting
                 // on: that's where the summary arrives.
-                model.folder = parentOf(path)
+                model.showFolder(parentOf(path))
                 model.selection = .meeting(path, jump: Jump(tab: rechecking ? .transcript : .summary))
             } catch {
                 self.error = error.localizedDescription

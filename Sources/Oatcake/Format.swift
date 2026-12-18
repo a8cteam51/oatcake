@@ -30,6 +30,23 @@ func listedIn(_ folder: TreeNode?) -> [TreeNode] {
     return (folder.path.isEmpty ? folder.allMeetings : folder.meetings).sorted(by: newestFirst)
 }
 
+/// What it lists for a tag or category chosen in the sidebar instead (`group`): its meetings from
+/// every folder, newest first. `folder` is the top level then, which the group narrows.
+func listedIn(_ folder: TreeNode?, group: MeetingGroup?) -> [TreeNode] {
+    guard let group, let folder else { return listedIn(folder) }
+    return groupMeetings(group, in: folder)
+}
+
+extension MeetingGroup {
+    /// Which of the two it is, as the meeting list says under its name.
+    var kind: String {
+        switch self {
+        case .tag: "Tag"
+        case .category: "Category"
+        }
+    }
+}
+
 /// The first `count` of what `listedIn` gives, found without sorting the whole library for them.
 func newestIn(_ folder: TreeNode?, _ count: Int) -> [TreeNode] {
     guard let folder, count > 0 else { return [] }

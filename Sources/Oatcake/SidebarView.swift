@@ -40,6 +40,8 @@ struct MeetingItem: Codable, Transferable {
 
 enum SidebarItem: Hashable {
     case home, live, todos, people, job(String), folder(String), meeting(String)
+    /// A category or a tag: its meetings, from every folder.
+    case group(MeetingGroup)
 }
 
 /// A section's header runs closer to the sidebar's edge than its rows do. This brings a button at the
@@ -57,6 +59,9 @@ struct SidebarView: View {
     @ViewState private var dropTarget: String?
     @FocusState private var hasKeyboard: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Categories and Tags are each shown or folded away, as they were left: open until one is closed.
+    @AppStorage("sidebarCategoriesOpen") private var categoriesOpen = true
+    @AppStorage("sidebarTagsOpen") private var tagsOpen = true
 
     var body: some View {
         List(selection: selectionBinding) {
@@ -110,6 +115,10 @@ struct SidebarView: View {
                 // Dropped on the heading: to the top level of the Meetings folder.
                 .dropDestination(for: MeetingItem.self) { items, _ in drop(items, on: "") } isTargeted: { dropTarget = $0 ? "" : nil }
             }
+            // The same meetings another way: by what they're about, then by what they're tagged,
+            // whatever folders they're in. Neither is there until a meeting has one.
+            groups("Categories", symbol: "square.stack", model.library.categoryGroups, open: $categoriesOpen)
+            groups("Tags", symbol: "tag", model.tagsListed, open: $tagsOpen)
         }
         .listStyle(.sidebar)
         .focused($hasKeyboard)
@@ -205,6 +214,8 @@ struct SidebarView: View {
         case .todos: .todos
         case .people: .people
         case .job(let id): .job(id)
+        // A tag's or a category's meetings are listed: its row, whichever of them is open.
+        case .meeting where model.group != nil, .folder where model.group != nil: model.group.map(SidebarItem.group)
         case .meeting(let path, _) where parentOf(path).isEmpty: .meeting(path)
         case .meeting, .folder: .folder(model.folder)
         case .new, .person: nil
@@ -228,6 +239,7 @@ struct SidebarView: View {
             case .job(let id): model.selection = .job(id)
             case .folder(let path): model.openFolder(path)
             case .meeting(let path): model.openMeeting(path)
+            case .group(let group): model.openGroup(group)
             case nil: break
             }
             // Only the list itself chooses here, by the arrow keys or a click, either of which leaves
@@ -312,6 +324,24 @@ struct SidebarView: View {
     }
 
     // MARK: Rows
+
+    /// Categories, or Tags: a row for each in use, with how many meetings, as a folder's row has its
+    /// count. The section folds away from its heading. Its rows are only chosen: nothing is dropped on
+    /// one, and ←, → and Return, which are the folder tree's, do nothing on one (selectedNode).
+    @ViewBuilder private func groups(_ title: String, symbol: String, _ rows: [GroupCount], open: Binding<Bool>) -> some View {
+        if !rows.isEmpty {
+            Section(title, isExpanded: open) {
+                ForEach(rows, id: \.group) { row in
+                    HStack(spacing: 4) {
+                        Label(row.group.name, systemImage: symbol).lineLimit(1)
+                        Spacer()
+                        Text("\(row.meetings)").foregroundStyle(.secondary).monospacedDigit().fixedSize().accessibilityLabel(meetingCount(row.meetings))
+                    }
+                    .tag(SidebarItem.group(row.group))
+                }
+            }
+        }
+    }
 
     private func topLevelRow(_ m: TreeNode) -> some View {
         HStack(spacing: 4) {

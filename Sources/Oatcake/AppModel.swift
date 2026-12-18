@@ -13,8 +13,9 @@ enum Selection: Equatable {
     /// A meeting, optionally opened on a tab at a transcript time (the nonce makes a repeat jump count).
     case meeting(String, jump: Jump? = nil)
     case todos
-    /// The meeting list (`AppModel.folder`) with no meeting open, beside the folder's page
-    /// (`AppModel.folderPage`), or, for All meetings or an empty folder, beside nothing to read.
+    /// The meeting list (`AppModel.folder`, or `AppModel.group`) with no meeting open, beside the
+    /// folder's page (`AppModel.folderPage`), or, for All meetings, a tag, a category or an empty
+    /// folder, beside nothing to read.
     case folder
     /// New recording, for a calendar event or none. Choosing the same again keeps what's been typed.
     case new(CalendarEvent?)
@@ -49,6 +50,27 @@ enum MeetingTab: String, CaseIterable {
 struct Place: Equatable {
     var selection: Selection
     var folder: String
+    /// The tag or category the meeting list showed there, if it did (`AppModel.group`).
+    var group: MeetingGroup?
+}
+
+private extension MeetingGroup {
+    /// As the app's defaults keep the one last listed, for the next launch.
+    var saved: [String] {
+        switch self {
+        case .tag(let name): ["tag", name]
+        case .category(let name): ["category", name]
+        }
+    }
+
+    init?(saved: [String]?) {
+        guard let saved, saved.count == 2 else { return nil }
+        switch saved[0] {
+        case "tag": self = .tag(saved[1])
+        case "category": self = .category(saved[1])
+        default: return nil
+        }
+    }
 }
 
 /// "Discard this call?" and the like: a question asked before an action. `destructive`: the
@@ -243,6 +265,14 @@ final class AppModel {
             // bring it back: the split view is made again (see `selection`).
             if listShown(selection, askOpen: ask.open, crowded: askCrowdsList, folder: oldValue) != listShown { forgetSavedColumns() }
         }
+    }
+    /// The tag or category whose meetings the middle column lists, from every folder, in place of a
+    /// folder's: one chosen under Categories or Tags in the sidebar (openGroup). It narrows All
+    /// meetings, so `folder` is the top level while there's one, and whatever goes by the folder (a
+    /// new recording's, an import's, Ask's) does as it would from All meetings. Choosing a folder, or
+    /// following a link to a meeting, ends it. nil: the folder's own meetings are listed.
+    private(set) var group: MeetingGroup? {
+        didSet { UserDefaults.standard.set(group?.saved, forKey: "lastGroup") }
     }
     /// The meeting last open, kept while another screen shows: a recording discarded or cancelled comes back to it.
     private(set) var lastMeeting: String? { didSet { UserDefaults.standard.set(lastMeeting, forKey: "lastMeeting") } }
@@ -665,12 +695,15 @@ final class AppModel {
         }
     }
 
-    /// Where Oatcake was when it last closed: the folder listed, and Home, To-dos, People, the folder's
-    /// page or the meeting that was open (on the tab last chosen). One that has gone since gives way
-    /// to the nearest folder, or Home.
+    /// Where Oatcake was when it last closed: the folder listed (or the tag or category), and Home,
+    /// To-dos, People, the folder's page or the meeting that was open (on the tab last chosen). One
+    /// that has gone since gives way to the nearest folder, or Home.
     private func restorePlace(in tree: TreeNode) {
         let defaults = UserDefaults.standard
         folder = nearestFolder(defaults.string(forKey: "lastFolder") ?? "", in: tree)
+        // The tag or category listed, if the sidebar still has it. It narrows All meetings, so it's
+        // only put back with that; one that has gone leaves All meetings itself.
+        group = folder.isEmpty ? MeetingGroup(saved: defaults.stringArray(forKey: "lastGroup")).flatMap(inSidebar) : nil
         lastMeeting = defaults.string(forKey: "lastMeeting").flatMap { tree.find($0)?.kind == .meeting ? $0 : nil }
         // A recording picked up again has opened its live view already.
         guard selection == nil else { return }
@@ -693,6 +726,28 @@ final class AppModel {
         if gone(folder) { folder = nearestFolder(folder, in: tree) }
         if let meeting = lastMeeting, gone(meeting) { lastMeeting = nil }
         if case .meeting(let path, _) = selection, gone(path) { selection = .folder }
+        keepGroup()
+    }
+
+    /// The tags the sidebar lists, each with how many meetings: none while tags are off (Settings › Summaries).
+    var tagsListed: [GroupCount] { config.tagsEnabled ? library.tagGroups : [] }
+
+    /// `group` as the sidebar lists it now (a tag spelt two ways is listed as most of its meetings
+    /// spell it), or nil when it doesn't: no meeting has it any more, or it's a tag and tags are off.
+    private func inSidebar(_ group: MeetingGroup) -> MeetingGroup? {
+        groupInUse(group, among: library.categoryGroups + tagsListed)
+    }
+
+    /// After a new read of the Meetings folder, or a change in Settings: the tag or category listed
+    /// is still one the sidebar has, spelt as it is there now. One that has gone (its last meeting
+    /// untagged or given another category, tags turned off) gives way to All meetings, which `folder`
+    /// is already. A meeting that's open stays open; with none open, All meetings opens its newest,
+    /// as choosing it does, rather than leaving the pane with nothing in it.
+    private func keepGroup() {
+        guard let group else { return }
+        let now = inSidebar(group)
+        if now != group { self.group = now }
+        if now == nil, selection == .folder { openFolder("") }
     }
 
     /// Follows a link to a meeting (a to-do's, a citation in Ask, a search result…), into its folder's
@@ -703,15 +758,21 @@ final class AppModel {
             history.leave(here)
             if case .new = here.selection { recordACallLeft = here }
         }
-        folder = parentOf(path)
+        showFolder(parentOf(path))
         selection = .meeting(path, jump: jump)
+    }
+
+    /// The middle column lists this folder's meetings from now on, not a tag's or a category's.
+    func showFolder(_ path: String) {
+        folder = path
+        group = nil
     }
 
     /// Where you are, as Back and Forward keep it: a meeting without the jump it was opened with.
     private var here: Place? {
         guard var selection else { return nil }
         if case .meeting(let path, _) = selection { selection = .meeting(path) }
-        return Place(selection: selection, folder: folder)
+        return Place(selection: selection, folder: folder, group: group)
     }
 
     private func stillThere(_ place: Place) -> Bool {
@@ -747,6 +808,8 @@ final class AppModel {
         showWindow()
         // The folder may have gone since, though the meeting is still there.
         folder = library.tree.map { nearestFolder(place.folder, in: $0) } ?? place.folder
+        // So may the tag or category it was listed under: All meetings then.
+        group = folder.isEmpty ? place.group.flatMap(inSidebar) : nil
         selection = place.selection
     }
 
@@ -756,13 +819,18 @@ final class AppModel {
     }
 
     /// Back from a screen that's done with (a recording discarded or cancelled): to the meeting that
-    /// was open, in the list that was showing; failing that, the folder as choosing it shows it.
+    /// was open, in the list that was showing; failing that, that list as choosing it shows it.
     func backToMeetings() {
         if let lastMeeting, library.tree?.find(lastMeeting)?.kind == .meeting {
             selection = .meeting(lastMeeting)
         } else {
-            openFolder(folder)
+            openList()
         }
+    }
+
+    /// The list last shown, as choosing it in the sidebar shows it: the tag or category, or else the folder.
+    private func openList() {
+        if let group { openGroup(group) } else { openFolder(folder) }
     }
 
     /// Opens a meeting picked in the middle column, which stays as it is (all meetings, a folder, or
@@ -821,12 +889,21 @@ final class AppModel {
     /// A folder chosen in the sidebar: its meetings in the list, beside its page. All meetings has no
     /// page (Home, To-dos and People sum up everything), so it opens its newest meeting.
     func openFolder(_ path: String) {
-        folder = path
+        showFolder(path)
         if path.isEmpty, let first = newestIn(library.tree?.find(path), 1).first {
             selection = .meeting(first.path)
         } else {
             selection = .folder
         }
+    }
+
+    /// A tag or category chosen in the sidebar: its meetings in the list, from every folder. Like All
+    /// meetings, which it narrows, it has no page, so it opens its newest meeting.
+    func openGroup(_ group: MeetingGroup) {
+        guard let tree = library.tree, let group = inSidebar(group) else { return }
+        folder = ""
+        self.group = group
+        selection = groupMeetings(group, in: tree).first.map { .meeting($0.path) } ?? .folder
     }
 
     /// A folder or meeting now lives at `to` (renamed or moved in Oatcake).
@@ -857,7 +934,7 @@ final class AppModel {
     /// Move to Trash, from the meeting list or any meeting's menu. When the open meeting goes, the next
     /// one in the list opens, as in Mail, so the keyboard carries on from there.
     func trash(_ nodes: [TreeNode]) {
-        let listed = listedIn(library.tree?.find(folder) ?? library.tree).map(\.path)
+        let listed = listedIn(library.tree?.find(folder) ?? library.tree, group: group).map(\.path)
         // Several are asked about first, so what went is known only once they've gone.
         library.trash(nodes) { [self] trashed in
             let gone = Set(trashed)
@@ -971,7 +1048,9 @@ final class AppModel {
         // Turned on: Gravatar is asked. Turned off: whatever is still being asked is stopped, and what was fetched is deleted.
         if photosChanged { photos.refresh() }
         // To-dos turned off while their page is open: back to the meetings.
-        if !saved.todosEnabled, selection == .todos { openFolder(folder) }
+        if !saved.todosEnabled, selection == .todos { openList() }
+        // Tags turned off while a tag's meetings are listed: All meetings instead.
+        keepGroup()
         // Turned on: the to-dos, unread while they were off (refresh), are read now, and what shows
         // them as it reads the disk (People) is told, as it is when a file changes.
         if todosTurnedOn {
