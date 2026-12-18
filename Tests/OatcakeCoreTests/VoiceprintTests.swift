@@ -146,6 +146,24 @@ import Testing
         #expect(prints.without(you: "").people.count == 2)
     }
 
+    /// One person has one name here, however it's written the next time: in other capitals, with
+    /// other accents or with space around it. Not with a note in brackets, which is someone else.
+    @Test func oneNameHoweverItIsWritten() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("voiceprints-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try addVoiceprints([(name: "José Doe", embedding: [1, 0])], call: "a", file: file)
+        // Two voices of one call given the one name in two spellings: one fingerprint for the call, the first's.
+        try addVoiceprints([(name: "JOSE DOE", embedding: [0, 1]), (name: " josé doe", embedding: [1, 1])], call: "b", file: file)
+        try addVoiceprints([(name: "José Doe (Acme)", embedding: [1, 0])], call: "b", file: file)
+        let people = Voiceprints.load(file).people
+        #expect(Set(people.keys) == ["José Doe", "José Doe (Acme)"])
+        #expect(people["José Doe"]?.samples.map(\.call) == ["a", "b"] && people["José Doe"]?.samples.last?.embedding == [0, 1])
+        #expect(people["José Doe (Acme)"]?.samples.map(\.call) == ["b"])
+
+        try addVoiceEmails(["jose doe": "jose.doe@example.com", "Jose Doe (Example)": "jose@example.org"], file: file)
+        #expect(Dictionary(uniqueKeysWithValues: knownVoices(file).map { ($0.name, $0.email) }) == ["José Doe": "jose.doe@example.com", "José Doe (Acme)": nil])
+    }
+
     /// Ten fingerprints a person at most (the newest), and one for each call.
     @Test func keepsTheNewestTenAndOneACall() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("voiceprints-\(UUID().uuidString).json")

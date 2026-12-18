@@ -763,7 +763,11 @@ voice or into you (**Merge With**), say **Several People Share This Voice** ("Se
 call (people talking in the background, say): its lines then stay out of the transcript, the
 summary and the to-dos. **Put Back** undoes leaving one out, and **Undo** a merge. Unnamed voices
 are saved as "Voice 1", "Voice 2"… The transcript beside it updates as you name voices. Confirmed
-voices with 30+ seconds of speech are saved, so they're recognised next time.
+voices with 30+ seconds of speech are saved, so they're recognised next time. A name Oatcake
+already knows a voice by is that person however you type it: in other capitals or with other
+accents ("jane doe" or "Jané Doe" for Jane Doe), the fingerprint is kept with their others, and
+the meeting has the name as you typed it. With a note in brackets after it ("Jane Doe (Acme)")
+it's someone else of that name, whose voice is kept apart.
 
 A recording imported from a file has no microphone track, so the card with your name has nothing
 in it and says so: your own voice is one of the other cards, to name like the rest or to merge
@@ -1241,7 +1245,9 @@ undone; "Several people" stays as it is. The fingerprint saved from that
 call goes with the name, so the next call isn't recognised as the wrong person too. It stays only
 when the new name is the old one spelt out ("John" → "John Smith") and the voice clearly matches
 their other calls (the People page renames a person for the calls that follow; meetings already
-saved keep the name they have). A meeting saved without checking
+saved keep the name they have). A name changed only in its capitals or accents ("José Doe" →
+"Jose Doe") is the same person: all their fingerprints go under the new spelling, which is the one
+Oatcake suggests from then on. A meeting saved without checking
 who's who has **Check who's who…** instead.
 
 ### Carry on recording

@@ -657,6 +657,59 @@ import Testing
         #expect(emails() == ["jane doe": "jane@example.org", "Joe Bloggs": nil, "Jane Smith": "jane.smith@example.com", "John Doe": nil])
     }
 
+    /// A voice named in other capitals or accents than Oatcake knows that person by, or with space
+    /// around the name, is kept with their other fingerprints: under a spelling of its own it would
+    /// be a second person with the same voice, and the next call would be recognised as neither. The
+    /// meeting says the name as it was typed. A note in brackets is someone else, kept apart.
+    @Test func aVoiceIsKeptUnderTheSpellingItHas() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let root = tmp.appendingPathComponent("Meetings"), voiceprints = tmp.appendingPathComponent("voiceprints.json")
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = root.path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        // Made-up fingerprints: the score between two is the cosine of the angle between them.
+        let unit = { (degrees: Double) -> [Float] in [Float(cos(degrees * .pi / 180)), Float(sin(degrees * .pi / 180))] }
+        func recording(_ id: String, voice: [Float], invite: [String: String]? = nil) throws -> Recording {
+            let dir = tmp.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Planning", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:25:00.000Z",
+                                    lines: [Line(speaker: me, start: 1, end: 2, text: "Shall we start?"), Line(speaker: "A", start: 10, end: 12, text: "Yes.")],
+                                    speakers: [SpeakerInfo(id: "A", seconds: 300, embedding: voice, suggestion: nil, quotes: [])],
+                                    echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            return Recording(id: id, dir: dir, title: "Planning", folder: "", attendees: invite.map { Array($0.keys) }, attendeeEmails: invite,
+                             startedAt: Date(), state: .processed)
+        }
+        // What the next call's voice is recognised as, as a call's voices are matched: against everyone but you.
+        func nextCall() -> String? { Voiceprints.load(voiceprints).without(you: config.myName).match(unit(5))?.name }
+
+        try saveMeeting(config, try recording("2026-11-10T14-00-00-000Z", voice: unit(0)), decisions: ["A": .name("Jane Doe")], folder: "", data: tmp)
+        #expect(nextCall() == "Jane Doe")
+
+        let lowerCase = try saveMeeting(config, try recording("2026-11-11T14-00-00-000Z", voice: unit(10), invite: ["Jane Doe": "jane.doe@example.com"]),
+                                        decisions: ["A": .name("jane doe")], folder: "", data: tmp)
+        try saveMeeting(config, try recording("2026-11-12T14-00-00-000Z", voice: unit(8)), decisions: ["A": .name("Jané Doe")], folder: "", data: tmp)
+        try saveMeeting(config, try recording("2026-11-13T14-00-00-000Z", voice: unit(2)), decisions: ["A": .name(" Jane Doe ")], folder: "", data: tmp)
+        let people = Voiceprints.load(voiceprints).people
+        #expect(Array(people.keys) == ["Jane Doe"])
+        #expect(people["Jane Doe"]?.samples.map(\.embedding) == [unit(0), unit(10), unit(8), unit(2)])
+        #expect(nextCall() == "Jane Doe")
+        // The address the invite has for them goes to the person, however the name was typed.
+        #expect(people["Jane Doe"]?.email == "jane.doe@example.com")
+        // The meeting keeps the name as typed: the People page counts it as the same person either way.
+        let files = try Meetings(root: config.meetingsRoot).read(lowerCase)
+        #expect(files.transcript.contains("**[00:10] jane doe:** Yes.") && files.meta.participants == ["John Doe", "jane doe"])
+
+        // A note in brackets after the name is another person of that name, with a voice of their own.
+        try saveMeeting(config, try recording("2026-11-14T14-00-00-000Z", voice: unit(90)), decisions: ["A": .name("Jane Doe (Acme)")], folder: "", data: tmp)
+        let apart = Voiceprints.load(voiceprints).people
+        #expect(Set(apart.keys) == ["Jane Doe", "Jane Doe (Acme)"])
+        #expect(apart["Jane Doe"]?.samples.count == 4 && apart["Jane Doe (Acme)"]?.samples.map(\.embedding) == [unit(90)])
+        #expect(nextCall() == "Jane Doe")
+    }
+
     /// What review decided for each voice is what's saved: merged into another, several people, or left out.
     @Test func mergedMixedAndIgnoredVoices() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")

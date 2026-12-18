@@ -122,12 +122,25 @@ struct Voiceprints: Codable {
         let mine = myName.trimmed.lowercased()
         return Voiceprints(model: model, people: people.filter { $0.key.trimmed.lowercased() != mine || mine.isEmpty })
     }
+
+    /// The name someone's fingerprints are kept under already, for their name as it's written now:
+    /// in other capitals, with other accents or with space around it (voiceKey), it's still them.
+    /// Kept under both spellings they'd be two people with one voice, and bestMatch's margin would
+    /// stop either being recognised. nil for someone with none kept.
+    func name(keptFor name: String) -> String? {
+        if people[name] != nil { return name }
+        let key = voiceKey(name)
+        // In a file that has two spellings already, the same one of them each time.
+        return people.keys.filter { voiceKey($0) == key }.min()
+    }
 }
 
 public func knownPeople(_ file: URL = Paths.voiceprints) -> [String] {
     Voiceprints.load(file).people.keys.sorted()
 }
 
+/// A name Oatcake knows already, written another way this time, gets its fingerprint under the
+/// spelling it has (Voiceprints.name(keptFor:)).
 /// `keeping`: someone who has a fingerprint from one of these recordings already keeps what they have,
 /// and only those with none from them get one (a meeting's transcript regenerated, with every recording
 /// the meeting was saved from: saveMeeting).
@@ -135,14 +148,19 @@ func addVoiceprints(_ entries: [(name: String, embedding: [Float])], call: Strin
     // Nothing new: leave the file as it is (an Electron-era file keeps its old fingerprints on disk).
     guard !entries.isEmpty else { return }
     var prints = Voiceprints.load(file)
+    var given = Set<String>()
     for entry in entries {
-        var person = prints.people[entry.name] ?? Voiceprints.Person(samples: [])
+        let name = prints.name(keptFor: entry.name) ?? entry.name
+        // Two of the call's voices under one person's name, spelt two ways: the first is theirs for
+        // this call, as it is for voices merged in review (saveMeeting).
+        guard given.insert(name).inserted else { continue }
+        var person = prints.people[name] ?? Voiceprints.Person(samples: [])
         if person.samples.contains(where: { keeping.contains($0.call) }) { continue }
         // One fingerprint per call: saving the same recording again replaces its own.
         person.samples.removeAll { $0.call == call }
         person.samples.append(.init(embedding: entry.embedding, call: call, at: isoString(Date())))
         person.samples = Array(person.samples.suffix(maxSamplesPerPerson))
-        prints.people[entry.name] = person
+        prints.people[name] = person
     }
     try prints.save(file)
 }
@@ -221,7 +239,10 @@ public func mergeVoice(_ name: String, into other: String, file: URL = Paths.voi
  * name's fingerprints from other calls clearly match it (unattendedMatch), and it's dropped rather than moved when
  * the new name isn't one to remember ("Voice 2", you). A person left with no fingerprints is
  * forgotten. Two names can swap; someone who already has a fingerprint from this call keeps theirs.
- * Fingerprints from other calls are never moved.
+ * Fingerprints from other calls are never moved, but for a name changed in its capitals or accents
+ * alone ("José Doe" → "Jose Doe"): that's the same person, and all of theirs go under the new
+ * spelling. A name is found, and given to, under the spelling its fingerprints are kept by
+ * (Voiceprints.name(keptFor:)), which needn't be the meeting's.
  */
 func moveCallVoiceprints(call: String, renames: [String: String], me: String, file: URL = Paths.voiceprints) throws {
     var prints = Voiceprints.load(file)
@@ -232,7 +253,17 @@ func moveCallVoiceprints(call: String, renames: [String: String], me: String, fi
     // was the old name's on the invite.
     var addresses: [String: String] = [:]
     for (old, new) in renames {
-        guard var person = prints.people[old], let i = person.samples.firstIndex(where: { $0.call == call }) else { continue }
+        guard let kept = prints.name(keptFor: old), var person = prints.people[kept], let i = person.samples.firstIndex(where: { $0.call == call }) else { continue }
+        // This call's fingerprint alone under the new spelling would leave one voice under two
+        // names, and neither recognised.
+        if voiceKey(old) == voiceKey(new), worthRemembering(new, me: me) {
+            guard kept != new else { continue }
+            prints.people[kept] = nil
+            addresses[new] = person.email
+            moving += person.samples.map { (new, $0) }
+            changed = true
+            continue
+        }
         let sample = person.samples[i]
         // Only a respelling of the same person ("John" → "John Smith") whose voice clearly matches
         // their other calls keeps it where it is. Any other new name is someone else, even when the
@@ -240,17 +271,18 @@ func moveCallVoiceprints(call: String, renames: [String: String], me: String, fi
         if respelling(old, new), person.samples.contains(where: { $0.call != call && cosine(sample.embedding, $0.embedding) >= Float(unattendedMatch) }) { continue }
         person.samples.remove(at: i)
         if person.samples.isEmpty, respelling(old, new), let email = person.email { addresses[new] = email }
-        prints.people[old] = person.samples.isEmpty ? nil : person
+        prints.people[kept] = person.samples.isEmpty ? nil : person
         changed = true
         if worthRemembering(new, me: me) { moving.append((new, sample)) }
     }
     // Only once every old name has let go, so names that swap don't find each other's still there.
     for (name, sample) in moving {
-        var person = prints.people[name] ?? Voiceprints.Person(samples: [])
-        guard !person.samples.contains(where: { $0.call == call }) else { continue }
+        let kept = prints.name(keptFor: name) ?? name
+        var person = prints.people[kept] ?? Voiceprints.Person(samples: [])
+        guard !person.samples.contains(where: { $0.call == sample.call }) else { continue }
         person.samples = Array((person.samples + [sample]).sorted { $0.at < $1.at }.suffix(maxSamplesPerPerson))
         if person.email == nil { person.email = addresses[name] }
-        prints.people[name] = person
+        prints.people[kept] = person
     }
     if changed { try prints.save(file) }
 }
@@ -288,15 +320,17 @@ func inviteEmail(_ text: String?) -> String? {
 /**
  * Gives people Oatcake recognises their address from a call's invite: `emails` is by the name each
  * voice was confirmed under. Only someone already in the file gets one (a name with no voice saved
- * isn't a person here), and an address from an earlier call gives way to this one. Nothing to
- * change leaves the file as it is.
+ * isn't a person here), under whichever spelling their fingerprints are kept by, and an address
+ * from an earlier call gives way to this one. Nothing to change leaves the file as it is.
  */
 func addVoiceEmails(_ emails: [String: String], file: URL = Paths.voiceprints) throws {
     guard !emails.isEmpty else { return }
     var prints = Voiceprints.load(file)
     var changed = false
-    for (name, email) in emails where prints.people[name] != nil && prints.people[name]?.email != email {
-        prints.people[name]?.email = email
+    // In order, so two voices confirmed under two spellings of one name give the same address each time.
+    for (name, email) in emails.sorted(by: { $0.key < $1.key }) {
+        guard let kept = prints.name(keptFor: name), prints.people[kept]?.email != email else { continue }
+        prints.people[kept]?.email = email
         changed = true
     }
     if changed { try prints.save(file) }
