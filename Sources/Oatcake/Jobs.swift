@@ -529,13 +529,15 @@ final class Jobs {
         // Who's who to be saved once that's done.
         // From here until its new summary is asked for below, the meeting counts as having its summary
         // written, so nothing else is started from the transcript on its way out meanwhile.
-        var held: String?
+        var held: UUID?
         if rec.regenerates != nil, let meeting = await offTaskThreads({ meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot) }) {
             guard !summarising.contains(meeting), !drafting.contains(meeting) else {
                 throw OatcakeError("Its summary or draft for sharing is being written just now. Save this once that’s done.")
             }
             summarising.insert(meeting)
-            held = meeting
+            let hold = UUID()
+            book.held[hold] = meeting
+            held = hold
         }
         saving += 1
         savingRecordings.insert(rec.id)
@@ -555,7 +557,8 @@ final class Jobs {
                 return (path, into, hadDraft)
             }
         }
-        if let held { summarising.remove(held) }
+        // By the path it has now: it may have been renamed or moved while it was saved.
+        if let held, let meeting = book.held.removeValue(forKey: held) { summarising.remove(meeting) }
         let (path, into, hadDraft) = try saved.get()
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)

@@ -81,6 +81,9 @@ public final class JobBook {
     public var carriedOnWaiting: [(path: String, job: CarriedOnJob)] = []
     /// Where each meeting being summarised lives now: it can be renamed or moved while the model writes.
     public var summaryJobs: [UUID: String] = [:]
+    /// Where a meeting kept as being summarised while its transcript is replaced (Regenerate
+    /// Transcript…) lives now, so it's let go by the path it has then.
+    public var held: [UUID: String] = [:]
     /// Meetings whose to-dos couldn't be read from the model's reply, and why, by path.
     public var todoProblems: [String: String] = [:]
     /// Meetings whose draft for sharing is being written now, and why the last attempt failed, by path.
@@ -101,6 +104,7 @@ public final class JobBook {
         // A summary on its way follows the meeting to where it is now.
         summarising = Set(summarising.map(remap))
         summaryJobs = summaryJobs.mapValues(remap)
+        held = held.mapValues(remap)
         summaryErrors = Dictionary(summaryErrors.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
         regenerating = Dictionary(regenerating.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
         regeneratingWith = Dictionary(regeneratingWith.map { (remap($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
