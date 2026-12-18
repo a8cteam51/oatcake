@@ -1003,7 +1003,7 @@ private struct NoteField: View {
     var body: some View {
         // A point is one line of the notes however many it's drawn on: a line break typed into it
         // (⌥Return) or pasted is a space.
-        let text = Binding(get: { line.text }, set: { editing.setText(wraps ? $0.split(whereSeparator: \.isNewline).joined(separator: " ") : $0, of: line) })
+        let text = Binding(get: { line.text }, set: { editing.setText(wraps ? String($0.map { $0.isNewline ? " " : $0 }) : $0, of: line) })
         TextField(placeholder, text: text, axis: wraps ? .vertical : .horizontal)
             .textFieldStyle(.plain)
             .font(.system(size: 14 * TextScale.clamped(textScale)))
