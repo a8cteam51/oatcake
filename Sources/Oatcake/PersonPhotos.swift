@@ -22,8 +22,8 @@ final class PersonPhotos {
     @ObservationIgnored var config: @MainActor () -> Config = { Config.defaults() }
     /// The calendar's events, for the people invited to them (gravatarPeople).
     @ObservationIgnored var events: @MainActor () -> [CalendarEvent] = { [] }
-    /// The people Oatcake recognises, as the last pass read them.
-    @ObservationIgnored private var voices: [KnownVoice] = []
+    /// The people Oatcake recognises, as the last pass read them: the pass `names` are from.
+    @ObservationIgnored private(set) var voices: [KnownVoice] = []
     /// The addresses the last pass was given.
     @ObservationIgnored private var asked: [String]?
     @ObservationIgnored private var pass: Task<Void, Never>?

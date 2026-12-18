@@ -466,6 +466,42 @@ import Testing
         #expect(attendeeEmails(bare, among: bare) == ["Jane Smith": "jane.smith@example.com", "Js": "js@example.org"])
     }
 
+    /// Someone recognised by voice who has an address keeps it when a call's invite only has another
+    /// address, one Gravatar names after them: whoever has an address chooses the name on its
+    /// profile. Someone with no address yet is given the one Gravatar names after them, and the
+    /// invite's own name for someone still brings its address in place of the one they had.
+    @Test func aVoicesAddressIsNotReplacedOnGravatarsWord() throws {
+        let home = try Home(["Jane Smith": "jane@work.example", "Joe Bloggs": nil])
+        defer { home.remove() }
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = home.dir.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        let names = ["jane.personal@example.org": "Jane Smith", "jb@example.org": "Joe Bloggs"]
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let speaker = { (id: String) in SpeakerInfo(id: id, seconds: 300, embedding: [1, 0], suggestion: nil, quotes: []) }
+        /// A call recorded from an invite with these people, saved with its two voices confirmed as
+        /// Jane Smith and Joe Bloggs: the address each then has.
+        func saved(_ day: String, _ invited: [CalendarEvent.Attendee]) throws -> [String: String?] {
+            let dir = home.dir.appendingPathComponent(day)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Planning", startedAt: "\(day)T14:00:00.000Z", endedAt: "\(day)T14:25:00.000Z",
+                                    lines: [Line(speaker: "A", start: 1, end: 2, text: "Shall we start?"), Line(speaker: "B", start: 10, end: 12, text: "Yes.")],
+                                    speakers: [speaker("A"), speaker("B")], echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            // As the app starts a recording from a calendar event.
+            let recording = Recording(id: "\(day)T14-00-00-000Z", dir: dir, title: "Planning", folder: "", attendees: invited.map { attendeeName($0, names: names) },
+                                      attendeeEmails: attendeeEmails(invited, among: invited, names: names, voices: knownVoices(home.voiceprints)),
+                                      startedAt: Date(), state: .processed)
+            try saveMeeting(config, recording, decisions: ["A": .name("Jane Smith"), "B": .name("Joe Bloggs")], folder: "", data: home.dir)
+            return Dictionary(uniqueKeysWithValues: knownVoices(home.voiceprints).map { ($0.name, $0.email) })
+        }
+        #expect(try saved("2026-12-02", [person(nil, "jane.personal@example.org"), person(nil, "jb@example.org")])
+            == ["Jane Smith": "jane@work.example", "Joe Bloggs": "jb@example.org"])
+        #expect(try saved("2026-12-03", [person("Jane Smith", "jane.smith@example.com")])
+            == ["Jane Smith": "jane.smith@example.com", "Joe Bloggs": "jb@example.org"])
+    }
+
     @Test func aNameTwoAddressesAreListedUnderIsShownNoPhoto() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!

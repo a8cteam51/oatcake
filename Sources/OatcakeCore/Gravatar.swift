@@ -215,15 +215,22 @@ public func attendeeName(_ a: CalendarEvent.Attendee, names: [String: String] = 
  * gives one for: what a voice confirmed under that name on the call is saved with (saveMeeting).
  * None for a name that `all`, everyone on the invite, lists under two different addresses: which
  * of them the voice is can't be told, and the wrong address would stay with that person's voice.
+ * None, either, for an address that has its name from Gravatar alone (`names`) when one of `voices`,
+ * the people Oatcake recognises, has that name and an address already: whoever has an address
+ * chooses the name on its profile, so it doesn't take the place of the address saved with a voice.
+ * Someone with no address yet is still given it.
  */
-public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [CalendarEvent.Attendee], names: [String: String] = [:]) -> [String: String] {
+public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [CalendarEvent.Attendee], names: [String: String] = [:],
+                           voices: [KnownVoice] = []) -> [String: String] {
     func key(_ a: CalendarEvent.Attendee) -> String { attendeeName(a, names: names).trimmed.lowercased() }
     var claimed: [String: Set<String>] = [:]
     for a in all where a.declined != true && a.resource != true && !a.email.trimmed.isEmpty {
         claimed[key(a), default: []].insert(a.email.trimmed.lowercased())
     }
-    return Dictionary(attendees.filter { !$0.email.trimmed.isEmpty && (claimed[key($0)]?.count ?? 1) == 1 }.map { (attendeeName($0, names: names), $0.email) },
-                      uniquingKeysWith: { first, _ in first })
+    let settled = Set(voices.filter { inviteEmail($0.email) != nil }.map { $0.name.trimmed.lowercased() })
+    func replacesByGravatarsName(_ a: CalendarEvent.Attendee) -> Bool { key(a) != attendeeName(a).trimmed.lowercased() && settled.contains(key(a)) }
+    return Dictionary(attendees.filter { !$0.email.trimmed.isEmpty && (claimed[key($0)]?.count ?? 1) == 1 && !replacesByGravatarsName($0) }
+        .map { (attendeeName($0, names: names), $0.email) }, uniquingKeysWith: { first, _ in first })
 }
 
 /**
