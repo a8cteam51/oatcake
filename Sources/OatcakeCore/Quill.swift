@@ -60,9 +60,11 @@ private func query<T: Decodable>(_ db: URL, _ sql: String) throws -> [T] {
 
 /**
  * Quill's transcript as Oatcake's: your microphone is you, the call side is the name Quill matched
- * to each voice, or "Voice 1", "Voice 2"… Times count from the start of the recording.
+ * to each voice, or "Voice 1", "Voice 2"… Times count from the start of the recording. With no name
+ * set in Settings you're "Me", as in a call Oatcake saves: a line with no name isn't read back as a line.
  */
 func quillTranscript(_ json: String, start: Double, me: String, names: [String: String]) -> (markdown: String, participants: [String]) {
+    let me = me.trimmed.isEmpty ? "Me" : me.trimmed
     // In the order things were said, whatever order the backup lists them in (kept as it is between equals).
     let blocks = ((try? JSONDecoder().decode(QuillTranscript.self, from: Data(json.utf8)))?.blocks ?? []).compactMap(\.block)
         // A time that isn't a number of milliseconds anyone could mean is no use for placing a line.
