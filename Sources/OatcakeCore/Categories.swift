@@ -23,7 +23,7 @@ public func keptCategory(_ category: String?, spelledAs known: [String] = []) ->
 /// `besides`: the meeting at this path isn't counted, for the spelling its own category is held to when
 /// it's typed again: its other meetings', not the one it has now.
 public func categoriesInUse(_ tree: TreeNode, besides path: String? = nil) -> [String] {
-    tagCounts(tree) { $0.path == path ? [] : $0.category.map { [$0] } ?? [] }.map(\.tag).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    aToZ(tagCounts(tree) { $0.path == path ? [] : $0.category.map { [$0] } ?? [] }).map(\.tag)
 }
 
 /// What search is given to find a category's meetings: `category:acme`, or `category:"acme renewal"`
@@ -51,7 +51,7 @@ public func suggestedCategory(for title: String, series: String?, in tree: TreeN
 public func categoryMeetings(in tree: TreeNode, category: String?, besides earlier: [String]) -> [String] {
     guard let category = keptCategory(category) else { return [] }
     let own = Set(earlier)
-    return tree.allMeetings.filter { meeting in !own.contains(meeting.path) && meeting.category.map { sameTag($0, category) } == true }
+    return tree.allMeetings.filter { meeting in !own.contains(meeting.path) && meeting.isInCategory(category) }
         .sorted(by: newestFirst).map(\.path)
 }
 
@@ -65,7 +65,7 @@ public func categoryChange(in folder: TreeNode, to category: String?) -> (meetin
     let category = keptCategory(category)
     let changed = folder.allMeetings.filter { meeting in
         guard let category else { return meeting.category != nil }
-        return meeting.category.map { sameTag($0, category) } != true
+        return !meeting.isInCategory(category)
     }
     return (changed.map(\.path), changed.filter { $0.category != nil }.count)
 }
