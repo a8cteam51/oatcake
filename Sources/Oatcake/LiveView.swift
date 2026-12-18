@@ -982,7 +982,7 @@ private struct LiveNotes: View {
                 }
             }
             .frame(width: timeColumn(textScale), alignment: .leading)
-            NoteField(line: line, focusValue: .point(line.id), editing: editing)
+            NoteField(line: line, focusValue: .point(line.id), wraps: true, editing: editing)
         }
     }
 }
@@ -994,11 +994,17 @@ private struct NoteField: View {
     let line: LiveLine
     let focusValue: NoteFocus
     var placeholder = ""
+    /// A point in the list runs on to as many lines as it needs, so all of it can be read. The field
+    /// it's typed into stays on one line, in its capsule.
+    var wraps = false
     let editing: NoteEditing
     @AppStorage(TextScale.key) private var textScale = 1.0
 
     var body: some View {
-        TextField(placeholder, text: Binding(get: { line.text }, set: { editing.setText($0, of: line) }))
+        // A point is one line of the notes however many it's drawn on: a line break typed into it
+        // (⌥Return) or pasted is a space.
+        let text = Binding(get: { line.text }, set: { editing.setText(wraps ? $0.split(whereSeparator: \.isNewline).joined(separator: " ") : $0, of: line) })
+        TextField(placeholder, text: text, axis: wraps ? .vertical : .horizontal)
             .textFieldStyle(.plain)
             .font(.system(size: 14 * TextScale.clamped(textScale)))
             // Only the field has a placeholder, so each says what it is.
@@ -1067,8 +1073,9 @@ struct CallStrip<Field: View>: View {
         }
         .padding(.leading, 24)
         .padding(.trailing, 20)
-        .padding(.vertical, 8)
-        .frame(minHeight: 57)
+        // As tall as Ask's own strip beside it (AskInspector), so the line over the two is one line.
+        .padding(.vertical, bottomStripPadding)
+        .frame(minHeight: bottomStripHeight)
         // Solid: only the field floats.
         .background(Color(nsColor: .windowBackgroundColor))
     }
