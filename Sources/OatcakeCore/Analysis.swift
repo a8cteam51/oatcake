@@ -28,8 +28,10 @@ public struct Quote: Codable, Equatable, Sendable {
 }
 
 public struct Suggestion: Codable, Equatable, Sendable {
-    /// Recognised from before, guessed from the conversation, or named by you in the live transcript.
-    public enum How: String, Codable, Sendable { case voice, transcript, live }
+    /// Recognised from before, guessed from the conversation, named by you in the live transcript, or
+    /// the name the meeting's transcript had for whoever was talking then, when that transcript is
+    /// being regenerated (namesFromBefore).
+    public enum How: String, Codable, Sendable { case voice, transcript, live, earlier }
     public var name: String
     public var how: How
     public var detail: String
@@ -218,6 +220,8 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
     let (call, meta) = try await during(.unreadableRecording) {
         (try readJSON(CallInfo.self, dir.appendingPathComponent("call.json")), try readJSON(RecorderMeta.self, dir.appendingPathComponent("meta.json")))
     }
+    // With the speech-to-text model chosen for this recording alone, when one was (Regenerate Transcript…).
+    let config = config.transcribing(asrModel: call.asrModel, asrLanguage: call.asrLanguage)
     // A track that can't be read stops the analysis (missingAudio, when it isn't there): taken for
     // silence, the call would come out with no lines and could be saved that way, its audio deleted.
     // Mapped, not read: transcribing and telling voices apart read the mapped track a window at a time,

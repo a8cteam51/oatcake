@@ -34,20 +34,33 @@ public let unattendedMatch = 0.8
 /// suggested when the voices are named.
 public func suggestedDecisions(_ analysis: Analysis) -> [String: Decision] {
     Dictionary(uniqueKeysWithValues: analysis.speakers.map { s in
-        let sure = s.suggestion.flatMap { $0.how == .live || ($0.how == .voice && ($0.score ?? 0) >= unattendedMatch) ? $0.name.trimmed : nil }
-        return (s.id, Decision.name(sure ?? ""))
+        (s.id, Decision.name(s.suggestion.flatMap { isSure($0) ? $0.name.trimmed : nil } ?? ""))
     })
+}
+
+/// A name Oatcake is sure enough of to save a voice under with nobody checking: one you gave during
+/// the call, a voice match of unattendedMatch or closer, or the name the meeting's transcript had for
+/// whoever was talking then, when it's regenerated (namesFromBefore, which is as strict).
+private func isSure(_ suggestion: Suggestion) -> Bool {
+    switch suggestion.how {
+    case .live, .earlier: true
+    case .voice: (suggestion.score ?? 0) >= unattendedMatch
+    case .transcript: false
+    }
 }
 
 /**
  * A voice Oatcake recognised as you, from the fingerprint it keeps of you once you've merged your
  * own voice into you (see saveMeeting): Who's who starts with it merged into you. Only a voice
- * match counts, as a name the model guessed is never yours (namesIn).
+ * match counts, as a name the model guessed is never yours (namesIn). So does a voice that talks
+ * where a meeting's transcript had your lines, when it's regenerated (namesFromBefore): those are
+ * under your name, or "Me" when none was set in Settings.
  */
 public func recognisedAsYou(_ speaker: SpeakerInfo, myName: String) -> Bool {
-    let mine = myName.trimmed.lowercased()
-    guard !mine.isEmpty, let suggestion = speaker.suggestion, suggestion.how == .voice else { return false }
-    return suggestion.name.trimmed.lowercased() == mine
+    guard let suggestion = speaker.suggestion else { return false }
+    let mine = myName.trimmed.lowercased(), theirs = suggestion.name.trimmed.lowercased()
+    if suggestion.how == .earlier, theirs == "me" { return true }
+    return !mine.isEmpty && (suggestion.how == .voice || suggestion.how == .earlier) && theirs == mine
 }
 
 extension Analysis {
@@ -77,7 +90,7 @@ public func everyoneAccountedFor(_ analysis: Analysis, myName: String) -> [Strin
     var decisions: [String: Decision] = [:]
     for s in analysis.speakers {
         if recognisedAsYou(s, myName: myName) {
-            guard (s.suggestion?.score ?? 0) >= unattendedMatch else { return nil }
+            guard s.suggestion.map(isSure) == true else { return nil }
             decisions[s.id] = .merge(into: me)
         } else if case .name(let name)? = sure[s.id], !name.isEmpty {
             decisions[s.id] = .name(name)
@@ -115,6 +128,13 @@ public func leavesOutSavedVoice(_ rec: Recording, _ decisions: [String: Decision
  * notes after the meeting's, on the same clock; and its people among the meeting's. meeting.json lists
  * it in `carriedOn`, and says where the meeting ends now. Named again later, only its own lines are
  * written again. One whose meeting can't be found (moved to the Trash) is saved as any call is.
+ *
+ * A recording made of a saved meeting's own audio (Regenerate Transcript…) goes into that meeting too,
+ * wherever it is now, in place of its transcript: every part of it again, in the parts it was recorded
+ * in (regeneratedParts). The audio, your notes and meeting.json stay as they are, but for who was in
+ * it; what was written from the transcript before (the summary, the to-dos, the draft for sharing) is
+ * emptied, for the app to have written again. One whose meeting can't be found isn't saved at all: it
+ * was never a meeting of its own.
  */
 @discardableResult
 public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
@@ -137,6 +157,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // later, or a part carried on), and which of its parts this recording is: 0 for the first.
     var kept: MeetingMeta?
     var part = 0
+    let regenerating = rec.regenerates != nil
     if let existing {
         outRel = existing
         out = try resolveInside(config.meetingsRoot, existing)
@@ -162,6 +183,18 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         part = meta.recordings.firstIndex(of: rec.id) ?? meta.recordings.count
         if let keptTitle = meta.title?.trimmed, !keptTitle.isEmpty { title = keptTitle }
         template = meta.template
+    } else if let asked = rec.regenerates {
+        guard let found = meetingPath(of: asked, meetingsRoot: config.meetingsRoot), case let dir = try resolveInside(config.meetingsRoot, found),
+              let read = try readMeetingJSON(dir, in: config.meetingsRoot) else {
+            throw OatcakeError("The meeting this transcript is for couldn’t be found. It may have been moved to the Trash: put it back and save again, or discard this.")
+        }
+        try requireReadable(read.unreadable)
+        // Nothing to put in its place: the transcript it has is worth more than none.
+        guard !analysis.lines.isEmpty else { throw OatcakeError("No speech was found in this meeting’s audio, so its transcript was left as it is.") }
+        outRel = found
+        out = dir
+        kept = read.meta
+        title = titleOfMeeting(found, read.meta)
     } else {
         let startedAt = parseISO(analysis.startedAt) ?? rec.startedAt
         var name = meetingFolderName(title: title, startedAt: startedAt)
@@ -233,9 +266,12 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         nameOf(line.speaker).map { Line(speaker: $0, start: line.start, end: line.end, text: line.text) }
     }
     let paragraphs = mergeRuns(named, pauses: recordingPauses(rec.dir))
-    let text = paragraphs.map { "**[\(clock($0.start + at))] \($0.speaker):** \($0.text)" }.joined(separator: "\n\n")
+    let text = transcriptText(paragraphs, from: at)
     let startedAt = keptPart?.startedAt ?? analysis.startedAt
-    if pieces.indices.contains(part) {
+    if regenerating {
+        pieces = regeneratedParts(analysis.lines, named: { line in nameOf(line.speaker).map { Line(speaker: $0, start: line.start, end: line.end, text: line.text) } },
+                                  of: kept ?? MeetingMeta(), from: pieces)
+    } else if pieces.indices.contains(part) {
         pieces[part].text = text
     } else {
         let words = carriedOnWords(parseISO(startedAt) ?? rec.startedAt, meetingStartedAt: parseISO(kept?.startedAt))
@@ -249,7 +285,10 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // when one of its voices was named, or merged, as you. A meeting in parts has everyone in any of them.
     // Not a label such as "Call audio", but a voice nobody named is kept, so it can be named later.
     let speakers = inParts ? meetingSpeakers(transcript).map(\.name) : paragraphs.map(\.speaker)
-    for name in (rec.imported == true ? [] : [myName]) + speakers where isAPerson(name, orUnnamedVoice: true) && !participants.contains(name) {
+    // A meeting regenerated is made from one track, as a file is, but you were on the call it was
+    // saved from if it says you were.
+    let youWereThere = regenerating ? kept?.participants?.contains(myName) == true : rec.imported != true
+    for name in (youWereThere ? [myName] : []) + speakers where isAPerson(name, orUnnamedVoice: true) && !participants.contains(name) {
         participants.append(name)
     }
 
@@ -259,7 +298,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
 
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     let meetings = Meetings(root: config.meetingsRoot)
-    if inParts {
+    // A meeting regenerated keeps its meeting.json too, whether or not it's in parts.
+    if inParts || regenerating {
         if part > 0, keptPart == nil {
             // A part carried on goes on the meeting's list before its lines go in, so a save that's tried
             // again after a failure part-way puts them in its own place rather than adding them twice.
@@ -272,11 +312,22 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
                 meta["participants"] = participants
             }
         } else {
-            // Naming a part's voices later: only its people change. Where the meeting ends, and its
-            // parts, stay as meeting.json has them.
+            // Naming a part's voices later, or a transcript regenerated: only its people change. Where
+            // the meeting ends, and its parts, stay as meeting.json has them.
             try meetings.changeMeetingJSON(outRel) { $0["participants"] = participants }
         }
         try writeAtomic(out.appendingPathComponent("transcript.md"), transcript)
+        if regenerating {
+            try meetings.clearWrittenFromTranscript(outRel, todos: config.todosEnabled)
+            // A recording it was saved from without checking who's who has its voices to name later
+            // from its own analysis, which would write its lines back over these: it's put aside.
+            for id in kept?.recordings ?? [] {
+                let dir = rec.dir.deletingLastPathComponent().appendingPathComponent(id, isDirectory: true)
+                if let info = Recordings.savedInfo(dir), info.isUnchecked {
+                    try writeAtomic(dir.appendingPathComponent("saved.json"), try encodeJSON(SavedInfo(meeting: info.meeting)) + "\n")
+                }
+            }
+        }
         // A part's notes after the meeting's, timed on the meeting's clock: those that aren't there
         // already, for a save tried again. Naming its voices later leaves notes.md as it is.
         if existing == nil, part > 0, !notes.isEmpty {
@@ -360,6 +411,11 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // Only now the meeting is written, so a save that's retried doesn't add the same voices twice.
     // Fingerprints from another model (an analysis made by the Electron version) aren't kept, and
     // neither are names nobody has checked.
+    // A meeting regenerated is still the one call: its fingerprints go under the recording it was saved
+    // from, which Rename People moves them by. Someone who has one from that call keeps it: it's from
+    // the call's own track, and this one is from everyone mixed together. Only a voice with none from
+    // it (yours, on a call you recorded) is remembered from here.
+    let call = regenerating ? kept?.recording ?? rec.id : rec.id
     if !unchecked, analysis.embeddingModel == voiceprintModel {
         // Voices merged into one person in review give one fingerprint for the call: the one with the
         // most speech, not a stray half-minute of them.
@@ -367,7 +423,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         try addVoiceprints(analysis.speakers.sorted { $0.seconds > $1.seconds }.compactMap { s in
             guard let name = rememberedName(s.id), let embedding = s.embedding, s.seconds >= minVoiceprintSeconds, kept.insert(name).inserted else { return nil }
             return (name, embedding)
-        }, call: rec.id, file: voiceprints)
+        }, call: call, keeping: regenerating, file: voiceprints)
     }
     // A voice confirmed under the name the invite has for someone gives that person the invite's
     // address for them. Only a name that was checked (as for fingerprints), never you, and compared
@@ -386,17 +442,18 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     }
 
     // A new meeting, saved with Add my to-dos to Reminders on: its to-dos go there once they're
-    // written. Naming its voices later isn't a new meeting. Not being able to note it only means they
+    // written. Naming its voices later isn't a new meeting, nor is regenerating its transcript. Not being able to note it only means they
     // don't go, which mustn't stop the meeting being saved. The same goes for a script or Shortcut set
     // to run when a meeting is saved.
-    if existing == nil {
+    if existing == nil, !regenerating {
         try? expectTodosForReminders(recording: rec.id, config: config, file: todoReminders)
         try? expectAfterSave(recording: rec.id, config: config, file: afterSave)
     }
     let info = unchecked ? SavedInfo(meeting: outRel, unchecked: true, names: savedNames) : SavedInfo(meeting: outRel)
     try writeAtomic(rec.dir.appendingPathComponent("saved.json"), try encodeJSON(info) + "\n")
-    // An unchecked meeting keeps its clips, to play when its voices are named.
-    if !config.keepAudio { unchecked ? Recordings.deleteTracks(rec.dir) : Recordings.deleteAudio(rec) }
+    // An unchecked meeting keeps its clips, to play when its voices are named. A copy made of a
+    // meeting's own audio always goes: the meeting has that audio.
+    if regenerating || !config.keepAudio { unchecked ? Recordings.deleteTracks(rec.dir) : Recordings.deleteAudio(rec) }
     return outRel
 }
 
@@ -633,6 +690,12 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
     return try await summarise(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
                                notes: notes, transcript: files.transcript, only: part, summaryTask: config.summaryTask(template: name),
                                reusingTags: reuse, tagged: tagged)
+}
+
+/// Paragraphs as transcript.md has them, "**[12:34] Name:** text" with a blank line between, their
+/// times `at` seconds on (for a part of a meeting carried on).
+func transcriptText(_ paragraphs: [Line], from at: Double = 0) -> String {
+    paragraphs.map { "**[\(clock($0.start + at))] \($0.speaker):** \($0.text)" }.joined(separator: "\n\n")
 }
 
 /// A paragraph of the transcript runs for about this long at most before the next pause starts a new one.

@@ -58,6 +58,8 @@ struct ProcessingView: View {
                         Button(details ? "Hide details" : "Details") { details.toggle() }.buttonStyle(.link)
                     }
                     if details { Text(error).font(.system(.caption, design: .monospaced)).textSelection(.enabled).padding(.top, 4) }
+                    // Regenerate Transcript…: nothing of the meeting is touched until its new transcript is saved.
+                    if rec.regenerates != nil { Text("“\(rec.title)” is as it was: its transcript, summary and to-dos haven’t been changed.") }
                 }
                 if canRetry(progress?.failure) {
                     HStack {
@@ -84,7 +86,8 @@ struct ProcessingView: View {
                         ProgressView(value: (Double(n - 1) + within) / 5)
                     }
                 }
-                let then = model.config.afterCall == .review ? "it’ll wait under Who’s who, or be saved when it’s done if Oatcake already knows the other voices in it."
+                let then = rec.regenerates != nil ? "it’ll take the place of this meeting’s transcript when it’s done, or wait under Who’s who if there’s a voice in it Oatcake can’t put a name to."
+                    : model.config.afterCall == .review ? "it’ll wait under Who’s who, or be saved when it’s done if Oatcake already knows the other voices in it."
                     : rec.carriesOn != nil ? "it’ll be added to the end of “\(rec.title)” when it’s done."
                     : "it’ll be saved to \(folderPath(rec.folder ?? "")) when it’s done."
                 Text(downloading
@@ -97,7 +100,8 @@ struct ProcessingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
             ToolbarItem(placement: .automatic) {
-                (Text(progress?.error != nil ? "Couldn’t finish" : "Transcribing").fontWeight(.semibold) + Text(" · \(rec.title)").foregroundStyle(.secondary)).lineLimit(1)
+                (Text(progress?.error != nil ? "Couldn’t finish" : rec.regenerates != nil ? "Regenerating transcript" : "Transcribing").fontWeight(.semibold)
+                    + Text(" · \(rec.title)").foregroundStyle(.secondary)).lineLimit(1)
                     .toolbarStatusPadding()
             }
             .withoutCapsule()
@@ -159,9 +163,10 @@ final class ClipPlayer {
 }
 
 /// Who's who: one card per voice, to name, merge or mark as mixed before saving. The title and the
-/// folder it's saved in can be changed here too, except for more of a meeting (Carry On Recording),
-/// which goes into that meeting. For a meeting already saved without checking (Settings › General ›
-/// After a call), it names the voices and updates that meeting in place.
+/// folder it's saved in can be changed here too, except for more of a meeting (Carry On Recording)
+/// and a meeting's transcript regenerated (Regenerate Transcript…), which go into that meeting. For a
+/// meeting already saved without checking (Settings › General › After a call), it names the voices
+/// and updates that meeting in place.
 struct ReviewView: View {
     @Environment(AppModel.self) private var model
     let rec: Recording
@@ -199,6 +204,8 @@ struct ReviewView: View {
     private var rechecking: Bool { rec.state == .saved }
     /// Made from a file: there's no microphone track, and your own voice is one of the voices.
     private var imported: Bool { rec.imported == true }
+    /// Made from a saved meeting's audio (Regenerate Transcript…): saving puts it in place of that meeting's transcript.
+    private var regenerating: Bool { rec.regenerates != nil }
     /// Several people were on the microphone and its voices were told apart: yours is one of them.
     private func micSplit(_ analysis: Analysis) -> Bool { analysis.speakers.contains { $0.microphone == true } }
 
@@ -342,6 +349,7 @@ struct ReviewView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(saved || saving)
                 .help(rechecking ? "Rewrite the meeting’s transcript with these names, and use them in its summary and to-dos (⌘S)."
+                      : regenerating ? "Replace the meeting’s transcript with this one. Its summary\(model.config.todosEnabled ? " and to-dos are" : " is") written again straight after (⌘S)."
                       : rec.carriesOn != nil ? "Add this to the end of the meeting. Its summary is written straight after (⌘S)."
                       : "Save the meeting. Its summary is written straight after (⌘S).")
         }
@@ -380,6 +388,14 @@ struct ReviewView: View {
                     Text("This was recorded after the meeting carried on. Check who’s who before saving: it’s added to the end of the meeting, and Oatcake remembers these voices next time.")
                         .foregroundStyle(.secondary).padding(.top, 8)
                 }
+            } else if regenerating {
+                // It goes into its meeting, in place of the transcript that has: the title and folder are the meeting's.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(rec.title).font(.system(size: 22, weight: .bold))
+                    Text(recordingMeta(rec)).foregroundStyle(.secondary)
+                    Text("This is “\(rec.title)” transcribed again from its audio. Check who’s who, then Save: it takes the place of the meeting’s transcript, and its summary\(model.config.todosEnabled ? " and to-dos are" : " is") written again from it. Until then the meeting stays as it is, and Discard… leaves it that way.")
+                        .foregroundStyle(.secondary).padding(.top, 8)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Folder", selection: Binding(get: { draft.folder }, set: { draft.folder = $0 })) {
@@ -405,7 +421,10 @@ struct ReviewView: View {
             // A call like this waits here rather than being saved by itself (everyoneAccountedFor), so this is seen.
             if analysis.noOtherVoicesHeard {
                 Notice(tone: .amber) {
-                    if imported {
+                    if regenerating {
+                        Text("No voices were heard").fontWeight(.semibold)
+                        Text("Oatcake found no speech in this meeting’s audio, so there’s nothing to replace its transcript with. Discard this to leave the meeting as it is.")
+                    } else if imported {
                         Text("No voices were heard").fontWeight(.semibold)
                         Text("Oatcake found no speech in this file. Play the file to check that people can be heard talking in it.")
                     } else {
@@ -434,7 +453,7 @@ struct ReviewView: View {
                     }
                 }
                 if let quotes = analysis.me?.quotes, !quotes.isEmpty { clips(quotes) }
-                Text(aboutYou(analysis, recognised: mine.contains { recognisedAsYou($0, myName: model.config.myName) }))
+                Text(aboutYou(analysis, recognised: mine.first { recognisedAsYou($0, myName: model.config.myName) }?.suggestion?.how))
                     .font(.callout).foregroundStyle(.secondary)
                 // A voice merged into you has no card of its own to undo it from.
                 if !mine.isEmpty {
@@ -458,11 +477,17 @@ struct ReviewView: View {
     }
 
     /// What your card says about where your voice is.
-    private func aboutYou(_ analysis: Analysis, recognised: Bool) -> String {
+    /// `recognised`: how a voice that started merged into you was known to be you, if one was.
+    private func aboutYou(_ analysis: Analysis, recognised: Suggestion.How?) -> String {
         // Your fingerprint is kept by your name, so without one it can't be: nothing's promised then.
         // Nor is one kept from a voice with too little talking to go by (saveMeeting), hence the half minute.
         let next = model.config.myName.trimmed.isEmpty ? "" : " If it has at least half a minute of you, Oatcake recognises your voice from then on."
-        if recognised { return "Oatcake recognised your voice from before." }
+        // Not a voice match: it talks where the meeting's transcript has your lines (namesFromBefore).
+        if recognised == .earlier { return "Taken to be you from the transcript this replaces: what’s merged into you here talks when you do in it." }
+        if recognised != nil { return "Oatcake recognised your voice from before." }
+        if regenerating {
+            return "The meeting’s audio has everyone in one track, so your own voice is one of the voices below: name it like the others, or choose Merge With › \(myName) from its ⋯ menu.\(next)"
+        }
         if imported {
             return "Imported from a file, so your own voice is one of the voices below: name it like the others, or choose Merge With › \(myName) from its ⋯ menu.\(next)"
         }
@@ -561,6 +586,8 @@ struct ReviewView: View {
                             switch suggestion.how {
                             case .voice: Text("Recognised from before")
                             case .live: Text("Named by you during the call")
+                            // Not recognised by voice: it talks where the transcript being replaced has this person talking.
+                            case .earlier: Text("From the transcript this replaces: this voice talks when \(suggestion.name) does in it")
                             case .transcript:
                                 Text("Guessed from the conversation\(suggestion.detail.isEmpty ? "" : " · “\(suggestion.detail.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”")))”")")
                             }
@@ -568,6 +595,7 @@ struct ReviewView: View {
                             switch suggestion.how {
                             case .voice: Image(systemName: "person.crop.circle.badge.checkmark")
                             case .live: Image(systemName: "text.bubble")
+                            case .earlier: Image(systemName: "clock.arrow.circlepath")
                             case .transcript: Image(systemName: "quote.bubble")
                             }
                         }
@@ -656,7 +684,8 @@ struct ReviewView: View {
                 player.stop()
                 model.refresh()
                 // More of a meeting whose meeting had gone (to the Trash) is a meeting of its own, in the folder that was in.
-                model.toast(rechecking ? "Meeting updated" : addedTo.map { "Added to the end of “\($0)”" } ?? "Saved to \(folderPath(folder))")
+                model.toast(rechecking ? "Meeting updated" : regenerating ? "Transcript of “\(rec.title)” regenerated"
+                            : addedTo.map { "Added to the end of “\($0)”" } ?? "Saved to \(folderPath(folder))")
                 // Gone on to something else while it was written: that stays.
                 guard model.selection == .job(rec.id) else { return }
                 // On to the meeting now, as saving by itself does: it shows as soon as the folder has been read

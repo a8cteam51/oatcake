@@ -156,6 +156,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Regenerate and summary templates](how-it-works.md#regenerate-and-summary-templates)
 - Regenerate the summary or the to-dos alone. [Regenerate and summary
   templates](how-it-works.md#regenerate-and-summary-templates)
+- Regenerate a saved meeting's transcript from its kept audio, with the speech-to-text model you
+  pick for it: voices are named from the transcript it replaces, and the summary, to-dos and draft
+  are written again. [Regenerate the transcript](how-it-works.md#regenerate-the-transcript)
 - Ask for one change to a summary ("shorter", "add the numbers we agreed"): the model makes it
   from the transcript and your notes and leaves the rest as it is, and ⌘Z puts the old summary
   back. [Change a summary by asking](how-it-works.md#change-a-summary-by-asking)

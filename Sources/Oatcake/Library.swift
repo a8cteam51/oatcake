@@ -460,6 +460,10 @@ final class Library {
     /// import (the sidebar, the menus) isn't drawn again at each step of one.
     var importFraction = 0.0
 
+    /// The file being made a recording is a saved meeting's own audio (Regenerate Transcript…), under
+    /// the meeting's title: nothing is being imported.
+    private(set) var importingToRegenerate = false
+
     /// One import at a time, of whichever kind.
     var isImporting: Bool { importing != nil || importingRecording != nil }
 
@@ -495,6 +499,31 @@ final class Library {
             importOutcomes[Self.recordingImport] = (error.localizedDescription, true)
             // Said in the window too: from the File menu, Settings may not be open to say it.
             toast(error.localizedDescription, isError: true)
+        }
+    }
+
+    /// Regenerate Transcript…: makes a recording of a saved meeting's audio, to be transcribed with the
+    /// speech-to-text model picked for it. From there it goes as a file that's imported does, under
+    /// Who's who, and takes the place of the meeting's transcript when it's saved (Jobs.saveRecording).
+    /// The meeting isn't touched here.
+    func regenerateTranscript(of path: String, title: String, asrModel: String, asrLanguage: String) async {
+        guard !isImporting else { return toast("Oatcake is making a recording from another file just now. Try again when that’s done.", isError: true) }
+        importFraction = 0
+        importingRecording = title
+        importingToRegenerate = true
+        defer { (importingRecording, importingToRegenerate) = (nil, false) }
+        let root = meetings.root
+        do {
+            _ = try await Task.detached {
+                try await OatcakeCore.regenerateTranscript(of: path, asrModel: asrModel, asrLanguage: asrLanguage, meetingsRoot: root, progress: { fraction in
+                    DispatchQueue.main.async { if self.importingRecording != nil { self.importFraction = fraction } }
+                })
+            }.value
+            // Once the recordings have been read again: its row under Who's who takes over from this one.
+            await app.refreshed()
+            toast("“\(title)” is being transcribed again under Who’s who. The meeting stays as it is until that’s done.")
+        } catch {
+            toast("Couldn’t regenerate the transcript of “\(title)”: \(error.localizedDescription)", isError: true)
         }
     }
 

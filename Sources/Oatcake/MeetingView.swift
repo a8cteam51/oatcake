@@ -112,6 +112,9 @@ struct MeetingView: View {
     @ViewState private var renamingSpeakers = false
     @ViewState private var askingForDraft = false
     @ViewState private var askingForChange = false
+    @ViewState private var askingToRegenerate = false
+    /// Why this meeting's transcript can't be regenerated, as Regenerate Transcript… found when it was chosen.
+    @ViewState private var cantRegenerate: String?
     /// The transcript's Markdown has been typed in since it was last parsed.
     @ViewState private var transcriptEdited = false
     @ViewState var flash = -1
@@ -182,6 +185,11 @@ struct MeetingView: View {
         }
         .sheet(isPresented: $askingForChange) {
             ChangeSummarySheet { request in changeSummary(request) }
+        }
+        .sheet(isPresented: $askingToRegenerate) {
+            RegenerateTranscriptSheet(unavailable: cantRegenerate, config: model.config, hasDraft: !(files?[.draft] ?? "").trimmed.isEmpty) { asrModel, asrLanguage in
+                Task { await model.library.regenerateTranscript(of: path, title: meetingTitle(node), asrModel: asrModel, asrLanguage: asrLanguage) }
+            }
         }
         .onAppear {
             if let jump {
@@ -466,6 +474,18 @@ struct MeetingView: View {
             askingForDraft = true
         case .regenerate(let part, let template):
             regenerate(part, template: template)
+        case .regenerateTranscript:
+            // Edits are saved first: what the sheet says is replaced is what's in the meeting's files.
+            flush()
+            guard !model.edits.isWaiting(in: path) else { return }
+            let (root, path, busy) = (model.config.meetingsRoot, path, model.library.isImporting)
+            Task {
+                // Off the main thread: it reads the meeting's folder and the recordings waiting.
+                let why = await offTaskThreads { whyNotRegenerated(path, meetingsRoot: root) }
+                // One file is made a recording at a time, a meeting's audio or one being imported.
+                cantRegenerate = why ?? (busy ? "Oatcake is making a recording from another file just now. Try again when that’s done." : nil)
+                askingToRegenerate = true
+            }
         case .changeSummary:
             // Edits to the summary are saved first: the model is given it as it stands.
             flush()
@@ -594,6 +614,19 @@ struct MeetingView: View {
                     if let id = meta.recordings.first(where: { id in model.jobs.unchecked.contains { $0.id == id } }) {
                         uncheckedNotice(id, unnamed: (meta.participants ?? []).contains { $0.range(of: #"^Voice \d+$"#, options: .regularExpression) != nil })
                             .padding(.top, 14)
+                    }
+                    // Regenerate Transcript… under way: nothing here changes until its new transcript is saved.
+                    if let job = model.jobs.pending.first(where: { $0.regenerates.map { $0.recording.map { meta.recording == $0 } ?? ($0.meeting == path) } ?? false }) {
+                        Notice(tone: .grey) {
+                            Text("This meeting’s transcript is being regenerated").fontWeight(.semibold)
+                            Text("It’s under Who’s who. Until the new transcript is saved from there, this meeting stays as it is.")
+                            Button("Show") {
+                                flush()
+                                model.selection = .job(job.id)
+                            }
+                            .padding(.top, 6)
+                        }
+                        .padding(.top, 14)
                     }
                     Spacer().frame(height: 22)
                     if tab == .summary, model.jobs.changing[path] != nil {

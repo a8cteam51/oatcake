@@ -42,6 +42,13 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var severalOnMic: Bool?
     /// More of a meeting that's saved already (Carry On Recording): it's saved into that meeting.
     public var carriesOn: CarryOn?
+    /// Made from a saved meeting's own audio (Regenerate Transcript…): saved, it takes the place of
+    /// that meeting's transcript.
+    public var regenerates: Regenerates?
+    /// The speech-to-text model it's transcribed with, and the language that model is told to expect,
+    /// when they were chosen for this recording alone; nil for those in Settings.
+    public var asrModel: String?
+    public var asrLanguage: String?
 }
 
 public struct InputDevice: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -110,6 +117,11 @@ struct CallInfo: Codable {
     var severalOnMic: Bool?
     /// Recording.carriesOn.
     var carriesOn: CarryOn?
+    /// Recording.regenerates.
+    var regenerates: Regenerates?
+    /// Recording.asrModel and asrLanguage.
+    var asrModel: String?
+    var asrLanguage: String?
 }
 
 public enum Recordings {
@@ -379,7 +391,8 @@ public enum Recordings {
                              eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
                              startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
                              endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
-                             severalOnMic: call.severalOnMic, carriesOn: call.carriesOn)
+                             severalOnMic: call.severalOnMic, carriesOn: call.carriesOn, regenerates: call.regenerates,
+                             asrModel: call.asrModel, asrLanguage: call.asrLanguage)
         }
     }
 
@@ -422,14 +435,19 @@ public enum Recordings {
      * recording that isn't saved yet (being recorded, or waiting to be transcribed or checked) is
      * saved where its folder is now. Left with the old name in call.json, saving it would make that
      * folder again, holding only this meeting. One whose call.json can't be written keeps the old name.
+     * A meeting whose transcript is being regenerated is followed the same way: one that no recording
+     * of Oatcake's was saved from (Quill's) is only known by where it is.
      */
     public static func folderMoved(from: String, to: String, recordings: URL = Paths.recordings) {
         for rec in list(recordings: recordings) where rec.state != .saved {
-            guard let folder = rec.folder, case let moved = remapped(folder, from: from, to: to), moved != folder else { continue }
+            let folder = rec.folder.map { remapped($0, from: from, to: to) }
+            let meeting = rec.regenerates.map { remapped($0.meeting, from: from, to: to) }
+            guard folder != rec.folder || meeting != rec.regenerates?.meeting else { continue }
             let file = rec.dir.appendingPathComponent("call.json")
             callFileLock.withLock {
                 guard var call = tryJSON(CallInfo.self, file) else { return }
-                call.folder = moved
+                call.folder = folder
+                if let meeting { call.regenerates?.meeting = meeting }
                 if let text = try? encodeJSON(call) { try? writeAtomic(file, text) }
             }
         }

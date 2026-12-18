@@ -42,6 +42,19 @@ public func freeSpace(at folder: URL) -> Int64? {
 public func importRecording(_ file: URL, folder: String = "", recordings: URL = Paths.recordings,
                             longest: TimeInterval = longestImport, freeSpace: @escaping @Sendable (URL) -> Int64? = freeSpace(at:), now: Date = Date(),
                             progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Recording {
+    try await importRecording(file, recordings: recordings, longest: longest, freeSpace: freeSpace, now: now, progress: progress) { _ in
+        CallInfo(title: importedTitle(of: file), folder: folder, startedAt: "", imported: true)
+    }
+}
+
+/**
+ * The same, as the recording `call` describes: given when the file was made, it returns what
+ * call.json is to hold. Its `startedAt` is when the recording starts, or "" for when the file was
+ * made. A meeting's own audio is made a recording of this way (regenerateTranscript), under the
+ * meeting's title and start, and saying which meeting it is.
+ */
+func importRecording(_ file: URL, recordings: URL, longest: TimeInterval, freeSpace: @escaping @Sendable (URL) -> Int64?, now: Date,
+                     progress: @escaping @Sendable (Double) -> Void, call: @escaping @Sendable (Date) -> CallInfo) async throws -> Recording {
     let name = file.lastPathComponent
     let unreadable = OatcakeError("Oatcake couldn’t read “\(name)”. It may be damaged, or not an audio or video file that macOS can play.")
     let silent = OatcakeError("“\(name)” has no sound in it, so there’s nothing to transcribe.")
@@ -87,14 +100,16 @@ public func importRecording(_ file: URL, folder: String = "", recordings: URL = 
                 let dates = try? file.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
                 // To the millisecond, as times are written: what's returned is the recording as it reads back.
                 func written(_ date: Date) -> Date { parseISO(isoString(date)) ?? date }
-                let startedAt = written(dates?.creationDate ?? dates?.contentModificationDate ?? now)
+                let made = written(dates?.creationDate ?? dates?.contentModificationDate ?? now)
+                var call = call(made)
+                let startedAt = parseISO(call.startedAt).map(written) ?? made
+                call.startedAt = isoString(startedAt)
                 let endedAt = written(startedAt.addingTimeInterval(Double(bytes / 2) / Double(sampleRate)))
                 // Both tracks start with the recording. No `interrupted`: nothing here is a guess.
                 try writeAtomic(dir.appendingPathComponent(RecorderFile.meta),
                                 try encodeJSON(RecorderMeta(startedAt: isoString(startedAt), endedAt: isoString(endedAt), micOffset: 0, systemOffset: 0)))
-                let title = importedTitle(of: file)
-                try writeAtomic(dir.appendingPathComponent("call.json"),
-                                try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), imported: true)))
+                // Whole before the folder is a recording (below): it says what kind of recording it is.
+                try writeAtomic(dir.appendingPathComponent("call.json"), try encodeJSON(call))
 
                 // Named for when it was imported, as a recording is for when it started: two imports of files
                 // made at the same moment are still two recordings.
@@ -106,7 +121,8 @@ public func importRecording(_ file: URL, folder: String = "", recordings: URL = 
                 while fm.exists(place().dir) { stamp = stamp.addingTimeInterval(0.001) }
                 let (id, final) = place()
                 try fm.moveItem(at: dir, to: final)
-                return Recording(id: id, dir: final, title: title, folder: folder, startedAt: startedAt, endedAt: endedAt, state: .recorded, imported: true)
+                return Recording(id: id, dir: final, title: call.title, folder: call.folder, startedAt: startedAt, endedAt: endedAt, state: .recorded,
+                                 imported: call.imported, regenerates: call.regenerates, asrModel: call.asrModel, asrLanguage: call.asrLanguage)
             } catch {
                 try? fm.removeItem(at: dir)
                 throw error

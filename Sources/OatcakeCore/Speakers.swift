@@ -128,12 +128,15 @@ public func knownPeople(_ file: URL = Paths.voiceprints) -> [String] {
     Voiceprints.load(file).people.keys.sorted()
 }
 
-func addVoiceprints(_ entries: [(name: String, embedding: [Float])], call: String, file: URL = Paths.voiceprints) throws {
+/// `keeping`: a fingerprint someone has from `call` already is left as it is, and only those with
+/// none from it get one (a meeting's transcript regenerated: saveMeeting).
+func addVoiceprints(_ entries: [(name: String, embedding: [Float])], call: String, keeping: Bool = false, file: URL = Paths.voiceprints) throws {
     // Nothing new: leave the file as it is (an Electron-era file keeps its old fingerprints on disk).
     guard !entries.isEmpty else { return }
     var prints = Voiceprints.load(file)
     for entry in entries {
         var person = prints.people[entry.name] ?? Voiceprints.Person(samples: [])
+        if keeping, person.samples.contains(where: { $0.call == call }) { continue }
         // One fingerprint per call: saving the same recording again replaces its own.
         person.samples.removeAll { $0.call == call }
         person.samples.append(.init(embedding: entry.embedding, call: call, at: isoString(Date())))

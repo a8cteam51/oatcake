@@ -94,7 +94,7 @@ An hour's call, saved with notes and with **Keep call audio after saving** on:
 | File | What it holds | Written | Not there when |
 | --- | --- | --- | --- |
 | `meeting.json` | Its title, times, people, tags and category ([below](#meetingjson)) | At the save; by the importers | Never: without it, the folder isn't a meeting |
-| `transcript.md` | Who said what, and when | At the save; by the importers | Never. A Granola import's has no times or names, and can be empty |
+| `transcript.md` | Who said what, and when | At the save; by the importers; again by [Regenerate Transcript…](how-it-works.md#regenerate-the-transcript) | Never. A Granola import's has no times or names, and can be empty |
 | `notes.md` | Your notes | At the save, when you took any; added to over MCP | You took none; a Quill import, or a Granola one with none |
 | `summary.md` | The model's summary, then a copy of your notes | After the save, in the background; by the importers | Not written yet, or it couldn't be; saved with **Save the transcript only**; a Quill import with no notes from Quill |
 | `todo.md` | To-dos | With the summary, below any there; added to in the window and over MCP | Nothing was agreed; **Collect to-dos** is off; saved with the transcript only; Granola and Quill imports |
@@ -145,7 +145,7 @@ a summary template and has been tagged:
 | `title` | string | The meeting's title. A change made here doesn't rename its folder. Without one, or with a blank one, the meeting goes by its folder's name without the date: `Weekly sync`. | The save (the title in Who's who); **Rename…**; the importers | Yes |
 | `startedAt` | string (time) | When the call started; for a meeting carried on, when its first part did. | The save; the importers | No |
 | `endedAt` | string (time) | When it ended; for a meeting carried on, when its last part did. | The save; **Carry On Recording**; the Quill importer | No |
-| `participants` | array of strings | Who was in it, by the names its transcript uses: on a call, you first, then the others in the order they first spoke, with a voice nobody named as `Voice 2` and so on, and never `Several people` or `Call audio`. The People page and Ask go by it. | The save; **Check who's who…**; **Rename People…**; **Carry On Recording**; the Quill importer | Yes |
+| `participants` | array of strings | Who was in it, by the names its transcript uses: on a call, you first, then the others in the order they first spoke, with a voice nobody named as `Voice 2` and so on, and never `Several people` or `Call audio`. The People page and Ask go by it. | The save; **Check who's who…**; **Rename People…**; **Carry On Recording**; **Regenerate Transcript…**; the Quill importer | Yes |
 | `recording` | string | The recording it was saved from, named for the time it started: `2026-11-05T14-00-02-682Z`. | The save | No |
 | `length` | number | Seconds recorded, for a call that was paused or carried on: its end less its start would count the time between. | The save, of a call that was paused; **Carry On Recording** | No |
 | `template` | string | The summary template its summaries are written with, by name. When it isn't there, they're written with the summary instructions in Settings › Summaries. | The save (the call's template); **Regenerate Summary** with a template | No |

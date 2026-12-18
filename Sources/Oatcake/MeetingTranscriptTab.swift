@@ -115,3 +115,87 @@ extension MeetingView {
         }
     }
 }
+
+/// Regenerate Transcript…: the speech-to-text model to transcribe the meeting's audio with this time,
+/// and what the new transcript replaces. Nothing is asked after it. For a meeting it can't be done
+/// for (its audio wasn't kept, or it's being regenerated already), the sheet says why instead.
+struct RegenerateTranscriptSheet: View {
+    /// Why it can't be regenerated (whyNotRegenerated), when it can't.
+    let unavailable: String?
+    /// Whether to-dos are collected (Settings › To-dos): while they're off, they aren't written again or mentioned.
+    let todos: Bool
+    /// The meeting has a draft for sharing, which is written again too.
+    let hasDraft: Bool
+    let start: (_ asrModel: String, _ asrLanguage: String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var asrModel: String
+    @ViewState private var asrLanguage: String
+
+    /// It starts on the model, and the language, that Settings › Models has now.
+    init(unavailable: String?, config: Config, hasDraft: Bool, start: @escaping (_ asrModel: String, _ asrLanguage: String) -> Void) {
+        self.unavailable = unavailable
+        todos = config.todosEnabled
+        self.hasDraft = hasDraft
+        self.start = start
+        _asrModel = ViewState(initialValue: SpeechModels.asrChoice(config.asrModel).key)
+        _asrLanguage = ViewState(initialValue: SpeechModels.language(config.asrLanguage).key)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Regenerate transcript").font(.headline)
+            if let unavailable {
+                Text(unavailable).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button("OK") { dismiss() }.keyboardShortcut(.defaultAction)
+                }
+            } else {
+                choices
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    @ViewBuilder private var choices: some View {
+        let chosen = SpeechModels.asrChoice(asrModel)
+        // Everything that was written from the transcript: "summary", "summary and to-dos", "summary, to-dos and draft for sharing".
+        let parts = ["summary"] + (todos ? ["to-dos"] : []) + (hasDraft ? ["draft for sharing"] : [])
+        let written = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1] : parts[0]
+        Text("Oatcake transcribes this meeting’s audio again on this Mac. The new transcript replaces this one, and the \(written) \(parts.count > 1 ? "are" : "is") then written again from it.")
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Speech to text", selection: $asrModel) {
+                ForEach(SpeechModels.asr, id: \.key) { Text($0.title).tag($0.key) }
+            }
+            Text(chosen.detail + " For this transcript only: Settings › Models stays as it is.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // Only for a model that has to be told the language (Nemotron), as in Settings.
+            if !chosen.languages.isEmpty {
+                Picker("Language", selection: $asrLanguage) {
+                    ForEach(chosen.languages, id: \.key) { Text($0.title).tag($0.key) }
+                }
+            }
+            if SpeechModels.needsDownload(asrModel) {
+                Text("This model isn’t on this Mac yet. It’s downloaded first, which needs the internet.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        Text("Your edits to the \(written) are lost\(todos ? ", and so are to-dos you’ve ticked or added" : ""). The audio, the meeting’s details (its title, date, folder and tags) and My notes are kept.")
+            .fixedSize(horizontal: false, vertical: true)
+        Text("The audio has everyone in one track, so your own voice is one of the voices. Each voice gets the name this transcript has for whoever was talking then. A voice Oatcake can’t put a name to waits under Who’s who for you. Until the new transcript is saved, this meeting stays as it is.")
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        HStack {
+            Spacer()
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Regenerate transcript") {
+                start(asrModel, asrLanguage)
+                dismiss()
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+}
