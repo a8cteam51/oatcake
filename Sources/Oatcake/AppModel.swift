@@ -89,6 +89,9 @@ struct AppServices {
     var peopleChanged: @MainActor () -> Void = {}
     /// The names on people's Gravatar profiles, by address, for invites that only have an address (attendeeName).
     var gravatarNames: @MainActor () -> [String: String] = { [:] }
+    /// The people Oatcake recognises, as those names' pass read them: a name from Gravatar doesn't
+    /// replace the address one of them already has (attendeeEmails).
+    var voices: @MainActor () -> [KnownVoice] = { [] }
 }
 
 @MainActor @Observable
@@ -341,7 +344,8 @@ final class AppModel {
                                   self.voiceNames = nil
                                   self.lookAtNotes(lookForNew: true)
                               },
-                              gravatarNames: { [unowned self] in self.photos.names })
+                              gravatarNames: { [unowned self] in self.photos.names },
+                              voices: { [unowned self] in self.photos.voices })
         photos.config = { [unowned self] in self.config }
         photos.events = { [unowned self] in self.calendar.events }
         library.app = app

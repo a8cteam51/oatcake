@@ -212,9 +212,11 @@ Someone's email address comes from a calendar invite, when you confirm their voi
 [Who's who](#3-review-whos-who) under the name the invite has for them (or a call is saved under it
 because [every voice in it was known](#when-everyone-is-known)), or from **Add Email…**,
 and a later invite with a different address replaces it. An invite that lists their name under two
-different addresses gives neither. It's kept with their fingerprints in `voiceprints.json`, and never
-in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
-takes the other's if they have none.
+different addresses gives neither. An address the invite has no name for, which is theirs only by
+the name on its Gravatar profile, is given to someone who has none, and doesn't replace one they
+have. It's kept with their fingerprints in `voiceprints.json`, and never in a meeting. Renaming
+someone keeps it; merging keeps the address of the person merged into, or takes the other's if they
+have none.
 
 Oatcake opens where it was when it was last closed: Home, To-dos, People, a folder's page or the meeting
 that was open (on the tab last chosen), with the folder that was listed; or on a recording that was

@@ -195,6 +195,9 @@ func literal(_ text: String) -> String {
 public struct GravatarPerson: Equatable, Sendable {
     public var name: String
     public var email: String
+    /// Recognised by voice, at the address saved with their voice: the one their name is shown the
+    /// photo of, whatever else is listed under it (photoAddresses).
+    public var voice = false
 }
 
 /// "Jane Doe" from an attendee: the invite's name for them, or, when the invite only has their
@@ -212,15 +215,22 @@ public func attendeeName(_ a: CalendarEvent.Attendee, names: [String: String] = 
  * gives one for: what a voice confirmed under that name on the call is saved with (saveMeeting).
  * None for a name that `all`, everyone on the invite, lists under two different addresses: which
  * of them the voice is can't be told, and the wrong address would stay with that person's voice.
+ * None, either, for an address that has its name from Gravatar alone (`names`) when one of `voices`,
+ * the people Oatcake recognises, has that name and an address already: whoever has an address
+ * chooses the name on its profile, so it doesn't take the place of the address saved with a voice.
+ * Someone with no address yet is still given it.
  */
-public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [CalendarEvent.Attendee], names: [String: String] = [:]) -> [String: String] {
+public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [CalendarEvent.Attendee], names: [String: String] = [:],
+                           voices: [KnownVoice] = []) -> [String: String] {
     func key(_ a: CalendarEvent.Attendee) -> String { attendeeName(a, names: names).trimmed.lowercased() }
     var claimed: [String: Set<String>] = [:]
     for a in all where a.declined != true && a.resource != true && !a.email.trimmed.isEmpty {
         claimed[key(a), default: []].insert(a.email.trimmed.lowercased())
     }
-    return Dictionary(attendees.filter { !$0.email.trimmed.isEmpty && (claimed[key($0)]?.count ?? 1) == 1 }.map { (attendeeName($0, names: names), $0.email) },
-                      uniquingKeysWith: { first, _ in first })
+    let settled = Set(voices.filter { inviteEmail($0.email) != nil }.map { $0.name.trimmed.lowercased() })
+    func replacesByGravatarsName(_ a: CalendarEvent.Attendee) -> Bool { key(a) != attendeeName(a).trimmed.lowercased() && settled.contains(key(a)) }
+    return Dictionary(attendees.filter { !$0.email.trimmed.isEmpty && (claimed[key($0)]?.count ?? 1) == 1 && !replacesByGravatarsName($0) }
+        .map { (attendeeName($0, names: names), $0.email) }, uniquingKeysWith: { first, _ in first })
 }
 
 /**
@@ -233,7 +243,10 @@ public func attendeeEmails(_ attendees: [CalendarEvent.Attendee], among all: [Ca
  * each address listed under it: which of them is that person's can't be told, so nobody of that
  * name is shown a photo (photoAddresses). They're still asked about, so the name Gravatar has for an
  * address stays known and what's kept for it isn't cleared and fetched again. `names` are
- * Gravatar's names for addresses, for attendeeName.
+ * Gravatar's names for addresses, for attendeeName. Whether an address is left out as listed under
+ * a voice's name goes by the invite alone: left out for the name Gravatar gave it, what's kept for
+ * it would be cleared, that name with it, and the address asked about again, pass after pass. So it
+ * stays, under Gravatar's name, and the voice keeps its own photo (photoAddresses).
  */
 public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: Date, names: [String: String] = [:],
                            calendar: Calendar = .current) -> [GravatarPerson] {
@@ -242,14 +255,15 @@ public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: D
     var listed = Set<[String]>()
     for voice in voices {
         guard let email = inviteEmail(voice.email)?.lowercased(), voiced.insert(personKey(voice.name)).inserted else { continue }
-        people.append(GravatarPerson(name: voice.name, email: email))
+        people.append(GravatarPerson(name: voice.name, email: email, voice: true))
     }
     let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) ?? now
     let since = now.addingTimeInterval(-86_400)
     for event in events.filter({ !$0.allDay && $0.endDate > since && $0.startDate < end }).sorted(by: { $0.startDate < $1.startDate }) {
         for a in event.attendees where a.declined != true && a.resource != true {
             let name = attendeeName(a, names: names)
-            guard let email = inviteEmail(a.email)?.lowercased(), !voiced.contains(personKey(name)),
+            // By the invite alone, not `names`: Gravatar's name for an address never takes it out.
+            guard let email = inviteEmail(a.email)?.lowercased(), !voiced.contains(personKey(attendeeName(a))),
                   listed.insert([personKey(name), email]).inserted else { continue }
             people.append(GravatarPerson(name: name, email: email))
         }
@@ -260,11 +274,14 @@ public func gravatarPeople(voices: [KnownVoice], events: [CalendarEvent], now: D
 /// Whose photo and profile are shown under each name, as people are told apart by it (personKey,
 /// so "José Smith" and "Jose Smith" have one): the one address listed under it. A name two addresses
 /// are listed under has none: an invite can list anyone's address under a name, and showing the first
-/// seen would show one person's photo as another's.
+/// seen would show one person's photo as another's. A voice's name has the address saved with the
+/// voice, whoever else Gravatar gives that name.
 public func photoAddresses(_ people: [GravatarPerson]) -> [String: String] {
     var claimed: [String: Set<String>] = [:]
     for person in people { claimed[personKey(person.name), default: []].insert(person.email) }
-    return claimed.compactMapValues { $0.count == 1 ? $0.first : nil }
+    var shown = claimed.compactMapValues { $0.count == 1 ? $0.first : nil }
+    for person in people where person.voice { shown[personKey(person.name)] = person.email }
+    return shown
 }
 
 /// Follows a redirect only within Gravatar. Any other comes back as the answer itself, which isn't

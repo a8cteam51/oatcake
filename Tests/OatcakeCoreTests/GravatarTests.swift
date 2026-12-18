@@ -466,6 +466,42 @@ import Testing
         #expect(attendeeEmails(bare, among: bare) == ["Jane Smith": "jane.smith@example.com", "Js": "js@example.org"])
     }
 
+    /// Someone recognised by voice who has an address keeps it when a call's invite only has another
+    /// address, one Gravatar names after them: whoever has an address chooses the name on its
+    /// profile. Someone with no address yet is given the one Gravatar names after them, and the
+    /// invite's own name for someone still brings its address in place of the one they had.
+    @Test func aVoicesAddressIsNotReplacedOnGravatarsWord() throws {
+        let home = try Home(["Jane Smith": "jane@work.example", "Joe Bloggs": nil])
+        defer { home.remove() }
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = home.dir.appendingPathComponent("Meetings").path
+        try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        let names = ["jane.personal@example.org": "Jane Smith", "jb@example.org": "Joe Bloggs"]
+        let person = { (name: String?, email: String) in CalendarEvent.Attendee(name: name, email: email) }
+        let speaker = { (id: String) in SpeakerInfo(id: id, seconds: 300, embedding: [1, 0], suggestion: nil, quotes: []) }
+        /// A call recorded from an invite with these people, saved with its two voices confirmed as
+        /// Jane Smith and Joe Bloggs: the address each then has.
+        func saved(_ day: String, _ invited: [CalendarEvent.Attendee]) throws -> [String: String?] {
+            let dir = home.dir.appendingPathComponent(day)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let analysis = Analysis(title: "Planning", startedAt: "\(day)T14:00:00.000Z", endedAt: "\(day)T14:25:00.000Z",
+                                    lines: [Line(speaker: "A", start: 1, end: 2, text: "Shall we start?"), Line(speaker: "B", start: 10, end: 12, text: "Yes.")],
+                                    speakers: [speaker("A"), speaker("B")], echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+            try encodeJSON(analysis).write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+            // As the app starts a recording from a calendar event.
+            let recording = Recording(id: "\(day)T14-00-00-000Z", dir: dir, title: "Planning", folder: "", attendees: invited.map { attendeeName($0, names: names) },
+                                      attendeeEmails: attendeeEmails(invited, among: invited, names: names, voices: knownVoices(home.voiceprints)),
+                                      startedAt: Date(), state: .processed)
+            try saveMeeting(config, recording, decisions: ["A": .name("Jane Smith"), "B": .name("Joe Bloggs")], folder: "", data: home.dir)
+            return Dictionary(uniqueKeysWithValues: knownVoices(home.voiceprints).map { ($0.name, $0.email) })
+        }
+        #expect(try saved("2026-12-02", [person(nil, "jane.personal@example.org"), person(nil, "jb@example.org")])
+            == ["Jane Smith": "jane@work.example", "Joe Bloggs": "jb@example.org"])
+        #expect(try saved("2026-12-03", [person("Jane Smith", "jane.smith@example.com")])
+            == ["Jane Smith": "jane.smith@example.com", "Joe Bloggs": "jb@example.org"])
+    }
+
     @Test func aNameTwoAddressesAreListedUnderIsShownNoPhoto() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -491,6 +527,67 @@ import Testing
         // The address saved with a voice is that person's, whatever an invite lists under their name. One
         // address under a name, however often and however it's written, is theirs.
         #expect(photoAddresses(people) == ["jane doe": "jane.doe@example.com", "joe bloggs": "joe@example.com"])
+    }
+
+    /// An invite that only has someone's address, when the name on their Gravatar profile is that of
+    /// someone recognised by voice: the address is asked about once, like anyone's, and what's kept for
+    /// it isn't cleared and fetched again, through a day of hourly passes, with or without the
+    /// calendar being read again between them. They're listed under the one name throughout, and the
+    /// voice is still shown the photo of its own address.
+    @Test(arguments: [false, true])
+    func anInviteeGravatarNamesAfterAVoiceIsAskedAboutOnce(calendarChanges: Bool) async throws {
+        let home = try Home([:])
+        defer { home.remove() }
+        let voice = "jane@work.example", invitee = "jane.personal@example.org", other = "jd@example.org"
+        let png = try Self.png()
+        let photos = try await StandIn { request in
+            request.path == Self.path(other) ? .init(status: 404) : .init(headers: ["Content-Type": "image/png"], body: png)
+        }
+        let profiles = try await StandIn { request in
+            let name = request.path == "/v3/profiles/\(Gravatar.hash(other))" ? "John Doe" : "Jane Smith"
+            return .init(headers: ["Content-Type": "application/json"], body: Self.profileJSON(name: name))
+        }
+        let cache = home.cache(asking: photos, profiles: profiles)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let voices = [KnownVoice(name: "Jane Smith", calls: 3, email: voice)]
+        // A call each day, so the invite is within reach all the way through.
+        let events = (0...2).map { day in
+            let begins = home.clock.value.addingTimeInterval(Double(day) * 86_400 + 3_600)
+            return CalendarEvent(id: "call-\(day)", title: "Call", start: isoString(begins), end: isoString(begins.addingTimeInterval(3_600)), allDay: false,
+                                 attendees: [.init(name: nil, email: invitee), .init(name: nil, email: other)])
+        }
+        // As the app runs it: a pass asks about everyone listed, and the names on the profiles kept
+        // go into the next listing.
+        var names: [String: String] = [:]
+        var asked: [String] = []
+        func people() -> [GravatarPerson] { gravatarPeople(voices: voices, events: events, now: home.clock.value, names: names, calendar: calendar) }
+        func pass() async {
+            asked = people().map(\.email)
+            names = await cache.refresh(Self.photosOn, addresses: asked).profiles.compactMapValues(\.displayName)
+        }
+
+        await pass()
+        var listed = Set<[String]>()
+        var shown = Set<[String: String]>()
+        for _ in 1...24 {
+            if calendarChanges {
+                // The calendar is read again between the hourly passes: there's a pass at once if who's asked about has changed.
+                home.wait(1_800)
+                if people().map(\.email) != asked { await pass() }
+                home.wait(1_800)
+            } else {
+                home.wait(3_600)
+            }
+            await pass()
+            listed.insert(people().map(\.name))
+            shown.insert(photoAddresses(people()))
+        }
+        #expect(profiles.requests.map(\.path).sorted() == [voice, invitee, other].map { "/v3/profiles/\(Gravatar.hash($0))" }.sorted())
+        #expect(photos.requests.map(\.path).sorted() == [voice, invitee, other].map(Self.path).sorted())
+        #expect(listed == [["Jane Smith", "Jane Smith", "John Doe"]])
+        #expect(shown == [[personKey("Jane Smith"): voice, personKey("John Doe"): other]])
+        #expect(cache.found(asked).photos.keys.sorted() == [invitee, voice])
     }
 
     /// A name's photo is the person's, as people are told apart (personKey): "José Smith" and "Jose
