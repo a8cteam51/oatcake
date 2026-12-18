@@ -301,6 +301,12 @@ extension View {
     func toolbarStatusPadding() -> some View { padding(.horizontal, 12) }
 }
 
+/// The strip across the bottom of the call's screen and the one across the bottom of Ask's column,
+/// which sit side by side during a call: the same room over and under their fields (40 points tall),
+/// so the two are the same height and the fields are level.
+let bottomStripPadding: CGFloat = 12
+let bottomStripHeight: CGFloat = 64
+
 /// A transcript beside a screen's own column (the call's notes, Who's who's voices): 340 points,
 /// narrowing to 220 before that column goes under 380. In a narrow window there isn't room for both
 /// at full width.

@@ -40,7 +40,7 @@ struct AskInspector: View {
         VStack(spacing: 0) {
             conversation(chat)
             Divider()
-            field(chat).padding(12)
+            field(chat).padding(bottomStripPadding).frame(minHeight: bottomStripHeight)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .toolbar { header(chat) }
@@ -127,6 +127,9 @@ struct AskInspector: View {
                         scopeMenu
                     }
                 }
+                // In from the column's edge as far as the conversation under it is: the toolbar puts
+                // its first item hard against the edge.
+                .padding(.leading, 14)
             }
             .withoutCapsule()
             if #available(macOS 26, *) { ToolbarSpacer(.flexible) }

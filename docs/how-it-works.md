@@ -393,7 +393,9 @@ starts a strip across the bottom (it's the same strip on Record a call, so nothi
 recording starts), with the levels of your microphone and the call audio after it and the
 microphone menu at the strip's end. The brief, the points and anything else in the notes start in
 line with the field and run the width of their column: as far as the
-[live transcript](#live-transcript), or the window's edge when that isn't beside them. Where the
+[live transcript](#live-transcript), or the window's edge when that isn't beside them. A point
+too long for one line runs on to the next. The strip is as tall as the one under
+[Ask](#ask-during-a-call) when that's open beside it, so the two fields are level. Where the
 call's screen is narrower than about 700 points (with
 [Ask](#ask-during-a-call) open beside it in a small window, say), the field has a row of its own
 under the levels and the menu, which are at either end of theirs; the menu shows only the
