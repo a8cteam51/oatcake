@@ -414,8 +414,10 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // A meeting regenerated is still the one call: its fingerprints go under the recording it was saved
     // from, which Rename People moves them by. Someone who has one from that call keeps it: it's from
     // the call's own track, and this one is from everyone mixed together. Only a voice with none from
-    // it (yours, on a call you recorded) is remembered from here.
+    // it (yours, on a call you recorded) is remembered from here. From any part of it, for a meeting
+    // carried on: a part's fingerprints are under that part's own recording.
     let call = regenerating ? kept?.recording ?? rec.id : rec.id
+    let fromBefore = regenerating ? Set(kept?.recordings ?? []).union([call]) : []
     if !unchecked, analysis.embeddingModel == voiceprintModel {
         // Voices merged into one person in review give one fingerprint for the call: the one with the
         // most speech, not a stray half-minute of them.
@@ -423,7 +425,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         try addVoiceprints(analysis.speakers.sorted { $0.seconds > $1.seconds }.compactMap { s in
             guard let name = rememberedName(s.id), let embedding = s.embedding, s.seconds >= minVoiceprintSeconds, kept.insert(name).inserted else { return nil }
             return (name, embedding)
-        }, call: call, keeping: regenerating, file: voiceprints)
+        }, call: call, keeping: fromBefore, file: voiceprints)
     }
     // A voice confirmed under the name the invite has for someone gives that person the invite's
     // address for them. Only a name that was checked (as for fingerprints), never you, and compared
