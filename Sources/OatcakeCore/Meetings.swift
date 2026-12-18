@@ -29,6 +29,8 @@ public struct TreeNode: Identifiable, Equatable, Hashable, Sendable {
     public var participants: [String] = []
     /// What it's tagged, as meeting.json has them and as they're kept (keptTags).
     public var tags: [String] = []
+    /// Its category, as meeting.json has it and as it's kept (keptCategory); nil for none.
+    public var category: String?
     /// The summary's first line of prose.
     public var preview = ""
     /// Every node below, by path, for a tree as Meetings.tree reads it: finding one needn't look
@@ -121,6 +123,10 @@ public struct MeetingMeta: Codable, Equatable, Sendable {
     public var tags: [String]?
     /// Tags the model suggested with a summary, until each is added or dismissed (Tags.swift).
     public var suggestedTags: [String]?
+    /// What it's about ("Acme renewal"), one or none, as keptCategory keeps it: the calls in a category
+    /// draw on each other in a brief and in Ask (Categories.swift). Only ever given by you, in the
+    /// meeting's header, on Record a call or to a folder's meetings (Meetings.setCategory).
+    public var category: String?
     public init() {}
 }
 
@@ -238,7 +244,7 @@ public final class Meetings: @unchecked Sendable {
                             calendarIDs: meta?.calendarIDs, series: meta?.series, startedAt: parseISO(meta?.startedAt),
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
                             recording: meta?.source == nil && meta?.imported != true ? meta?.recording : nil,
-                            participants: meta?.participants ?? [], tags: keptTags(meta?.tags))
+                            participants: meta?.participants ?? [], tags: keptTags(meta?.tags), category: keptCategory(meta?.category))
         if data != nil { lock.withLock { metas[file.path] = (stamp, node) } }
         return node
     }
@@ -1085,8 +1091,8 @@ struct WordStarts: Sendable {
  * - A phrase is in straight or curly double quotes and is looked for whole. One left open runs to
  *   the end, so the results narrow as it's typed. `""` is nothing, and a single quote or apostrophe
  *   is part of a word ("don't").
- * - `folder:x`, `with:x` and `tag:x`, in any case, are filters, with x in quotes if it has spaces
- *   (`with:"Jane Doe"`). One with nothing after it is left out. Any other word with a colon in it
+ * - `folder:x`, `with:x`, `tag:x` and `category:x`, in any case, are filters, with x in quotes if it
+ *   has spaces (`with:"Jane Doe"`). One with nothing after it is left out. Any other word with a colon in it
  *   ("12:30", "re:launch") is a word like the rest.
  *
  * Find reads what's typed in it with `filters` false: it has no meetings to narrow.
@@ -1101,6 +1107,8 @@ public struct SearchQuery: Equatable, Sendable {
     public var people: [String] = []
     /// What `tag:` asks for, as tags are kept (normalisedTag): the meeting has to have each tag.
     public var tags: [String] = []
+    /// What `category:` asks for, as categories are kept (keptCategory): the meeting's has to be each.
+    public var categories: [String] = []
 
     public init(_ text: String, filters: Bool = true) {
         let quotes: Set<Character> = ["\"", "“", "”"]
@@ -1129,7 +1137,7 @@ public struct SearchQuery: Equatable, Sendable {
                     continue
                 }
                 let key = word[..<colon].lowercased()
-                guard key == "folder" || key == "with" || key == "tag" else {
+                guard ["folder", "with", "tag", "category"].contains(key) else {
                     terms.append(word)
                     continue
                 }
@@ -1143,6 +1151,7 @@ public struct SearchQuery: Equatable, Sendable {
                 switch key {
                 case "folder": folders.append(value)
                 case "with": people.append(value)
+                case "category": if let category = keptCategory(value) { categories.append(category) }
                 // `tag:#renewal` is the tag renewal, as typing it in a meeting's tags is. `tag:#` is nothing.
                 default: if let tag = normalisedTag(value) { tags.append(tag) }
                 }
@@ -1152,7 +1161,7 @@ public struct SearchQuery: Equatable, Sendable {
 
     /// Nothing to look for and nothing to narrow by: what's typed is spaces, `""` or a filter with
     /// no value.
-    public var isEmpty: Bool { terms.isEmpty && folders.isEmpty && people.isEmpty && tags.isEmpty }
+    public var isEmpty: Bool { terms.isEmpty && folders.isEmpty && people.isEmpty && tags.isEmpty && categories.isEmpty }
 
     /// The terms that `text` doesn't have, as typed: [] when it has every one. Case and accents are
     /// folded away, as `Meetings.search` folds them: this is how search matches a meeting's title and
@@ -1166,8 +1175,9 @@ public struct SearchQuery: Equatable, Sendable {
      * Whether a meeting passes every filter: the path of the folder it's in has each `folder:`
      * value, so the folders inside that one count too, and its own name doesn't; and someone it lists
      * as taking part has each `with:` value in their name; and it has each `tag:` tag, the whole
-     * tag (`tag:plan` isn't "planning"). A meeting at the top level is in no folder, so `folder:`
-     * leaves it out. Folded as search folds its words.
+     * tag (`tag:plan` isn't "planning"); and its category is each `category:` value, the whole of it
+     * too. A meeting at the top level is in no folder, so `folder:` leaves it out. Folded as search
+     * folds its words.
      */
     public func admits(_ meeting: TreeNode) -> Bool {
         let folder = foldedForSearch((meeting.path as NSString).deletingLastPathComponent)
@@ -1176,6 +1186,7 @@ public struct SearchQuery: Equatable, Sendable {
         return folders.allSatisfy { folder.contains(foldedForSearch($0)) }
             && people.allSatisfy { person in names.contains { $0.contains(foldedForSearch(person)) } }
             && tags.allSatisfy { tagged.contains(foldedForSearch($0)) }
+            && categories.allSatisfy { category in meeting.category.map { sameTag($0, category) } == true }
     }
 }
 

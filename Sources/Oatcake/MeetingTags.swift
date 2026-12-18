@@ -33,20 +33,22 @@ struct MeetingTags: View {
     }
 
     private func chip(_ tag: String) -> some View {
-        capsule(tag, symbol: "tag", help: "Show the meetings tagged “\(tag)”", press: { model.searchTag(tag) },
+        Self.capsule(tag, symbol: "tag", help: "Show the meetings tagged “\(tag)”", press: { model.searchTag(tag) },
                 removeHelp: "Remove this tag", removeLabel: "Remove the tag \(tag)") { remove(tag) }
             .background(Capsule().fill(Color.fill))
     }
 
     /// Set apart from the meeting's own tags: an outline, dashed, where they're filled, and a + for the tag symbol.
     private func suggestion(_ tag: String) -> some View {
-        capsule(tag, symbol: "plus", help: "Tag this meeting “\(tag)”", pressLabel: "Add the suggested tag \(tag)", press: { addSuggested(tag) },
+        Self.capsule(tag, symbol: "plus", help: "Tag this meeting “\(tag)”", pressLabel: "Add the suggested tag \(tag)", press: { addSuggested(tag) },
                 removeHelp: "Dismiss this suggestion", removeLabel: "Dismiss the suggested tag \(tag)") { dismiss(tag) }
             .background(Capsule().strokeBorder(Color.line, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
     }
 
-    private func capsule(_ tag: String, symbol: String, help: String, pressLabel: String? = nil, press: @escaping () -> Void,
-                         removeHelp: String, removeLabel: String, remove: @escaping () -> Void) -> some View {
+    /// A tag's chip: its symbol and name, which `press` is a click on, then its ×. A meeting's
+    /// category has the same one (MeetingCategory).
+    static func capsule(_ tag: String, symbol: String, help: String, pressLabel: String? = nil, press: @escaping () -> Void,
+                        removeHelp: String, removeLabel: String, remove: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
             Button(action: press) {
                 HStack(spacing: 4) {

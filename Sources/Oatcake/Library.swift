@@ -24,12 +24,15 @@ final class Library {
     var tree: TreeNode? {
         didSet {
             tags = tree.map(tagsInUse) ?? []
+            categories = tree.map { categoriesInUse($0) } ?? []
             meetingCount = tree?.allMeetings.count ?? 0
         }
     }
     /// Every tag the meetings have (tagsInUse), worked out when the tree is read rather than each time
     /// a tag being typed is completed from them.
     private(set) var tags: [String] = []
+    /// Every category the meetings have (categoriesInUse), worked out with them.
+    private(set) var categories: [String] = []
     /// How many meetings there are, in every folder: All meetings' count in the sidebar. Counted when
     /// the tree is read, not each time the sidebar is drawn (a click on a meeting, the half-minute tick).
     private(set) var meetingCount = 0
@@ -331,6 +334,59 @@ final class Library {
     /// or nil as addTag does.
     func dismissSuggestedTag(_ path: String, _ tag: String) -> (tags: [String], suggested: [String])? {
         changeTags { try meetings.dismissSuggestedTag(path, tag) }
+    }
+
+    /// Gives a meeting a category, spelt as it already is in other meetings, or takes its category away
+    /// (nil). Returns its category afterwards, or nil (not a category of nil) as addTag does. In other
+    /// meetings: typed again in other capitals, a category only this meeting has takes the new spelling.
+    func setCategory(_ path: String, _ typed: String?) -> String?? {
+        let known = tree.map { categoriesInUse($0, besides: path) } ?? []
+        return changeTags { try meetings.setCategory(path, typed, spelledAs: known) }
+    }
+
+    /**
+     * A folder's Apply Category to All Meetings: gives every meeting in it, and in the folders inside
+     * it, the category `typed`, or takes theirs away (nil). Once, for the meetings there now: one put
+     * in the folder later isn't changed. Asks first, saying how many meetings change and how many of
+     * them have another category now. A meeting whose meeting.json can't be read or written is left
+     * as it is, and the note at the bottom of the window names those skipped, until it's clicked.
+     */
+    func applyCategory(_ typed: String?, to folder: TreeNode) {
+        let category = keptCategory(typed, spelledAs: categories)
+        let change = categoryChange(in: folder, to: category)
+        let count = change.meetings.count, replacing = change.replacing
+        guard count > 0 else {
+            if folder.allMeetings.isEmpty { return toast("There are no meetings in “\(folder.name)”.") }
+            return toast(category.map { "Every meeting in “\(folder.name)” is in “\($0)” already." } ?? "No meeting in “\(folder.name)” has a category.")
+        }
+        let meetings = count == 1 ? "1 meeting" : "\(count) meetings"
+        let later = "Meetings added to the folder later aren’t changed."
+        guard let category else {
+            return app.confirm(Confirmation(title: "Clear the category of \(meetings)?",
+                                            text: "That’s every meeting in “\(folder.name)” and the folders inside it that has one. \(later)",
+                                            ok: "Clear Category", cancel: "Cancel") { [self] in await apply(nil, to: change.meetings) })
+        }
+        let others = replacing == count ? (count == 1 ? "It has" : "All of them have") : "\(replacing) of them \(replacing == 1 ? "has" : "have")"
+        let replaced = replacing == 0 ? "" : "\(others) another category now, which this replaces. "
+        // Asked with Return for Apply only when nothing a meeting has is replaced.
+        app.confirm(Confirmation(title: "Put \(meetings) in the category “\(category)”?",
+                                 text: "That’s every meeting in “\(folder.name)” and the folders inside it that isn’t in it already. \(replaced)\(later)",
+                                 ok: "Apply Category", cancel: "Cancel", destructive: replacing > 0) { [self] in await apply(category, to: change.meetings) })
+    }
+
+    /// Off the main thread: a big folder is a file read and written for each meeting.
+    private func apply(_ category: String?, to paths: [String]) async {
+        let meetings = meetings, known = categories
+        let skipped = await offTaskThreads { meetings.setCategory(of: paths, to: category, spelledAs: known) }
+        refresh()
+        let done = paths.count - skipped.count
+        let changed = done == 1 ? "1 meeting" : "\(done) meetings"
+        let said = category.map { "Put \(changed) in “\($0)”" } ?? "Cleared the category of \(changed)"
+        guard !skipped.isEmpty else { return toast(said) }
+        let names = skipped.prefix(3).map { "“\(tree?.find($0).map(meetingTitle) ?? baseName($0))”" }.joined(separator: ", ")
+            + (skipped.count > 3 ? " and \(skipped.count - 3) more" : "")
+        toast("\(said). \(skipped.count == 1 ? "1 was skipped, as its" : "\(skipped.count) were skipped, as their") meeting.json couldn’t be read or changed: \(names).",
+              isError: true)
     }
 
     private func changeTags<T>(_ change: () throws -> T) -> T? {

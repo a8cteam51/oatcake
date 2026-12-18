@@ -1,5 +1,6 @@
 // A brief before a call: what was agreed last time and what's still open, written by the model on
-// this Mac from the earlier meetings of the call's series, with a link to the meeting each point comes from. It's
+// this Mac from the earlier meetings of the call's series, with a link to the meeting each point comes from. A
+// call in a category has the latest other meeting in that category read too (Categories.swift). It's
 // written when it's asked for on Record a call or Home, and never saved. The model is given each
 // meeting's summary and to-dos and nothing else: not the transcript, and not your notes. A summary
 // is what you've read and put right, and a brief is no place for what it left out.
@@ -10,6 +11,11 @@ import Foundation
 /// latest eight: as far back as Record a call looks for open to-dos.
 private let briefMeetings = 3
 let briefLooksBack = 8
+
+/// How many of the other meetings in the call's category a brief is written from as well: the
+/// latest with a summary, looked for as far back among them. Its own series' are still what a brief
+/// is about; this is what the subject's other calls last left.
+let briefCategoryMeetings = 1
 
 /**
  * A call's earlier meetings, newest first: its own series' and no other's, wherever the call is
@@ -168,18 +174,35 @@ private func briefFiles(_ meetings: Meetings, _ rel: String) -> (summary: String
     return (summary, text(.todo), fileInside(meetings.root, dir, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) } ?? MeetingMeta())
 }
 
-/// The meetings a brief is written from, of a call's `earlier` meetings (their paths, newest
-/// first): the latest three with a summary. None means there's nothing to write a brief from.
-public func briefSources(_ meetings: Meetings, earlier: [String]) -> [String] {
-    Array(earlier.prefix(briefLooksBack).lazy.filter { briefFiles(meetings, $0) != nil }.prefix(briefMeetings))
+/// The latest `count` of the meetings at `paths` (newest first) that have a summary, looked for
+/// among the latest eight.
+private func summarised(_ meetings: Meetings, _ paths: [String], _ count: Int) -> [String] {
+    Array(paths.prefix(briefLooksBack).lazy.filter { briefFiles(meetings, $0) != nil }.prefix(count))
+}
+
+/**
+ * The meetings a brief is written from: of a call's `earlier` meetings (their paths, newest first),
+ * the latest three with a summary; then, of the other meetings in its category (`inCategory`, newest
+ * first: categoryMeetings), the latest one with a summary. None means there's nothing to write a
+ * brief from.
+ */
+public func briefSources(_ meetings: Meetings, earlier: [String], inCategory: [String] = []) -> [String] {
+    summarised(meetings, earlier, briefMeetings) + summarised(meetings, inCategory, briefCategoryMeetings)
 }
 
 let noBriefSourcesMessage = "There’s no earlier meeting with a summary to write a brief from."
 
-private func briefSystem(_ config: Config) -> String {
+/// What marks a meeting given from the call's category (briefSources), after its tag and date. Neither
+/// this nor the line about it names the category, or says there is such a thing: the model is never
+/// asked about categories.
+private let anotherCallNote = " (another call on the same subject)"
+
+/// `another`: a meeting from the call's category is given after its own.
+private func briefSystem(_ config: Config, another: Bool = false) -> String {
     let todos = config.todosEnabled
     return [
         "You write \(config.myName) a short brief to read before a call, from the earlier meetings written out below, newest first. Each one starts with a tag like [M1] and its date.",
+        another ? "A meeting marked\(anotherCallNote) isn't one of this call's own earlier meetings, and comes after them whatever its date." : "",
         "Write two parts in Markdown, under the headings \"## Agreed last time\" and \"## Still open\", with a few short bullet points under each and nothing before or after them.",
         "\"Agreed last time\" is what the latest meeting, [M1], decided. \"Still open\" is what is left to do or to settle from any of the meetings: \(todos ? "to-dos that aren't done, and " : "")questions and plans left without an answer. Leave out anything a later meeting settled\(todos ? " or a to-do shows as done" : "").",
         "Name who agreed to or owes each thing, and end each point with the tag of the meeting it comes from, like [M1].",
@@ -208,14 +231,22 @@ private func briefTodos(_ todo: String) -> String {
  * meetings it cites (see citationLinks). The latest three with a summary are given to the model,
  * tagged [M1], [M2]… with their dates, each as its summary and (unless to-dos are turned off) its
  * to-dos, in an equal share of the room (fitted: the to-dos first, the summary cut to what's left).
+ * A call in a `category` has the latest of that category's other meetings (`meetings`, newest first;
+ * see categoryMeetings) with a summary given after them, marked as another call, and a point that
+ * cites it says so after its link: "(another call in “Acme”)". That's added here, where the model
+ * cited it, so it doesn't depend on the model saying so.
  * With no such meeting the model isn't asked. Nothing is written to disk.
  */
-public func callBrief(_ config: Config, from earlier: [String], invitees: [String] = [], meetings: Meetings? = nil,
-                      now: Date = Date(), locale: Locale = .autoupdatingCurrent) async throws -> String {
+public func callBrief(_ config: Config, from earlier: [String], category: (name: String, meetings: [String])? = nil, invitees: [String] = [],
+                      meetings: Meetings? = nil, now: Date = Date(), locale: Locale = .autoupdatingCurrent) async throws -> String {
     let meetings = meetings ?? Meetings(root: config.meetingsRoot)
-    let sources = briefSources(meetings, earlier: earlier).compactMap { path in briefFiles(meetings, path).map { (path: path, files: $0) } }
+    let own = summarised(meetings, earlier, briefMeetings)
+    let sources = (own + summarised(meetings, category?.meetings ?? [], briefCategoryMeetings))
+        .compactMap { path in briefFiles(meetings, path).map { (path: path, files: $0) } }
     guard !sources.isEmpty else { throw OatcakeError(noBriefSourcesMessage) }
-    let system = ChatMessage("system", briefSystem(config))
+    // The category's come after the call's own, so their tags are the ones past them.
+    let others = Set(sources.map(\.path)).subtracting(own)
+    let system = ChatMessage("system", briefSystem(config, another: !others.isEmpty))
     let tail = "Today is \(longDate(now)).\nWrite the brief."
     let room = replyRoom(config.llm)
     let fixed = LocalModels.tokens(in: system.content + tail) + room + 300
@@ -227,7 +258,8 @@ public func callBrief(_ config: Config, from earlier: [String], invitees: [Strin
             .summary(source.files.summary),
             config.todosEnabled ? .todos("To-dos ([ ] = still open, [x] = done)", briefTodos(source.files.todo)) : nil,
         ]
-        return fitted(heading(index + 1, source.path, source.files.meta), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))
+        let note = others.contains(source.path) ? anotherCallNote : ""
+        return fitted(heading(index + 1, source.path, source.files.meta, note: note), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))
     }
     // After them, the notes on the people invited and the people in those meetings, in what room is left
     // of their share (peopleNotesTokens).
@@ -239,6 +271,10 @@ public func callBrief(_ config: Config, from earlier: [String], invitees: [Strin
     let reply = try await withModel(config.llm, tokens: givenTokens + LocalModels.tokens(in: notes ?? "") + fixed) { model, _ in
         try await model.complete([system, ChatMessage("user", prompt)], think: config.llm.reasoning.ask, maxTokens: room)
     }
-    let brief = theyThem(sharingBody(reply), names: sources.flatMap { $0.files.meta.participants ?? [] })
+    var brief = theyThem(sharingBody(reply), names: sources.flatMap { $0.files.meta.participants ?? [] })
+    for (index, source) in sources.enumerated() where others.contains(source.path) {
+        let said = NSRegularExpression.escapedTemplate(for: " (another call in “\(category?.name ?? "")”)")
+        brief = brief.replacingOccurrences(of: "\\[M\(index + 1)(?!\\d)[^\\]\\[]*\\](?!\\()", with: "$0\(said)", options: .regularExpression)
+    }
     return citationLinks(brief, sources: sources.map(\.path), hasOpenMeeting: false, now: now, locale: locale)
 }

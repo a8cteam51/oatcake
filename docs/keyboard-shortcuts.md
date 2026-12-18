@@ -43,6 +43,7 @@ Recording Notice, and Help › Oatcake Help (these pages) have no keys of their 
 | Space | Play or pause the recording, when no text field has the keyboard | |
 | ⌥← and ⌥→ | Back and on 15 seconds in the recording, when no text field has the keyboard | |
 | Return | In **Add a tag**, under the title: tag the meeting with what's typed, or with the suggestion chosen with ↓ | |
+| Return | In **Add a category** or **Change category**, under the title: put the meeting in the category typed, or the one chosen with ↓ | |
 
 Everything else that can be done to the meeting is in the Meeting menu, which has the same
 commands as the meeting's **⋯** menu and its right-click menu, including **Rename…**, **Move To**
@@ -77,8 +78,8 @@ it as it was.
 | Escape | Close search |
 
 Search keeps its words and results when you open one: ⌥⌘F and ↓ go on to the next. Words in
-quotes are found together, and `folder:`, `with:` and `tag:` narrow it to a folder's, a person's or
-a tag's meetings ([The window](how-it-works.md#the-window)).
+quotes are found together, and `folder:`, `with:`, `tag:` and `category:` narrow it to a folder's, a person's,
+a tag's or a category's meetings ([The window](how-it-works.md#the-window)).
 
 ## Record a call and Who's who
 

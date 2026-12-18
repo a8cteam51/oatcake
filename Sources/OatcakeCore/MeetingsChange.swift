@@ -65,10 +65,11 @@ public struct MeetingsChange: Equatable, Sendable {
     }
 }
 
-/// The meetings briefSources reads from, of a call's `earlier` ones (newest first), for a brief found
-/// from them to be looked for again when one changes (touchesBrief).
-public func briefReads(_ earlier: [String]) -> [String] {
-    Array(earlier.prefix(briefLooksBack))
+/// The meetings briefSources reads from, of a call's `earlier` ones and the others in its category
+/// (`inCategory`), each newest first, for a brief found from them to be looked for again when one
+/// changes (touchesBrief).
+public func briefReads(_ earlier: [String], inCategory: [String] = []) -> [String] {
+    Array(earlier.prefix(briefLooksBack)) + inCategory.prefix(briefLooksBack)
 }
 
 /// Whether `path` is `folder` or something in it. Everything is in the Meetings folder itself ("").
@@ -82,9 +83,10 @@ public struct TreeChanges: Equatable, Sendable {
     /// meeting.json or summary reads differently. A folder is here when it comes or goes, not when
     /// something in it changes.
     public var paths: Set<String> = []
-    /// What a call's folder and earlier meetings are chosen by (suggestedFolder, earlierMeetings)
-    /// changed: a meeting or folder came, went or was renamed, or a meeting's title, series or date
-    /// changed.
+    /// What a call's folder and earlier meetings are chosen by (suggestedFolder, earlierMeetings),
+    /// and its category and that category's other meetings (suggestedCategory, categoryMeetings),
+    /// changed: a meeting or folder came, went or was renamed, or a meeting's title, series, date or
+    /// category changed.
     public var outline = false
 
     public init() {}
@@ -123,7 +125,8 @@ private func nodesByPath(_ tree: TreeNode) -> [String: TreeNode] {
     return nodes
 }
 
-/// A meeting as a call's folder and earlier meetings are chosen by. What's left out (who was in it,
+/// A meeting as a call's folder and earlier meetings are chosen by, and by its category the other
+/// meetings its brief reads. What's left out (who was in it,
 /// its tags, template, calendars, end, where it came from, and its summary's first line) isn't what
 /// they're chosen by. Anything not left out counts, so something the tree comes to hold later counts
 /// until it's known not to.

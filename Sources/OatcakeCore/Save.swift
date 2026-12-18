@@ -362,10 +362,12 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // Naming its voices later: the meeting keeps the tags it was given meanwhile, and those suggested.
         meta.tags = kept?.tags
         meta.suggestedTags = kept?.suggestedTags
+        // And its category as it is now, none included. A new meeting has its call's (Record a call).
+        meta.category = kept == nil ? keptCategory(rec.category) : kept?.category
         // A file that was imported says so, as it can't be carried on: there's no call to record more of.
         meta.imported = rec.imported == true ? true : nil
         // The whole file, from what's known now: a key it had that Oatcake doesn't know goes. Under the
-        // locks every change to meeting.json takes, and with the title, template and tags it has then:
+        // locks every change to meeting.json takes, and with the title, template, tags and category it has then:
         // one given since it was read above, while this was saved, isn't written over.
         try meetings.changingFiles {
             if kept != nil, let now = try readMeetingJSON(out, in: config.meetingsRoot) {
@@ -374,6 +376,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
                 meta.template = now.meta.template
                 meta.tags = now.meta.tags
                 meta.suggestedTags = now.meta.suggestedTags
+                meta.category = now.meta.category
             }
             try writeAtomic(out.appendingPathComponent("meeting.json"), try encodeJSON(meta) + "\n")
         }

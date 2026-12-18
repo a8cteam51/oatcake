@@ -597,6 +597,12 @@ struct MeetingView: View {
                         loads += 1
                     }
                     .padding(.top, 6)
+                    MeetingCategory(path: path, category: keptCategory(meta.category)) { category in
+                        meta.category = category
+                        // As for its tags.
+                        loads += 1
+                    }
+                    .padding(.top, 6)
                     RecordingPlayerView(url: recordingAudio, playback: playback, chapters: shownChapters,
                                         showInFinder: { model.library.reveal(path) },
                                         // Handed on to the view made in this one's place (MeetingPlace).

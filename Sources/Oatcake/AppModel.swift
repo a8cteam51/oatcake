@@ -384,6 +384,9 @@ final class AppModel {
             suggestedSummaryTemplate(for: event.title, series: event.seriesId, in: self.library.tree ?? self.library.meetings.tree(),
                                      config: self.config)
         }
+        recording.categoryForEvent = { [unowned self] event in
+            suggestedCategory(for: event.title, series: event.seriesId, in: self.library.tree ?? self.library.meetings.tree())
+        }
         recording.ended = { [unowned self] rec in
             // The call's brief is on its screen until it's over, and goes then: one still being written
             // would keep the language model from the call's summary. A call cancelled before its audio
@@ -785,6 +788,12 @@ final class AppModel {
         searching = true
     }
 
+    /// A meeting's category chip: search for the meetings in that category (`category:`), as searchTag does.
+    func searchCategory(_ category: String) {
+        search.query = categorySearch(category)
+        searching = true
+    }
+
     /// What the open meeting said it can do, while it's still the one open.
     var meetingInView: OpenMeeting? {
         guard case .meeting(let path, _) = selection, meetingShowing?.path == path else { return nil }
@@ -869,7 +878,7 @@ final class AppModel {
         do {
             try recording.startRecording(title: meetingTitle(node), folder: parentOf(node.path),
                                          options: .init(series: node.series, attendees: people, summaryTemplate: node.summaryTemplate,
-                                                        calendarIDs: node.calendarIDs ?? [], carriesOn: CarryOn(meeting: node.path, recording: id)))
+                                                        category: node.category, calendarIDs: node.calendarIDs ?? [], carriesOn: CarryOn(meeting: node.path, recording: id)))
             if let before, before.selection != .live { history.leave(before) }
             showWindow()
         } catch {

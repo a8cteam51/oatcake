@@ -48,10 +48,11 @@ public func tagsInUse(_ tree: TreeNode) -> [String] {
 }
 
 /// Each tag the meetings in `tree` have, spelt as tagsInUse spells it, with how many meetings have it.
-private func tagCounts(_ tree: TreeNode) -> [(tag: String, meetings: Int)] {
+/// `tags`: what's counted for a meeting, which for categoriesInUse is its category.
+func tagCounts(_ tree: TreeNode, _ tags: (TreeNode) -> [String] = \.tags) -> [(tag: String, meetings: Int)] {
     var spellings: [String: [String: Int]] = [:]
     for meeting in tree.allMeetings {
-        for tag in meeting.tags { spellings[foldedForSearch(tag), default: [:]][tag, default: 0] += 1 }
+        for tag in tags(meeting) { spellings[foldedForSearch(tag), default: [:]][tag, default: 0] += 1 }
     }
     return spellings.values.compactMap { counts in
         counts.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { ($0.key, counts.values.reduce(0, +)) }

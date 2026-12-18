@@ -147,7 +147,7 @@ import Testing
         try library.write(rel, .todo, "- [x] Send the deck — Jane Smith\n- [ ] One I added\n")
         try library.write(rel, .draft, "The deck is late.\n")
         try library.write(rel, .chapters, "- [00:41] Deck\n")
-        try library.changeMeetingJSON(rel) { $0["tags"] = ["launch"] }
+        try library.changeMeetingJSON(rel) { $0["tags"] = ["launch"]; $0["category"] = "Acme" }
         #expect(Voiceprints.load(place.voiceprints).people["Jane Smith"]?.samples.map(\.call) == [first])
 
         var rec = try await regenerateTranscript(of: rel, asrModel: "sensevoice", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings)
@@ -174,7 +174,7 @@ import Testing
             return json as NSDictionary
         }
         #expect(try details(after["meeting.json"]) == details(before["meeting.json"]))
-        #expect(files.meta.title == "Weekly sync, renamed" && files.meta.recording == first && files.meta.tags == ["launch"] && files.meta.imported == nil)
+        #expect(files.meta.title == "Weekly sync, renamed" && files.meta.recording == first && files.meta.tags == ["launch"] && files.meta.category == "Acme" && files.meta.imported == nil)
         #expect(files.meta.participants == ["John Doe", "Jane Smith"])
 
         // One call still: Jane Smith keeps the fingerprint she has from it (from the call's own track,

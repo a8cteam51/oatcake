@@ -283,7 +283,8 @@ without the switch.
   shows its Tags row and none are suggested; the tags and suggestions in each meeting's
   `meeting.json` are left as they are, so turning it back on brings them back. `tag:` typed in
   search still finds the meetings tagged, and [other apps](#other-apps-local-mcp-server) are still
-  given each meeting's tags.
+  given each meeting's tags. A meeting's [category](how-it-works.md#categories) doesn't go by this
+  switch: its row is always under the title.
 - **Include times when copying or sharing** (on to start with): what **Copy Summary** and
   **Share** give, a meeting dragged into another app as text, and text selected in a summary and
   copied or dragged out keep each point's time in the call, and each to-do's. Turned off, they're

@@ -8,6 +8,8 @@ private struct CallBriefPrep: Equatable {
     var folder: String
     var suggested: String
     var sources: [String]
+    /// The call's category, whose latest other meeting its brief reads too.
+    var category: String?
 }
 
 struct HomeView: View {
@@ -136,7 +138,7 @@ struct HomeView: View {
     }
 
     /// The folder each call's brief would be kept with, as Record a call works it out, and which of
-    /// its series' earlier meetings have a summary, read from their files. All of it off the main
+    /// its series' earlier meetings, and of its category's others, have a summary, read from their files. All of it off the main
     /// thread: the whole library is looked through for the call's series. Nothing is written here,
     /// and the model isn't loaded: that waits for Write brief.
     private func loadBriefPrep(_ calls: [CalendarEvent]) async {
@@ -149,8 +151,12 @@ struct HomeView: View {
                                                             series: event.seriesId, in: tree))
                 let folder = folderTaken(suggested: suggested, brief: brief, tree: tree)
                 let earlier = earlierMeetingPaths(in: tree, folder: folder, event: event)
-                return (id: event.id, prep: CallBriefPrep(folder: folder, suggested: suggested, sources: briefSources(meetings, earlier: earlier)),
-                        read: briefReads(earlier).map(meetings.toldAs))
+                // The category Record a call would open on: its series' latest meeting's.
+                let category = suggestedCategory(for: event.title, series: event.seriesId, in: tree)
+                let inCategory = categoryMeetings(in: tree, category: category, besides: earlier)
+                let sources = briefSources(meetings, earlier: earlier, inCategory: inCategory)
+                return (id: event.id, prep: CallBriefPrep(folder: folder, suggested: suggested, sources: sources, category: category),
+                        read: briefReads(earlier, inCategory: inCategory).map(meetings.toldAs))
             }
         }
         // The calls or the Meetings folder changed meanwhile: the look for them is on its way.
@@ -313,8 +319,9 @@ private struct NextCall: View {
     private func write() {
         guard let tree = model.library.tree, let prep else { return }
         let names = model.photos.names
-        model.briefs.write(for: event.id, folder: prep.folder, suggested: prep.suggested,
-                           earlier: earlierMeetingPaths(in: tree, folder: prep.folder, event: event),
+        let earlier = earlierMeetingPaths(in: tree, folder: prep.folder, event: event)
+        model.briefs.write(for: event.id, folder: prep.folder, suggested: prep.suggested, earlier: earlier,
+                           category: prep.category.map { ($0, categoryMeetings(in: tree, category: $0, besides: earlier)) },
                            invitees: otherAttendees(event, myName: model.config.myName, names: names).map { attendeeName($0, names: names) },
                            config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }

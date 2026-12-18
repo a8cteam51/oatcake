@@ -52,6 +52,8 @@ struct SidebarView: View {
     @ViewState private var renaming: TreeNode?
     @ViewState private var draft = ""
     @ViewState private var newFolderIn: String?
+    /// The folder whose meetings a new category is being named for (Apply Category to All Meetings › New Category…).
+    @ViewState private var categoryFor: TreeNode?
     @ViewState private var dropTarget: String?
     @FocusState private var hasKeyboard: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -84,7 +86,7 @@ struct SidebarView: View {
                     .tag(SidebarItem.folder(""))
                     ForEach(visibleFolders(tree), id: \.node.path) { item in
                         FolderRow(node: item.node, depth: item.depth, open: $open, renaming: $renaming, draft: $draft,
-                                  newFolderIn: $newFolderIn, dropTarget: $dropTarget)
+                                  newFolderIn: $newFolderIn, categoryFor: $categoryFor, dropTarget: $dropTarget)
                     }
                     // A one-off call with no folder of its own is saved at the top level. It's listed here
                     // under its call's title, after the folders, to open or to drag into one.
@@ -179,6 +181,19 @@ struct SidebarView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             if let parent = newFolderIn, !parent.isEmpty { Text("Inside \(folderPath(parent))") }
+        }
+        .alert("New category", isPresented: Binding(get: { categoryFor != nil }, set: { if !$0 { categoryFor = nil } })) {
+            TextField("Category", text: $draft)
+            Button("Continue") {
+                // What it would change is asked about next, once this alert has gone.
+                guard let node = categoryFor else { return }
+                let typed = draft
+                askAgain { model.library.applyCategory(typed, to: node) }
+            }
+            .disabled(keptCategory(draft) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let node = categoryFor { Text("For every meeting in “\(node.name)” and the folders inside it. \(categoryHint).") }
         }
     }
 
@@ -587,6 +602,7 @@ private struct FolderRow: View {
     @Binding var renaming: TreeNode?
     @Binding var draft: String
     @Binding var newFolderIn: String?
+    @Binding var categoryFor: TreeNode?
     @Binding var dropTarget: String?
 
     var body: some View {
@@ -625,6 +641,15 @@ private struct FolderRow: View {
             Button("Rename…") { draft = node.name; renaming = node }
             Button("New Folder Inside…") { draft = ""; newFolderIn = node.path }
             Button("Show in Finder") { model.library.reveal(node.path) }
+            // Every meeting in it and in the folders inside it, once: asked about before anything changes.
+            Menu("Apply Category to All Meetings") {
+                ForEach(model.library.categories, id: \.self) { category in
+                    Button(category) { model.library.applyCategory(category, to: node) }
+                }
+                if !model.library.categories.isEmpty { Divider() }
+                Button("New Category…") { draft = ""; categoryFor = node }
+                Button("No Category") { model.library.applyCategory(nil, to: node) }
+            }
             Divider()
             Button("Move to Trash") { model.library.trashFolder(node) }
         }

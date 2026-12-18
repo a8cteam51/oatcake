@@ -257,7 +257,7 @@ beside a folder's page, ⌘[ goes back to where you were and ⌘] forward again.
 
 Words in quotes are found together and in that order: `"launch date"` finds "the launch date is
 Friday" but not "the date of the launch". Straight or curly quotes both work, and a quote left
-open runs to the end, so the results narrow as you type. Search and Find both take them. Three
+open runs to the end, so the results narrow as you type. Search and Find both take them. Four
 filters narrow search to some of your meetings:
 
 - `folder:clients` keeps the meetings in a folder whose path has "clients" in it, the folders
@@ -266,8 +266,10 @@ filters narrow search to some of your meetings:
   was saved with, as a person's page does.
 - `tag:renewal` keeps the meetings [tagged](#tags) renewal: the whole tag, so not those tagged
   "renewals". A `#` in front is left off, as it is when tagging.
+- `category:acme` keeps the meetings in the [category](#categories) Acme: the whole of its name, as
+  for a tag.
 
-Put a value with a space in quotes: `with:"Jane Doe"`, `tag:"q3 review"`. Filters work whatever
+Put a value with a space in quotes: `with:"Jane Doe"`, `tag:"q3 review"`, `category:"acme renewal"`. Filters work whatever
 the capitals, and with more than one, a meeting needs them all. On their own they list their
 meetings at once, newest first. Any other word with a colon in it, such as 12:30, is looked for as
 it is.
@@ -302,7 +304,8 @@ has finished. **Quit Oatcake** (⌘Q) stops Oatcake and its call checks regardle
 
 **Record a call**, or click an event under Upcoming. The screen has the call's title at the top,
 then its time and calendars, its attendees and one box of settings: the folder, the
-[summary template](settings.md#summaries) if you have any, and **Several people are on this microphone**.
+[summary template](settings.md#summaries) if you have any, for a calendar call its
+[category](#categories), and **Several people are on this microphone**.
 Pick the folder: a calendar event picks the folder named like it, or the one its earlier meetings
 are in. An event with neither is offered **New folder, "…"** named after it (chosen to start with
 for a recurring event; a one-off goes at the top level unless you choose it), and renaming the call
@@ -338,8 +341,20 @@ cut to what's left. After them it gets your notes on the people invited to the c
 people in those meetings (not yours), from their files in the `People` folder (see
 [People](#people)), within a share of the room: a fifth of what Ask gives other meetings, so 1,200
 to 2,000 tokens, split equally between them and each cut after a whole line. A point taken from
-them ends with "(your notes)" rather than a link. A file with only its heading adds nothing. A
-calendar call's brief only comes from its own series, never from
+them ends with "(your notes)" rather than a link. A file with only its heading adds nothing.
+
+A calendar call in a [category](#categories) is briefed from one more meeting: the latest of the
+category's other meetings (those not in the call's own series) that has a summary, looked for among
+the latest eight of them. It's given after the series' own, with the same share of the room, so a
+brief reads four meetings at most. A point taken from it says so after its link: **(another call
+in “Acme”)**. When the series has no meeting with a summary yet and the category has, the Brief
+section is there all the same, written from that one meeting. The model is told only that the
+meeting is another call on the same subject, not that there are categories or what this one is
+called. On Record a call the category is the one chosen there; on Home it's the one the series'
+latest meeting has. Changing it on Record a call leaves a brief already written as it is, and
+**Write it again** writes it for the new one.
+
+Otherwise a calendar call's brief only comes from its own series, never from
 other meetings that share its folder or its title (everyone's "1:1"):
 
 - A call recorded from a recurring calendar event keeps that event's series with its meeting (in
@@ -376,6 +391,8 @@ that's written automatically or later. Selecting a template doesn't turn on auto
 A recording started from a reminder's button or a call notice, or when a call's countdown runs
 out, doesn't pass through **Record a call**, so it takes the template Oatcake would have suggested there;
 [Regenerate Summary](#regenerate-and-summary-templates) can write the summary again with another.
+A calendar call's [category](#categories) is chosen in the same box, and starts as its series' last
+meeting's.
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
 everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
@@ -1099,7 +1116,8 @@ is cut short there and kept whole in `meeting.json`. Dragged out of Oatcake, a m
 its folder (into Finder or a mail, say), or its summary where only text goes.
 Folders can hold folders. Click the arrow next to a folder's name, or press → and ←, to show or hide
 its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
-**Show in Finder** or **Move to Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
+**Show in Finder**, **Apply Category to All Meetings** ([Categories](#categories)) or **Move to
+Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 or meeting that can't be created or renamed (another already has the name, say) is asked about
 again with what you typed, and the note at the bottom of the window says why. Finder and the app
 stay in step: a folder or meeting renamed or moved, in Oatcake or in Finder, takes along what
@@ -1148,6 +1166,48 @@ With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a m
 under its title and no tags are suggested. The tags and suggestions in each `meeting.json` are left
 as they are, so turning it on again brings them back; `tag:` typed in search still finds the
 meetings tagged, and the MCP server still gives each meeting's tags.
+
+### Categories
+
+A category says that calls are about the same subject, whatever series or folder they're in: the
+weekly call with a client, the pricing call and the contract review, say. It has one job. A call's
+[brief](#1-record) reads the latest other call in its category as well as its own series, and
+[Ask](#5-ask) can look through one category's meetings. A meeting has one category or none, and
+only you give it one: the model never sets or suggests a category, and isn't told its name.
+
+It's under the meeting's title, after its tags. Type a name into **Add a category** and press
+Return; the categories your other meetings have are offered as you type. With one set, the field
+is **Change category**, and what you type takes its place. Click the category to search for every
+meeting in it (`category:acme`). Its **×** takes the meeting out of it. A meeting with none says
+what a category is for beside the field. The row is always there: it doesn't go by the **Tags**
+switch in Settings, which is for what the model suggests.
+
+A category carries from one call to the next. On **Record a call**, a call from a recurring
+calendar event starts in the category its series' latest saved meeting has (none, if that has
+none), found as its summary template is. Choose another there, **None**, or **New Category…**
+before recording; the choice is saved with the meeting. Like the template, it isn't kept if you
+leave the screen before starting. A recording started from a reminder's button, a call notice or a
+countdown takes the series' category without asking. A one-off event, a call with no event and an
+imported file start with none: give the meeting one afterwards. A part
+[carried on](#carry-on-recording) keeps the meeting's.
+
+To put a whole folder's meetings in a category, right-click the folder and choose **Apply Category
+to All Meetings**, then a category your meetings have, **New Category…** or **No Category**. It
+takes in the meetings in the folders inside it. Oatcake asks first, saying how many meetings would
+change and how many of those have another category now, which is replaced; **No Category** takes
+it from every meeting that has one. Meetings already in the category aren't counted. It's done
+once, for the meetings there now: a meeting saved or moved into the folder later isn't changed. A
+meeting whose `meeting.json` can't be read or changed is skipped and left exactly as it was, and
+the note at the bottom of the window says how many were changed and names those skipped; it stays
+until you click it.
+
+A category is kept as a tag is: as you first typed it, without a `#` in front, extra spaces or
+double quotes, and one your other meetings have takes the spelling they have it in, whatever its
+capitals and accents. It's kept in the meeting's `meeting.json`
+([The Meetings folder](meetings-folder.md#meetingjson)), so it goes wherever the meeting is moved
+and stays when its summary is written again or its voices are named later. Categories are listed
+from the meetings: one goes when its last meeting leaves it. The
+[MCP server](settings.md#other-apps-local-mcp-server) gives each meeting's category with its tags.
 
 ### Rename People
 
@@ -1281,19 +1341,21 @@ summary, say) waits for that to finish, ahead of anything else waiting, and says
 the language model, which is writing the summary of “Weekly sync”**).
 
 **What Ask looks through.** The menu under Ask's title says which meetings a question may draw
-on: **This meeting** (only the meeting you have open), one folder (**Folder: Clients**), **All
+on: **This meeting** (only the meeting you have open), one folder (**Folder: Clients**), one
+[category](#categories) (**Category: Acme**), **All
 meetings** or one person (**Person: Jane Doe**). A conversation starts on **This meeting** beside
 a meeting, on the folder on a folder's page and on **All meetings** from Home, and **New chat**
 starts again the same way. A folder
 takes in the folders inside it. A person's meetings are the ones that list them as a participant,
 whatever the capitals. The meeting you have open is read first whichever you choose; from Home,
-only the folder's or the person's meetings are searched. The folder offered is the open meeting's,
-or from Home the one the meeting list last showed. The people offered are the others in the open
+only the folder's, the category's or the person's meetings are searched. The folder offered is the open meeting's,
+or from Home the one the meeting list last showed. The category offered is the open meeting's, if
+it has one, or from Home the first twelve your meetings have, A to Z. The people offered are the others in the open
 meeting, or from Home the twelve people in the most meetings; a voice nobody named isn't one of
 them. The choice lasts for the conversation, as you move between meetings; going to Home with
 **This meeting** chosen changes it
-to **All meetings**, as there's no meeting open to read. If nothing is saved in the folder or with
-the person, a question from Home is told so without the model being asked; one about an open
+to **All meetings**, as there's no meeting open to read. If nothing is saved in the folder, in the
+category or with the person, a question from Home is told so without the model being asked; one about an open
 meeting is answered from that meeting alone.
 
 **Saved questions.** A question you ask often can be kept under a name in
