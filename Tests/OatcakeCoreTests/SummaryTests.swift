@@ -194,8 +194,10 @@ import Testing
     /// A call summarised in parts keeps every part's notes and to-dos when the notes can't be joined
     /// into one summary. A request to join them that fails (refused as too long for the window, out
     /// of room, a server that has gone) leaves the summary as the parts' notes, one after another in
-    /// the order of the call. One too big for the window by Oatcake's own count isn't sent at all,
-    /// and gives the same. Notes the model can join are joined, as before.
+    /// the order of the call. One the window can't hold with even a short reply, by Oatcake's own
+    /// count, isn't sent at all, and gives the same. Notes the model can join are joined, as before:
+    /// those too long to leave a reply its whole room are still asked for, since a summary seldom
+    /// needs it all.
     @Test func partsKeptWhenTheyCannotBeJoined() async throws {
         let meetings = TestMeetings()
         defer { meetings.remove() }
@@ -210,16 +212,21 @@ import Testing
         }
         let joined = "## Plan\n- Jane Doe agreed every item.\n"
         let refused = #"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":20000,"n_ctx":16384}}"#
+        let cut = ###"{"choices":[{"message":{"content":"## Plan\n- Jane Doe agreed"},"finish_reason":"length"}]}"###
         let window = 16_384
         // How long each part's notes are, what the request to join them gets, and whether it's sent
         // and its reply is the summary.
         let cases: [(more: Int, reply: StandIn.Response, sent: Bool, joins: Bool)] = [
             (0, .chat(joined), true, true),
             (0, StandIn.Response(status: 400, body: Data(refused.utf8)), true, false),
-            (0, StandIn.Response(body: Data(###"{"choices":[{"message":{"content":"## Plan\n- Jane Doe agreed"},"finish_reason":"length"}]}"###.utf8)), true, false),
+            (0, StandIn.Response(body: Data(cut.utf8)), true, false),
             (0, StandIn.Response(hangsUp: true), true, false),
-            // Notes that pass the window with the reply's room alone: there's no asking for these to be joined.
-            (150, .chat(joined), false, false),
+            // Notes that pass the window with the reply's whole room, but not without it: joined when
+            // the reply is short enough, and kept as they are when it's cut off.
+            (150, .chat(joined), true, true),
+            (150, StandIn.Response(body: Data(cut.utf8)), true, false),
+            // Notes that pass the window by themselves: there's no asking for these to be joined.
+            (400, .chat(joined), false, false),
         ]
         for (more, reply, sent, joins) in cases {
             let server = try await StandIn { request in
@@ -241,7 +248,8 @@ import Testing
             #expect(server.requests.filter { $0.messages.user.contains("Notes on part 1 of ") }.count == (sent ? 1 : 0))
             #expect(server.requests.count == parts.count * 2 + (sent ? 1 : 0))
             let kept = parts.map { notes($0[1] ?? "", from: $0[2] ?? "", more: more).trimmed }.joined(separator: "\n\n") + "\n"
-            #expect(sent || LocalModels.tokens(in: kept) + replyTokens > window)
+            #expect(more == 0 || LocalModels.tokens(in: kept) + replyTokens > window)
+            #expect(sent || LocalModels.tokens(in: kept) > window)
             #expect(draft.summary == (joins ? joined : kept))
             // Every part's to-dos, with the one they all gave listed once, whatever became of the summary.
             let todos = ["- [ ] Send the notes on item 1 — Jane Doe — [00:00]", "- [ ] Book the room — John Doe — due Friday"]

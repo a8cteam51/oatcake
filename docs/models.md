@@ -230,10 +230,11 @@ words, how it did in the tests below.
   8,192): a summary's reached 15,500 in the tests. Qwen3 reads 32,768; a longer call
   stretches that with YaRN, by no more than it needs. A server of your own is sent as much at once as you've told Oatcake it holds
   (Settings › Models › Context; 16,384 at least), or 32,768 tokens. A call too long for this Mac
-  (or for that server) is summarised in parts, which are then joined. On a call of several hours
-  with a small window, the notes on its parts can be too long between them to join, with room for
-  the reply: then they aren't sent, and the summary is each part's notes, one after another in the
-  order of the call. So it is when the request to join them fails. The other meetings Ask finds,
+  (or for that server) is summarised in parts, which are then joined. On a call of many hours
+  with a small window, the notes on its parts can be too long between them to join: when they'd
+  leave less than 1,024 tokens of the window for the reply (about 750 words), they aren't sent,
+  and the summary is each part's notes, one after another in the order of the call. So it is when
+  the request to join them fails, or its reply is cut off. The other meetings Ask finds,
   and the earlier meetings a brief is written from, get up to 6,000 tokens between them, or a tenth
   of the most the model can read at once on this Mac when that's more, but never more than 10,000:
   about what five meetings as long as a 35-minute call take whole, with their to-dos and matching
