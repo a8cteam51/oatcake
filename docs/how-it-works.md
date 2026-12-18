@@ -423,8 +423,8 @@ Pick the microphone from the menu at the end of the strip, on Record a call and 
 or in Settings › General: "Same as Mac" follows System Settings › Sound; a chosen mic is used until it's unplugged,
 then the Mac's input until it's back. Changing mic mid-call carries on recording, with the switch
 filled with silence so your track stays lined up with the call. The call audio is watched the same
-way: if it stops arriving (the Mac slept with its lid closed) or its format changes (headphones
-connected), it's started again, with the gap filled with silence. A change of format on the same
+way: if it stops arriving or its format changes (headphones connected), it's started again, with
+the gap filled with silence. A change of format on the same
 device, for either track (a Bluetooth headset going over to its call mode, a new sample rate), is
 acted on the moment macOS reports it, and audio that doesn't fit the format a track was started
 with is left out as silence rather than recorded garbled. When the Mac is too busy for a
@@ -448,6 +448,21 @@ transcript, the chapters, your notes and the player is a time in the recording, 
 and a meeting's length under its title is the time recorded. Nothing marks where a pause was, but
 the saved transcript starts a new paragraph there. (One stretch of speech that the speech model
 heard as one line across a pause stays one line.)
+
+A Mac that sleeps during a recording (its lid closed, say) pauses it, as if you'd chosen **Pause**
+the moment it went to sleep. When it wakes the recording is still paused, and the call's screen,
+the sidebar and the menu bar item say **Paused**, until you choose **Resume**, which carries on as
+after any pause. A notification says so too when the Mac wakes, with a **Resume** button, since
+nothing is recorded until then; it isn't shown for a recording you'd paused yourself before the
+Mac slept. Neither the time asleep nor the time from waking to **Resume** is in either track
+or on the call's clock, and the transcript starts a new paragraph there. The recorder pauses
+when macOS says the Mac is about to sleep, which is when the microphone and the call audio stop
+arriving, some seconds before the Mac is actually asleep; a sleep that's woken straight away, or
+called off, pauses the recording just the same. It also checks the Mac's own count of time
+asleep when it wakes, for a sleep macOS gave no notice of, and looks for one before it saves
+anything heard after waking, so none of that is kept. What was heard before the sleep is kept,
+though the last twentieth of a second or so before it can be lost. A Mac that sleeps while the
+recording is already paused leaves it paused, as one pause.
 
 Pausing doesn't close the microphone or the call audio: the recorder keeps both open, so they're
 there the moment you resume and the tracks can't fall out of step, and throws away what arrives

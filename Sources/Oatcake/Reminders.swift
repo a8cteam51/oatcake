@@ -19,6 +19,9 @@ enum Reminders {
     static let recordingCategory = "call-recording"
     static let stopAction = "stop"
 
+    static let sleptCategory = "call-paused-by-sleep"
+    static let resumeAction = "resume"
+
     /// When Oatcake last posted a notification with a sound. The sound comes out of the Mac like any
     /// other, so a recording in progress hears it as call audio (see RecordingController.callAudioQuiet).
     @MainActor private(set) static var lastSound = Date.distantPast
@@ -31,11 +34,13 @@ enum Reminders {
         let keep = UNNotificationAction(identifier: keepAction, title: "Keep recording", options: [])
         let stop = UNNotificationAction(identifier: stopAction, title: "Stop", options: [])
         let dontRecord = UNNotificationAction(identifier: dontRecordAction, title: "Don’t record", options: [])
+        let resume = UNNotificationAction(identifier: resumeAction, title: "Resume", options: [])
         center.setNotificationCategories([UNNotificationCategory(identifier: category, actions: [start], intentIdentifiers: []),
                                           UNNotificationCategory(identifier: callCategory, actions: [record], intentIdentifiers: []),
                                           UNNotificationCategory(identifier: stopCategory, actions: [keep], intentIdentifiers: []),
                                           UNNotificationCategory(identifier: countdownCategory, actions: [dontRecord], intentIdentifiers: []),
-                                          UNNotificationCategory(identifier: recordingCategory, actions: [stop], intentIdentifiers: [])])
+                                          UNNotificationCategory(identifier: recordingCategory, actions: [stop], intentIdentifiers: []),
+                                          UNNotificationCategory(identifier: sleptCategory, actions: [resume], intentIdentifiers: [])])
     }
 
     /// Something about the recording you'd want to know while looking at the call, not at Oatcake.
@@ -144,6 +149,32 @@ enum Reminders {
     }
 
     private static let startedPrefix = "recording-"
+
+    /// The Mac slept during a recording, which paused it, and it's still paused now the Mac is awake
+    /// (the recorder says so in its status). Said, with Resume, because nothing else speaks up: someone
+    /// who opens the lid and carries on talking is recording nothing until they notice.
+    @MainActor static func pausedBySleep(_ title: String, recording id: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Recording paused"
+        content.body = "Your Mac went to sleep, so Oatcake paused “\(title)”. Nothing is recorded until you resume."
+        content.categoryIdentifier = sleptCategory
+        content.sound = .default
+        post(content, id: sleptPrefix + id)
+    }
+
+    /// The recording has carried on, or ended: there's nothing left to resume.
+    static func withdrawPausedBySleep(_ id: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [sleptPrefix + id])
+        center.removePendingNotificationRequests(withIdentifiers: [sleptPrefix + id])
+    }
+
+    /// The recording a "Recording paused" notification is about, from the notification's identifier.
+    static func recording(pausedBySleep notification: String) -> String? {
+        notification.hasPrefix(sleptPrefix) ? String(notification.dropFirst(sleptPrefix.count)) : nil
+    }
+
+    private static let sleptPrefix = "slept-"
 
     /// A recording stopped by itself because its call ended.
     @MainActor static func stopped(_ title: String) {

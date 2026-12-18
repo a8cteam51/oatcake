@@ -371,6 +371,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        // "Recording paused", after the Mac slept: its button carries on recording; clicking it shows the call's notes.
+        if category == Reminders.sleptCategory {
+            if action == Reminders.resumeAction, let recording = Reminders.recording(pausedBySleep: id) {
+                model.recording.resumeFromNotification(recording)
+            } else if action == UNNotificationDefaultActionIdentifier {
+                model.showWindow()
+                if model.recording.live != nil { model.selection = .live }
+            }
+            return
+        }
         // "The call seems to have ended": its button keeps the recording going; clicking it shows the call's notes.
         if category == Reminders.stopCategory {
             if action == Reminders.keepAction {
