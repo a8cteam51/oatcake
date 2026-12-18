@@ -514,7 +514,9 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
                                       nearest.map { $0.prefix(utf8: 700) }.joined(separator: "\n\n")), matching]
         } else if rel == nil, lines.isEmpty {
             // A match on the title or participants alone can still have the answer in the transcript.
-            let excerpt = transcriptFor(files.transcript, question: phrases.joined(separator: " "), tokens: min(600, each / 2))
+            // With ownWords no line says one of the words, so only the names lines start with could
+            // choose the excerpt: it's the call's start instead.
+            let excerpt = transcriptFor(files.transcript, question: ownWords ? "" : phrases.joined(separator: " "), tokens: min(600, each / 2))
             transcript = [.transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)]
         } else {
             transcript = [matching]
