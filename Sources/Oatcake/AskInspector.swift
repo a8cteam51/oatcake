@@ -155,9 +155,10 @@ struct AskInspector: View {
 
     /**
      * What the menu offers besides everything: This meeting, while one is open; one folder (the open
-     * meeting's, or from Home the one the meeting list last showed); and people (the open meeting's,
-     * or from Home those in the most meetings). The one chosen stays on offer wherever you've gone
-     * since, so the menu can show it.
+     * meeting's, or from Home the one the meeting list last showed); categories (the open meeting's,
+     * or from Home the first dozen in use, A to Z); and people (the open meeting's, or from Home those
+     * in the most meetings). The one chosen stays on offer wherever you've gone since, so the menu
+     * can show it. A folder and a category are after This meeting, in `folders`.
      */
     private var scopes: (folders: [AskScope], people: [AskScope]) {
         let folder = path.map(parentOf) ?? model.folder
@@ -166,10 +167,16 @@ struct AskInspector: View {
         } else {
             homePeople
         }
-        var folders = folder.isEmpty ? [] : [AskScope.folder(folder)]
+        let categories = if let path {
+            [model.library.tree?.find(path)?.category].compactMap { $0 }
+        } else {
+            Array(model.library.categories.prefix(12))
+        }
+        var folders = (folder.isEmpty ? [] : [AskScope.folder(folder)]) + categories.map(AskScope.category)
         var people = names.map(AskScope.person)
         let chosen = model.ask.scope
         if case .folder = chosen, !folders.contains(chosen) { folders.append(chosen) }
+        if case .category = chosen, !folders.contains(chosen) { folders.append(chosen) }
         if case .person = chosen, !people.contains(chosen) { people.insert(chosen, at: 0) }
         return (folders, people)
     }
@@ -207,10 +214,12 @@ struct AskInspector: View {
 
     /// From Home, Ask finds calls by the words in the question, so these name the latest calls: the
     /// folder's, and the folders' inside it, when Ask looks through one (as it starts to on a folder's
-    /// page). A call outside it couldn't be found.
+    /// page), or the category's. A call outside it couldn't be found.
     private var homeSuggestions: [String] {
         let latest = if case .folder(let path) = model.ask.scope, !path.isEmpty {
             (model.library.tree?.find(path)?.allMeetings ?? []).sorted(by: newestFirst).prefix(2).map(meetingTitle)
+        } else if case .category = model.ask.scope {
+            model.ask.scope.narrowed(model.library.tree?.allMeetings ?? []).sorted(by: newestFirst).prefix(2).map(meetingTitle)
         } else {
             newestIn(model.library.tree, 2).map(meetingTitle)
         }
@@ -234,6 +243,8 @@ struct AskInspector: View {
         // As it starts on a folder's page: only that folder's meetings are read.
         case .folder(let path) where !path.isEmpty:
             return "Ask anything across the meetings in “\(baseName(path))”. Answers link to the meetings they draw on."
+        case .category(let name):
+            return "Ask anything across the meetings in the “\(name)” category. Answers link to the meetings they draw on."
         default: return "Ask anything across your meetings. Answers link to the meetings they draw on."
         }
     }

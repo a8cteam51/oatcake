@@ -51,6 +51,8 @@ final class RecordingController {
     var folderForEvent: @MainActor (CalendarEvent) throws -> String = { _ in "" }
     /// The summary template an event's recording starts with, as Record a call would suggest it.
     var summaryTemplateForEvent: @MainActor (CalendarEvent) -> String? = { _ in nil }
+    /// The category an event's recording starts with, as Record a call would suggest it.
+    var categoryForEvent: @MainActor (CalendarEvent) -> String? = { _ in nil }
     /// The call is over and its recording is on its way to being processed.
     var ended: @MainActor (Recording) -> Void = { _ in }
     private var config: Config { app.config() }
@@ -259,15 +261,15 @@ final class RecordingController {
     // MARK: - Recording
 
     /// A recording started straight from a calendar event carries the event, any prep notes written
-    /// for it on New recording, who else is invited, and the summary template that screen would
-    /// have suggested: nobody is shown it to choose, so it's the one its last meeting had.
+    /// for it on New recording, who else is invited, and the summary template and category that screen
+    /// would have suggested: nobody is shown them to choose, so they're the ones its last meeting had.
     private func startOptions(_ event: CalendarEvent) -> Recordings.StartOptions {
         let names = app.gravatarNames()
         let others = otherAttendees(event, myName: config.myName, names: names)
         // Prep that can't be read stays where it is: the call is recorded without it, rather than not at all.
         return .init(eventId: event.id, series: event.seriesId, prep: (try? PrepNotes.load(event.id)) ?? [],
                      attendees: others.map { attendeeName($0, names: names) }, attendeeEmails: attendeeEmails(others, among: event.attendees, names: names),
-                     summaryTemplate: summaryTemplateForEvent(event), calendarIDs: calendar.sourceIDs(for: event))
+                     summaryTemplate: summaryTemplateForEvent(event), category: categoryForEvent(event), calendarIDs: calendar.sourceIDs(for: event))
     }
 
     /// The link to the call being recorded, when it was started from a calendar event that has one.

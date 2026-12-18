@@ -31,6 +31,12 @@ struct NewRecordingView: View {
     @ViewState private var eventFolder = CallFolder.topLevel
     @ViewState private var title = ""
     @ViewState private var summaryTemplate: String?
+    /// A calendar call's category: its series' latest meeting's to start with (suggestedCategory),
+    /// until another or none is chosen. Saved with the meeting, and its brief reads the category too.
+    @ViewState private var category: String?
+    /// New Category…: the name being typed, while it's asked for.
+    @ViewState private var namingCategory = false
+    @ViewState private var categoryDraft = ""
     /// The prep as it was last saved, by this screen or by an app over MCP.
     @ViewState private var prep: [String] = []
     @ViewState private var prepDraft = ""
@@ -48,6 +54,8 @@ struct NewRecordingView: View {
     @ViewState private var sortedCandidates = LastResult<TreeNode?, [TreeNode]>()
     /// The earlier meetings a brief would be written from, newest first: none, and there's no Brief section.
     @ViewState private var briefSources: [String] = []
+    /// How many of them are the call's category's, not its own series' (the last ones).
+    @ViewState private var briefOthers = 0
     /// The meetings briefSources was read from, by the paths changes to them are told by
     /// (Meetings.toldAs), and the changes in the Meetings folder it's looked for again for.
     @ViewState private var briefRead: [String] = []
@@ -186,6 +194,8 @@ struct NewRecordingView: View {
         }
         let tree = model.library.tree
         summaryTemplate = suggestedSummaryTemplate(for: event.title, series: event.seriesId, in: tree, config: model.config)
+        // Spelt as the menu lists it, so it's the one ticked there.
+        category = keptCategory(suggestedCategory(for: event.title, series: event.seriesId, in: tree), spelledAs: model.library.categories)
         eventFolder = suggestedFolder(forCall: event.title, recurring: event.seriesId != nil, series: event.seriesId, in: tree)
         folder = pickerValue(eventFolder)
     }
@@ -226,6 +236,14 @@ struct NewRecordingView: View {
                 if model.config.suggestsIgnoringSeries(of: event) { ignoreSuggestion(for: event).padding(.top, 18) }
             }
             settings.padding(.top, 22)
+        }
+        .alert("New category", isPresented: $namingCategory) {
+            TextField("Category", text: $categoryDraft)
+            Button("Use") { category = keptCategory(categoryDraft, spelledAs: model.library.categories) ?? category }
+                .disabled(keptCategory(categoryDraft) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(categoryHint)
         }
     }
 
@@ -314,6 +332,27 @@ struct NewRecordingView: View {
                         }
                     }
                 }
+            }
+            // A calendar call's: one with no event has only the category its meeting is given.
+            if event != nil {
+                Divider()
+                settingsRow("Category") {
+                    popUp("Category", value: category ?? "None") {
+                        Picker("Category", selection: $category) {
+                            Text("None").tag(nil as String?)
+                            // The one chosen stays on offer: its series' may be no other meeting's by now.
+                            ForEach(model.library.categories + [category].compactMap { $0 }.filter { !model.library.categories.contains($0) }, id: \.self) {
+                                Text($0).tag(Optional($0))
+                            }
+                        }
+                        Divider()
+                        Button("New Category…") {
+                            categoryDraft = ""
+                            namingCategory = true
+                        }
+                    }
+                }
+                .help(categoryHint)
             }
             Divider()
             // The name and hint are the switch's to VoiceOver, so they're read once, with it.
@@ -644,9 +683,9 @@ struct NewRecordingView: View {
     }
 
     /// Looked for again when the folder changes (a call with no event is briefed from the folder
-    /// chosen), and when a change in the Meetings folder touches what it was looked for in: a summary
-    /// may have been written since.
-    private var briefKey: String { "\(folder)\n\(briefChanges)" }
+    /// chosen), when another category is chosen, and when a change in the Meetings folder touches what
+    /// it was looked for in: a summary may have been written since.
+    private var briefKey: String { "\(folder)\n\(briefChanges)\n\(category ?? "")" }
 
     /// Looked at again when another model is chosen, and when a model's file arrives or goes.
     private var modelKey: String { "\(model.downloads.chosenModel?.id ?? "")\n\(model.downloads.modelsVersion)" }
@@ -655,14 +694,17 @@ struct NewRecordingView: View {
     /// main thread.
     private func loadBriefSources() async {
         guard let tree = model.library.tree else { return }
-        let meetings = model.library.meetings, folder = folder, event = event, start = model.library.change
-        let (found, read) = await offTaskThreads {
+        let meetings = model.library.meetings, folder = folder, event = event, category = category, start = model.library.change
+        let (found, others, read) = await offTaskThreads {
             let earlier = earlierMeetingPaths(in: tree, folder: folder, event: event)
-            return (OatcakeCore.briefSources(meetings, earlier: earlier), briefReads(earlier).map(meetings.toldAs))
+            let inCategory = categoryMeetings(in: tree, category: category, besides: earlier)
+            let found = OatcakeCore.briefSources(meetings, earlier: earlier, inCategory: inCategory)
+            return (found, found.filter(inCategory.contains).count, briefReads(earlier, inCategory: inCategory).map(meetings.toldAs))
         }
         // Another folder was chosen meanwhile: its own read is on its way.
         guard !Task.isCancelled else { return }
         briefSources = found
+        briefOthers = others
         briefRead = read
         // Changed while it was looked for, after the tree it was looked for in was read.
         if model.library.change.touchesBrief(read: read, since: start) { briefChanges += 1 }
@@ -671,15 +713,22 @@ struct NewRecordingView: View {
     /// From the meetings as they are when it's asked for, not as they were when the section was drawn.
     private func writeBrief() {
         guard let tree = model.library.tree else { return }
-        model.briefs.write(for: event?.id, folder: folder, suggested: suggested, earlier: earlierMeetingPaths(in: tree, folder: folder, event: event),
+        let earlier = earlierMeetingPaths(in: tree, folder: folder, event: event)
+        model.briefs.write(for: event?.id, folder: folder, suggested: suggested, earlier: earlier,
+                           category: category.map { ($0, categoryMeetings(in: tree, category: $0, besides: earlier)) },
                            invitees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
                            config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }
 
-    /// "From the last 3 meetings’ summaries and to-dos": what the model is given, said before it's asked.
+    /// "From the last 3 meetings’ summaries and to-dos": what the model is given, said before it's
+    /// asked. With the call's category's latest other meeting among them, "…, and the latest other
+    /// call in “Acme”", or that call alone when the series has none of its own.
     private var briefFrom: String {
         let todos = model.config.todosEnabled ? " and to-dos" : ""
-        return briefSources.count == 1 ? "From the last meeting’s summary\(todos)" : "From the last \(briefSources.count) meetings’ summaries\(todos)"
+        let own = briefSources.count - briefOthers
+        let other = briefOthers > 0 ? "the latest other call in “\(category ?? "")”" : nil
+        guard own > 0 else { return "From \(other ?? ""): its summary\(todos)" }
+        return (own == 1 ? "From the last meeting’s summary\(todos)" : "From the last \(own) meetings’ summaries\(todos)") + (other.map { ", and \($0)" } ?? "")
     }
 
     /// The brief's heading, what it's written from, then where Write a brief is: the button, the brief
@@ -817,6 +866,7 @@ struct NewRecordingView: View {
                                                     attendees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
                                                     attendeeEmails: event.map { attendeeEmails(others($0), among: $0.attendees, names: model.photos.names) } ?? [:],
                                                     summaryTemplate: model.config.summaryTemplate(named: summaryTemplate)?.name,
+                                                    category: category,
                                                     calendarIDs: event.map { model.calendar.sourceIDs(for: $0) } ?? [],
                                                     severalOnMic: severalOnMic))
         } catch {

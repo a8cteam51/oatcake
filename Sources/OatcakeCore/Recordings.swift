@@ -15,6 +15,9 @@ public struct Recording: Codable, Identifiable, Equatable, Hashable, Sendable {
     /// Meetings folder (relative path) picked when the recording started; "" is the top level.
     public var folder: String?
     public var summaryTemplate: String?
+    /// The category its meeting is saved with (MeetingMeta.category): its series' latest meeting's, or
+    /// the one chosen on Record a call. nil is none.
+    public var category: String?
     /// The recurring calendar event it was started from, by the UID its occurrences share
     /// (CalendarEvent.seriesId): kept with the meeting, so the series' later calls know it as theirs.
     public var series: String?
@@ -99,6 +102,8 @@ struct CallInfo: Codable {
     var attendeeEmails: [String: String]?
     var calendarIDs: [UUID]?
     var summaryTemplate: String?
+    /// Recording.category.
+    var category: String?
     /// Made from a file (importRecording), not by the recorder.
     var imported: Bool?
     /// Recording.severalOnMic.
@@ -173,19 +178,23 @@ public enum Recordings {
         /// Their addresses on the invite, by those names: kept with the recording until it's saved.
         public var attendeeEmails: [String: String] = [:]
         public var summaryTemplate: String?
+        /// The category the call's meeting is saved with, as it's kept (keptCategory).
+        public var category: String?
         public var calendarIDs: [UUID]
         /// Several people are on the microphone (Record a call's checkbox).
         public var severalOnMic: Bool
         /// The saved meeting this records more of (Carry On Recording).
         public var carriesOn: CarryOn?
         public init(eventId: String? = nil, series: String? = nil, prep: [String] = [], attendees: [String] = [], attendeeEmails: [String: String] = [:],
-                    summaryTemplate: String? = nil, calendarIDs: [UUID] = [], severalOnMic: Bool = false, carriesOn: CarryOn? = nil) {
+                    summaryTemplate: String? = nil, category: String? = nil, calendarIDs: [UUID] = [], severalOnMic: Bool = false,
+                    carriesOn: CarryOn? = nil) {
             self.eventId = eventId
             self.series = series
             self.prep = prep
             self.attendees = attendees
             self.attendeeEmails = attendeeEmails
             self.summaryTemplate = summaryTemplate
+            self.category = category
             self.calendarIDs = calendarIDs
             self.severalOnMic = severalOnMic
             self.carriesOn = carriesOn
@@ -212,8 +221,8 @@ public enum Recordings {
                             try encodeJSON(CallInfo(title: title, folder: folder, startedAt: isoString(startedAt), eventId: options.eventId,
                                                     series: options.series,
                                                     attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
-                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate, severalOnMic: several,
-                                                    carriesOn: options.carriesOn)))
+                                                    calendarIDs: calendarIDs, summaryTemplate: options.summaryTemplate,
+                                                    category: options.category, severalOnMic: several, carriesOn: options.carriesOn)))
             let prep = options.prep.map(\.trimmed).filter { !$0.isEmpty }
             if !prep.isEmpty { try saveNotes(id, prep.map { Note(at: nil, text: $0) }, recordings: recordings) }
             try setMic(dir, uid: micUid)
@@ -221,7 +230,7 @@ public enum Recordings {
             // The recorder only records for Oatcake: it asks at this socket whether this folder's recording is wanted.
             let socket = try door.expect(dir)
             let rec = Recording(id: id, dir: dir, title: title, folder: folder, summaryTemplate: options.summaryTemplate,
-                                series: options.series, eventId: options.eventId,
+                                category: options.category, series: options.series, eventId: options.eventId,
                                 attendees: options.attendees.isEmpty ? nil : options.attendees, attendeeEmails: emails,
                                 calendarIDs: calendarIDs, startedAt: startedAt, state: .recording, severalOnMic: several,
                                 carriesOn: options.carriesOn)
@@ -366,7 +375,7 @@ public enum Recordings {
             let state: Recording.State = has("saved.json") ? .saved : has("analysis.json") ? .processed : has(RecorderFile.meta) ? .recorded : .recording
             let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
             return Recording(id: id, dir: dir, title: call.title, folder: call.folder, summaryTemplate: call.summaryTemplate,
-                             series: call.series,
+                             category: call.category, series: call.series,
                              eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
                              startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
                              endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,

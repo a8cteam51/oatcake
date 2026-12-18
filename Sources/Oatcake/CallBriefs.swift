@@ -41,11 +41,11 @@ final class CallBriefs {
         return rec.eventId != nil || brief.folder == rec.folder ? brief : nil
     }
 
-    /// Writes a call's brief from its `earlier` meetings (their paths, newest first), with the notes on
-    /// its `invitees` (callBrief). A brief already there for the same folder stays until the new one is
-    /// ready, and if it can't be written.
-    func write(for event: String?, folder: String, suggested: String, earlier: [String], invitees: [String] = [], config: Config,
-               downloads: ModelDownloads, meetings: Meetings) {
+    /// Writes a call's brief from its `earlier` meetings (their paths, newest first) and, for a call
+    /// in a `category`, that category's other meetings, with the notes on its `invitees` (callBrief).
+    /// A brief already there for the same folder stays until the new one is ready, and if it can't be written.
+    func write(for event: String?, folder: String, suggested: String, earlier: [String], category: (name: String, meetings: [String])? = nil,
+               invitees: [String] = [], config: Config, downloads: ModelDownloads, meetings: Meetings) {
         let key = PrepNotes.key(event)
         tasks[key]?.cancel()
         let kept = briefs[key].flatMap { $0.folder == folder ? $0 : nil }
@@ -58,10 +58,12 @@ final class CallBriefs {
                 let asking = ModelJob(doing: "writing a brief") { wait in
                     Task { @MainActor in if self.briefs[key]?.id == brief.id { self.briefs[key]?.waitingForModel = wait != .over } }
                 }
-                let text = try await ModelJob.$current.withValue(asking) { try await callBrief(config, from: earlier, invitees: invitees, meetings: meetings) }
+                let text = try await ModelJob.$current.withValue(asking) {
+                    try await callBrief(config, from: earlier, category: category, invitees: invitees, meetings: meetings)
+                }
                 // Which meetings it was written from, as callBrief chose them: read from their files, so
                 // off the main thread.
-                let sources = await offTaskThreads { briefSources(meetings, earlier: earlier) }
+                let sources = await offTaskThreads { briefSources(meetings, earlier: earlier, inCategory: category?.meetings ?? []) }
                 finish(key, brief.id) { $0.text = text; $0.sources = sources }
             } catch {
                 let message = error.localizedDescription

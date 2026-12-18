@@ -16,7 +16,7 @@ struct SearchState {
 
 /// Search, over the window (⌥⌘F, or the button over the meeting list): the meetings with every word
 /// and phrase typed in their title, folder, summary, to-dos, notes or transcript, as you type, of
-/// those `folder:`, `with:` and `tag:` leave in (SearchQuery). Newest first, after those with every word in
+/// those `folder:`, `with:`, `tag:` and `category:` leave in (SearchQuery). Newest first, after those with every word in
 /// their title or folder. Under them, once search by meaning's model is on this Mac, a handful of
 /// the others that are close in meaning to the words, closest first. ↑ and ↓ choose one, Return or
 /// a click opens it where the words are (or, for one close in meaning, at its closest part), and

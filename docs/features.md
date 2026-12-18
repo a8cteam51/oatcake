@@ -227,8 +227,12 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   from the tags you use, and each one a click from its other meetings. Up to three are suggested
   with each summary, for you to add or dismiss. They can be turned off.
   [Tags](how-it-works.md#tags), [Summaries](settings.md#summaries)
+- A category on a meeting, for calls about the same subject: a call's brief reads the latest other
+  call in its category as well as its own series, and Ask can look through one category. Only you
+  set it, never the model. A series' next call starts in the category its last one had, and a
+  folder's meetings can all be given one at once. [Categories](how-it-works.md#categories)
 - Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
-  person (`with:`) or a tag (`tag:`) if you like, with its words and results kept for the next look,
+  person (`with:`), a tag (`tag:`) or a category (`category:`) if you like, with its words and results kept for the next look,
   and find on the tab you're reading. Under the meetings with the words, a few close to them in
   meaning that use other words. [The window](how-it-works.md#the-window)
 - Bigger and smaller text, and dates and times written the way your Mac's region writes them.
@@ -277,7 +281,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 ## Local MCP server
 
 [Turn it on in Settings](settings.md#other-apps-local-mcp-server) to let an MCP app on the same Mac browse
-and search your Meetings folder (with each meeting's tags), read summaries, transcripts, notes and
+and search your Meetings folder (with each meeting's tags and category), read summaries, transcripts, notes and
 to-dos, and list both open and completed to-dos. The app runs it itself, over its own input and
 output: nothing listens on the network. It only reads unless you turn on adding as well, a switch
 of its own: then the app can tick and add to-dos, add a line to a meeting's notes and add prep
