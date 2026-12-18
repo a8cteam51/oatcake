@@ -73,8 +73,10 @@ Settings, with **Open notification settings**.
   feed fails, it keeps that feed’s last fetched events and reports the problem beside that calendar
   in Settings (not connected to the internet, server not found, no secure connection, too slow to
   answer), and tries again a minute later, then after waits that double, up to the hour. A fetch is
-  too slow if nothing comes for 30 seconds, or it hasn't finished after two minutes. The other
-  feeds continue to update.
+  too slow if nothing comes for 30 seconds, or it hasn't finished after two minutes. A feed with
+  more than 2,000 events from a day ago to two weeks ahead fails too, as having too many events to
+  read: no calendar has that many, and a feed that does has gone wrong (a meeting set to repeat
+  every minute, say). The other feeds continue to update.
 
   The sidebar shows one chronological list of timed events in progress or starting today or
   tomorrow, leaving out events you declined, and Home the first two of them ("No more calls today

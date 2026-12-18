@@ -56,8 +56,10 @@ public func parseCalendar(_ text: String, from: Date, to: Date) -> [CalendarEven
 }
 
 /// `fromFirstDate` walks every rule from its first date, as daily and longer ones were before they
-/// started near the window: the tests compare the two.
-func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDate: Bool = false) -> [CalendarEvent] {
+/// started near the window: the tests compare the two. Past `limit` events the rest of the feed is
+/// left unread and one event more than the limit comes back: which ones doesn't matter, since a feed
+/// that goes over is refused (fetchCalendar).
+func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDate: Bool = false, limit: Int = .max) -> [CalendarEvent] {
     // VTIMEZONE blocks name zones; Outlook's own names ("GMT Standard Time") are matched through
     // the IANA location some feeds include alongside.
     var aliases: [String: TimeZone] = [:]
@@ -93,7 +95,7 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
 
     var events: [CalendarEvent] = []
     func add(_ event: ICalEvent, start: Date, end: Date, isDate: Bool, seriesId: String?) {
-        guard end > from, start < to else { return }
+        guard events.count <= limit, end > from, start < to else { return }
         let c = event.component
         if (c.first("STATUS")?.value ?? "").uppercased() == "CANCELLED" { return }
         let attendees = c.all("ATTENDEE").map { p -> (email: String, name: String?, declined: Bool, resource: Bool) in
@@ -117,6 +119,8 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
     }
 
     for (uid, event) in masters {
+        // Each rule is walked before its occurrences are added, so the walking stops here.
+        if events.count > limit { break }
         // The latest change made from an occurrence onwards comes first.
         let fromThisOn = (onwards[uid] ?? []).sorted { $0.from > $1.from }
         func emit(_ instant: Date, seriesId: String? = uid) {

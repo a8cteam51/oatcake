@@ -22,6 +22,14 @@ final class ICalComponent {
     func components(_ name: String) -> [ICalComponent] { children.filter { $0.name == name } }
 }
 
+/// How deep components are read inside one another. iCalendar's own go four deep at most (the
+/// calendar, an event, its alarm and the alarm's location, RFC 9074), so sixteen leaves any calendar
+/// room and a feed past it isn't one: reading stops there with the calendar left open, which
+/// fetchCalendar refuses. With no limit, a few kilobytes of BEGIN lines built a tree too deep to free
+/// without running out of stack, which ended the app, and each END that closed nothing was looked
+/// for down all of it.
+let componentDepthLimit = 16
+
 func parseICal(_ text: String) -> ICalComponent {
     // A byte-order mark in front would hide the first BEGIN.
     let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
@@ -39,6 +47,8 @@ func parseICal(_ text: String) -> ICalComponent {
     for line in lines {
         guard let property = parseContentLine(line) else { continue }
         if property.name == "BEGIN" {
+            // The stack starts with the root, which isn't a component of the feed.
+            guard stack.count <= componentDepthLimit else { break }
             let child = ICalComponent(name: property.value.uppercased())
             stack.last!.children.append(child)
             stack.append(child)

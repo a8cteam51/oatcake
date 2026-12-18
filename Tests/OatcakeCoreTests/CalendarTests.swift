@@ -536,6 +536,60 @@ import Testing
         await #expect(throws: OatcakeError.self) { try await readCalendar(bytes(0), limit: 100, expected: 101) }
     }
 
+    /// Components are read only so deep inside one another (componentDepthLimit), so a small feed of
+    /// BEGIN lines can't build a tree too deep to free (which ended the app), and an END that closes
+    /// nothing has only that many to be looked for in. (The feeds are written here: no calendar
+    /// sends them.)
+    @Test func componentsNestedTooDeep() async throws {
+        func nested(_ levels: Int) -> String {
+            "BEGIN:VCALENDAR\n" + String(repeating: "BEGIN:X-INNER\n", count: levels - 1) + String(repeating: "END:X-INNER\n", count: levels - 1) + "END:VCALENDAR\n"
+        }
+        #expect(parseICal(nested(componentDepthLimit)).closed)
+        // One deeper, and the reading stops with the calendar still open: not a whole feed.
+        #expect(!parseICal(nested(componentDepthLimit + 1)).closed)
+
+        // Through a fetch, as the app reads a feed, and far deeper than ended it: 50,000 components
+        // in 450 KB, each inside the one before.
+        let deep = "BEGIN:VCALENDAR\n" + String(repeating: "BEGIN:A\n", count: 50_000) + "END:VCALENDAR\n"
+        let server = try await StandIn { _ in .init(body: Data(deep.utf8)) }
+        let refused = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache(updatedAt: "2026-11-10T08:00:00Z"))
+        #expect(refused.error == "the address didn’t return a complete iCal feed" && refused.updatedAt == "2026-11-10T08:00:00Z")
+
+        // Each END here closes nothing, and was looked for among every component opened before it,
+        // so twice the feed took four times as long. Now either size is read just as far, and no further.
+        for pairs in [16_000, 32_000] {
+            let calendar = parseICal("BEGIN:VCALENDAR\n" + String(repeating: "BEGIN:A\nEND:Z\n", count: pairs) + "END:VCALENDAR\n")
+            var depth = 1, innermost = calendar
+            while let inner = innermost.children.last { (depth, innermost) = (depth + 1, inner) }
+            #expect(!calendar.closed && depth == componentDepthLimit)
+        }
+    }
+
+    /// A feed gives a limited number of events, however few bytes make them. One that gives more is
+    /// refused as a fetch that failed is, keeping the events it gave before, where it used to fill
+    /// the cache file with them. (The feeds are written here: no calendar sends them.)
+    @Test func feedEventLimit() async throws {
+        // Ten meetings that each repeat every minute: 200,000 events in the window, from a kilobyte.
+        let everyMinute = "BEGIN:VCALENDAR\n"
+            + (0..<10).map { "BEGIN:VEVENT\nUID:\($0)\nDTSTART:20260101T000000Z\nRRULE:FREQ=MINUTELY\nSUMMARY:Standup\nEND:VEVENT\n" }.joined() + "END:VCALENDAR\n"
+        let window = calendarWindow(around: Date())
+        // Reading stops at one event more than the limit, which is how a feed over it is told from one at it.
+        #expect(parseCalendar(parseICal(everyMinute), from: window.start, to: window.end, limit: 100).count == 101)
+
+        // One meeting that started an hour ago and repeats every minute, `times` times in all.
+        let start = isoString(Date().addingTimeInterval(-3600)).prefix(19).replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ":", with: "") + "Z"
+        func repeated(_ times: Int) -> String {
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:repeated\nDTSTART:\(start)\nRRULE:FREQ=MINUTELY;COUNT=\(times)\nSUMMARY:Standup\nEND:VEVENT\nEND:VCALENDAR\n"
+        }
+        let feeds = ["/at-the-limit.ics": repeated(calendarEventLimit), "/one-over.ics": repeated(calendarEventLimit + 1)]
+        let server = try await StandIn { request in .init(body: Data((feeds[request.path] ?? "").utf8)) }
+        let whole = await fetchCalendar(server.address + "/at-the-limit.ics", previous: CalendarCache())
+        #expect(whole.error == nil && whole.events.count == calendarEventLimit)
+        let refused = await fetchCalendar(server.address + "/one-over.ics", previous: whole)
+        #expect(refused.error == "the calendar has too many events to read" && refused.failures == 1)
+        #expect(refused.events == whole.events && refused.updatedAt == whole.updatedAt)
+    }
+
     /// Feeds that RFC 5545 allows, or that break its rules, and that the reader got wrong. Whether
     /// Google's or Outlook's feeds send them isn't known; each is written here to RFC 5545's shape.
     @Test func casesFeedsMaySend() {
