@@ -64,9 +64,9 @@ your own, on your Mac or your network, instead.
 
 ## The window
 
-With a folder or **All meetings** chosen, or a meeting open, the window is laid out as Mail's is,
-in three columns: the sidebar, the meetings in that folder, and the meeting itself, or the folder's
-page until you open one. The other
+With a folder, **All meetings**, a category or a tag chosen, or a meeting open, the window is laid
+out as Mail's is, in three columns: the sidebar, the meetings in that folder (or with that category
+or tag), and the meeting itself, or the folder's page until you open one. The other
 screens (Home, To-dos, People, Record a call, a call being recorded, Who's who, a person's page) have the
 rest of the window to themselves beside the sidebar, with their own name as the window's title.
 One toolbar runs
@@ -85,8 +85,8 @@ leaving the meeting where you were reading, with Find and a playing recording as
 one too narrow even for the sidebar, Ask and the meeting (or Home, or a call's screen) beside it,
 the sidebar makes way too.
 
-The sidebar has a recording in progress, Home, To-dos, People, Upcoming, Who's who, folders, and any
-meetings at the top level. A one-off call with no folder of its own is saved at the top level;
+The sidebar has a recording in progress, Home, To-dos, People, Upcoming, Who's who, folders, any
+meetings at the top level, and then Categories and Tags. A one-off call with no folder of its own is saved at the top level;
 drag it onto a folder to file it. **All meetings**, at the top of the Meetings section, lists every
 meeting, whatever folder it's in, and choosing it opens the newest. A folder lists only its own
 meetings, and says so when they're all in the folders inside it; an empty folder offers **Record
@@ -96,6 +96,23 @@ apply as you make them (see [Settings](settings.md)). Dates and times are writte
 Mac's region writes them ("Thu 29 Oct" or "Thu, Oct 29"), on its 12- or 24-hour clock. A note
 at the bottom of the window says what just happened; one that says something went wrong stays
 until you click it.
+
+Under the folders, **Categories** and then **Tags** list the same meetings another way: every
+[category](#categories) and every [tag](#tags) your meetings have, A to Z, each with how many
+meetings it has. Choose one and the meeting list shows its meetings, newest first, from every
+folder, each with its folder as under **All meetings**. Over the list is its name, and under that
+**Category** or **Tag** and how many meetings. They're the meetings `category:` and `tag:` find in
+search: the whole name, whatever its capitals and accents, so a tag spelt two ways is one row, in
+the spelling most of its meetings have. Like **All meetings**, a category or a tag has no page, so
+choosing one opens its newest meeting; a link to a meeting followed from there, or a call you save,
+shows the meeting in its own folder's list again. A recording or an imported file started from one
+goes where it would from **All meetings**. Point at either heading and click the arrow at its end to
+fold its rows away, and again to show them; each stays as you left it. A section is there only
+while a meeting has a category, or a tag, and Tags is hidden while **Tags** is turned off in
+[Settings › Summaries](settings.md#summaries). When the last meeting leaves the category or tag you
+chose (or tags are turned off), the list goes back to **All meetings**, with the meeting you had
+open still open. The rows are only for choosing: a meeting gets its category and tags under its
+own title, not by dragging it onto one.
 
 Each folder has a page, beside its meetings when you choose it in the sidebar. It counts the
 meetings in the folders inside it too, as Ask's folder choice does, so a client's folder with
@@ -219,8 +236,8 @@ someone keeps it; merging keeps the address of the person merged into, or takes 
 have none.
 
 Oatcake opens where it was when it was last closed: Home, To-dos, People, a folder's page or the meeting
-that was open (on the tab last chosen), with the folder that was listed; or on a recording that was
-still going.
+that was open (on the tab last chosen), with the folder that was listed, or the category or tag if
+a meeting still has it; or on a recording that was still going.
 Closed on a person's page, it opens on Home. Home
 shows your next two calls (the rest are under Upcoming in the sidebar), each with **Record**,
 which opens Record a call for it, and **Join the call** beside the one on now or next;
@@ -1166,7 +1183,8 @@ folders ("renewal" calls with each client, say), or a meeting that belongs in tw
 under the meeting's title, after who it was with. Type a tag into **Add a tag** and press Return;
 the tags your other meetings have are offered as you type. Click one to put it in the field, or
 choose one with ↓ and press Return to add it. Click a tag to search for every meeting with it
-(`tag:renewal`). Its **×** takes it off.
+(`tag:renewal`). Its **×** takes it off. Every tag in use is also a row under **Tags** in the
+sidebar, which lists its meetings ([The window](#the-window)).
 
 A tag is kept as you first typed it, without a `#` in front (`#renewal` is the tag renewal), extra
 spaces or double quotes. A meeting has each tag once, whatever its capitals and accents, and a tag
@@ -1192,7 +1210,7 @@ so does **Change Summary…**. If the model's reply can't be read, there are no 
 those there stay; the summary and to-dos are written all the same.
 
 With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a meeting has no Tags row
-under its title and no tags are suggested. The tags and suggestions in each `meeting.json` are left
+under its title, the sidebar has no Tags section and no tags are suggested. The tags and suggestions in each `meeting.json` are left
 as they are, so turning it on again brings them back; `tag:` typed in search still finds the
 meetings tagged, and the MCP server still gives each meeting's tags.
 
@@ -1207,7 +1225,9 @@ only you give it one: the model never sets or suggests a category, and isn't tol
 It's under the meeting's title, after its tags. Type a name into **Add a category** and press
 Return; the categories your other meetings have are offered as you type. With one set, the field
 is **Change category**, and what you type takes its place. Click the category to search for every
-meeting in it (`category:acme`). Its **×** takes the meeting out of it. A meeting with none says
+meeting in it (`category:acme`). Its **×** takes the meeting out of it. Every category in use is
+also a row under **Categories** in the sidebar, which lists its meetings
+([The window](#the-window)). A meeting with none says
 what a category is for beside the field. The row is always there: it doesn't go by the **Tags**
 switch in Settings, which is for tags and the ones the model suggests.
 

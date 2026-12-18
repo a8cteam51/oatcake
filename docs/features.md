@@ -242,6 +242,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   call in its category as well as its own series, and Ask can look through one category. Only you
   set it, never the model. A series' next call starts in the category its last one had, and a
   folder's meetings can all be given one at once. [Categories](how-it-works.md#categories)
+- **Categories** and **Tags** in the sidebar, under the folders: each one your meetings have, with
+  how many, and a click away from its meetings in the list, newest first, whatever folders they're
+  in. Either section folds away. [The window](how-it-works.md#the-window)
 - Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
   person (`with:`), a tag (`tag:`) or a category (`category:`) if you like, with its words and results kept for the next look,
   and find on the tab you're reading. Under the meetings with the words, a few close to them in
@@ -250,7 +253,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [The window](how-it-works.md#the-window)
 - The window's commands in the menu bar, with keys for what's done on every call, and Back and
   Forward after following a link. [Keyboard shortcuts](keyboard-shortcuts.md)
-- Oatcake opens on the folder, meeting and tab it was on when it was last closed.
+- Oatcake opens on the folder (or the category or tag), meeting and tab it was on when it was last closed.
   [The window](how-it-works.md#the-window)
 - The call's audio kept with the meeting, if you choose. [Storage](settings.md#storage)
 - A script or a Shortcut of yours run with each meeting's folder once it's saved and its summary

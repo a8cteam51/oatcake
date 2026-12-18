@@ -23,8 +23,10 @@ final class Library {
     private(set) var meetings: Meetings
     var tree: TreeNode? {
         didSet {
-            tags = tree.map(tagsInUse) ?? []
-            categories = tree.map { categoriesInUse($0) } ?? []
+            tagGroups = tree.map(OatcakeCore.tagGroups) ?? []
+            categoryGroups = tree.map(OatcakeCore.categoryGroups) ?? []
+            tags = tagGroups.map(\.group.name)
+            categories = categoryGroups.map(\.group.name)
             meetingCount = tree?.allMeetings.count ?? 0
         }
     }
@@ -33,6 +35,9 @@ final class Library {
     private(set) var tags: [String] = []
     /// Every category the meetings have (categoriesInUse), worked out with them.
     private(set) var categories: [String] = []
+    /// The same tags and categories, each with how many meetings: the sidebar's Tags and Categories.
+    private(set) var tagGroups: [GroupCount] = []
+    private(set) var categoryGroups: [GroupCount] = []
     /// How many meetings there are, in every folder: All meetings' count in the sidebar. Counted when
     /// the tree is read, not each time the sidebar is drawn (a click on a meeting, the half-minute tick).
     private(set) var meetingCount = 0

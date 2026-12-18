@@ -1176,17 +1176,17 @@ public struct SearchQuery: Equatable, Sendable {
      * value, so the folders inside that one count too, and its own name doesn't; and someone it lists
      * as taking part has each `with:` value in their name; and it has each `tag:` tag, the whole
      * tag (`tag:plan` isn't "planning"); and its category is each `category:` value, the whole of it
-     * too. A meeting at the top level is in no folder, so `folder:` leaves it out. Folded as search
+     * too (TreeNode.hasTag and isInCategory, which the sidebar's Tags and Categories list by as
+     * well). A meeting at the top level is in no folder, so `folder:` leaves it out. Folded as search
      * folds its words.
      */
     public func admits(_ meeting: TreeNode) -> Bool {
         let folder = foldedForSearch((meeting.path as NSString).deletingLastPathComponent)
         let names = meeting.participants.map(foldedForSearch)
-        let tagged = Set(meeting.tags.map(foldedForSearch))
         return folders.allSatisfy { folder.contains(foldedForSearch($0)) }
             && people.allSatisfy { person in names.contains { $0.contains(foldedForSearch(person)) } }
-            && tags.allSatisfy { tagged.contains(foldedForSearch($0)) }
-            && categories.allSatisfy { category in meeting.category.map { sameTag($0, category) } == true }
+            && tags.allSatisfy(meeting.hasTag)
+            && categories.allSatisfy(meeting.isInCategory)
     }
 }
 

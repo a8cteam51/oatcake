@@ -65,7 +65,7 @@ public enum AskScope: Equatable, Hashable, Sendable {
         case .everything: return meetings
         // "" is the Meetings folder itself.
         case .folder(let path): return path.isEmpty ? meetings : meetings.filter { $0.path.hasPrefix(path + "/") }
-        case .category(let name): return meetings.filter { $0.category.map { sameTag($0, name) } == true }
+        case .category(let name): return meetings.filter { $0.isInCategory(name) }
         case .person(let name):
             let wanted = personKey(name)
             return wanted.isEmpty ? [] : meetings.filter { $0.participants.contains { personKey($0) == wanted } }
