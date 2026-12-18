@@ -28,6 +28,8 @@ import Testing
 
         let http = ["https_proxy": "http://proxy.example:3128", "http_proxy": "HTTPS://proxy.example:3129"]
         #expect(ShellEnvironment.speechModelEnvironment(http) == http)
+        // Another place to fetch the models from, which FluidAudio would take in place of Hugging Face, is left out.
+        #expect(ShellEnvironment.speechModelEnvironment(["REGISTRY_URL": "https://registry.example.com", "MODEL_REGISTRY_URL": "https://models.example.com", "PATH": "/usr/bin"]) == ["PATH": "/usr/bin"])
         // No scheme, or not an address: FluidAudio can't use it either way.
         #expect(ShellEnvironment.speechModelEnvironment(["https_proxy": "proxy.example:3128", "http_proxy": ""]).isEmpty)
     }

@@ -129,6 +129,20 @@ public enum SpeechModels {
      * change what Oatcake runs. FluidAudio pins the diarisation models itself. Moving to a newer
      * model means updating a commit here (and checking the results), like updating a dependency.
      */
+    /**
+     * Has FluidAudio fetch the speech models from Hugging Face, at the commits above, whatever this
+     * process was started with. Left to itself it takes another address from `REGISTRY_URL` or
+     * `MODEL_REGISTRY_URL`: names other tools use too, and one set in a shell profile reaches Oatcake
+     * when it's opened from Terminal. The models would then come from that address, checked only
+     * against that address's own list of files. An address given here comes before either.
+     */
+    static func pinSources() {
+        ModelRegistry.baseURL = source
+        ModelRegistry.revisionOverrides = pinnedRevisions
+    }
+
+    static let source = "https://huggingface.co"
+
     static let pinnedRevisions = [
         "FluidInference/parakeet-tdt-0.6b-v2-coreml": "ee09c569f73759e6d44c9bd16766f477b2b36d39",
         "FluidInference/parakeet-ultra-coreml": "95eaa59a39d4394f047a4dc5cce480388a60d1b6",
@@ -142,7 +156,7 @@ public enum SpeechModels {
     /// `language`: the one Nemotron is told to expect (Config.asrLanguage); the other models don't ask.
     /// `jargon`: names and terms the transcript should spell as written (Config.jargon).
     static func loadTranscriber(_ key: String, language: String = defaultLanguage, jargon: [String] = []) async throws -> Transcriber {
-        ModelRegistry.revisionOverrides = pinnedRevisions
+        pinSources()
         let vad = try await VadManager(config: .default, modelDirectory: root)
         switch asrChoice(key).decoder {
         case .parakeet(let version):
@@ -238,6 +252,7 @@ public enum SpeechModels {
     /// keeps the memory they take while it works down to a few MB, where the default 32 at a time
     /// went up by hundreds.
     static func loadDiarizer(live: Bool = false) async throws -> OfflineDiarizerManager {
+        pinSources()
         var config = OfflineDiarizerConfig()
         // One speaker at a time, so every word of the transcript gets exactly one.
         config.postProcessing.exclusiveSegments = true
