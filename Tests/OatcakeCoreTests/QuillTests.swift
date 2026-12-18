@@ -147,6 +147,10 @@ import Testing
         // from before the meeting's start time keep their spacing rather than all landing on 00:00.
         let blocks = #"{"blocks":[{"from":70000,"to":71000,"text":"Third.","source":"system","speaker_id":"S2"},{"from":1000,"to":2000,"text":"First.","source":"system","speaker_id":"S1"},{"from":40000,"to":41000,"text":"Second.","source":"mic"}]}"#
         #expect(quillTranscript(blocks, start: 60000, me: "Jane", names: [:]).markdown == "**[00:00] Voice 1:** First.\n\n**[00:39] Jane:** Second.\n\n**[01:09] Voice 2:** Third.\n")
+        // With no name set in Settings your lines are "Me", as a saved call's are: they're still lines, and you were there.
+        let unnamed = quillTranscript(blocks, start: 60000, me: " ", names: [:])
+        #expect(unnamed.markdown.contains("**[00:39] Me:** Second.") && unnamed.participants == ["Me"])
+        #expect(parseTranscript(unnamed.markdown).count == 3)
         // A time no call could have (a damaged backup) is read without stopping the import.
         let damaged = #"{"blocks":[{"from":1000,"to":2000,"text":"First.","source":"mic"},{"from":1e300,"to":1e300,"text":"Late.","source":"mic"}]}"#
         #expect(quillTranscript(damaged, start: 0, me: "Jane", names: [:]).markdown == "**[00:01] Jane:** First.\n\n**[99:59:59] Jane:** Late.\n")
