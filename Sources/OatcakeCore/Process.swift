@@ -20,9 +20,13 @@ public enum ShellEnvironment {
      * everything else Oatcake fetches does (URLSession ignores these variables). http:// and https://
      * addresses stay: FluidAudio uses those as they're meant. Only for these helpers: the after-save
      * command keeps the variables, since someone's own script may want them.
+     *
+     * Without `REGISTRY_URL` and `MODEL_REGISTRY_URL` either, which FluidAudio would fetch the models
+     * from in place of Hugging Face (SpeechModels.pinSources says so again in the helper itself).
      */
     public static func speechModelEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         var env = childEnvironment(env)
+        for name in ["REGISTRY_URL", "MODEL_REGISTRY_URL"] { env.removeValue(forKey: name) }
         for name in ["https_proxy", "http_proxy"] {
             guard let value = env[name] else { continue }
             let scheme = URL(string: value.trimmed)?.scheme?.lowercased()
