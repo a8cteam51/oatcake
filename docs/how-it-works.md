@@ -609,7 +609,11 @@ every recording (below). The countdown is only shown, and the call only recorded
 notifications are allowed and shown as banners or alerts: the menu bar isn't always on screen
 (macOS hides it over a full-screen app until the pointer goes to the top of the screen), so it
 can't be the only way to say no. Otherwise the call is offered instead, which also needs
-notifications. A call during a calendar event you've
+notifications. With both out of sight at once (a Focus, or a screen being shared, holding the
+notification back while a full-screen app hides the menu bar), nothing on screen counts down,
+and the call is still recorded when the 10 seconds are up: Oatcake doesn't look for a Focus or
+for full screen. If that's how you take calls, **Offer to record** is the setting that never
+records unasked ([Security](security.md)). A call during a calendar event you've
 ignored, or left out as not a call ([Calendars](settings.md#calendars)), is never counted down
 to: it's offered instead, and so is one during an event that has been recorded already, which may
 be the call you've just stopped, joined again. Each call is offered or counted down to once:
