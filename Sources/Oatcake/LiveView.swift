@@ -1146,8 +1146,9 @@ private struct LiveMeters: View {
 /**
  * A warning sign beside a meter once its track has been quiet for as long as the notice above takes
  * to say so, so an empty meter isn't the only sign. Its room is kept when it isn't shown, so the field
- * before the meters doesn't change width. It looks at the clock once, when the half minute is up: shown, it stays until
- * the track has sound again, so a microphone muted for the rest of the call costs nothing more.
+ * before the meters doesn't change width. It looks at the clock once, when the half minute is up:
+ * shown, it stays until the track has sound again, so a microphone muted for the rest of the call
+ * costs nothing more.
  */
 private struct SilenceMark: View {
     let since: Date?
