@@ -672,8 +672,10 @@ struct DetailView: View {
                     .navigationTitle("Record a call")
             case .live:
                 if let rec = model.recording.live {
-                    // The title once, in the toolbar, with its folder under it.
-                    LiveView(rec: rec).navigationTitle(rec.title).navigationSubtitle(pathAbove(rec.folder ?? "", rec.title))
+                    // The title once, in the toolbar, with its folder under it. Made again for another
+                    // call: one taking the place of a call whose recorder never started comes while
+                    // this screen is up, and its notes are read as the screen appears.
+                    LiveView(rec: rec).id(rec.id).navigationTitle(rec.title).navigationSubtitle(pathAbove(rec.folder ?? "", rec.title))
                 } else {
                     blank
                 }

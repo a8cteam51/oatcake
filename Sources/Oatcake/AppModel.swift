@@ -98,6 +98,11 @@ final class AppModel {
     let recording: RecordingController
     let jobs: Jobs
     let downloads: ModelDownloads
+    /// Search by meaning's index, kept up to date with the Meetings folder.
+    let meaning = MeaningIndexing()
+    /// Search by meaning, for Ask and search: not while a call is recorded, when its model isn't run
+    /// and they find meetings by their words, as they always have.
+    var meaningSearch: MeaningSearch? { recording.isRecording ? nil : .shared }
     let calendar: CalendarController
     /// The Reminders app's lists, for your to-dos (Settings › To-dos).
     let reminders = MacReminders()
@@ -254,6 +259,20 @@ final class AppModel {
     /// Markdown typed in meetings and not written yet, kept here rather than by the meeting's view so
     /// that quitting and updating can write it too (saveEdits).
     var edits = MeetingEdits()
+    /// People's notes typed on their pages and not written yet, kept here for the same reason.
+    var noteEdits = PeopleNoteEdits()
+    /// Whether people's notes are kept, and the People folder's files, as the last look at them found
+    /// (lookAtNotes): for the People page. nil until the first.
+    private(set) var notesSeen: (state: PeopleNotesState, files: [NotesFile])?
+    /// Whose notes' files the last pass made sure of, by notesKey: someone new since gets one. nil
+    /// before the first pass, and again when another Meetings folder is chosen.
+    @ObservationIgnored private var notedPeople: Set<String>?
+    /// The voices Oatcake recognises, by name, for who has a page: nil to read them again.
+    @ObservationIgnored private var voiceNames: [String]?
+    /// A look at the notes is under way, and another has been asked for since (with `lookForNew`, a
+    /// look for someone new).
+    @ObservationIgnored private var lookingAtNotes = false
+    @ObservationIgnored private var notesWanted: Bool?
     var toastText: String?
     /// The toast showing says something went wrong: it stays until it's clicked.
     var toastIsError = false
@@ -319,6 +338,8 @@ final class AppModel {
                               peopleChanged: { [unowned self] in
                                   self.voicesChanged += 1
                                   self.photos.refresh()
+                                  self.voiceNames = nil
+                                  self.lookAtNotes(lookForNew: true)
                               },
                               gravatarNames: { [unowned self] in self.photos.names })
         photos.config = { [unowned self] in self.config }
@@ -328,6 +349,13 @@ final class AppModel {
         jobs.app = app
         downloads.app = app
         calendar.app = app
+        meaning.isRecording = { [unowned self] in self.recording.isRecording }
+        meaning.relatedUseServer = { [unowned self] in self.recording.looksForRelated }
+        recording.relatedLibrary = { [unowned self] in self.library.tree.map { (self.library.meetings, $0.allMeetings) } }
+        // Only a brief that has been written is on the screen.
+        recording.briefSources = { [unowned self] rec in self.briefs.forCall(rec).flatMap { $0.text == nil ? nil : $0.sources } ?? [] }
+        meaning.library = { [unowned self] in self.library.tree.map { (self.library.meetings, $0.allMeetings) } }
+        downloads.arrived = { [unowned self] model in if model == LocalModels.embedding { self.meaning.modelArrived() } }
         library.whenMoved = { [unowned self] from, to in self.moved(from: from, to: to) }
         // What Ask answered during the call now links to the meeting it was saved as.
         jobs.callSaved = { [unowned self] recording, meeting, start in self.ask.callSaved(recording, as: meeting, after: start) }
@@ -402,8 +430,12 @@ final class AppModel {
                 if Recordings.withdrawEarlierPermissions(of: id) { UserDefaults.standard.set(true, forKey: "earlierPermissionsWithdrawn") }
             } }
         }
-        // A language model left running by a copy of Oatcake that didn't get to stop it.
+        // A language model left running by a copy of Oatcake that didn't get to stop it, and search
+        // by meaning's.
         ModelServer.stopLeftover()
+        ModelServer.stopLeftover(name: ModelServer.embeddingName)
+        // Search by meaning's model comes with the language model: one already here brings it now.
+        Task { await downloads.fetchMeaningModelIfDue() }
         jobs.tidySavedRecordings()
         // After the clear-up above, which a script queued here waits for.
         jobs.takeUpWhatWasLeft()
@@ -429,11 +461,13 @@ final class AppModel {
                 self.photos.refreshIfStale()
                 // The language model gives its memory back after ten minutes with nothing to write.
                 await ModelServer.shared.stopIfIdle(for: 600)
+                await self.meaning.tick()
             }
         })
         recording.startChecks()
         recording.menuBar.stop = { [weak self] in self?.stopFromMenuBar() }
         recording.menuBar.pause = { [weak self] paused in self?.recording.setPaused(paused) }
+        recording.menuBar.dontRecord = { [weak self] in self?.recording.callOffCountdown() }
         recording.menuBar.open = { [weak self] in self?.showWindow() }
         recording.menuBar.record = { [weak self] in self?.newRecording() }
         recording.menuBar.settings = { [weak self] in self?.showSettings() }
@@ -479,16 +513,21 @@ final class AppModel {
         // them again when they're turned on).
         let todosOn = config.todosEnabled
         Task {
-            let (missing, tree, pending, unchecked, todos, items) = await offTaskThreads {
+            let (missing, tree, pending, unchecked, todos, items, followed) = await offTaskThreads {
                 let missing = meetings.isMissing
                 // The folder is walked once: the to-dos are read from the tree just built, and only
                 // the meetings whose to-dos changed have their due dates worked out again.
                 let tree = meetings.tree()
+                // Renamed or moved outside Oatcake (in Finder, say), as macOS told: what's kept by path
+                // follows, as for a rename in Oatcake (moved). The calls to be saved into a folder that
+                // moved first, so they're read below with where they'll be saved.
+                let followed = renamesToFollow(renamed, to: tree, from: shown)
+                for rename in followed { Recordings.folderMoved(from: rename.from, to: rename.to) }
                 let todos = todosOn ? meetings.allTodos(in: tree) : []
                 // What changed is worked out here too, against the tree before: it goes through every meeting.
                 let changed = tree == shown ? nil : (tree: tree, found: treeChanges(from: shown, to: tree))
                 return (missing, changed, Recordings.waiting(except: live), Recordings.unchecked(),
-                        todos, allTodoItems(todos, reusing: previousItems))
+                        todos, allTodoItems(todos, reusing: previousItems), followed)
             }
             refreshing = false
             defer {
@@ -501,6 +540,7 @@ final class AppModel {
             // Another Meetings folder was chosen while this one was being read: its read is on its way.
             guard library.meetings === meetings else { return }
             let previous = library.tree
+            let changeBefore = library.change
             // A folder's page comes or goes with what's read (its last meeting moved away, or one
             // added), and with it the list Ask folds away: the split view is made again (see `selection`).
             let listWas = listShown
@@ -511,6 +551,7 @@ final class AppModel {
             withTransaction(quiet) {
                 // `tree` is nil for the same tree as before, in which nothing changed.
                 self.library.landed(tree?.tree, told: told, found: tree.map(\.found) ?? TreeChanges(), missing: missing)
+                for rename in followed { self.follow(from: rename.from, to: rename.to) }
                 // Without what's live now, not only what was when the read began: a call started
                 // meanwhile looks like a recording waiting until its recorder has said it's there.
                 let liveNow = self.recording.activeIDs
@@ -527,12 +568,18 @@ final class AppModel {
                     self.restorePlace(in: tree)
                 } else if let tree = tree?.tree {
                     // nil: the same tree as before, so nothing has gone.
-                    self.keepPlace(previous: previous, tree: tree, renamed: renamed)
+                    self.keepPlace(previous: previous, tree: tree)
                 }
                 if self.listShown != listWas { forgetSavedColumns() }
             }
             jobs.startWaiting()
             jobs.updateBadge()
+            // Whatever changed in the folder, search by meaning follows.
+            meaning.catchUp()
+            // Someone new may have a page (the tree changed), or the People folder's files changed.
+            if tree != nil || notesSeen == nil || library.change.touches([peopleFolder], since: changeBefore) {
+                lookAtNotes(lookForNew: tree != nil || notesSeen == nil)
+            }
         }
     }
 
@@ -544,16 +591,75 @@ final class AppModel {
         }
     }
 
-    /// Writes the Markdown edits waiting to be saved, in one meeting or in all. An edit whose file was
-    /// changed meanwhile is put beside it, and that's said; one that can't be written stays waiting.
+    /// Writes the Markdown edits waiting to be saved, in one meeting or in all (people's notes too). An
+    /// edit whose file was changed meanwhile is put beside it, and that's said; one that can't be
+    /// written stays waiting.
     @discardableResult
     func saveEdits(in meeting: String? = nil) -> [MeetingEdits.Outcome] {
+        if meeting == nil { saveNoteEdits() }
         let outcomes = edits.save(to: library.meetings, in: meeting)
         for case .setAside(let key, let name) in outcomes {
             toast("\(key.file.rawValue) changed while you were typing in it, so Oatcake didn’t save over it. What you typed is in “\(name)”, beside it in the meeting’s folder.",
                   isError: true)
         }
         return outcomes
+    }
+
+    /// Writes the people's notes typed and waiting to be saved, as saveEdits does a meeting's: those
+    /// typed in this Meetings folder. One typed in another waits until that's chosen again.
+    @discardableResult
+    func saveNoteEdits() -> [PeopleNoteEdits.Outcome] {
+        let outcomes = noteEdits.save(to: PeopleNotes(root: library.meetings.root))
+        for case .setAside(let file, let name) in outcomes {
+            toast("“\(file)” changed while you were typing in it, so Oatcake didn’t save over it. What you typed is in “\(name)”, beside it in the People folder.",
+                  isError: true)
+        }
+        return outcomes
+    }
+
+    /**
+     * Looks at people's notes off the main thread, one look at a time: whether they're kept and the
+     * People folder's files, for the People page. With `lookForNew` (the first look, a read that found
+     * the tree changed, the voices changed), it makes a file for each person with a page who has none
+     * (PeopleNotes.make), when someone's there whose file no pass has made sure of: at launch, and
+     * when someone new turns up. A file deleted in Finder is made again then.
+     */
+    func lookAtNotes(lookForNew: Bool) {
+        if lookingAtNotes {
+            notesWanted = (notesWanted ?? false) || lookForNew
+            return
+        }
+        lookingAtNotes = true
+        let meetings = library.meetings, tree = library.tree, noted = notedPeople, voices = voiceNames, voicesAt = voicesChanged
+        // Only once the Meetings folder is read: before that, nobody has a page.
+        let looking = lookForNew && tree != nil
+        Task {
+            let (seen, made, voicesRead) = await offTaskThreads { () -> ((PeopleNotesState, [NotesFile]), (NotesMade, Set<String>)?, [String]) in
+                let notes = PeopleNotes(root: meetings.root)
+                var made: (NotesMade, Set<String>)?
+                let voices = looking ? voices ?? knownVoices().map(\.name) : voices ?? []
+                if looking {
+                    let names = peopleWithPages(in: tree, voices: voices)
+                    let keys = Set(names.map(notesKey))
+                    if noted.map({ keys.isSubset(of: $0) }) != true { made = (notes.make(for: names), keys) }
+                }
+                return ((notes.state(), notes.files()), made, voices)
+            }
+            lookingAtNotes = false
+            defer {
+                if let wanted = notesWanted {
+                    notesWanted = nil
+                    lookAtNotes(lookForNew: wanted)
+                }
+            }
+            // Another Meetings folder was chosen meanwhile: its own look is on its way.
+            guard library.meetings === meetings else { return }
+            // Kept unless the voices changed meanwhile.
+            if looking, voicesChanged == voicesAt { voiceNames = voicesRead }
+            // Not after a pass that made nothing (notes off, or the folder can't be written): the next tries again.
+            if let (made, keys) = made, case .made = made { notedPeople = keys }
+            notesSeen = seen
+        }
     }
 
     /// Where Oatcake was when it last closed: the folder listed, and Home, To-dos, People, the folder's
@@ -575,22 +681,12 @@ final class AppModel {
     }
 
     /// After a new read of the Meetings folder: a folder or meeting that was there before and has gone
-    /// (moved to the Trash, renamed or deleted in Finder, another Meetings folder chosen) isn't kept as
-    /// if it were still there. One that isn't there yet (just saved, renamed in Oatcake) is left: the
-    /// read that has it is on its way. The open meeting renamed or moved in Finder, itself or a folder
-    /// it's in, stays open where macOS said it went (`renamed`, since the read before), as it does when
-    /// it's renamed in Oatcake, and what's typed in it waiting to be saved goes with it.
-    private func keepPlace(previous: TreeNode?, tree: TreeNode, renamed: [Renamed]) {
+    /// (moved to the Trash or out of the Meetings folder, deleted, another Meetings folder chosen) isn't
+    /// kept as if it were still there. One that isn't there yet (just saved, renamed in Oatcake) is
+    /// left: the read that has it is on its way. One renamed or moved within the Meetings folder has
+    /// been followed already (`follow`).
+    private func keepPlace(previous: TreeNode?, tree: TreeNode) {
         let gone = { (path: String) in previous?.find(path) != nil && tree.find(path) == nil }
-        if case .meeting(let path, let jump) = selection, gone(path) {
-            for rename in renames(of: path, in: renamed, to: tree) {
-                let remap = { (p: String) in remapped(p, from: rename.from, to: rename.to) }
-                folder = remap(folder)
-                lastMeeting = lastMeeting.map(remap)
-                edits.moved(remap)
-                if case .meeting(let open, _) = selection { selection = .meeting(remap(open), jump: jump) }
-            }
-        }
         if gone(folder) { folder = nearestFolder(folder, in: tree) }
         if let meeting = lastMeeting, gone(meeting) { lastMeeting = nil }
         if case .meeting(let path, _) = selection, gone(path) { selection = .folder }
@@ -704,7 +800,7 @@ final class AppModel {
         let meeting: String? = if case .meeting(let path, _) = selection { path } else { nil }
         // Opened first, so a conversation that starts here starts on the folder, as the Ask button's does.
         ask.show(meetingOpen: meeting != nil, folder: folderPage)
-        ask.send(question.question.trimmed, meeting: meeting, config: config, downloads: downloads, meetings: library.meetings)
+        ask.send(question.question.trimmed, meeting: meeting, config: config, downloads: downloads, meetings: library.meetings, meaning: meaningSearch)
     }
 
     /// Asks the open meeting to do something chosen from a menu outside it.
@@ -724,20 +820,29 @@ final class AppModel {
         }
     }
 
-    /// A folder or meeting now lives at `to` (renamed or moved).
+    /// A folder or meeting now lives at `to` (renamed or moved in Oatcake).
     func moved(from: String, to: String) {
+        // A call being recorded or waiting to be saved goes where its folder is now.
+        Recordings.folderMoved(from: from, to: to)
+        follow(from: from, to: to)
+        refresh()
+    }
+
+    /// What's kept by path follows a folder or meeting that now lives at `to`, renamed or moved in
+    /// Oatcake (`moved`) or outside it, as macOS told (`read`): the open meeting and what's typed in it,
+    /// the folder listed, the summaries and drafts being written and Who's who's screens, the call being
+    /// recorded, and Ask. Nothing here writes: the calls' own records (Recordings.folderMoved, in the
+    /// data folder) are followed by the caller.
+    private func follow(from: String, to: String) {
         let remap = { (p: String) in remapped(p, from: from, to: to) }
         folder = remap(folder)
         lastMeeting = lastMeeting.map(remap)
         jobs.moved(remap)
         edits.moved(remap)
-        // A call being recorded or waiting to be saved goes where its folder is now, and its screen says so.
-        Recordings.folderMoved(from: from, to: to)
         if let folder = recording.live?.folder { recording.live?.folder = remap(folder) }
         if case .folder(let asked) = ask.scope { ask.scope = .folder(remap(asked)) }
         ask.moved(remap)
         if case .meeting(let p, let jump) = selection { selection = .meeting(remap(p), jump: jump) }
-        refresh()
     }
 
     /// Move to Trash, from the meeting list or any meeting's menu. When the open meeting goes, the next
@@ -922,6 +1027,8 @@ final class AppModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // Into the folder they were typed in, before it's another.
         saveEdits()
+        notedPeople = nil
+        notesSeen = nil
         config.outputDir = url.path
         config.mcpApprovedRoot = config.mcpEnabled ? try? MCPServer.RootIdentity.approve(config.meetingsRoot) : nil
         persistSettings(movingLibrary: true)
@@ -1043,7 +1150,9 @@ final class AppModel {
         if let title = library.importingRecording { work.append(.importingRecording(title: title)) }
         // Typed, and kept nowhere that outlasts Oatcake.
         if let title = notesOfCallNotRecorded { work.append(.unrecordedNotes(title: title)) }
-        if edits.hasFailed(in: library.meetings) { work.append(.failedEdits) }
+        // People's notes in any Meetings folder: one typed in a folder chosen before this waits for it,
+        // and isn't kept anywhere that outlasts Oatcake.
+        if edits.hasFailed(in: library.meetings) || noteEdits.hasFailed { work.append(.failedEdits) }
         // Not while an update is under way: it said so before it started, and its quit isn't asked again.
         if updater.installing == nil, jobs.hasNamesTyped { work.append(.namesTyped) }
         return work

@@ -20,7 +20,7 @@ struct SettingsView: View {
             Form { general }.formStyle(.grouped).tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsPane.general)
             Form { calendar }.formStyle(.grouped).tabItem { Label("Calendars", systemImage: "calendar") }.tag(SettingsPane.calendar)
             Form { PeopleSection() }.formStyle(.grouped).tabItem { Label("People", systemImage: "person.2") }.tag(SettingsPane.people)
-            Form { transcription; llmSection }.formStyle(.grouped).tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsPane.models)
+            Form { transcription; llmSection; meaningSection }.formStyle(.grouped).tabItem { Label("Models", systemImage: "cpu") }.tag(SettingsPane.models)
             Form { jargonSection; outputSections }.formStyle(.grouped).tabItem { Label("Summaries", systemImage: "text.alignleft") }.tag(SettingsPane.summaries)
             Form { todos }.formStyle(.grouped).tabItem { Label("To-dos", systemImage: "checklist") }.tag(SettingsPane.todos)
             Form { storage; mcp }.formStyle(.grouped).tabItem { Label("Storage", systemImage: "folder") }.tag(SettingsPane.storage)

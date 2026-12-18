@@ -65,11 +65,14 @@ extension Analysis {
  * this). With After a call left to wait for Who's who, such a call is saved without stopping there.
  * nil when any voice would be saved as "Voice N" (named only by the model's guess, by a match that
  * isn't sure enough, or not at all), when it's you by a match that isn't sure enough, when nobody but
- * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. A file
- * that was imported is held to the same rule: nobody in it is you but a voice recognised as you.
+ * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. So does
+ * one with several people on your microphone and no call audio, in which the only voice told apart is
+ * you, however sure: the voices in the room may not have been told apart. A file that was imported
+ * is held to the same rule: nobody in it is you but a voice recognised as you.
  */
 public func everyoneAccountedFor(_ analysis: Analysis, myName: String) -> [String: Decision]? {
-    guard !analysis.lines.isEmpty, !analysis.noOtherVoicesHeard else { return nil }
+    guard !analysis.lines.isEmpty, !analysis.noOtherVoicesHeard,
+          !analysis.speakers.allSatisfy({ $0.microphone == true && recognisedAsYou($0, myName: myName) }) else { return nil }
     let sure = suggestedDecisions(analysis)
     var decisions: [String: Decision] = [:]
     for s in analysis.speakers {
@@ -482,9 +485,11 @@ public struct SummaryDraft: Sendable, Equatable {
     /// The call's chapters, checked against its transcript. None for a short call, when they weren't
     /// asked for (Regenerate to-dos), or when the model's reply for them couldn't be read.
     public var chapters: [Chapter] = []
-    /// Tags suggested for the meeting, checked as a typed tag is. None when they weren't asked for
-    /// (Settings › Summaries › Tags is off, Regenerate to-dos, a part carried on) or couldn't be read.
-    public var suggestedTags: [String] = []
+    /// Tags suggested for the meeting, checked as a typed tag is: they take the place of those still
+    /// waiting (writeSuggestedTags). nil when they weren't asked for (Settings › Summaries › Tags is
+    /// off, Regenerate to-dos, Change Summary…, a part carried on) or couldn't be read, which leaves
+    /// those waiting as they are.
+    public var suggestedTags: [String]?
     /// Whether your notes go under their own heading at the end of the summary when it's written
     /// (withYourNotes). Not after Change Summary…: its summary ends with the section it had already.
     public var addsYourNotes = true
@@ -605,7 +610,7 @@ public func draftSummary(_ config: Config, meeting rel: String, only part: Summa
         files.transcript = joinedParts(Array(all.prefix(max(1, parts))))
     }
     guard !files.transcript.trimmed.isEmpty else { throw OatcakeError("This meeting has no transcript to summarise.") }
-    let notes = parseNotes(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text, added: $0.added) }
+    let notes = notesForSummary(files.notes).map { Note(at: $0.stamp.map(seconds), text: $0.text, added: $0.added) }
     let name: String? = switch template {
     case .meetings: files.meta.template
     case .picked(let name): name
@@ -798,7 +803,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     var topics: [ChapterTopic] = []
     let topicsTask = asksChapters ? chaptersTask(atMost: max(1, maxChapters / parts.count)) : nil
     // Tags to suggest are asked once: of a call done in parts, after its first part (Tags.swift).
-    var suggested: [String] = []
+    var suggested: [String]?
     for (i, part) in parts.enumerated() {
         let which = parts.count > 1 ? ", part \(i + 1) of \(parts.count)" : ""
         let prompt = "\(lead)\(which):\n\(part)\n\n"

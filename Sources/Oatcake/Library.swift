@@ -41,7 +41,7 @@ final class Library {
     /// next read; nil when anything may have changed.
     @ObservationIgnored private var told: Set<String>? = []
     /// The folders macOS has said were renamed or moved within the Meetings folder since the last read
-    /// began, and where to, in the order it said, for that read to follow the open meeting.
+    /// began, and where to, in the order it said, for what's kept by path to follow (renamesToFollow).
     @ObservationIgnored private var renamed: [Renamed] = []
     /// Every meeting's to-dos as last read, and what's worked out from them when they're read (not
     /// each time something that shows them is redrawn): each to-do as an item, and the sidebar's counts.

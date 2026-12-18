@@ -672,6 +672,7 @@ struct NewRecordingView: View {
     private func writeBrief() {
         guard let tree = model.library.tree else { return }
         model.briefs.write(for: event?.id, folder: folder, suggested: suggested, earlier: earlierMeetingPaths(in: tree, folder: folder, event: event),
+                           invitees: event.map { others($0).map { attendeeName($0, names: model.photos.names) } } ?? [],
                            config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }
 

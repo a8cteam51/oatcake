@@ -262,6 +262,9 @@ public final class Meetings: @unchecked Sendable {
             }
             let entries = (try? fm.contentsOfDirectory(at: full, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
             var children = entries.filter { fm.isDirectory($0) }.compactMap { walk(rel.isEmpty ? $0.lastPathComponent : rel + "/" + $0.lastPathComponent) }
+            // The People folder, where people's notes are kept (PeopleNotes), isn't one of meetings: it's
+            // left out, unless it holds meetings already, which keeps it a folder of them.
+            if rel.isEmpty { children.removeAll { $0.kind == .folder && isPeopleFolder($0.name) && $0.allMeetings.isEmpty } }
             // Folders first (A–Z), then meetings, newest first.
             children.sort {
                 if $0.kind != $1.kind { return $0.kind == .folder }
@@ -557,6 +560,13 @@ public final class Meetings: @unchecked Sendable {
         return clean
     }
 
+    /// Refuses the People folder's name at the top of the Meetings folder, where it's people's notes'
+    /// (PeopleNotes): a folder made, renamed or moved to it would be taken for theirs, or keep notes off.
+    private func refusePeopleFolder(in parent: String, _ name: String) throws {
+        guard parent.isEmpty, isPeopleFolder(name) else { return }
+        throw OatcakeError("“\(name)” at the top of your Meetings folder is where Oatcake keeps people’s notes: choose another name.")
+    }
+
     /// Refuses to overwrite, unless `self` is the item already there (a capitalisation-only rename on a case-insensitive disk).
     private func ensureFree(_ target: URL, self source: URL? = nil) throws {
         let fm = FileManager.default
@@ -575,6 +585,7 @@ public final class Meetings: @unchecked Sendable {
         let name = try checkName(newName)
         let to = try resolveInside(root, parent.isEmpty ? name : parent + "/" + name)
         if from.path == to.path { return rel }
+        try refusePeopleFolder(in: parent, name)
         try ensureFree(to, self: from)
         try FileManager.default.moveItem(at: from, to: to)
         return relativePath(to, to: root)
@@ -588,6 +599,7 @@ public final class Meetings: @unchecked Sendable {
         let to = try resolveInside(root, folder.isEmpty ? name : folder + "/" + name)
         if to.path == from.path { return rel }
         if to.path.hasPrefix(from.path + "/") { throw OatcakeError("A folder can't go inside itself") }
+        try refusePeopleFolder(in: folder, name)
         try ensureFree(to)
         try FileManager.default.moveItem(at: from, to: to)
         return relativePath(to, to: root)
@@ -651,6 +663,7 @@ public final class Meetings: @unchecked Sendable {
     @discardableResult
     public func createFolder(in parent: String, named name: String) throws -> String {
         let clean = try checkName(name)
+        try refusePeopleFolder(in: parent, clean)
         let target = try resolveInside(root, parent.isEmpty ? clean : parent + "/" + clean)
         try ensureFree(target)
         try requireMeetingsFolder(root)
@@ -683,17 +696,18 @@ public final class Meetings: @unchecked Sendable {
      * ignored, so "John & Jane 1:1" finds "John & Jane 1-1"), by its own name or its whole path. With no
      * such folder, it goes where the latest meeting of its series is (a "Weekly sync" kept in Team
      * stays in Team; see latestMeeting). Failing that, a recurring event gets a new top-level folder
-     * named after it, and a one-off goes at the top level. `tree` is the one the app has just read,
+     * named after it (but for one named like the People folder), and a one-off goes at the top level. `tree` is the one the app has just read,
      * when it has: the Meetings folder isn't walked again while the call waits to be recorded.
      */
     public func folderForEvent(title: String, recurring: Bool, series: String? = nil, in tree: TreeNode? = nil) throws -> String {
         let tree = tree ?? self.tree()
         if let match = matchingFolder(title, in: tree) { return match }
         if let earlier = latestMeeting(titled: title, series: series, in: tree) { return (earlier.path as NSString).deletingLastPathComponent }
-        if !recurring { return "" }
         // Named as Record a call's pop-up names it (newFolderName). While the Meetings folder isn't
-        // there, it's made with the meeting once that's saved: making it now would make that again.
+        // there, it's made with the meeting once that's saved: making it now would make that again. A
+        // call named like the People folder, which isn't one of meetings, goes at the top level.
         let name = newFolderName(forCall: title)
+        if !recurring || isPeopleFolder(name) { return "" }
         if isMissing { return name }
         return FileManager.default.exists(try resolveInside(root, name)) ? name : try createFolder(in: "", named: name)
     }
@@ -978,6 +992,90 @@ func wordStarts(_ word: String, in text: String) -> Int {
 
 private func isASCIIWordByte(_ byte: UInt8) -> Bool {
     (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
+}
+
+/**
+ * How many times words start a word in some texts, as wordStarts counts them, from the texts read
+ * once: each run of ASCII letters and digits in them once, in order, with how many times it's there.
+ * A word of ASCII letters and digits can only start a word where a run starts (anywhere else it
+ * follows one of the run's), and it does when the run begins with it; so its count is how many runs
+ * do, those from the word itself up to the first that can't ("plan" up to "plao"), found by binary
+ * search however long the texts are. Any other word can start inside a run of other bytes (in a
+ * script written without spaces, or inside a Cyrillic word), so it isn't counted here.
+ */
+struct WordStarts: Sendable {
+    /// The runs in byte order, one after another; where each ends; how many times those up to it are there.
+    private let runs: [UInt8]
+    private let ends: [UInt32]
+    private let upTo: [UInt32]
+
+    init(_ texts: [String]) {
+        var times: [String: UInt32] = [:]
+        for var text in texts {
+            text.withUTF8 { bytes in
+                var start = -1
+                for at in 0...bytes.count {
+                    if at < bytes.count, isASCIIWordByte(bytes[at]) {
+                        if start < 0 { start = at }
+                    } else if start >= 0 {
+                        times[String(decoding: UnsafeBufferPointer(rebasing: bytes[start..<at]), as: UTF8.self), default: 0] += 1
+                        start = -1
+                    }
+                }
+            }
+        }
+        let sorted = times.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var runs: [UInt8] = [], ends: [UInt32] = [], upTo: [UInt32] = []
+        runs.reserveCapacity(sorted.reduce(0) { $0 + $1.utf8.count })
+        ends.reserveCapacity(sorted.count)
+        upTo.reserveCapacity(sorted.count)
+        var total: UInt32 = 0
+        for run in sorted {
+            runs.append(contentsOf: run.utf8)
+            ends.append(UInt32(runs.count))
+            total += times[run] ?? 0
+            upTo.append(total)
+        }
+        self.runs = runs
+        self.ends = ends
+        self.upTo = upTo
+    }
+
+    /// A word (folded) as these counts look for it; nil when it isn't one they answer for, being
+    /// other than ASCII letters and digits. Made once for a word, however many texts are asked.
+    struct Word {
+        let bytes: [UInt8]
+        /// Where the runs that start with it end: the word with its last byte one more ("plao").
+        let after: [UInt8]
+
+        init?(_ word: String) {
+            guard word.utf8.allSatisfy(isASCIIWordByte) else { return nil }
+            bytes = Array(word.utf8)
+            after = bytes.isEmpty ? [] : bytes.dropLast() + [bytes[bytes.count - 1] + 1]
+        }
+    }
+
+    /// How many times `word` starts a word in the texts.
+    func count(_ word: Word) -> Int {
+        guard !word.bytes.isEmpty else { return 0 }
+        let first = firstRun(notBefore: word.bytes), after = firstRun(notBefore: word.after)
+        return after == first ? 0 : Int(upTo[after - 1]) - (first == 0 ? 0 : Int(upTo[first - 1]))
+    }
+
+    private func firstRun(notBefore key: [UInt8]) -> Int {
+        runs.withUnsafeBufferPointer { runs in
+            key.withUnsafeBufferPointer { key in
+                var low = 0, high = ends.count
+                while low < high {
+                    let middle = (low + high) / 2
+                    let start = middle == 0 ? 0 : Int(ends[middle - 1]), length = Int(ends[middle]) - start
+                    let order = memcmp(runs.baseAddress! + start, key.baseAddress!, min(length, key.count))
+                    if order < 0 || (order == 0 && length < key.count) { low = middle + 1 } else { high = middle }
+                }
+                return low
+            }
+        }
+    }
 }
 
 /**

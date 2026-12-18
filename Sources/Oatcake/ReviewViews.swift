@@ -14,6 +14,7 @@ private func explain(_ failure: AnalysisFailure?) -> String {
     case .unreadableRecording: "Its recording details couldn’t be read. The files may be damaged or incomplete. Trying again won’t fix this. Discard this call to clear it."
     case .missingAudio: "Some of its audio files are missing. Trying again won’t fix this. Discard this call to clear it."
     case .speechModels: "The speech models couldn’t be loaded. Check your internet connection, then try again."
+    case .proxy: "A proxy on this Mac stopped the speech models downloading. Download them in Settings › Models, then try again."
     case .helperStopped: "Transcribing stopped unexpectedly. Try again."
     case .other, nil: "Oatcake couldn’t finish transcribing this call. Its audio is safe. Try again; if it fails twice, Details says what went wrong."
     }
@@ -23,7 +24,7 @@ private func explain(_ failure: AnalysisFailure?) -> String {
 private func canRetry(_ failure: AnalysisFailure?) -> Bool {
     switch failure {
     case .unreadableRecording, .missingAudio: false
-    case .speechModels, .helperStopped, .other, nil: true
+    case .speechModels, .proxy, .helperStopped, .other, nil: true
     }
 }
 
@@ -61,6 +62,7 @@ struct ProcessingView: View {
                 if canRetry(progress?.failure) {
                     HStack {
                         Button("Try again") { model.jobs.retry(rec) }.buttonStyle(.borderedProminent)
+                        if progress?.failure == .proxy { SettingsPaneLink(pane: .models, title: "Open Settings") }
                         Button("Discard…") { model.jobs.discard(rec) }
                     }
                 } else {

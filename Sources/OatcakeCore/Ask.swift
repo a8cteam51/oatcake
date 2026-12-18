@@ -3,9 +3,10 @@
 // every question is answered from the words that were said. The model is first asked whether the
 // question reaches beyond that meeting. If it does, or if asked from Home, Oatcake searches for
 // the names and topics the model gives and adds what it finds: summaries, to-dos and the transcript
-// lines that match. The other meetings can be narrowed to one folder's or one person's, or left out
-// so only the open meeting is read (AskScope). The model never opens a file or runs anything: it
-// only sees the text it's handed.
+// lines that match. (A conversation's first question from Home, when search by meaning can help,
+// is searched for by its own words, without asking the model first.) The other meetings can be
+// narrowed to one folder's or one person's, or left out so only the open meeting is read
+// (AskScope). The model never opens a file or runs anything: it only sees the text it's handed.
 
 import Foundation
 
@@ -140,6 +141,11 @@ private func askSystem(_ config: Config) -> String {
     ].filter { !$0.isEmpty }.joined(separator: " ")
 }
 
+/// Over the people's notes Ask is given: whose words they are, and how to say an answer draws on them.
+private func askNotesHeading(_ config: Config) -> String {
+    "Notes \(config.myName) keeps on people, in their own words rather than said in a meeting. When you use them, say so (\"from your notes on Jane Smith\") rather than giving a tag."
+}
+
 private let routeTask = """
     Don't answer the question yet. First: can it be answered from the meeting above alone, or does it reach beyond it, to earlier meetings, other meetings, or how something has gone over time?
     Reply as JSON: {"beyond": true or false, "search": [...]}. "search" is up to four short phrases to look for in the other meetings (a name, a project or a topic, one to three words each), and [] when "beyond" is false.
@@ -175,11 +181,13 @@ private let otherMeetingsCount = 5
  * Answers from the open meeting and, when needed, other meetings. Without an open meeting, searches
  * the library. `scope` narrows the other meetings to one folder's or one person's, or to none: the
  * open meeting is read all the same. `history` is what has been asked and answered so far. `meetings` is the
- * app's own, so what it keeps for search is there for each question. The Markdown answer links to
- * the meetings it cites (see citationLinks).
+ * app's own, so what it keeps for search is there for each question. With `meaning`, the other
+ * meetings are found by the question's meaning as well as the search's words (otherMeetings), and
+ * a first question from Home by its own words, without the model's search; nil, or while it can't
+ * say, by the words alone. The Markdown answer links to the meetings it cites (see citationLinks).
  */
 public func ask(_ config: Config, meeting rel: String?, question: String, history: [AskExchange] = [], meetings: Meetings? = nil,
-                scope: AskScope = .everything, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+                scope: AskScope = .everything, meaning: MeaningSearch? = nil, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
                 onStep: @escaping @Sendable (String) -> Void = { _ in }) async throws -> String {
     let meetings = meetings ?? Meetings(root: config.meetingsRoot)
     let files = try rel.map { try meetings.read($0) }
@@ -202,34 +210,60 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
     let openTokens = LocalModels.tokens(in: open)
     // Room for what a search may add is asked for now, so the model isn't started again to fit it.
     let extra = others.isEmpty ? 0 : max(0, min(otherMeetingsTokens(largest), largest - fixed - openTokens))
+    // And for people's notes, given after the meetings (givenNotes), while there are any to give.
+    let peopleNotes = PeopleNotes(root: meetings.root)
+    let notesRoom = askNotesRoom(peopleNotes, cap: peopleNotesTokens(largest), left: largest - fixed - openTokens - extra, heading: askNotesHeading(config))
 
-    return try await withModel(config.llm, tokens: openTokens + fixed + extra, job: askJob(onStep)) { model, _ in
+    return try await withModel(config.llm, tokens: openTokens + fixed + extra + notesRoom, job: askJob(onStep)) { model, _ in
         onStep(rel == nil ? "Looking through your meetings" : "Reading this meeting")
         var found: [(path: String, text: String)] = []
         if extra >= 500 {
             let routePrompt = [open, tail, routing].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            do {
-                let reply = try await model.complete([system, ChatMessage("user", routePrompt)], schema: routeSchema, think: think, maxTokens: 4_096)
-                if let route = try? parseJsonObject(AskRoute.self, reply), rel == nil || route.beyond {
-                    if rel != nil { onStep("Looking through your other meetings") }
-                    found = otherMeetings(meetings, others: others, besides: rel, phrases: route.search, tokens: extra, todos: config.todosEnabled)
+            // From Home the other meetings are always looked through, so how close each is to the
+            // question is worked out while the model chooses what to search for. Beside a meeting,
+            // only once it says the question reaches beyond it.
+            let paths = others.map(\.path)
+            async let early = rel == nil ? meaningScores(meaning, question, paths) : nil
+            // A conversation's first question from Home is looked for by its own words and its meaning
+            // alone (just below): on real questions the model's search phrases found no more, and
+            // asking for them took seconds. A follow-up's own words often leave out what it's about,
+            // so the model is asked for those; beside a meeting, its reply also says whether to look
+            // beyond it.
+            let firstFromHome = rel == nil && history.isEmpty ? await early != nil : false
+            if !firstFromHome {
+                do {
+                    let reply = try await model.complete([system, ChatMessage("user", routePrompt)], schema: routeSchema, think: think, maxTokens: 4_096)
+                    if let route = try? parseJsonObject(AskRoute.self, reply), rel == nil || route.beyond {
+                        if rel != nil { onStep("Looking through your other meetings") }
+                        let scores = rel == nil ? await early : await meaningScores(meaning, question, paths)
+                        found = otherMeetings(meetings, others: others, besides: rel, phrases: route.search, tokens: extra, todos: config.todosEnabled, meaning: scores)
+                    }
+                } catch {
+                    // With no open meeting there's nothing to fall back on if the search request fails. A
+                    // reply cut off for room is like one that can't be read: the question's own words are searched.
+                    if (rel == nil && !(error is ModelOutOfRoom)) || isCancellation(error) { throw error }
                 }
-            } catch {
-                // With no open meeting there's nothing to fall back on if the search request fails. A
-                // reply cut off for room is like one that can't be read: the question's own words are searched.
-                if (rel == nil && !(error is ModelOutOfRoom)) || isCancellation(error) { throw error }
             }
             if rel == nil, found.isEmpty {
-                found = otherMeetings(meetings, others: others, besides: nil, phrases: questionWords(question), tokens: extra, todos: config.todosEnabled)
+                found = otherMeetings(meetings, others: others, besides: nil, phrases: questionWords(question), tokens: extra, todos: config.todosEnabled,
+                                      meaning: await early)
             }
         }
         if rel == nil, found.isEmpty { return scope.nothingFound }
         onStep("Writing the answer")
-        let prompt = ([open] + found.map(\.text) + [tail]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        // The notes on the people in the meetings it reads, and on anyone the question names.
+        let people = (files?.meta.participants ?? []) + found.flatMap { given in others.first { $0.path == given.path }?.participants ?? [] }
+        let notes = givenNotes(peopleNotes, about: people, question: question, me: config.myName, heading: askNotesHeading(config), tokens: notesRoom)
+        let prompt = ([open] + found.map(\.text) + [notes ?? "", tail]).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let answer = try await model.complete([system, ChatMessage("user", prompt)], think: think, maxTokens: room)
         let sources = [rel].compactMap { $0 } + found.map(\.path)
         return citationLinks(theyThem(answer, names: files?.meta.participants ?? []), sources: sources, hasOpenMeeting: rel != nil, now: now, locale: locale)
     }
+}
+
+/// How close the meetings at `paths` are to a question, when search by meaning can say.
+private func meaningScores(_ meaning: MeaningSearch?, _ question: String, _ paths: [String]) async -> MeaningScores? {
+    await meaning?.scores(for: question, among: paths)
 }
 
 /// Whether an error is a request that was stopped on purpose.
@@ -275,6 +309,9 @@ struct GivenSection {
 
     /// Transcript lines: what was said about what was searched for, so they're given room first.
     static func transcript(_ title: String, _ body: String) -> GivenSection? { GivenSection(title, body) { _ in 0 } }
+
+    /// A person's notes (givenNotes): one turn, so each person has an equal share.
+    static func notes(_ title: String, _ body: String) -> GivenSection? { GivenSection(title, body) { _ in 0 } }
 
     /// To-dos: those still open are given room with the transcript lines. Those done come next,
     /// before the summary: a to-do is ticked after the call, so its summary can't say it's done.
@@ -402,12 +439,17 @@ func historyBlock(_ history: [AskExchange]) -> String {
  * The other meetings a question reaches for: those with one of the phrases in them (every word of
  * it, anywhere in the meeting), and the ones in the same folder as the open meeting, which is where
  * a series lives. The ones that match the phrases' words best come first (matchScores), with the
- * same folder's counting for 30% more, then those the search found, then the newest. Each is given as its summary, its to-dos
+ * same folder's counting for 30% more, then those the search found, then the newest. With `meaning`
+ * (how close each is to the question), every one of `others` can be read, words or not: they're
+ * placed by words and meaning together (weightedScores), the same folder's still counting for 30%
+ * more. Each is given as its summary, its to-dos
  * (unless `todos` is false: they're turned off) and the transcript lines that match, in an equal
- * share of `tokens` (fitted: the lines and to-dos first, the summary cut to what's left). The tags
- * start at [M2] if a meeting is open and at [M1] otherwise.
+ * share of `tokens` (fitted: the lines and to-dos first, the summary cut to what's left); one with
+ * no line that matches, its transcript's piece nearest the question in meaning, when that's known.
+ * The tags start at [M2] if a meeting is open and at [M1] otherwise.
  */
-func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true) -> [(path: String, text: String)] {
+func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true,
+                   meaning: MeaningScores? = nil) -> [(path: String, text: String)] {
     let phrases = phrases.map(\.trimmed).filter { !$0.isEmpty }.prefix(4)
     let folderOf = { (path: String) in (path as NSString).deletingLastPathComponent }
     let listed = others.map { (path: $0.path, label: "\(meetingTitle($0)) \(folderOf($0.path))") }
@@ -417,14 +459,16 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
     }
     let folder = rel.map(folderOf) ?? ""
     let inFolder = { (path: String) in !folder.isEmpty && folderOf(path) == folder }
-    // Nothing to look for (no phrase, or filters alone) and no folder's meetings to give: nothing is read.
-    guard phrases.contains(where: { !SearchQuery($0).terms.isEmpty }) || others.contains(where: { inFolder($0.path) }) else { return [] }
+    // Nothing to look for (no phrase, or filters alone) and no folder's meetings to give: nothing is
+    // read. Unless how close they are in meaning is known: then there's always something.
+    guard meaning != nil || phrases.contains(where: { !SearchQuery($0).terms.isEmpty }) || others.contains(where: { inFolder($0.path) }) else { return [] }
     // Every phrase is looked for, and the words counted, in one pass over the meetings.
     let (matched, counts) = meetings.matches(of: Array(phrases), counting: words, in: listed, todos: todos)
-    let candidates = others.filter { matched[$0.path] != nil || inFolder($0.path) }
+    let candidates = meaning != nil ? others : others.filter { matched[$0.path] != nil || inFolder($0.path) }
     guard !candidates.isEmpty else { return [] }
     // Scored against every meeting Ask may look through, so a word's rarity is the library's.
     var score = matchScores(counts)
+    if let meaning { score = weightedScores(words: score, closeness: meaning.closeness, of: others.map(\.path)) }
     for node in candidates where inFolder(node.path) { score[node.path, default: 0] *= 1.3 }
     // On the same score, a meeting the search found comes before one that's only in the folder: a
     // word search finds inside another ("plan" in "explain") counts nothing here, so both can be 0.
@@ -442,7 +486,12 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
             }
         }.prefix(8).map { $0.trimmed.prefix(utf8: 700) }
         let transcript: GivenSection?
-        if rel == nil, lines.isEmpty {
+        if lines.isEmpty, let nearest = meaning?.nearestTurns[node.path],
+           let turns = meaningChunks(summary: "", transcript: files.transcript).dropFirst(nearest).first?.lines {
+            // Found by its meaning rather than its words: the part of the call nearest the question.
+            transcript = .transcript("Transcript lines nearest the question ([mm:ss] is the time into that call)",
+                                     turns.map { $0.prefix(utf8: 700) }.joined(separator: "\n\n"))
+        } else if rel == nil, lines.isEmpty {
             // A match on the title or participants alone can still have the answer in the transcript.
             let excerpt = transcriptFor(files.transcript, question: phrases.joined(separator: " "), tokens: min(600, each / 2))
             transcript = .transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)

@@ -54,6 +54,14 @@
   listening on that port (one that couldn't take the port says so and stops instead). A model
   server of your own has to be at a local address, and a redirect from it isn't followed (see
   [Language model](models.md#language-model)).
+- Search by meaning's model (EmbeddingGemma 2) is downloaded and checked the same way, and run by
+  a second llama.cpp server from the same build, started and checked the same way, on its own port
+  with its own key. It's given the text of each meeting's summary and transcript, and of a question
+  or search, and gives back only numbers. What it works out goes in `meaning-index.bin` in
+  Oatcake's data folder, which only your user account can read: it's worked out from what was
+  said on your calls, so treat it as you would them (numbers like these can give away some of what
+  the text was about).
+  Nothing about it is written in the Meetings folder (see [Search by meaning](models.md#search-by-meaning)).
 - What's said on a call ends up in front of the model, so its replies are treated as text from a
   stranger: a suggested name is only offered if it was said in the call, to-dos, chapters,
   suggested tags and Ask's first step are held to a fixed shape, a chapter's time is kept only as
@@ -81,6 +89,15 @@
   The section is recognised by its heading and runs to the end of the summary, so text you add
   below it is treated as your notes too, and a section whose heading you rename is part of the
   summary again. A meeting's folder dragged out, or opened in another app, has all its files.
+- Your notes on people are kept in the Meetings folder, one Markdown file a person in its `People`
+  folder (see [The Meetings folder](meetings-folder.md#peoples-notes)), so they go wherever the
+  meetings go: a Meetings folder that's synced (iCloud Drive, Dropbox) or shared takes them with it,
+  and anyone who can read the folder can read them. Ask and a call's brief send them to the language
+  model chosen in Settings › Models, as they send the meetings: Oatcake's own on your Mac, or a
+  model server of your own on your network if you've set one. Nothing else is given them: not the
+  summaries, Search or the MCP server, which leaves the `People` folder out. Oatcake writes a file
+  only over what it read, never through a link out of the Meetings folder, and never over one it
+  can't read.
 - Updates are installed only from a `latest.json` signed with Oatcake's release key, only if the
   zip matches its checksum, and only if the new app carries the running app's code-signing
   identity (see [Updates](updates.md)).
@@ -137,12 +154,14 @@
 - No cloud AI. No training on your calls. Your recordings never leave your Mac. A call's audio,
   transcript, notes and summary stay on it, and so do its to-dos unless you've turned on **Add my
   to-dos to Reminders** (above). A model server of your own on your network, if you've set one,
-  is sent the transcript and your notes, and a script or Shortcut you've set to run when a meeting
+  is sent the transcript and your notes (your notes on people too, for Ask and briefs), and a
+  script or Shortcut you've set to run when a meeting
   is saved (above) is given the meeting's folder, to do with as it's written to. An app you've let
   read your meetings over MCP (Settings › Storage › Other apps, off to start with) can do as it
   likes with what it reads, including sending it to an online model. What does go out, and why:
-  - **Models:** the speech models and the language model are downloaded once each, from Hugging
-    Face at fixed revisions (see [Speech and language models](models.md)). Nothing is sent back.
+  - **Models:** the speech models, the language model and, with Oatcake's own language model,
+    search by meaning's model are downloaded once each, from Hugging Face at fixed revisions (see
+    [Speech and language models](models.md)). Nothing is sent back.
   - **Update checks:** when it opens and once a day, unless Settings › Updates turns them off,
     Oatcake fetches the newest release's `latest.json` from GitHub (see [Updates](updates.md)).
   - **Calendar feeds:** a calendar added by its private address is fetched from that address when
@@ -228,8 +247,12 @@
   (`Sources/OatcakeCore/CallDetector.swift`), without listening to it. With **Record unless I say
   no** (Settings › General › When a call starts; **Offer to record** to start with), it records a
   call that nobody clicked to record: a notification says so 10 seconds before, with **Don't
-  record**, and another once it's recording, with **Stop**. It does this only while Oatcake's
-  notifications are allowed and shown as banners or alerts, so that there's a way to say no, and
+  record**, and another once it's recording, with **Stop**. The menu bar item counts those 10
+  seconds down too, with **Don't Record** at the top of its menu: Oatcake draws the item itself,
+  so a Focus, or a screen being shared, which can hold the notification back, doesn't hide it.
+  The item isn't always on screen either (macOS hides the menu bar over a full-screen app until
+  the pointer goes to the top of the screen, and leaves out an item that doesn't fit in it), so
+  Oatcake does this only while its notifications are allowed and shown as banners or alerts, and
   never during a calendar event you've ignored or left out, or one recorded already: those calls
   are offered instead (see [Calls are noticed](how-it-works.md#calls-are-noticed)).
 - `OatcakeRecorder.app` is what uses the microphone and system-audio permissions (macOS gives

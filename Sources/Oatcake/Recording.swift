@@ -71,20 +71,35 @@ final class RecordingController {
     var liveState = LiveTranscriptState.idle
     /// The lines you've said who said during this call, as kept in the recording (live-names.json).
     var liveNames: [LiveName] = []
+    /// Earlier meetings related to what's being said, shown at the top of the call's notes: kept here,
+    /// not by the screen, so they're there when you come back to it.
+    private(set) var related = RelatedCards()
+    /// Looking for them, with search by meaning's server held for the call: while the live transcript
+    /// runs with Related meetings during the call on.
+    @ObservationIgnored private var relatedLookout: RelatedLookout?
+    /// The Meetings folder and its meetings as last read, for the looks.
+    var relatedLibrary: @MainActor () -> (meetings: Meetings, nodes: [TreeNode])? = { nil }
+    /// The meetings the brief written for a call was written from: shown already, so left out.
+    var briefSources: @MainActor (Recording) -> [String] = { _ in [] }
+    /// Whether related meetings are being looked for, so search by meaning's server is theirs (MeaningIndexing).
+    var looksForRelated: Bool { relatedLookout != nil }
     /// What the recorder last said: read again twice a second, with its clock and levels. A view that
     /// reads it is drawn again each time, so only the clock and the meters do: the rest of the window
-    /// reads `state` and `paused`, which change a few times a call.
+    /// reads `state`, `paused` and `micDevice`, which change a few times a call.
     var status = RecorderStatus(state: .starting) {
         didSet {
             // Set only when they change: one that's set to what it was already doesn't redraw anything.
             if state != status.state { state = status.state }
             if paused != (status.paused == true) { paused = status.paused == true }
+            if micDevice != status.micDevice { micDevice = status.micDevice }
         }
     }
     /// Starting, recording, stopped or failed, as `status` last said.
     private(set) var state = RecorderStatus.State.starting
     /// The recorder says it has paused: nothing is being recorded or transcribed.
     private(set) var paused = false
+    /// The microphone being recorded, as `status` last said; nil for none.
+    private(set) var micDevice: MicChoice?
     /// Why the call that's "live" isn't being recorded at all: the recorder never started. The live
     /// screen stays, saying so, until it's closed.
     var recorderFailure: String?
@@ -125,7 +140,16 @@ final class RecordingController {
     private var liveRunNamesVoices = false
     /// The call a calling app is on, whether it has been answered (offered, or counted down to), and
     /// the countdown to recording it.
-    private var noticedCall = NoticedCall()
+    private var noticedCall = NoticedCall() {
+        didSet {
+            // The menu bar shows a countdown while there is one, however it started or ended. Once the
+            // change in hand is done: a countdown that has run out is followed straight away by its
+            // recording, which the item shows next, without going back to what it showed before in between.
+            if noticedCall.countingDown != oldValue.countingDown { Task { updateMenuBar() } }
+        }
+    }
+    /// What the menu bar shows during the countdown: when it ends, and the call it's for.
+    private var countdownShown: MenuBarContent?
     /// "On a call?" is up, to be taken back once the call is over or a recording starts.
     private var offerUp = false
     /// Whether the recording in progress has had a calling app on the microphone, and since when it
@@ -181,6 +205,12 @@ final class RecordingController {
                 // it starts again, and goes through the call so far.
                 stopLiveTranscript()
                 startLiveTranscript(live)
+            }
+            // Related meetings follow theirs too, while the live transcript they match is running.
+            if !saved.relatedMeetings {
+                stopRelated()
+            } else if liveHelper != nil || liveTranscriptFor != nil {
+                startRelated(live)
             }
         }
         // A countdown to recording a call was for the choice there was.
@@ -253,13 +283,15 @@ final class RecordingController {
         // never started isn't being recorded, though its screen is up: the new one takes its place, as
         // if it had been closed (unless Close is already doing that). Its notes, typed or written
         // beforehand (as saved, if its screen was never opened), go to the top of the new call's as
-        // notes written beforehand, rather than with its folder.
+        // notes written beforehand, under a line naming it, rather than with its folder. They go back
+        // to it if it's kept after all (replace).
         guard !isRecording else { throw OatcakeError("Oatcake is already recording a call. Stop it first.") }
         let failed = recorderFailure != nil && !endingLive ? live : nil
+        let moved = failed.map { notesFromUnrecordedCall(title: $0.title, notes: liveNotes[$0.id]?.map(\.text) ?? Recordings.loadNotes($0.id).map(\.text)) } ?? []
         var start = options
-        if let failed { start.prep += liveNotes[failed.id]?.map(\.text) ?? Recordings.loadNotes(failed.id).map(\.text) }
+        start.prep += moved
         let (rec, socket) = try Recordings.start(title: title, folder: folder, micUid: config.mic?.uid, options: start)
-        if let failed { replace(failed) }
+        if let failed { replace(failed, by: rec.id, moved: moved) }
         withdrawOffer()
         active[rec.id] = rec
         if let eventId = options.eventId { recordedEvents[rec.id] = eventId }
@@ -380,6 +412,7 @@ final class RecordingController {
 
     /// What's only true of one recording: a new one starts without it, and it goes when one ends.
     private func resetLiveState() {
+        related = RelatedCards()
         recorderFailure = nil
         failureIsFinal = false
         liveNotesError = nil
@@ -632,20 +665,45 @@ final class RecordingController {
     }
 
     /**
-     * A new call takes the place of `rec`, the call on the screen whose recorder never started: it's
-     * put away as Close would, without asking about its notes (the new call has them). Its screen goes
-     * now; its recorder is stopped (one still on its way is told no) and its folder thrown away a moment
-     * later, unless audio turned up in it after all (keepIfRecorded).
+     * A new call, `newID`, takes the place of `rec`, the call on the screen whose recorder never
+     * started: it's put away as Close would, without asking about its notes (the new call has them,
+     * `moved`). Its screen goes now; its recorder is stopped (one still on its way is told no) and its
+     * folder thrown away a moment later, unless audio turned up in it after all (keepIfRecorded). Then
+     * it's kept and transcribed with its notes, and they leave the new call's: they went there before
+     * stopping its recorder could say whether anything had been recorded, which takes a few seconds.
      */
-    private func replace(_ rec: Recording) {
+    private func replace(_ rec: Recording, by newID: String, moved: [String]) {
         endLive()
-        liveNotes.removeValue(forKey: rec.id)
         Task {
             await stopRecorder(rec)
-            guard !keepIfRecorded(rec, watching: false) else { return }
+            // Its notes as typed are kept until now, for keepIfRecorded to save with it.
+            if keepIfRecorded(rec, watching: false) {
+                takeBack(moved, from: newID)
+                return
+            }
+            liveNotes.removeValue(forKey: rec.id)
             try? Recordings.discard(rec.id)
             recordedEvents.removeValue(forKey: rec.id)
             refresh()
+        }
+    }
+
+    /// Notes moved to the call `id` from one that was kept after all (replace) are taken out of its
+    /// notes: they're with that one. Only as they were moved (findMovedNotes): once you've changed
+    /// them there, they stay.
+    private func takeBack(_ moved: [String], from id: String) {
+        // A call that has ended meanwhile keeps them: its notes have gone to processing as they were.
+        guard !moved.isEmpty, live?.id == id else { return }
+        if let lines = liveNotes[id] {
+            guard let range = findMovedNotes(moved, in: lines.map { ($0.text, $0.prep) }) else { return }
+            liveNotes[id]?.removeSubrange(range)
+            saveLiveNotes(id)
+        } else {
+            // Its screen hasn't read them yet: they're only on disk.
+            var notes = Recordings.loadNotes(id)
+            guard let range = findMovedNotes(moved, in: notes.map { ($0.text, $0.at == nil) }) else { return }
+            notes.removeSubrange(range)
+            do { try Recordings.saveNotes(id, notes) } catch { liveNotesError = error.localizedDescription }
         }
     }
 
@@ -686,6 +744,7 @@ final class RecordingController {
             if couldntBeRecorded, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
         }
         ModelServer.stopLeftover()
+        ModelServer.stopLeftover(name: ModelServer.embeddingName)
     }
 
     /// A call that couldn't be recorded isn't one that's being recorded: it holds up nothing.
@@ -767,8 +826,9 @@ final class RecordingController {
 
     /**
      * Settings › General › When a call starts › Record unless I say no: a notification says the call
-     * will be recorded in a few seconds, with Don't record, and the looks every couple of seconds
-     * record it once that time is up (NoticedCall). Only if the notification would be seen: without
+     * will be recorded in a few seconds, with Don't record, the menu bar item counts the seconds
+     * down with Don't Record in its menu, and the looks every couple of seconds record it once that
+     * time is up (NoticedCall). Only if the notification would be seen (Reminders.canBeSeen): without
      * it nobody could say no, so the call is offered instead, which shows nothing either unless
      * notifications are allowed (the offer asks for them the first time, as it always has).
      */
@@ -776,12 +836,15 @@ final class RecordingController {
         guard await Reminders.canBeSeen() else { return offer(app: app) }
         // A recording may have been started while that was being found out.
         guard !isRecording else { return }
-        noticedCall.countDown(at: Date())
-        Reminders.countdown(app: app, event: noticedCallEvent?.title)
+        let now = Date()
+        let event = noticedCallEvent?.title
+        countdownShown = .countdown(endsAt: now.addingTimeInterval(NoticedCall.countdown), app: app, event: event)
+        noticedCall.countDown(at: now)
+        Reminders.countdown(app: app, event: event)
     }
 
-    /// Don't record, from the countdown's notification, or When a call starts changed while it was
-    /// up: nothing is recorded or written, and the call isn't offered or counted down to again.
+    /// Don't record, from the countdown's notification or the menu bar, or When a call starts changed
+    /// while it was up: nothing is recorded or written, and the call isn't offered or counted down to again.
     func callOffCountdown() {
         guard noticedCall.countingDown else { return }
         noticedCall.callOff()
@@ -917,8 +980,21 @@ final class RecordingController {
         let run = UUID()
         liveRun = run
         liveRunNamesVoices = config.liveVoices
+        startRelated(rec)
         Task {
-            let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.live, rec.dir.path], onStart: { process in
+            // Settings › Models is fetching the speech models: this helper would fetch the same files
+            // into the same folders beside it.
+            if downloads.isFetchingSpeech {
+                liveState = .at(.downloadingModels)
+                await downloads.waitForSpeechDownload()
+                guard liveRun == run else { return }
+            }
+            // Counted as fetching from here, not from its first line: Settings could start a download
+            // beside it while it starts. Its first stage line corrects this.
+            if SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) { downloads.callFetchingSpeech("live \(rec.id)", true) }
+            // Started without a SOCKS proxy that the speech models' download would misread (#391).
+            let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.live, rec.dir.path],
+                                                     environment: ShellEnvironment.speechModelEnvironment(), onStart: { process in
                 Task { @MainActor in
                     // The call may have ended (or the switch been turned off) before the helper got going.
                     if self.live?.id == rec.id, self.liveTranscriptFor == rec.id, self.config.liveTranscript { self.liveHelper = process } else { process.terminate() }
@@ -929,7 +1005,10 @@ final class RecordingController {
                     guard self.live?.id == rec.id, self.liveRun == run else { return }
                     if let line = event.line { self.liveTranscript.add(line) }
                     for change in event.names ?? [] { self.liveTranscript.name(change.line, change.name) }
-                    if let stage = event.stage { self.liveState = .at(stage) }
+                    if let stage = event.stage {
+                        self.liveState = .at(stage)
+                        self.downloads.callFetchingSpeech("live \(rec.id)", stage == .downloadingModels)
+                    }
                     if let error = event.error { self.liveState = .stopped(error) }
                 }
             })
@@ -937,6 +1016,7 @@ final class RecordingController {
             // models). The pane says so, in the helper's words if it said why (read from its output: its
             // last line may not have been shown yet), and saving Settings with the live transcript on
             // starts another.
+            downloads.callFetchingSpeech("live \(rec.id)", false)
             guard liveRun == run else { return }
             liveHelper = nil
             liveTranscriptFor = nil
@@ -953,7 +1033,49 @@ final class RecordingController {
         liveHelper = nil
         liveTranscriptFor = nil
         liveRun = nil
+        stopRelated()
     }
+
+    // MARK: - Related meetings
+
+    /// Starts looking for meetings related to what's being said, every ten seconds, for as long as
+    /// the call's live transcript runs (stopRelated).
+    private func startRelated(_ rec: Recording) {
+        guard config.relatedMeetings, config.liveTranscript, relatedLookout == nil, live?.id == rec.id else { return }
+        let lookout = RelatedLookout()
+        relatedLookout = lookout
+        Task { await lookout.start { await self.lookForRelated(rec.id, lookout) } }
+    }
+
+    /// Stops looking, and lets go of search by meaning's server: with nothing else using it during
+    /// the call, the next half-minute check stops it (MeaningIndexing). The cards shown stay.
+    private func stopRelated() {
+        guard let lookout = relatedLookout else { return }
+        relatedLookout = nil
+        Task { await lookout.end() }
+    }
+
+    /**
+     * One look (RelatedCards.shouldLook says whether): at what was said in the last minute, for the
+     * meeting it matches by its words that's close enough in meaning too (RelatedFinder). Not while
+     * search by meaning's model isn't on this Mac, or no meeting has been read for it yet.
+     */
+    private func lookForRelated(_ id: String, _ lookout: RelatedLookout) async {
+        guard let live, live.id == id, relatedLookout === lookout, recorderFailure == nil else { return }
+        let now = status.elapsed ?? 0
+        let window = relatedWindow(liveShown, at: now)
+        guard related.shouldLook(window, at: now, paused: paused) else { return }
+        let meaning = MeaningSearch.shared
+        guard let (meetings, nodes) = relatedLibrary(), await meaning.isAvailable, await meaning.index.count > 0 else { return }
+        let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, recording: live.id, among: nodes).union(related.offered)
+        let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, embed: { try await lookout.embed($0) })
+        guard let card = try? await finder.find(window, among: nodes, excluding: leftOut, at: now),
+              self.live?.id == id, relatedLookout === lookout else { return }
+        related.show(card)
+    }
+
+    /// The card is dismissed: it goes, and its meeting isn't offered again this call.
+    func dismissRelated(_ path: String) { related.dismiss(path) }
 
     /// The call being recorded as far as it has got, for Ask: the live transcript as its pane shows
     /// it (none when it's turned off) and the notes as typed. Nil without a call, or for one that
@@ -986,14 +1108,19 @@ final class RecordingController {
 
     // MARK: - Menu bar
 
-    /// The menu bar shows the call being recorded (with Stop); otherwise, with a calendar connected and
-    /// the setting on, the time until the next call; otherwise, with Run in the background on, just
-    /// Oatcake's icon, so that Oatcake can be reopened with its window closed.
+    /// The menu bar shows the call being recorded (with Stop); otherwise the countdown to recording one
+    /// (with Don't Record); otherwise, with a calendar connected and the setting on, the time until
+    /// the next call; otherwise, with Run in the background on, just Oatcake's icon, so that Oatcake
+    /// can be reopened with its window closed.
     func updateMenuBar() {
         // A call that couldn't be recorded isn't shown as one that is.
         if let live, recorderFailure == nil {
             menuBar.show(.recording(title: live.title, elapsed: status.state == .recording ? status.elapsed ?? 0 : nil, paused: paused,
                                     asking: pauseAsk != nil ? true : nil))
+        } else if noticedCall.countingDown, let countdownShown {
+            // Whatever the settings say about the item, as for a recording: it's a way to say no that a
+            // Focus or a shared screen doesn't hold back, as they can the notification.
+            menuBar.show(countdownShown)
         } else if config.menuBarNextCall && calendar.hasCalendars {
             let now = Date()
             menuBar.show(.upcoming(calendar.events.filter { !$0.allDay && $0.endDate > now }))

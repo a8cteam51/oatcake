@@ -30,6 +30,12 @@ Settings, with **Open notification settings**.
   the live transcript, and lets you click a line to say who said it. Turned off, the live
   transcript doesn't load the voice models: about 180 MB less memory during a call, and a little
   less CPU. It can only be changed while **Live transcript** is on.
+- **Related meetings during the call** (on to start with): shows an earlier meeting at the top of
+  your notes when what's being said matches it closely, at most one every two minutes (see
+  [Related meetings during a call](how-it-works.md#related-meetings-during-a-call)). It matches
+  the live transcript, so it can only be changed while **Live transcript** is on, and it needs
+  [search by meaning](models.md#search-by-meaning)'s model: until that's on this Mac it can't be
+  changed, and says how the model comes. The switch never downloads anything.
 - **After a call:** wait for you to check who's who (the default; a call in which Oatcake already
   knows the other voices is saved straight away, see
   [When everyone is known](how-it-works.md#when-everyone-is-known)), or save each call once it's
@@ -37,8 +43,9 @@ Settings, with **Open notification settings**.
   [Saving without Who's who](how-it-works.md#saving-without-whos-who)).
 - **When a call starts:** **Do nothing**, **Offer to record** (to start with: a notification with
   **Start recording**), or **Record unless I say no** (a notification says recording starts in 10
-  seconds, with **Don't record**; during a calendar event you've ignored or left out, it only
-  offers, and without notifications nothing is recorded, as nobody could say no). Settings saved
+  seconds, with **Don't record**, and the menu bar counts the seconds down, with **Don't Record**
+  in its menu; during a calendar event you've ignored or left out, it only offers, and without
+  notifications nothing is recorded, as the menu bar isn't always on screen to say no). Settings saved
   while this was the **Offer to record when a call starts** switch keep what it said: on is the
   offer, off is nothing. See [Calls are noticed](how-it-works.md#calls-are-noticed).
 - **Stop recording when the call ends** (on to start with): see
@@ -169,7 +176,11 @@ or removed.
 - **Speech to text:** Parakeet English; Bark English, which leaves out "um", false starts and
   repeated words; Parakeet for 25 European languages; or SenseVoice for Chinese, Cantonese,
   Japanese, Korean and English (`SpeechModels.asr`). A model you haven't used yet downloads
-  before the next call is transcribed. See [Speech models](models.md#speech-models).
+  before the next call is transcribed. Under the choices, whether the chosen one is on this Mac
+  and the room it takes: **Download now** fetches it straight away rather than during your first
+  call (**Try again** after one failed, with the reason under it: a proxy that stopped it is named
+  as one), and **Stop** stops it. A call that starts meanwhile waits for it, and while a call is
+  fetching it the row says so. See [Speech models](models.md#speech-models).
 - **Language model:** what writes summaries, to-dos and drafts for sharing, suggests names and answers questions.
   Qwen3.6 35B-A3B or Qwen3.5 4B, which Oatcake downloads and runs on this Mac (the one that suits
   its memory is chosen to start with, and marked "recommended for this Mac"; one this Mac has too
@@ -197,6 +208,13 @@ or removed.
   reasoning switches in Settings › Summaries and To-dos to what suits it, and a note under the
   chosen model says which changed; choosing a server of your own leaves them as they are. See
   [Language model](models.md#language-model).
+- **Search by meaning:** whether its model (EmbeddingGemma 2, 0.3 GB) is on this Mac, with its
+  download (**Stop**, **Download now** or **Try again**), and then how far it has got reading your
+  meetings (**Reading your meetings**, with how many of how many), how many it has read, **Waiting
+  for the call to end** during a call, or why it couldn't read them. There's nothing to choose:
+  it downloads by itself once Oatcake's own language model is here. With a server of your own it
+  says Ask and search find meetings by their words. See
+  [Search by meaning](models.md#search-by-meaning).
 
 (Earlier versions had speech to text in a pane of its own, Transcription.)
 

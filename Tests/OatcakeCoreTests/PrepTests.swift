@@ -101,4 +101,45 @@ import Testing
         // Something that isn't an event's id is kept under itself.
         #expect(PrepNotes.key(nil) == "" && PrepNotes.key("just-a-name") == "just-a-name")
     }
+
+    /// A call whose recorder never started gives its notes to the call that takes its place, under a
+    /// line that names it. The line is a prep note like the rest, so notes.md, My notes and the notes
+    /// read back from notes.md all have it as it was written.
+    @Test func notesOfACallThatWasNotRecordedAreUnderItsName() {
+        #expect(notesFromUnrecordedCall(title: "Weekly sync", notes: ["Ask about the budget", " ", " Jane to send the deck "]) ==
+            ["Notes from “Weekly sync”, which wasn’t recorded:", "Ask about the budget", "Jane to send the deck"])
+        // A call without a title is a call; a title on two lines is one line.
+        #expect(notesFromUnrecordedCall(title: "  ", notes: ["Budget"]) == ["Notes from a call that wasn’t recorded:", "Budget"])
+        #expect(notesFromUnrecordedCall(title: untitledMeeting, notes: ["Budget"]).first == "Notes from a call that wasn’t recorded:")
+        #expect(notesFromUnrecordedCall(title: "Weekly\n sync ", notes: ["Budget"]).first == "Notes from “Weekly sync”, which wasn’t recorded:")
+        // No notes, no line.
+        #expect(notesFromUnrecordedCall(title: "Weekly sync", notes: ["", "  "]) == [])
+
+        // A title that looks like a transcript line's speaker doesn't make the line any less a note.
+        let moved = notesFromUnrecordedCall(title: "**John Doe:** 1:1", notes: ["Budget"])
+        let notes = [Note(at: nil, text: "Pricing")] + moved.map { Note(at: nil, text: $0) } + [Note(at: 65, text: "Kick-off")]
+        let markdown = notesMarkdown(notes)
+        #expect(parseNotes(markdown) == [NoteLine(stamp: nil, text: "Pricing"), NoteLine(stamp: nil, text: moved[0]),
+                                         NoteLine(stamp: nil, text: "Budget"), NoteLine(stamp: "01:05", text: "Kick-off")])
+        #expect(noteRows(markdown) == parseNotes(markdown).map(NoteRow.note))
+    }
+
+    /// If audio turns up in that call after all as it's put away, it's kept with its notes, and they
+    /// leave the new call's: found only as they were moved, together, in order and still prep notes.
+    /// Once one has been changed there, they're left where they are.
+    @Test func movedNotesAreFoundOnlyAsTheyWereMoved() {
+        let moved = notesFromUnrecordedCall(title: "Weekly sync", notes: ["Budget", "Deck"])
+        let asPrep = moved.map { (text: $0, prep: true) }
+        let own = [(text: "Pricing", prep: true)]
+        let typed = [(text: "Kick-off", prep: false), (text: "", prep: false)]
+        #expect(findMovedNotes(moved, in: own + asPrep + typed) == 1..<4)
+        #expect(findMovedNotes(moved, in: asPrep.map { (text: " \($0.text) ", prep: true) }) == 0..<3)
+        // One edited, one taken out, a line added between them, or typed during the call: not as moved.
+        #expect(findMovedNotes(moved, in: own + [asPrep[0], (text: "Budget, and the rota", prep: true), asPrep[2]] + typed) == nil)
+        #expect(findMovedNotes(moved, in: [asPrep[0], asPrep[2]]) == nil)
+        #expect(findMovedNotes(moved, in: [asPrep[0], asPrep[1], (text: "", prep: false), asPrep[2]]) == nil)
+        #expect(findMovedNotes(moved, in: moved.map { (text: $0, prep: false) }) == nil)
+        // Nothing moved, nothing to find.
+        #expect(findMovedNotes([], in: own) == nil)
+    }
 }

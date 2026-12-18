@@ -20,8 +20,9 @@ private struct ColorChoice: View {
 }
 
 /**
- * People: everyone named in a saved meeting, and everyone whose voice Oatcake recognises. Clicking
- * someone opens their page (the meetings they were in and the to-dos they own). Their ⋯ menu chooses
+ * People: everyone named in a saved meeting, everyone whose voice Oatcake recognises, and anyone with
+ * a file of notes in the People folder. Clicking someone opens their page (their notes, the meetings
+ * they were in and the to-dos they own). Their ⋯ menu chooses
  * their colour and, for a voice Oatcake recognises, renames, merges or forgets it and adds, changes
  * or removes its email address: what Settings › People used to list.
  */
@@ -56,12 +57,22 @@ struct PeopleView: View {
                 // No "People" above it: the toolbar says that, directly above.
                 // Until the Meetings folder and the voices have been read, just after launch: not "nobody".
                 if model.library.tree != nil, voices != nil {
+                    if case .heldByMeetings(let folder) = model.notesSeen?.state {
+                        // Not taken over: the meetings in it stay where they are (PeopleNotes.state).
+                        Label("Notes on people are off: the “\(folder)” folder in your Meetings folder holds meetings. Rename that folder to keep a file of notes for each person in a new People folder.",
+                              systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 14)
+                    }
                     if listed.isEmpty {
                         EmptyState(title: "Nobody yet", symbol: "person.2",
                                    description: "People are listed here once a meeting is saved with their names.")
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     } else {
-                        Text("\(listed.count == 1 ? "1 person" : "\(listed.count) people") from your meetings\(known == 0 ? "" : ", \(known) recognised by voice"). Click someone for their meetings\(todos ? " and to-dos" : "").")
+                        // "and notes" for someone known only by their file of notes.
+                        let noted = listed.contains { $0.meetings == 0 && $0.voice == nil }
+                        Text("\(listed.count == 1 ? "1 person" : "\(listed.count) people") from your meetings\(noted ? " and notes" : "")\(known == 0 ? "" : ", \(known) recognised by voice"). Click someone for their meetings\(todos ? " and to-dos" : "").")
                             .foregroundStyle(.secondary).padding(.bottom, 14)
                         ForEach(listed) { person in
                             if person.id != listed.first?.id { Divider() }
@@ -103,19 +114,22 @@ struct PeopleView: View {
             let read = await offTaskThreads { knownVoices() }
             if !Task.isCancelled { voices = read }
         }
-        .onChange(of: Source(tree: model.library.tree, items: model.library.todoItems, voices: voices, me: model.config.myName, todos: todos), initial: true) {
+        .onChange(of: Source(tree: model.library.tree, items: model.library.todoItems, voices: voices, me: model.config.myName, todos: todos,
+                             notes: model.notesSeen?.files.map(\.person) ?? []), initial: true) {
             // A label like "Voice 2" is someone different in each meeting, so it isn't a person here.
-            everyone = people(in: model.library.tree, voices: voices ?? [], items: model.library.todoItems, myName: model.config.myName, todos: todos)
+            everyone = people(in: model.library.tree, voices: voices ?? [], items: model.library.todoItems, myName: model.config.myName, todos: todos,
+                              notes: model.notesSeen?.files.map(\.person) ?? [])
                 .filter { isAPerson($0.name) }
         }
         .alert("Rename \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $draft)
             Button("Rename") {
                 if let voice = renaming {
-                    change {
+                    let renamed = change {
                         try renameVoice(voice.name, to: draft)
                         carryChosenColor(from: voice.name, to: draft.trimmed)
                     }
+                    if renamed { renameNotes(voice.name, to: draft.trimmed) }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -158,12 +172,30 @@ struct PeopleView: View {
         }
     }
 
+    /// A voice renamed takes its person's file of notes with it (PeopleNotes.rename), in place of an
+    /// empty one for the new name. If the new name has notes already, both stay, and that's said.
+    private func renameNotes(_ old: String, to new: String) {
+        let notes = PeopleNotes(root: model.library.meetings.root)
+        // Typing waiting to be saved goes into the file under its old name first.
+        model.saveNoteEdits()
+        switch notes.rename(old, to: new) {
+        case .none, .renamed: break
+        case .kept(let old, let new):
+            model.toast("Both “\(old)” and “\(new)” are kept in the People folder, as \(plainName(String(new.dropLast(3)))) had notes already. Copy what you want from one into the other.",
+                        isError: true)
+        case .failed(let why):
+            model.toast(why, isError: true)
+        }
+    }
+
     /// Find Duplicates…: everyone listed, against the voiceprints and the pairs already checked, read
     /// off the main thread. The sheet opens on what it found, or to say it found nobody.
     private func lookForDuplicates() {
-        let listed = everyone
+        // Not someone known only by their notes: there's no meeting or voice of theirs to merge or rename.
+        let listed = everyone.filter { $0.meetings > 0 || $0.voice != nil }
+        let me = model.config.myName
         Task {
-            switch await offTaskThreads({ Result { try findDuplicates(among: listed) } }) {
+            switch await offTaskThreads({ Result { try findDuplicates(among: listed, myName: me) } }) {
             case .success(let found): duplicates = found
             case .failure(let error): model.toast(error.localizedDescription, isError: true)
             }
@@ -171,9 +203,11 @@ struct PeopleView: View {
     }
 
     /// Merge… in Find Duplicates, once asked: what Merge Into does, the one-word name into the fuller
-    /// one. The pair is remembered as checked, as both can still be listed: saved meetings keep their names.
-    private func merge(_ pair: PossibleDuplicate) {
-        guard let voice = pair.short.voice, let into = pair.full.voice else { return }
+    /// one, or the fuller into the one-word name when that's the one chosen to keep. The pair is
+    /// remembered as checked, as both can still be listed: saved meetings keep their names.
+    private func merge(_ pair: PossibleDuplicate, intoFirstName: Bool) {
+        guard let short = pair.short.voice, let full = pair.full.voice else { return }
+        let (voice, into) = intoFirstName ? (full, short) : (short, full)
         let merged = change {
             try mergeVoice(voice.name, into: into.name)
             carryChosenColor(from: voice.name, to: into.name)
@@ -203,6 +237,8 @@ struct PeopleView: View {
         var voices: [KnownVoice]?
         var me: String
         var todos: Bool
+        /// Whose files of notes are in the People folder.
+        var notes: [String]
     }
 
     /// One person: clicking anywhere but their menu opens their page.
@@ -323,15 +359,15 @@ private func mergeQuestion(_ name: String, into other: String, dropsOldest: Bool
 
 /**
  * Find Duplicates…: the pairs it found, each with why it's suspected, Merge… (when both have a voice
- * to merge) and Not the same person. A pair goes from the list once either is done. With none, it
- * says so.
+ * to merge) and Not the same person. Merge… asks which name to keep, the full one first. A pair goes
+ * from the list once either is done. With none, it says so.
  */
 private struct DuplicatesSheet: View {
     let pairs: [PossibleDuplicate]
-    let merge: (PossibleDuplicate) -> Void
+    let merge: (PossibleDuplicate, _ intoFirstName: Bool) -> Void
     let notTheSame: (PossibleDuplicate) -> Void
     @Environment(\.dismiss) private var dismiss
-    /// The pair being merged, asked first as Merge Into asks.
+    /// The pair being merged, asked first: which of its two names to keep.
     @ViewState private var merging: (pair: PossibleDuplicate, dropsOldest: Bool)?
 
     var body: some View {
@@ -343,7 +379,7 @@ private struct DuplicatesSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Each may be one person listed under two names: a first name on its own, and the one full name that starts with it. Merge… makes their voices one, as Merge Into does; meetings already saved keep the names they have.")
+                Text("Each may be one person listed under two names: a first name on its own, and the one full name that starts with it. Merge… makes their voices one under the name you choose, as Merge Into does; meetings already saved keep the names they have.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ScrollView {
@@ -364,13 +400,18 @@ private struct DuplicatesSheet: View {
         }
         .padding(20)
         .frame(width: 520)
-        .alert(merging.map { "Merge \($0.pair.short.voice?.name ?? "") into \($0.pair.full.voice?.name ?? "")?" } ?? "",
+        .alert(merging.map { "Merge \($0.pair.short.voice?.name ?? "") and \($0.pair.full.voice?.name ?? "")?" } ?? "",
                isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } })) {
-            Button("Merge", role: .destructive) { if let m = merging { merge(m.pair) } }
+            if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
+                Button("Keep \(into.name)", role: .destructive) { merge(m.pair, false) }
+                Button("Keep \(voice.name)", role: .destructive) { merge(m.pair, true) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            if let m = merging, let voice = m.pair.short.voice, let into = m.pair.full.voice {
-                Text(mergeQuestion(voice.name, into: into.name, dropsOldest: m.dropsOldest))
+            // Either name can be the one kept, so the question names neither as the one that stays.
+            if let m = merging {
+                Text("Oatcake recognises both voices under the name you keep from now on, and the other is no longer kept apart. Meetings already saved keep the names they have."
+                     + (m.dropsOldest ? " Oatcake keeps \(maxSamplesPerPerson) fingerprints for one person, so the oldest of theirs go." : ""))
             }
         }
     }
@@ -388,7 +429,7 @@ private struct DuplicatesSheet: View {
                 Button("Not the same person") { notTheSame(pair) }
                 if pair.canMerge, let voice = pair.short.voice, let into = pair.full.voice {
                     Button("Merge…") { merging = (pair, mergedFingerprints(voice.name, into: into.name) > maxSamplesPerPerson) }
-                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under \(into.name)")
+                        .help("Make \(voice.name)’s voice and \(into.name)’s one, under the name you keep")
                 }
             }
         }

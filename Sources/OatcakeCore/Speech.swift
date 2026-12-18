@@ -55,7 +55,7 @@ public enum SpeechModels {
     static let jargonDirectory = root.appendingPathComponent(CtcModels.defaultCacheDirectory(for: .ctc110m).lastPathComponent, isDirectory: true)
 
     /// Whether anything still has to be downloaded for this transcription model, with this jargon.
-    static func needsDownload(_ key: String, jargon: [String] = []) -> Bool {
+    public static func needsDownload(_ key: String, jargon: [String] = []) -> Bool {
         let speech = switch asrChoice(key).decoder {
         case .parakeet(let version): AsrModels.modelsExist(at: asrDirectory(version), version: version)
         case .senseVoice: SenseVoiceModels.modelsExist(at: senseVoiceDirectory)
@@ -163,6 +163,37 @@ public enum SpeechModels {
         let manager = OfflineDiarizerManager(config: config)
         try await manager.prepareModels(directory: diarizerDirectory)
         return manager
+    }
+
+    /**
+     * Fetches everything a call will need for this transcription model, with this jargon, for
+     * Settings › Models' Download now: by loading them as a call's analysis does, so what's fetched is
+     * exactly what it looks for, and a damaged file shows up now rather than after a call. No
+     * progress: FluidAudio's counts files, not bytes, so it sat at 0% for minutes while the
+     * transcription model came, then at 100% while the rest came and loaded.
+     */
+    public static func fetch(_ key: String, jargon: [String] = []) async throws {
+        _ = try await loadTranscriber(key, jargon: jargon)
+        _ = try await loadDiarizer()
+    }
+
+    /// How much this transcription model's files take on disk, with what every model shares (finding
+    /// speech and telling voices apart): what Settings says is on this Mac.
+    public static func sizeOnDisk(_ key: String) -> Int64 {
+        let speech = switch asrChoice(key).decoder {
+        case .parakeet(let version): asrDirectory(version)
+        case .senseVoice: senseVoiceDirectory
+        }
+        return [speech, root.appendingPathComponent("Models/silero-vad"), diarizerDirectory].reduce(0) { $0 + bytes(in: $1) }
+    }
+
+    private static func bytes(in folder: URL) -> Int64 {
+        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in files {
+            total += Int64((try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+        }
+        return total
     }
 
     /// The Electron version's sherpa-onnx models (about 700 MB), which nothing uses any more.

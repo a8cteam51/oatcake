@@ -91,7 +91,7 @@ public struct LocalChat: Sendable {
         self.sampling = sampling
     }
 
-    private func request(_ path: String, timeout: TimeInterval) throws -> URLRequest {
+    fileprivate func request(_ path: String, timeout: TimeInterval) throws -> URLRequest {
         guard !baseUrl.trimmed.isEmpty, !model.trimmed.isEmpty else { throw OatcakeError("Set the endpoint and model in Settings first.") }
         guard isLocalEndpoint(baseUrl) else { throw OatcakeError(notLocalMessage) }
         guard let url = URL(string: baseUrl.trimmed.replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression) + path) else {
@@ -186,6 +186,29 @@ public struct LocalChat: Sendable {
         if choice?["finish_reason"] as? String == "length" { throw ModelOutOfRoom(reply: reply) }
         guard !reply.isEmpty else { throw OatcakeError("The model gave an empty reply.") }
         return reply
+    }
+}
+
+extension LocalChat {
+    /**
+     * Each text's numbers from Oatcake's own server for search by meaning's model (llama.cpp's
+     * /v1/embeddings), in the order given.
+     */
+    func embed(_ texts: [String]) async throws -> [[Float]] {
+        var request = try request("/embeddings", timeout: 600)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "input": texts])
+        let (data, response) = try await modelSession.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw OatcakeError("The model at \(baseUrl) returned \(status): \(String(decoding: data, as: UTF8.self).prefix(300))")
+        }
+        let items = ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]]) ?? []
+        let numbers = items.sorted { ($0["index"] as? Int ?? 0) < ($1["index"] as? Int ?? 0) }
+            .map { ($0["embedding"] as? [NSNumber] ?? []).map(\.floatValue) }
+        guard numbers.count == texts.count, numbers.allSatisfy({ !$0.isEmpty }) else { throw OatcakeError("The model gave no numbers for some of the texts.") }
+        return numbers
     }
 }
 

@@ -308,11 +308,17 @@ import Testing
             == ["A": .name("Jane Doe"), "C": .merge(into: me)])
         #expect(everyoneAccountedFor(call([voice("A", "Jane Doe"), voice("C", "john doe", score: 0.65, microphone: true)], mine: false), myName: "John Doe") == nil)
         // Nobody heard but you: it waits, so Who's who's notice that no other voices were heard (the call
-        // audio may not have been allowed) is seen. It goes by what that notice goes by. A microphone
-        // several people were on, with only you told apart on it, has a card, so neither says so.
+        // audio may not have been allowed) is seen. It goes by what that notice goes by.
         #expect(call([]).noOtherVoicesHeard && everyoneAccountedFor(call([]), myName: "John Doe") == nil)
-        let onlyMe = call([voice("C", "John Doe", microphone: true)], mine: false)
-        #expect(!onlyMe.noOtherVoicesHeard && everyoneAccountedFor(onlyMe, myName: "John Doe") == ["C": .merge(into: me)])
+        // A microphone several people were on, with no call audio, where the only voice told apart is
+        // you, however sure: the room's voices may not have been told apart, so it waits to be checked,
+        // though it has a card and Who's who doesn't say no other voices were heard.
+        let onlyMe = call([voice("C", "John Doe", score: 0.95, microphone: true)], mine: false)
+        #expect(!onlyMe.noOtherVoicesHeard && everyoneAccountedFor(onlyMe, myName: "John Doe") == nil)
+        #expect(everyoneAccountedFor(call([voice("C", "John Doe", microphone: true), voice("D", "john doe", microphone: true)], mine: false), myName: "John Doe") == nil)
+        // Someone else told apart on it, known for sure: saved, you merged into you.
+        #expect(everyoneAccountedFor(call([voice("C", "John Doe", microphone: true), voice("D", "Jane Doe", microphone: true)], mine: false), myName: "John Doe")
+            == ["C": .merge(into: me), "D": .name("Jane Doe")])
         // Nothing heard at all: it waits, so it can be checked.
         #expect(everyoneAccountedFor(call([], mine: false), myName: "John Doe") == nil)
     }

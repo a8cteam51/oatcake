@@ -64,6 +64,8 @@ final class MeetingMCP: @unchecked Sendable {
         var folders: [String] = [], meetings: [[String: Any]] = [], todos: [[String: Any]] = []
         // The meetings found this time: what's kept for any other has gone (renamed, moved, deleted).
         var seen = Set<String>()
+        // How many meetings the walk has met, for the People folder (below).
+        var met = 0
         func appendTodos(_ dir: Int32, _ path: String, _ title: String) {
             for item in parseTodos(string(dir, "todo.md") ?? "") {
                 todos.append(["path": path, "title": title, "text": item.text, "done": item.done,
@@ -90,6 +92,7 @@ final class MeetingMCP: @unchecked Sendable {
                 defer { close(child) }
                 let next = path.isEmpty ? namePart : path + "/" + namePart
                 if let meta = file(child, "meeting.json") {
+                    met += 1
                     let decoded = try? JSONDecoder().decode(MeetingMeta.self, from: meta)
                     let title = meetingTitle(decoded?.title, folder: namePart)
                     if name == "list_todos" { appendTodos(child, next, title); continue }
@@ -111,8 +114,12 @@ final class MeetingMCP: @unchecked Sendable {
                     if !tags.isEmpty { result["tags"] = tags }
                     meetings.append(result)
                 } else {
+                    let (listed, metBefore) = (folders.count, met)
                     folders.append(next)
                     walk(child, next, depth + 1)
+                    // The People folder, where people's notes are kept, isn't one of meetings: left out
+                    // unless it holds some, as the window's tree leaves it out (PeopleNotes).
+                    if depth == 0, isPeopleFolder(namePart), met == metBefore { folders.removeSubrange(listed...) }
                 }
             }
         }

@@ -110,7 +110,7 @@ extension [WorkUnderWay] {
     public var whyUpdateWaits: String? {
         let lost = lazy.compactMap { work -> String? in
             switch work {
-            case .failedEdits: "Oatcake couldn’t save some edits to a meeting. Choose Try again in the meeting, then install the update."
+            case .failedEdits: "Oatcake couldn’t save some edits to a meeting or a person’s notes. Choose Try again where you typed them, then install the update."
             case .unrecordedNotes(let title):
                 "Installing the update would delete the notes you’ve typed for “\(title)”, a call that wasn’t recorded. Copy them somewhere else and close the call first."
             default: nil

@@ -19,7 +19,7 @@ import Testing
         #expect(question.text.hasPrefix("Oatcake is recording “Weekly sync”. Quitting stops recording."))
         #expect(work.busyReason == "Oatcake is recording a call. Install the update after you stop.")
         // An update says first what it would lose, which doesn't end by itself.
-        #expect(work.whyUpdateWaits == "Oatcake couldn’t save some edits to a meeting. Choose Try again in the meeting, then install the update.")
+        #expect(work.whyUpdateWaits == "Oatcake couldn’t save some edits to a meeting or a person’s notes. Choose Try again where you typed them, then install the update.")
     }
 
     /// Quitting lists all of it, in one order, and what each can do afterwards; closing the window and

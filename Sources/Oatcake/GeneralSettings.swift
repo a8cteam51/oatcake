@@ -38,6 +38,7 @@ extension SettingsView {
                 Text("Names the people Oatcake knows by voice in the live transcript, and lets you click a line to say who said it. Who’s who starts from the names you give. Turned off, a call uses about 180 MB less memory and a little less CPU.")
             }
             .disabled(!config.liveTranscript)
+            relatedMeetingsSwitch
             Picker(selection: bind(\.afterCall)) {
                 Text("Wait for me to check who’s who").tag(AfterCall.review)
                 Text("Save with a summary").tag(AfterCall.saveWithSummary)
@@ -74,11 +75,30 @@ extension SettingsView {
         }
     }
 
+    /// Related meetings match the live transcript, so they need it, and search by meaning's model,
+    /// which this switch never downloads: Settings › Models has it.
+    @ViewBuilder private var relatedMeetingsSwitch: some View {
+        let _ = model.downloads.modelsVersion
+        let embedding = LocalModels.embedding
+        let modelHere = LocalModels.isDownloaded(embedding) || model.meaning.available
+        Toggle(isOn: bind(\.relatedMeetings)) {
+            Text("Related meetings during the call")
+            if modelHere {
+                Text("When what’s being said matches an earlier meeting closely, shows it at the top of your notes with the part that matches: at most one every two minutes, and each meeting once a call. Found on your Mac from the live transcript.")
+            } else if model.downloads.chosenModel == nil {
+                Text("Needs search by meaning, which comes with Oatcake’s own language models.")
+            } else {
+                Text("Needs \(embedding.title) (\(embedding.downloadSize)), search by meaning’s model. It downloads by itself once the language model is here, or you can download it now in Settings › Models.")
+            }
+        }
+        .disabled(!model.config.liveTranscript || !modelHere)
+    }
+
     private func callStartHint(_ choice: CallStart) -> String {
         switch choice {
         case .off: "You start each recording yourself, from Record a call or a reminder."
         case .offer: "A notification with a Start recording button when a calling app or browser starts using your microphone."
-        case .record: "When a calling app or browser starts using your microphone, a notification says Oatcake will start recording in \(Int(NoticedCall.countdown)) seconds, with a Don’t record button. If you don’t press it, recording starts, and the call’s screen asks you to let everyone know. During a calendar event you’ve ignored or left out, it only offers. Without notifications nobody could say no, so nothing is recorded."
+        case .record: "When a calling app or browser starts using your microphone, a notification says Oatcake will start recording in \(Int(NoticedCall.countdown)) seconds, with a Don’t record button, and the menu bar counts the seconds down with Don’t Record in its menu. If you choose neither, recording starts, and the call’s screen asks you to let everyone know. During a calendar event you’ve ignored or left out, it only offers. Without notifications nothing is recorded: the menu bar isn’t always on screen to say no."
         }
     }
 

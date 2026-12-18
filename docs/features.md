@@ -26,6 +26,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Voices named in the live transcript: people Oatcake knows by voice, and anyone you name by
   clicking a line, followed for the rest of the call and carried into Who's who.
   [Live transcript](how-it-works.md#live-transcript)
+- Related meetings during the call: an earlier meeting that what's being said matches closely, by
+  its words and its meaning, shown at the top of the notes with the part that matches, one click
+  from opening there. [Related meetings during a call](how-it-works.md#related-meetings-during-a-call)
 - A sentence saying the call is being recorded, in your own words if you like, to copy into the
   call's chat, asked for on the call's screen as each recording starts until you copy it or
   dismiss it. [The menu bar](how-it-works.md#the-menu-bar), [General](settings.md#general)
@@ -45,9 +48,10 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   and a paused recording isn't stopped for being quiet. The Mac going to sleep pauses a recording
   too. [Record](how-it-works.md#1-record)
 - An offer to record when a calling app or a browser starts using the microphone, or a 10-second
-  countdown to recording with **Don't record** (off to start with, and never during a calendar
-  event you've ignored), and an automatic stop when the call ends, with **Keep recording** and
-  **Stop now**. [Calls are noticed](how-it-works.md#calls-are-noticed)
+  countdown to recording with **Don't record**, in a notification and in the menu bar (off to
+  start with, and never during a calendar event you've ignored), and an automatic stop when the
+  call ends, with **Keep recording** and **Stop now**.
+  [Calls are noticed](how-it-works.md#calls-are-noticed)
 - An option to keep call notices working after you close the window. Reopen or quit Oatcake from
   its menu bar icon. [The menu bar](how-it-works.md#the-menu-bar)
 - The running time, **Pause Recording** and **Stop Recording…** in the menu bar, including over
@@ -91,6 +95,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Transcription on the Mac's Neural Engine, in English, 25 European languages, or Chinese,
   Cantonese, Japanese and Korean, and an English model that leaves out "um", false starts and
   repeated words. [Process](how-it-works.md#2-process), [Speech models](models.md#speech-models)
+- The chosen speech model downloaded before the first call, from Settings › Models, and a proxy
+  that stops a download named as the reason. [Models settings](settings.md#models),
+  [Downloading them](models.md#downloading-them)
 - The call side split into voices, with your microphone's echo of the call dropped, and the
   microphone too when several people are on it.
   [Process](how-it-works.md#2-process)
@@ -108,12 +115,18 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   voices later. [Saving without Who's who](how-it-works.md#saving-without-whos-who)
 - **Rename People** for a saved meeting: put a wrong name right, name a "Voice 2", swap two
   names or make two speakers one. [Rename People](how-it-works.md#rename-people)
-- A People page: everyone in your saved meetings and every voice Oatcake recognises, each a click
-  from their meetings and to-dos, with a voice renamed, merged or forgotten, its email address
-  added or changed, and a colour chosen from there. [People](how-it-works.md#people)
-- **Find Duplicates** on the People page: someone listed under a first name alone and under their
-  full name ("John" and "John Smith"), checked against their voices when Oatcake knows both, to
-  merge or to say they aren't the same person. [People](how-it-works.md#people)
+- A People page: everyone in your saved meetings, every voice Oatcake recognises and anyone with a
+  file of notes, each a click from their notes, meetings and to-dos, with a voice renamed, merged
+  or forgotten, its email address added or changed, and a colour chosen from there.
+  [People](how-it-works.md#people)
+- Notes on each person, in a Markdown file of theirs in a `People` folder in the Meetings folder
+  (`People/Jane Smith.md`): read with their profile or edited on their page, or in any other
+  editor, and given to Ask and to a call's brief. [The window](how-it-works.md#the-window),
+  [The Meetings folder](meetings-folder.md#peoples-notes)
+- **Find Duplicates** on the People page: someone other than you listed under a first name alone
+  and under their full name ("John" and "John Smith"), checked against their voices when Oatcake
+  knows both, to merge under either name or to say they aren't the same person.
+  [People](how-it-works.md#people)
 - The email address a calendar invite has for someone, kept with their voice once you've confirmed
   it's them. [People](settings.md#people)
 - Photos and public profiles from Gravatar for everyone with an email address, voices and invited
@@ -180,9 +193,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   right when it's open. It narrows to about half a laptop's screen, the meeting list folding away
   for Ask, the sidebar making way for the meeting, and a call's live transcript for Ask during the
   call. [The window](how-it-works.md#the-window)
-- A page for each person: the meetings they were in and the to-dos they own, a click away from
-  their name in a meeting, on a to-do or on the People page, made from the Meetings folder, with
-  their public Gravatar profile above them when Oatcake has their address.
+- A page for each person: your notes on them, the meetings they were in and the to-dos they own, a
+  click away from their name in a meeting, on a to-do or on the People page, made from the Meetings
+  folder, with their public Gravatar profile above them when Oatcake has their address.
   [The window](how-it-works.md#the-window)
 - A page for each folder, beside its meetings: how many and when the first and last were, the
   people in the most of them and the to-dos still open from them, the folders inside it counted
@@ -216,7 +229,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [Tags](how-it-works.md#tags), [Summaries](settings.md#summaries)
 - Search across every meeting, for words or a phrase in quotes, narrowed to a folder (`folder:`), a
   person (`with:`) or a tag (`tag:`) if you like, with its words and results kept for the next look,
-  and find on the tab you're reading. [The window](how-it-works.md#the-window)
+  and find on the tab you're reading. Under the meetings with the words, a few close to them in
+  meaning that use other words. [The window](how-it-works.md#the-window)
 - Bigger and smaller text, and dates and times written the way your Mac's region writes them.
   [The window](how-it-works.md#the-window)
 - The window's commands in the menu bar, with keys for what's done on every call, and Back and
@@ -235,6 +249,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   meeting still in view. Answers link to the meetings and times they draw on, and the transcript
   line a time goes to is marked. [Ask](how-it-works.md#5-ask)
 - Follow-ups in the same conversation as you move between Home and meetings. [Ask](how-it-works.md#5-ask)
+- Ask finds the meetings a question is about, not only those with its words: a second, small model
+  on your Mac, downloaded with Oatcake's own language model, reads each meeting's summary and
+  transcript for what they mean. [Search by meaning](models.md#search-by-meaning)
 - Ask during a call, from its screen: answers come from the live transcript so far and your notes,
   and a time in an answer marks that line in the live transcript. The model is only loaded at the
   first question, so a call nobody asks about takes no more memory.

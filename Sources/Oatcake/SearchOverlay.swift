@@ -7,6 +7,9 @@ struct SearchState {
     var query = ""
     /// What the last look through every meeting's text found, and the words it was for.
     var found: (query: String, hits: [SearchHit])?
+    /// The meetings close in meaning that the words didn't find, closest first, and the words they're
+    /// close to. Each with its closest part when that could be said.
+    var close: (query: String, paths: [String], hits: [SearchHit])?
     /// The result Return opens, by its path: the first when nil.
     var chosen: String?
 }
@@ -14,14 +17,18 @@ struct SearchState {
 /// Search, over the window (⌥⌘F, or the button over the meeting list): the meetings with every word
 /// and phrase typed in their title, folder, summary, to-dos, notes or transcript, as you type, of
 /// those `folder:`, `with:` and `tag:` leave in (SearchQuery). Newest first, after those with every word in
-/// their title or folder. ↑ and ↓ choose one, Return or a click opens it where the words are, and
+/// their title or folder. Under them, once search by meaning's model is on this Mac, a handful of
+/// the others that are close in meaning to the words, closest first. ↑ and ↓ choose one, Return or
+/// a click opens it where the words are (or, for one close in meaning, at its closest part), and
 /// Escape or a click outside closes it.
 struct SearchOverlay: View {
     @Environment(AppModel.self) private var model
     /// The results shown, and what each was found by, worked out when the words or what they found
-    /// change rather than each time the panel is drawn.
+    /// change rather than each time the panel is drawn: those with the words, then those close in meaning.
     @ViewState private var rows: [TreeNode] = []
     @ViewState private var hits: [String: SearchHit] = [:]
+    @ViewState private var closeRows: [TreeNode] = []
+    @ViewState private var closeHits: [String: SearchHit] = [:]
     /// Where the pointer was last seen: only a pointer that moves picks a result.
     @ViewState private var pointer = NSEvent.mouseLocation
     @ViewState private var listHeight: CGFloat = 0
@@ -32,11 +39,13 @@ struct SearchOverlay: View {
     private var root: TreeNode? { model.library.tree }
     private var search: String { model.search.query.trimmed }
     private var query: SearchQuery { SearchQuery(search) }
-    /// Every meeting's text has been looked through for these words. Filters alone need no text
-    /// looked through: their meetings are all there at once.
-    private var done: Bool { model.search.found?.query == search || query.terms.isEmpty }
+    /// Every meeting's text has been looked through for these words, and their meaning. Filters alone
+    /// need no text looked through: their meetings are all there at once.
+    private var done: Bool { (model.search.found?.query == search && model.search.close?.query == search) || query.terms.isEmpty }
+    /// Every result, in the order ↑ and ↓ go through them.
+    private var allRows: [TreeNode] { rows + closeRows }
     /// Where the chosen result is in the list: the first, unless another is chosen and still there.
-    private var chosen: Int { rows.firstIndex { $0.path == model.search.chosen } ?? 0 }
+    private var chosen: Int { allRows.firstIndex { $0.path == model.search.chosen } ?? 0 }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -52,7 +61,7 @@ struct SearchOverlay: View {
                 field
                 if !query.isEmpty {
                     Divider()
-                    if !rows.isEmpty {
+                    if !allRows.isEmpty {
                         list
                     } else if done {
                         // As tall as what's in it, not the window: the panel stays the height of its contents.
@@ -84,12 +93,13 @@ struct SearchOverlay: View {
             KeyedTextField(text: $model.search.query, placeholder: "Search meetings",
                            font: .systemFont(ofSize: NSFont.preferredFont(forTextStyle: .title3).pointSize),
                            onMove: move,
-                           onReturn: { if rows.indices.contains(chosen) { open(rows[chosen]) } },
+                           onReturn: { if allRows.indices.contains(chosen) { open(allRows[chosen]) } },
                            onEscape: { close() })
                 .accessibilityLabel("Search meetings")
             if !query.isEmpty {
                 // Until every meeting's text has been looked through, the results are those found by title or folder.
-                Text(done ? "\(rows.count) meeting\(rows.count == 1 ? "" : "s")" : "Searching…")
+                Text(!done ? "Searching…" : rows.isEmpty && !closeRows.isEmpty ? "No meetings with these words"
+                     : "\(rows.count) meeting\(rows.count == 1 ? "" : "s")")
                     .font(.callout).foregroundStyle(.secondary).monospacedDigit()
             }
             if !model.search.query.isEmpty {
@@ -109,18 +119,20 @@ struct SearchOverlay: View {
                     let words = query.terms
                     let chosen = chosen
                     ForEach(Array(rows.enumerated()), id: \.element.path) { i, m in
-                        Button { open(m) } label: { row(m, hit: hits[m.path], words: words, chosen: i == chosen) }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(i == chosen ? .isSelected : [])
-                            .id(m.path)
-                            .onContinuousHover { phase in
-                                // A list scrolled by ↑ and ↓ moves rows under a pointer at rest: that doesn't pick one.
-                                guard case .active = phase, NSEvent.mouseLocation != pointer else { return }
-                                pointer = NSEvent.mouseLocation
-                                // Only when it's another row: any change to the search, the same choice
-                                // or not, draws it again, words parsed and all.
-                                if model.search.chosen != m.path { model.search.chosen = m.path }
-                            }
+                        result(m, hit: hits[m.path], words: words, chosen: i == chosen)
+                    }
+                    if !closeRows.isEmpty {
+                        // Found by what they're about rather than the words: nothing in them is marked.
+                        Text("Close in meaning")
+                            .font(.callout).fontWeight(.semibold).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.top, rows.isEmpty ? 4 : 12)
+                            .padding(.bottom, 2)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(Array(closeRows.enumerated()), id: \.element.path) { i, m in
+                            result(m, hit: closeHits[m.path], words: [], chosen: rows.count + i == chosen)
+                        }
                     }
                 }
                 .padding(6)
@@ -130,6 +142,21 @@ struct SearchOverlay: View {
             .onChange(of: model.search.chosen) { if let path = model.search.chosen { proxy.scrollTo(path) } }
             .onAppear { if let path = model.search.chosen { proxy.scrollTo(path) } }
         }
+    }
+
+    private func result(_ m: TreeNode, hit: SearchHit?, words: [String], chosen: Bool) -> some View {
+        Button { open(m) } label: { row(m, hit: hit, words: words, chosen: chosen) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            .id(m.path)
+            .onContinuousHover { phase in
+                // A list scrolled by ↑ and ↓ moves rows under a pointer at rest: that doesn't pick one.
+                guard case .active = phase, NSEvent.mouseLocation != pointer else { return }
+                pointer = NSEvent.mouseLocation
+                // Only when it's another row: any change to the search, the same choice
+                // or not, draws it again, words parsed and all.
+                if model.search.chosen != m.path { model.search.chosen = m.path }
+            }
     }
 
     private func row(_ m: TreeNode, hit: SearchHit?, words: [String], chosen: Bool) -> some View {
@@ -143,7 +170,8 @@ struct SearchOverlay: View {
             }
             if !parent.isEmpty { Text(markingFound(folderPath(parent), words)).font(.callout).foregroundStyle(secondary).lineLimit(1) }
             if let hit, let file = hit.file, !hit.line.isEmpty {
-                // Found in the meeting's text: the line that has the words, and where it is.
+                // Found in the meeting's text: the line that has the words (or that's closest in
+                // meaning), and where it is.
                 let place = [MeetingFile.summary: "Summary", .todo: "To-dos", .notes: "My notes", .transcript: "Transcript"][file] ?? ""
                 (Text("\(place) · ").fontWeight(.medium) + Text(markingFound(hit.line, words)))
                     .font(.callout).foregroundStyle(secondary).lineLimit(2)
@@ -159,8 +187,9 @@ struct SearchOverlay: View {
 
     /// ↑ or ↓: the result before or after the one chosen.
     private func move(_ by: Int) {
-        guard !rows.isEmpty else { return }
-        model.search.chosen = rows[min(max(chosen + by, 0), rows.count - 1)].path
+        let all = allRows
+        guard !all.isEmpty else { return }
+        model.search.chosen = all[min(max(chosen + by, 0), all.count - 1)].path
     }
 
     /// What a meeting is found by, besides its text. On two lines, so a phrase is found in the title
@@ -179,6 +208,13 @@ struct SearchOverlay: View {
             rows = query.isEmpty ? [] : listedIn(root).filter { query.admits($0) && query.missing(from: label($0)).isEmpty }
             hits = [:]
         }
+        if let close = model.search.close, close.query == search {
+            closeRows = close.paths.compactMap { root?.find($0) }
+            closeHits = Dictionary(close.hits.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        } else {
+            closeRows = []
+            closeHits = [:]
+        }
     }
 
     /// Looks through every meeting's text, off the main thread. Each file is read once and kept until
@@ -195,6 +231,18 @@ struct SearchOverlay: View {
         guard !Task.isCancelled else { return }
         model.search.found = (search, hits)
         showResults()
+        // Then the meetings the words didn't find that are close to them in meaning, when its model
+        // is here (and no call is being recorded). Of those the filters leave in, as the words are.
+        var close: [String] = [], closeHits: [SearchHit] = []
+        if let meaning = model.meaningSearch,
+           let scores = await meaning.scores(for: query.terms.joined(separator: " "), among: all.map(\.path)) {
+            close = closeInMeaning(scores, besides: Set(hits.map(\.path)))
+            let nearest = close.compactMap { path in scores.nearest[path].map { (path, $0) } }
+            closeHits = await offTaskThreads { nearest.compactMap { meaningHit(meetings, path: $0.0, at: $0.1) } }
+        }
+        guard !Task.isCancelled else { return }
+        model.search.close = (search, close, closeHits)
+        showResults()
     }
 
     /// Opens a meeting, in the list of its folder. One found by its text opens where the words are,
@@ -203,6 +251,11 @@ struct SearchOverlay: View {
     private func open(_ m: TreeNode) {
         model.search.chosen = m.path
         close()
+        // Close in meaning: opened at its closest part, with nothing to find in it.
+        if closeRows.contains(where: { $0.path == m.path }) {
+            guard let hit = closeHits[m.path], let file = hit.file else { return model.openMeeting(m.path) }
+            return model.openMeeting(m.path, jump: Jump(tab: file == .transcript ? .transcript : .summary, stamp: hit.stamp))
+        }
         guard let file = hits[m.path]?.file else { return model.openMeeting(m.path) }
         let tab: MeetingTab = file == .transcript ? .transcript : file == .notes ? .notes : .summary
         // Find gets the words found in the text, not those that were only in the title or folder:

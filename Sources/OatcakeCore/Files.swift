@@ -28,6 +28,8 @@ public enum Paths {
     /// The calendar's private address (Secrets). Not "secrets.json": that's the Electron version's file.
     public static let secretFile = data.appendingPathComponent("private.json")
     public static let updateLog = data.appendingPathComponent("update.log")
+    /// What search by meaning has worked out from each meeting's summary and transcript (MeaningIndex).
+    public static let meaningIndex = data.appendingPathComponent("meaning-index.bin")
 }
 
 public struct OatcakeError: LocalizedError, Equatable {

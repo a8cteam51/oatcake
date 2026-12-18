@@ -92,6 +92,18 @@ import Testing
         #expect(carried.length == ((part.at + recorded) * 1000).rounded() / 1000)
     }
 
+    /// The page's People folder is the one notes are kept in, and its example is a file Oatcake makes
+    /// with something typed into it, which Ask and a brief would give: not empty, and Jane Smith's.
+    @Test func peopleNotesExample() throws {
+        let file = try example("## People's notes")
+        #expect(file.hasPrefix(newNotes) && !notesAreEmpty(file) && notesAreEmpty(newNotes))
+        #expect(try section("## Layout").contains("├── \(peopleFolder)/                                 people's notes, not meetings"))
+        let named = try section("## People's notes").joined(separator: "\n")
+        #expect(named.contains("`\(peopleFolder)/\(notesFileStem("Jane Smith (Acme)")).md`"))
+        #expect(notesKey("jane smith") == notesKey("Jane Smith") && notesKey("Jane Smith 2") != notesKey("Jane Smith"))
+        #expect(named.contains("`\(notesFileStem("John")).md` to `\(notesFileStem("John Smith")).md`"))
+    }
+
     /// Each example line reads as the page says it does.
     @Test func lineExamples() throws {
         let transcript = try example("### Transcript")

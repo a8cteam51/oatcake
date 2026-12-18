@@ -85,6 +85,61 @@ import Testing
         #expect(book.reviewDrafts["rec-4"]?.folder == "Team")
     }
 
+    /**
+     * A folder renamed in Finder while a summary is being written for a meeting in it, and while a
+     * call waits in Who's who to be saved into it. Followed as the app follows what macOS tells
+     * (renamesToFollow, then what a rename in Oatcake does: the book's `moved`, and the calls'
+     * Recordings.folderMoved), the summary is written where the meeting is now and the call is saved
+     * there. Not followed, as before, the summary can't be written, and the call makes the old folder again.
+     */
+    @Test func whatsKeptFollowsAFolderRenamedInFinder() throws {
+        let meetings = TestMeetings()
+        let data = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-data-\(UUID().uuidString)")
+        defer {
+            meetings.remove()
+            try? FileManager.default.removeItem(at: data)
+        }
+        let recordings = data.appendingPathComponent("recordings"), id = "2026-11-10T14-00-00-000Z"
+        try meetings.write(meeting, .transcript, "**[00:01] John Doe:** Morning all.\n")
+        let call = recordings.appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: call, withIntermediateDirectories: true)
+        try writeAtomic(call.appendingPathComponent("call.json"), try encodeJSON(CallInfo(title: "Planning", folder: "Team", startedAt: "2026-11-10T14:00:00Z")))
+        let analysis = Analysis(title: "Planning", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:25:00.000Z",
+                                lines: [Line(speaker: me, start: 1, end: 3, text: "Morning all.")], speakers: [],
+                                echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+        try writeAtomic(call.appendingPathComponent("analysis.json"), try encodeJSON(analysis))
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = meetings.root.path
+        let book = JobBook(), job = UUID()
+        book.summaryJobs[job] = meeting
+        book.summarising = [meeting]
+        book.reviewDrafts[id] = ReviewDraft(title: "Planning", folder: "Team", voices: [:])
+        let shown = Meetings(root: meetings.root).tree()
+        let fm = FileManager.default
+        try fm.moveItem(at: meetings.root.appendingPathComponent("Team"), to: meetings.root.appendingPathComponent("Clients"))
+        let draft = SummaryDraft(summary: "## Budget\nAgreed.\n", todo: "")
+        #expect(throws: OatcakeError.self) { try writeSummary(draft, config: config, meeting: book.meetingNow(job, else: meeting)) }
+        #expect(!fm.fileExists(atPath: meetings.root.appendingPathComponent("Team").path))
+
+        // What macOS tells of it (FolderWatcherTests.aFolderRenamedWithinIsToldWithWhereItWent).
+        let told = [Renamed(from: "Team", to: "Clients")]
+        for rename in renamesToFollow(told, to: Meetings(root: meetings.root).tree(), from: shown) {
+            book.moved { remapped($0, from: rename.from, to: rename.to) }
+            Recordings.folderMoved(from: rename.from, to: rename.to, recordings: recordings)
+        }
+        let now = "Clients/2026-11-05 1400 Weekly sync"
+        #expect(book.summarising == [now])
+        try writeSummary(draft, config: config, meeting: book.meetingNow(job, else: meeting))
+        #expect(try Meetings(root: meetings.root).read(now).summary == "## Budget\nAgreed.\n")
+        // Saved from Who's who (its screen's folder), or by itself (call.json's): into the folder where it is now.
+        let rec = try #require(Recordings.get(id, recordings: recordings))
+        #expect(rec.folder == "Clients" && book.reviewDrafts[id]?.folder == "Clients")
+        let saved = try saveMeeting(config, rec, decisions: [:], folder: book.reviewDrafts[id]?.folder ?? "", data: data)
+        #expect(saved.hasPrefix("Clients/"))
+        #expect(!fm.fileExists(atPath: meetings.root.appendingPathComponent("Team").path))
+    }
+
     /// A summary or draft being written finds its meeting where it is now, and where it began once it's over.
     @Test func aJobFindsItsMeetingWhereverItHasGone() {
         let (book, summary, draft) = filled()

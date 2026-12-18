@@ -11,8 +11,21 @@ public enum MenuBarContent: Codable, Equatable, Sendable {
     /// `elapsed` is nil until audio arrives. `paused`: the recorder says it has paused. `asking`: Pause
     /// or Resume has been chosen and the recorder hasn't done it yet (nil is no).
     case recording(title: String, elapsed: Double?, paused: Bool, asking: Bool? = nil)
+    /// Record unless I say no: the call `app` is on (under the calendar event called `event`, if
+    /// there is one) is recorded at `endsAt` unless Don't Record is chosen. The helper counts the
+    /// seconds down itself. The notification says the same, but a Focus, or a screen being shared,
+    /// can hold that back; the menu bar item is drawn by Oatcake, so neither hides it.
+    case countdown(endsAt: Date, app: String, event: String?)
     /// Timed events that haven't ended, soonest first.
     case upcoming([CalendarEvent])
+
+    /// The whole seconds left in a countdown that ends at `endsAt`, as the menu bar item shows them:
+    /// rounded up, so it starts at the countdown's full length and shows 1 through its last second.
+    /// 0 once it's up, until Oatcake's next look at the microphone records the call (NoticedCall).
+    public static func secondsLeft(until endsAt: Date, at now: Date) -> Int {
+        // A day at most: an end that's no countdown's (a damaged line) mustn't overflow an Int.
+        Int(min(max(0, endsAt.timeIntervalSince(now)), 86_400).rounded(.up))
+    }
 }
 
 /// What was chosen from the item's menu.
@@ -20,6 +33,8 @@ public enum MenuBarAction: Codable, Equatable, Sendable {
     case stop
     case pause
     case resume
+    /// Don't Record, during a countdown: as the countdown notification's button.
+    case dontRecord
     case open
     case record
     case settings

@@ -19,6 +19,18 @@ speaker separation on a known meeting.
 | pyannote community-1 (segmentation and its WeSpeaker-based embedding) | speaker turns and voice fingerprints | CC-BY-4.0 |
 | Parakeet TDT-CTC 110M (NVIDIA; its CTC half) | listening for your jargon, with the Parakeet models and Bark; about 100 MB, fetched only once there's jargon listed | CC-BY-4.0 |
 
+### Downloading them
+
+A call fetches the chosen model the first time it needs it, or Settings › Models' **Download
+now** fetches it beforehand (`Oatcake --speech-models <model>`, a helper of its own). Downloads go
+through the proxy that System Settings › Network › Proxies gives. FluidAudio also reads
+`https_proxy` and `http_proxy` itself, but takes any address there for an HTTP proxy, so a SOCKS
+one (`socks5://localhost:8080`, set in a shell profile and passed on to Oatcake when a Terminal
+opens it, as the install line does) made every download fail. The helpers that fetch speech
+models start without a SOCKS address in either (`ShellEnvironment.speechModelEnvironment`);
+an `http://` or `https://` one stays, and the after-save command keeps them all. When a proxy
+stops a download anyway, the call's screen says so, with a button to Settings › Models.
+
 ### Jargon in the transcript
 
 The terms in Settings › Summaries › Jargon are put right in the transcript by FluidAudio's
@@ -238,6 +250,98 @@ real calls:
 - **SenseVoice** got the Chinese and Japanese test sentences nearly right, with a word or two
   misheard (迁移 as 签移), the Korean with a repeated syllable, and English noticeably worse than
   Parakeet ("morning oil" for "morning all").
+
+## Search by meaning
+
+Ask and the search field find meetings by what they're about as well as by their words, once a
+small second model is on this Mac: Google DeepMind's **EmbeddingGemma 2** (Apache-2.0), as
+llama.cpp's own GGUF conversion (ggml-org/embeddinggemma-2-GGUF, Q8_0, 0.3 GB) at a fixed revision
+(`LocalModels.embedding` in `Sources/OatcakeCore/Meaning.swift`). It writes nothing: it turns a
+piece of text into 768 numbers, and two texts about the same thing get numbers close together,
+whatever words they use.
+
+- **When it comes.** With Oatcake's own language model, by the same download and checks (its
+  SHA-256 when it arrives and before it's started, Ollama's identical file if Ollama has it): once
+  the language model is here, after its download, or at the next launch on a Mac that already had
+  it. It isn't one to choose, and there's no switch for it. With a server of your own, it isn't
+  fetched, and Ask and search find meetings by their words, as before (Settings › Models › Search
+  by meaning says so). Until it's here, they work by words alone.
+- **What it reads.** Each meeting's summary, cut at its headings (small sections together, without
+  your notes), and its transcript, in whole turns packed to about 1,000 characters, without times
+  or bold; a turn longer than that is cut between sentences. Not notes or to-dos. Each piece is
+  read with its meeting's title (`title: … | text: …`, as the model's makers ask), and a question
+  or search as one looking for what answers it (`task: search result | query: …`). A meeting is as
+  close to a question as its closest piece.
+- **The index.** What it works out goes in `meaning-index.bin` in Oatcake's data folder (only your
+  account can read it), worked out from the Markdown and never written into the Meetings folder.
+  After every read of the Meetings folder (a meeting saved, edited, renamed, moved or trashed, in
+  Oatcake or Finder), Oatcake looks at each meeting's summary, transcript and `meeting.json` on the
+  disk, reads again only those that changed, and gives the model only the pieces whose text is new:
+  a renamed or moved meeting costs nothing to work out again, a new title (part of each piece)
+  costs that meeting's pieces. A meeting that has gone takes its numbers with it. Settings ›
+  Models › Search by meaning shows how far it has got. Nothing is worked out while a call is
+  recorded: the rest waits until the call ends.
+- **What runs it.** A second llama.cpp server, from the same build as the language model's, for
+  this model alone (`--embedding`, a 2,048-token window, each text read in one step), so a
+  question never waits for a summary to get its numbers, nor the language model for it. It's
+  started when there's something to work out, stopped after ten minutes with nothing to do, and
+  not kept while a call is recorded (Ask and search find meetings by their words then), unless
+  [related meetings](how-it-works.md#related-meetings-during-a-call) are being looked for: then
+  it goes only after ten minutes with nothing to do, and the first look that needs it holds it
+  until the live transcript stops. The index waits for the call to end either way. Its note
+  of its process and its log are `embedding-server.pid` and `embedding-server.log` in Oatcake's
+  data folder; it goes when Oatcake does, as the language model's does. It works on one request
+  at a time, a few pieces in each, and a question or search goes before the index's next one.
+- **How Ask ranks.** Every meeting in Ask's scope (Home, a folder, a person, or beyond the open
+  meeting) is placed by its words (how well it matches the search the model chose, as before) and
+  its meaning (how close it is to the question) together: 0.3 for the words, as a share of the
+  best match's, and 0.7 for the meaning, as a share of the way from the least close to the closest.
+  The five at the top are read, as before; one found by its meaning alone is given its transcript's
+  piece nearest the question. Measured in December 2026 on a real library of 153 meetings, with 22
+  questions each answered by one meeting, each asked three times (#181): the answering meeting was
+  among the five read 44 times in 66, against 16 by the words alone. Given two or three of the
+  answering meeting's own words instead of a question, all 22 still found it (20 of them first,
+  as by the words alone). One question lost its answering meeting (3 times in 66): it matched the
+  words, second, but was far from the question in meaning. The mix and its weights were chosen
+  from the same measurement (0.3 and 0.5 for the words found the same number).
+- **A first question from Home** skips the model's search: the question's own words (the first
+  four of four letters or more that aren't common ones) stand in for its phrases. On the same 22
+  questions that found the answering meeting 45 times in 66, against 44 with the model's phrases,
+  and the five to read were ready 0.33 seconds after the question was asked, with the language
+  model already loaded (the median; 0.43 at most), where the model's phrases had taken a median
+  of 5.8 seconds before that (Gemma 4 26B, reasoning on, M5 Max). A follow-up, a question beside
+  a meeting (where the model also says whether to look beyond it), and any question while meaning
+  can't help still have the model choose. On 11 follow-ups that lean on the question before, the
+  model's phrases found the answering meeting 31 times in 33, and the follow-up's own words 27.
+- **How search shows it.** Under the meetings with the words, up to five others close in meaning
+  to them, closest first, if any is close enough: a cosine of 0.68 or more (`meaningSearchFloor`).
+  This model puts any search between about 0.6 and 0.8 from any meeting, so the floor is high: on
+  the same library, 15 searches for things no meeting was about came no closer than 0.65, and the
+  search phrases Ask's model chose for the 22 questions, typed as searches, found something at
+  0.68 or closer 103 times in 117, about four meetings each.
+- **Related meetings during a call.** What was said in the call's last minute is placed by its
+  words against every earlier meeting, as Ask places them, and the best is shown only if it's also
+  close in meaning: a cosine of 0.803 or more (`relatedMeetingsFloor`), higher than search's.
+  Measured in December 2026 by replaying 37 recorded calls (31 hours) from the same library through
+  it, as their live transcripts had them, each against the meetings before it (#381): 51 meetings
+  were shown, 1.6 an hour, a median of one a call (four at most); 10 calls had none; the first came
+  a median of 16 minutes in. Judged by hand against what was being said at the time, 44 of the 51
+  were about the same matter and added something to it (five of those were close calls), and 7
+  shared its subject but not the matter; none were about small talk. Favouring recent meetings was
+  tried on the same calls and left out: every way of doing it lost meetings judged useful (showing
+  none older than 60 days, for one, lost 4 of them to drop 3 of the others), and the older meetings
+  shown were judged useful as often as recent ones. On an M5 Max a look took a median of 0.016
+  seconds (0.019 for 95 in 100). The words in each meeting are counted at a call's first look
+  (0.17 seconds for the 153 meetings) and kept until the call ends, about 3 MB, and counted again
+  only for a meeting that changes: placing a look's words takes 5 milliseconds, where counting
+  them through every meeting's text each time took 0.2 seconds. The model's part is a question's.
+- **What it costs.** On an M5 Max: the server starts in under a second and takes about 0.5 GB
+  (0.1 GB of its own; the rest is the model's file, which macOS can let go of and read again). The
+  153 meetings took 116 seconds to read the first time, 8,159 pieces, and the index is 25.7
+  MB. After that, finding that nothing has changed took 6 milliseconds, a question's numbers 25,
+  and Ask's ranking took no longer than by the words alone (0.40 seconds over the 153, most of it
+  counting the words). A slower Mac takes longer; it wasn't measured. No piece came near the
+  window: the longest was 396 tokens.
 
 ## Accuracy
 

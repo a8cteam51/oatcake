@@ -33,6 +33,8 @@ Symbolic links are followed only inside the Meetings folder (see [Security](secu
 ```
 Meetings/
 ├── todo.md                                 the To-dos page's own list
+├── People/                                 people's notes, not meetings
+│   └── Jane Smith.md
 ├── 2026-11-04 0930 Call with Acme/         a meeting
 ├── Team/                                   a folder, for organising
 │   ├── 2026-11-05 1400 Weekly sync/        a meeting
@@ -58,7 +60,11 @@ Meetings/
 - **Imports** go in `Granola/` and `Quill/`. Meetings in one export that share a title, like a
   weekly meeting, go in a subfolder named after it.
 - **Moving** a meeting, in Oatcake or in Finder, is an ordinary move. Oatcake finds its meetings
-  wherever they've gone, by `recording` in `meeting.json`.
+  wherever they've gone, by `recording` in `meeting.json`. A meeting or folder renamed or moved
+  within the Meetings folder takes along what Oatcake is doing with it: a summary or draft being
+  written goes into the meeting where it is now, and a call waiting to be saved into a folder goes
+  where the folder is now. Moved out of the Meetings folder, the summary or draft isn't written, and
+  the call is saved in a folder made again under the old name.
 - **Move to Trash** sends a meeting or folder to the macOS Trash.
 
 Oatcake passes over:
@@ -66,6 +72,8 @@ Oatcake passes over:
 - names starting with `.`, which is where its half-written files and imports are made;
 - files outside a meeting's folder, but for the Meetings folder's own `todo.md`: the list you add
   to on the To-dos page;
+- the `People` folder at the top, which holds [people's notes](#peoples-notes), when it holds no
+  meetings;
 - links that lead out of the Meetings folder.
 
 ## A meeting's files
@@ -144,7 +152,7 @@ a summary template and has been tagged:
 | `calendarIDs` | array of strings (UUIDs) | Which of the calendars in Settings › Calendars the call's event came from, for its label in the meeting list. Oatcake's own identifiers for them, never a calendar's address or name. | The save, of a call from a calendar event | No |
 | `series` | string | The recurring calendar event's own identifier, which every occurrence shares: how the series' later calls find this meeting, for their folder and summary template. | The save, of a call from a recurring event | No |
 | `tags` | array of strings | What the meeting is tagged, in the order the tags were added: words to find it by across folders, with `tag:` in search. Each is kept with no `#` in front, no space at either end, one space between words and no double quotes, and once, whatever its capitals and accents: the first spelling stays. | **Tags** under the meeting's title | Yes |
-| `suggestedTags` | array of strings | Tags the model suggested with a summary, kept as `tags` are, until each is added to `tags` or dismissed: none the meeting has. A meeting's tags don't change until you choose one. | Writing or regenerating the summary; **Tags** under the meeting's title | Yes |
+| `suggestedTags` | array of strings | Tags the model suggested with a summary, kept as `tags` are, until each is added to `tags` or dismissed, or the next summary asked for them suggests others in their place: none the meeting has. A meeting's tags don't change until you choose one. | Writing or regenerating the summary; **Tags** under the meeting's title | Yes |
 | `imported` | boolean | `true`: saved from an audio or video file, so there's no call to carry on. Files imported before Carry On Recording came along don't say. | The save, of a file | No |
 | `carriedOn` | array of objects | The parts recorded after the first, in order ([below](#parts-carried-on)). | **Carry On Recording** | No |
 | `carriedOn[].recording` | string | That part's recording. | **Carry On Recording** | No |
@@ -310,7 +318,9 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - A line that isn't a list item isn't a note, and nor is one whose text starts like a transcript
   line (`**Name:**`). **My notes** shows such a line as it's written, where it is among the notes:
   a heading (`## Action items`, as a Granola import can have) as a heading, without its `#`s, and a
-  line that's only a rule (`---`) not at all.
+  line that's only a rule (`---`) not at all. The summary's model is given what My notes shows, a
+  paragraph or a heading's words as a note with no time, as a prep note has none, but not a line
+  that starts like a transcript line.
 - `notes.md` is yours. Oatcake writes it at the save, and after that only adds lines to its end:
   for a part carried on (timed on the meeting's clock), and for an app over MCP.
 
@@ -367,6 +377,54 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - A link with no scheme to a meeting's path in the Meetings folder, such as
   `[Weekly sync](Team/2026-11-05%201400%20Weekly%20sync)`, opens that meeting.
 
+## People's notes
+
+`People/` at the top of the Meetings folder holds a Markdown file for each person with a page in
+Oatcake, for notes on them: `People/Jane Smith.md`. You read and edit them on the person's page, or
+in any other editor.
+
+```markdown
+## Notes
+
+Prefers mornings. Has a dog called Rex.
+Ask about the offsite venue.
+```
+
+- **Who gets a file.** Everyone with a page: each person in a saved meeting and each voice Oatcake
+  recognises. A label such as `Voice 2` has no page, so it has no file. Oatcake makes the files at
+  launch and when someone new turns up after the Meetings folder is read or a call is saved, each
+  holding only `## Notes`. A file deleted in Finder is made again, empty, the next time.
+- **Its name** is the person's without a note in brackets after it, made safe as a meeting's folder
+  name is: `/` and `:` become `-`, and no dots start it. It's matched to a person whatever its
+  capitals and accents, so `jane smith.md` is Jane Smith's.
+- **The file is yours.** After making it, Oatcake writes only what you type on the person's page,
+  and only over the file as it was when it was read: if it changed meanwhile, what you typed goes
+  beside it as `Jane Smith (your version).md`. Typing that couldn't be saved stays with the
+  Meetings folder it was typed in: choose another and it's neither written nor shown there, but
+  kept for when that one's chosen again, and quitting asks first. Oatcake never writes over a file
+  that's there under any spelling, and makes none while a file that can't be read, iCloud's
+  placeholder for one, or a folder stands in its place, or while the People folder can't be
+  written. Saving takes the lock ([below](#changing-it)).
+- **Two files for one person**, such as a sync's `Jane Smith (conflicted copy).md`, both show on
+  their page, newest first, with a line saying there's a copy to tidy up. Nothing is merged or
+  deleted. iCloud's `Jane Smith 2.md` is a person of its own.
+- **Renaming a voice** on the People page renames its file, `John.md` to `John Smith.md`, in place
+  of a file for the new name with nothing written in it (only headings and blank lines), which is
+  removed. If the new name has notes already, in any of its files, or one can't be read, both stay,
+  and the page says so. Nothing written under the old name: nothing moves. The old name keeps a
+  page while saved meetings use it, so it gets a new, empty file.
+- **Not people:** names starting with `.`, `(your version)` files, and anything that isn't `.md`.
+- **It isn't a folder of meetings.** The sidebar, folder pages, the MCP server and the folder a call
+  is recorded into leave it out, whatever its capitals. Oatcake won't make, rename or move a folder
+  to that name at the top of the Meetings folder.
+- **A `People` folder that holds meetings** (a folder with `meeting.json` in it at any depth, or
+  one itself) isn't taken over: it stays a folder of meetings, notes are off, and the People page
+  says to rename it.
+- **Ask and call briefs** give notes to the language model chosen in Settings: Ask those of the
+  people in the meetings it reads and of anyone the question names, and a brief those of the people
+  invited and the people in the meetings it's written from. Not your own, unless a question names
+  you. A file with only headings and blank lines gives nothing.
+
 ## Reading it
 
 - **When a meeting is complete.** A folder becomes a meeting when its `meeting.json` is written,
@@ -383,10 +441,11 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - **MCP.** The [local MCP server](settings.md#other-apps-local-mcp-server) gives an app each
   meeting's path, title, `startedAt` and `tags`, and its `summary.md` without the Your notes section,
   `transcript.md`, `notes.md` and, with **Collect to-dos** on, `todo.md`. It doesn't give the
-  chapters, the draft, the audio, `(your version)` files or the rest of `meeting.json`.
+  chapters, the draft, the audio, `(your version)` files, people's notes or the rest of `meeting.json`.
 - **Reading the files yourself.** Find meetings by `meeting.json`, skip names starting with `.`,
   read `meeting.json` as JSON with every key optional and unknown keys ignored, and read lines by
-  the forms above.
+  the forms above. `People/` at the top holds people's notes, not meetings, unless it has a
+  `meeting.json` in it.
 
 ## Changing it
 

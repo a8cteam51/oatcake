@@ -191,10 +191,22 @@ final class Jobs {
         // Discarded while it waited.
         guard Recordings.get(id) != nil, !Task.isCancelled else { return nil }
         progress[id]?.waiting = false
+        // Settings › Models is fetching the speech models: this helper would fetch the same files into
+        // the same folders beside it.
+        if downloads.isFetchingSpeech {
+            progress[id] = JobProgress(stage: .downloadingModels)
+            await downloads.waitForSpeechDownload()
+            guard Recordings.get(id) != nil, !Task.isCancelled else { return nil }
+        }
+        // Counted as fetching from here, not from its first line: Settings could start a download
+        // beside it while it reads the recording. Its first stage line corrects this.
+        if SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) { downloads.callFetchingSpeech(id, true) }
         // A recorder that went without meta.json when one couldn't be written: there may be room now.
         Recordings.finishInterrupted(rec)
-        // Steps arrive as they happen; the outcome is read from the full output once it exits.
-        let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.analyse, rec.dir.path], onStart: { process in
+        // Steps arrive as they happen; the outcome is read from the full output once it exits. Started
+        // without a SOCKS proxy that the speech models' download would misread (#391).
+        let result = try? await ChildProcess.run(Bundle.main.executableURL!, [HelperMode.analyse, rec.dir.path],
+                                                 environment: ShellEnvironment.speechModelEnvironment(), onStart: { process in
             Task { @MainActor in
                 // Discarded before its handle got here, so Discard couldn't stop it: it's stopped now.
                 guard self.analysing.contains(id) else {
@@ -208,6 +220,7 @@ final class Jobs {
             Task { @MainActor in self.apply(id, p) }
         })
         helpers.removeValue(forKey: id)
+        downloads.callFetchingSpeech(id, false)
         let outcome = (result?.stdout ?? "").split(separator: "\n").reversed()
             .compactMap { try? JSONDecoder().decode(AnalysisProgress.self, from: Data($0.utf8)) }
             .first { $0.done == true || $0.error != nil }
@@ -397,6 +410,7 @@ final class Jobs {
     func isAnalysing(_ id: String) -> Bool { analysing.contains(id) }
 
     private func apply(_ id: String, _ p: AnalysisProgress) {
+        downloads.callFetchingSpeech(id, p.stage == .downloadingModels && p.done != true && p.error == nil)
         if p.done == true {
             progress.removeValue(forKey: id)
             fractions.removeValue(forKey: id)

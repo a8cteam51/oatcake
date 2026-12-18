@@ -173,6 +173,9 @@ import Testing
         let config = try JSONDecoder().decode(Config.self, from: Data(old.utf8))
         #expect(config.callStart == .offer && config.autoStop && config.liveTranscript && config.liveVoices && config.menuBarNextCall && config.jargon.isEmpty)
         #expect(try !JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.liveVoices = false }).utf8)).liveVoices)
+        // Related meetings during the call are on unless they've been turned off.
+        #expect(config.relatedMeetings && Config.defaults().relatedMeetings)
+        #expect(try !JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.relatedMeetings = false }).utf8)).relatedMeetings)
         #expect(!config.callReminders && config.myName == "John")
         let again = try JSONDecoder().decode(Config.self, from: Data(encodeJSON(with(config) { $0.autoStop = false; $0.jargon = ["Jetpack"] }).utf8))
         #expect(!again.autoStop && again.jargon == ["Jetpack"])
@@ -236,6 +239,7 @@ import Testing
         changed.autoStop = false
         changed.liveTranscript = false
         changed.liveVoices = false
+        changed.relatedMeetings = false
         changed.afterCall = .saveTranscript
         changed.jargon = ["Oatcake"]
         changed.menuBarNextCall = false

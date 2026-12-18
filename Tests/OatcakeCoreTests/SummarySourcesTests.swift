@@ -174,6 +174,8 @@ import Testing
         try store.write(rel, .summary, edited)
         try store.write(rel, .notes, "## Prep\n- Ask about the budget\n")
         let again = try await draftSummary(config, meeting: rel, only: .summary)
+        // A heading in the notes steers the model too, with no time, as a prep note does.
+        #expect(server.requests.last?.messages.user.contains("[before the call] Prep\n[before the call] Ask about the budget") == true)
         #expect(try store.read(rel).summary == edited)
         try writeRegenerated(.summary, again, config: config, meeting: rel, previous: edited)
         #expect(try store.read(rel).summary == written + "\n## Your notes\n\n## Prep\n- Ask about the budget\n")

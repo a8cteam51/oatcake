@@ -376,7 +376,8 @@ struct AskInspector: View {
         // chosen part-way through typing another, which stays in the field.
         if text == nil { draft = "" }
         if onCall { return model.askAboutCall(question) }
-        model.ask.send(question, meeting: path, config: model.config, downloads: model.downloads, meetings: model.library.meetings)
+        model.ask.send(question, meeting: path, config: model.config, downloads: model.downloads, meetings: model.library.meetings,
+                       meaning: model.meaningSearch)
     }
 }
 

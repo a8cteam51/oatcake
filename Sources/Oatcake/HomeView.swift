@@ -312,8 +312,10 @@ private struct NextCall: View {
     /// on, so the brief is there when that's opened too.
     private func write() {
         guard let tree = model.library.tree, let prep else { return }
+        let names = model.photos.names
         model.briefs.write(for: event.id, folder: prep.folder, suggested: prep.suggested,
                            earlier: earlierMeetingPaths(in: tree, folder: prep.folder, event: event),
+                           invitees: otherAttendees(event, myName: model.config.myName, names: names).map { attendeeName($0, names: names) },
                            config: model.config, downloads: model.downloads, meetings: model.library.meetings)
     }
 }

@@ -95,6 +95,14 @@ public func longDuration(_ seconds: Double) -> String {
     return m > 0 ? count(m, "minute") : count(s, "second")
 }
 
+/// The next length of time after `seconds` that `longDuration` (and `shortDuration`) says differently:
+/// the next whole second under a minute, the next whole minute from then on. A view counting the time
+/// draws itself again then, not every second.
+public func longDurationChange(after seconds: Double) -> Double {
+    let seconds = max(0, seconds)
+    return seconds < 60 ? (seconds + 1).rounded(.down) : ((seconds / 60).rounded(.down) + 1) * 60
+}
+
 /// When a meeting happened: meeting.json's start, or else the "2026-10-02 1400 Title" folder name's.
 public func meetingDate(_ node: TreeNode) -> Date? {
     if let d = node.startedAt { return d }
