@@ -527,11 +527,15 @@ final class Jobs {
         // A meeting's transcript isn't replaced while its summary or draft for sharing is being written
         // from the one it has: what that wrote would be read as being of the new one. It waits under
         // Who's who to be saved once that's done.
-        if rec.regenerates != nil {
-            let meeting = await offTaskThreads { meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot) }
-            if let meeting, summarising.contains(meeting) || drafting.contains(meeting) {
+        // From here until its new summary is asked for below, the meeting counts as having its summary
+        // written, so nothing else is started from the transcript on its way out meanwhile.
+        var held: String?
+        if rec.regenerates != nil, let meeting = await offTaskThreads({ meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot) }) {
+            guard !summarising.contains(meeting), !drafting.contains(meeting) else {
                 throw OatcakeError("Its summary or draft for sharing is being written just now. Save this once that’s done.")
             }
+            summarising.insert(meeting)
+            held = meeting
         }
         saving += 1
         savingRecordings.insert(rec.id)
@@ -539,7 +543,7 @@ final class Jobs {
         // It isn't one to discard now: a question about that is taken back.
         if let question = discardQuestions.removeValue(forKey: rec.id) { app.withdraw(question) }
         // Off the main thread, as when a call is saved by itself (autoSave).
-        let (path, into, hadDraft) = try await offTaskThreads {
+        let saved = await offTaskThreads {
             Result {
                 // Asked before the save, which empties it.
                 let hadDraft = meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot)
@@ -550,7 +554,9 @@ final class Jobs {
                 if into != nil { try? expectCarriedOnSummary(part: rec.id) }
                 return (path, into, hadDraft)
             }
-        }.get()
+        }
+        if let held { summarising.remove(held) }
+        let (path, into, hadDraft) = try saved.get()
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)
         callSaved(rec.id, path, into?.at ?? 0)
