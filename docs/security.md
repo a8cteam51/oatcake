@@ -32,7 +32,7 @@
     plain letters (`rn` for `m`) can't be told from a real name: the address in the question is
     there to be read.
   - Only `http` and `https` addresses are ever opened. Mail, file and other apps' links in a
-    summary do nothing when clicked, as before.
+    summary, a draft or a person's notes and profile do nothing when clicked.
 
   The rule is `linkClick` in `Sources/OatcakeCore/Links.swift`. It covers a click in Oatcake: a
   summary copied into another app carries its links with it, as before.
