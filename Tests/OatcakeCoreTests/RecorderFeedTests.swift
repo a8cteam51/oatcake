@@ -382,6 +382,21 @@ import Testing
         _ = drain(feed, zero, at: 0.4)
         #expect(file.samples.count == 6_400 && feed.writer.elapsed == 0.4)
 
+        // A drain that began before the last chunk arrived leaves the fill for the one that takes it:
+        // the silence goes after that chunk, not before.
+        let (early, earlyFile, _) = self.feed(capacity: 2 * (header + 3_200))
+        let ending = Capture(producer: early.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        ending.put(1, frame: 0)
+        _ = drain(early, zero, at: 0.15)
+        ending.put(2, frame: 1_600)
+        ending.put(3, frame: 3_200)
+        ending.put(4, frame: 4_800)
+        early.close()
+        _ = drain(early, zero, at: 0.25)
+        #expect(earlyFile.samples.count == 3_200)
+        _ = drain(early, zero, at: 0.35)
+        #expect(earlyFile.samples.count == 6_400 && earlyFile.samples[3_200..<4_800].allSatisfy { $0 == 3 } && earlyFile.samples[4_800...].allSatisfy { $0 == 0 })
+
         // A last chunk the converter makes nothing of (here, the one of 9s).
         let (other, otherFile, _) = self.feed()
         let last = Capture(producer: other.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)

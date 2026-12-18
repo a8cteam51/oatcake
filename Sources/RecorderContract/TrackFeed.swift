@@ -73,7 +73,7 @@ public final class AudioRing: @unchecked Sendable {
         self.capacity = Self.whole(capacity)
         storage = .allocate(byteCount: self.capacity, alignment: Self.step)
         // Written through once now, so the system has given it real memory before the audio thread first touches it.
-        storage.initializeMemory(as: UInt8.self, repeating: 0, count: capacity)
+        storage.initializeMemory(as: UInt8.self, repeating: 0, count: self.capacity)
     }
 
     deinit {
@@ -305,8 +305,8 @@ public final class TrackFeed<Format>: @unchecked Sendable {
     /// Seconds of audio there was no room for, in every start of the capture.
     public var dropped: Double { lock.withLock { starts.reduce(0) { $0 + $1.producer.dropped } } }
 
-    /// The recording is finishing: what arrives from now on isn't kept, and the next drain fills what
-    /// was lost at the end.
+    /// The recording is finishing: what arrives from now on isn't kept, and the drain that empties the
+    /// ring fills what was lost at the end.
     public func close() {
         lock.withLock {
             closed = true
@@ -375,8 +375,9 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             if !gave { owed.dropped += Double(chunk.frames) / rate }
         }) {}
         // Finishing: no chunk will come now to carry what was dropped since the last one, or what's
-        // owed, so it's filled at the end, as it would have been before another chunk.
-        if let generation = lastGeneration,
+        // owed, so it's filled at the end, as it would have been before another chunk. Not while chunks
+        // that arrived after `now` still wait in the ring: the fill would land before them.
+        if ring.used == 0, let generation = lastGeneration,
            let following = lock.withLock({ closed && starts.indices.contains(generation) ? starts[generation].producer : nil }) {
             owed.dropped += Double(following.takeDropped()) / following.sampleRate
             writer.fill(skipped: owed.skipped, dropped: owed.dropped)

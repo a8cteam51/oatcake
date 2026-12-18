@@ -120,6 +120,9 @@ final class RecordingController {
     /// each such pause and once more when the Mac wakes, and taken back when the recording carries on
     /// or ends.
     @ObservationIgnored private var saidSleptFor: String?
+    /// The Mac woke: the pause is said again with the next status that still has it. Apart from
+    /// `saidSleptFor`, which is kept so the notification already there can be taken back.
+    @ObservationIgnored private var sayAgainAfterWake = false
     /// Why the notes typed during the call couldn't be saved, until a save works.
     var liveNotesError: String?
     /// Notes typed during each call, kept here so leaving the live view and coming back keeps them.
@@ -185,7 +188,7 @@ final class RecordingController {
         // The Mac has woken: a recording its sleep paused is said again (followSleep), since the first
         // saying may have come as it went to sleep, with nobody there to see it.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saidSleptFor = nil }
+            MainActor.assumeIsolated { self?.sayAgainAfterWake = self?.saidSleptFor != nil }
         }
     }
 
@@ -414,6 +417,7 @@ final class RecordingController {
         if let live { Reminders.withdrawRecordingStarted(live.id) }
         if let saidSleptFor { Reminders.withdrawPausedBySleep(saidSleptFor) }
         saidSleptFor = nil
+        sayAgainAfterWake = false
         live = nil
         statusTimer?.invalidate()
         statusTimer = nil
@@ -601,11 +605,13 @@ final class RecordingController {
     private func followSleep() {
         guard let live else { return }
         let slept = status.paused == true && status.pausedBySleep == true
-        if slept, saidSleptFor != live.id {
+        if slept, saidSleptFor != live.id || sayAgainAfterWake {
             saidSleptFor = live.id
+            sayAgainAfterWake = false
             Reminders.pausedBySleep(live.title, recording: live.id)
         } else if !slept, let said = saidSleptFor {
             saidSleptFor = nil
+            sayAgainAfterWake = false
             Reminders.withdrawPausedBySleep(said)
         }
     }
