@@ -1280,9 +1280,12 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
 - **Summary**: the summary that's there stays as it is. This part's is written from its own lines,
   with the summary before it to say what moved on rather than repeat it, and goes below it under
   `## Carried on at 15:10`, its own headings one level down, above **Your notes** (which gains the
-  notes from this part). A point of it that says nothing a point of the summary before it didn't
-  (every word of it but the common ones is in that point) is left out, with a heading left with
-  nothing under it: given a part with next to nothing in it, a model copies the summary it was
+  notes from this part). The summary before it is the first part's and the sections of the parts
+  carried on before this one, found by their headings, as a part that added nothing has none; a
+  section under a heading this part shares with another (they carried on in the same minute) isn't
+  given, as nothing says whose it is. A point of it that says nothing a point of the summary before
+  it didn't (every word of it but the common ones is in that point) is left out, with a heading left
+  with nothing under it: given a part with next to nothing in it, a model copies the summary it was
   given. A part that adds nothing gets no section, as one nobody spoke in doesn't, and the model is
   asked to say "Nothing new" for one; its to-dos still go in. If it can't be written (a reply with
   nothing in it included), the meeting says so with **Try again**, which writes only this part's
