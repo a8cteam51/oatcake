@@ -137,11 +137,6 @@ extension Meetings {
     }
 }
 
-/// The same, for the app: after a summary that was being written from the transcript before.
-public func clearWrittenFromTranscript(_ config: Config, meeting rel: String) throws {
-    try Meetings(root: config.meetingsRoot).clearWrittenFromTranscript(rel, todos: config.todosEnabled)
-}
-
 // MARK: - Names from the transcript as it was
 
 /// How much of what a voice said has to have been said while one person was talking, by the

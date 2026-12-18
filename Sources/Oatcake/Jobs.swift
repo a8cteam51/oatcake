@@ -84,10 +84,6 @@ final class Jobs {
     }
     /// Jobs regenerating a meeting's to-dos that are followed by its summary: a voice was left out meanwhile.
     private var summaryAgain = Set<UUID>()
-    /// Jobs writing from a transcript that was regenerated meanwhile (Regenerate Transcript…): whatever
-    /// they wrote goes, and the summary and to-dos are written afresh after them. With whether the
-    /// meeting had a draft for sharing, which is written again after that.
-    private var summaryAfresh: [UUID: Bool] = [:]
     /// Summaries of a transcript just regenerated that are followed by a draft for sharing: the meeting had one.
     private var draftsToFollow = Set<UUID>()
     /// Names typed (or anything else set) in Who's who that haven't been saved.
@@ -528,6 +524,15 @@ final class Jobs {
     /// its summary and to-dos are written afresh from it, then its draft for sharing if it had one.
     func saveRecording(_ rec: Recording, decisions: [String: Decision], folder: String, title: String) async throws -> (path: String, addedTo: String?) {
         let config = config
+        // A meeting's transcript isn't replaced while its summary or draft for sharing is being written
+        // from the one it has: what that wrote would be read as being of the new one. It waits under
+        // Who's who to be saved once that's done.
+        if rec.regenerates != nil {
+            let meeting = await offTaskThreads { meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot) }
+            if let meeting, summarising.contains(meeting) || drafting.contains(meeting) {
+                throw OatcakeError("Its summary or draft for sharing is being written just now. Save this once that’s done.")
+            }
+        }
         saving += 1
         savingRecordings.insert(rec.id)
         defer { saving -= 1; savingRecordings.remove(rec.id) }
@@ -550,10 +555,7 @@ final class Jobs {
         Reminders.withdrawReadyToCheck(rec.id)
         callSaved(rec.id, path, into?.at ?? 0)
         if rec.regenerates != nil {
-            // A summary of it being written now was asked for with the transcript before: it's left to
-            // end, as it can't be stopped, and the summary is written afresh after it.
-            let writing = summaryJobs.filter { $0.value == path }.map(\.key)
-            if writing.isEmpty { writeSummary(path, thenDraft: hadDraft) } else { for job in writing { summaryAfresh[job] = hadDraft } }
+            writeSummary(path, thenDraft: hadDraft)
         } else {
             writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: rec.id) : nil)
         }
@@ -799,10 +801,6 @@ final class Jobs {
             } catch {
                 summaryErrors[book.meetingNow(job, else: path)] = error.localizedDescription
             }
-            // The transcript was regenerated while this was written: what it wrote was of the one before.
-            // Emptied before the folder is read again, so it's never shown as the meeting's summary.
-            var afresh = summaryAfresh.removeValue(forKey: job)
-            if afresh != nil { try? clearWrittenFromTranscript(config, meeting: book.meetingNow(job, else: path)) }
             // Cleared once the folder has been read again with what was written. The meeting's view then
             // reads the meeting itself, and keeps its summary and to-dos closed until that's in: until
             // then they'd show what was there before, to be typed over.
@@ -811,14 +809,8 @@ final class Jobs {
             summarising.remove(meeting)
             summaryJobs.removeValue(forKey: job)
             waitingForModel.remove(job)
-            // Or regenerated while the folder was read again, after this had written: the save emptied that.
-            afresh = summaryAfresh.removeValue(forKey: job) ?? afresh
             let thenDraft = draftsToFollow.remove(job) != nil
-            if let afresh {
-                // In place of whatever this job was (a part's own summary too): one of the whole meeting, as it is now.
-                summaryAgain.remove(job)
-                writeSummary(meeting, thenDraft: afresh || thenDraft)
-            } else if summaryAgain.remove(job) != nil {
+            if summaryAgain.remove(job) != nil {
                 writeSummary(meeting, only: .summary)
             } else if carryingOn[meeting] == nil, let next = carriedOnWaiting.firstIndex(where: { $0.path == meeting }) {
                 // A part carried on while this was written: its own summary now. Not while a part's

@@ -1008,7 +1008,9 @@ transcript.
 
 If no speech is found in the audio, the transcript is left as it is. If the meeting has gone to
 the Trash by the time the new transcript is saved, it isn't saved as a meeting of its own: put the
-meeting back and save again, or discard it.
+meeting back and save again, or discard it. And it isn't saved while the meeting's summary or draft
+for sharing is being written from the transcript it has: it waits under Who's who, to be saved
+once that's done.
 
 ### Change a summary by asking
 
