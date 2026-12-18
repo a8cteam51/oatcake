@@ -34,6 +34,34 @@ import Testing
         #expect(whole.map(\.speaker) == ["A"] && whole.map(\.text) == ["大家早上好。"])
     }
 
+    /// Nemotron's pieces made into words: a word runs from its first piece to its last, and
+    /// punctuation stays in the text without counting towards the time.
+    @Test func wordTimesLeavePunctuationOut() {
+        func piece(_ text: String, _ start: Double, _ end: Double) -> TimedPiece { TimedPiece(text: text, start: start, end: end) }
+        // "▁" begins a word. The danda was written 1.2 s after the word it ends, once the next person had begun.
+        let hindi = wordsWithMarksUntimed([piece("▁नम", 0.08, 0.16), piece("स्ते", 0.16, 0.24), piece("▁दोस्त", 0.4, 0.48), piece("ों", 0.48, 0.56), piece("।", 1.76, 1.84)])
+        #expect(hindi.map(\.text) == ["नमस्ते", "दोस्तों।"])
+        #expect(hindi.map(\.start) == [0.08, 0.4] && hindi.map(\.end) == [0.24, 0.56])
+        // So the word stays with whoever said it: with the mark's time its middle (1.12 s) is in the next turn.
+        let turns = [Turn(start: 0, end: 1, speaker: "S1"), Turn(start: 1, end: 3, speaker: "S2")]
+        let lines = splitBySpeaker(Utterance(start: 0, end: 3, text: "नमस्ते दोस्तों। हाँ", words: hindi + [Word(text: "हाँ", start: 1.9, end: 2.1)]), turns: turns, letters: speakerLetters(turns))
+        #expect(lines.map(\.speaker) == ["A", "B"] && lines.map(\.text) == ["नमस्ते दोस्तों।", "हाँ"])
+
+        // A mark written as a word of its own goes on the word before it; one that comes first, on
+        // the word after. The Arabic comma and question mark count as marks, and so does a bare "▁".
+        let arabic = wordsWithMarksUntimed([piece("▁«", 0, 0.08), piece("▁شكرا", 0.16, 0.24), piece("▁،", 0.8, 0.88), piece("▁", 0.9, 0.98), piece("▁متى", 1.04, 1.12), piece("▁", 1.2, 1.28), piece("؟", 1.28, 1.36)])
+        #expect(arabic.map(\.text) == ["«شكرا،", "متى؟"])
+        #expect(arabic.map(\.start) == [0.16, 1.04] && arabic.map(\.end) == [0.24, 1.12])
+        // Marks inside a word don't end it, and its time runs to its last piece that isn't one.
+        let inside = wordsWithMarksUntimed([piece(" 3", 0, 0.08), piece(".", 0.08, 0.16), piece("5", 0.16, 0.24), piece("%", 0.9, 0.98), piece(" o", 1, 1.08), piece("'", 1.08, 1.16), piece("clock", 1.16, 1.24)])
+        #expect(inside.map(\.text) == ["3.5%", "o'clock"] && inside.map(\.end) == [0.24, 1.24])
+        // What isn't text is left out, nothing gives no words, and a stretch of marks alone keeps them, timed as written.
+        #expect(wordsWithMarksUntimed([piece("<blank>", 0, 0.08), piece("▁hi", 0.08, 0.16), piece("<pad>", 0.16, 0.24)]).map(\.text) == ["hi"])
+        #expect(wordsWithMarksUntimed([]).isEmpty && wordsWithMarksUntimed([piece("▁", 0, 0.08)]).isEmpty)
+        let marks = wordsWithMarksUntimed([piece("▁.", 0.4, 0.48), piece(".", 0.48, 0.56), piece("▁?", 0.8, 0.88)])
+        #expect(marks.map(\.text) == ["..?"] && marks.map(\.start) == [0.4] && marks.map(\.end) == [0.88])
+    }
+
     /// Jargon put right in a stretch's text: every word keeps its time, and a term takes the time of
     /// the words it stands in for.
     @Test func jargonKeepsWordTimes() {

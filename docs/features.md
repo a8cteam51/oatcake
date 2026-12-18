@@ -91,9 +91,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 
 ## Transcription and voices
 
-- Transcription on the Mac's Neural Engine, in English, 25 European languages, or Chinese,
-  Cantonese, Japanese and Korean, and an English model that leaves out "um", false starts and
-  repeated words. [Process](how-it-works.md#2-process), [Speech models](models.md#speech-models)
+- Transcription on the Mac's Neural Engine, in English, 25 European languages, Chinese,
+  Cantonese, Japanese and Korean, or Arabic or Hindi, and an English model that leaves out "um",
+  false starts and repeated words. [Process](how-it-works.md#2-process), [Speech models](models.md#speech-models)
 - The chosen speech model downloaded before the first call, from Settings › Models, and a proxy
   that stops a download named as the reason. [Models settings](settings.md#models),
   [Downloading them](models.md#downloading-them)

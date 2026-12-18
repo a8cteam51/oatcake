@@ -9,7 +9,7 @@ flowchart TD
     end
 
     subgraph process["2 · Process: speech models on this Mac's Neural Engine (FluidAudio)"]
-        asr["Silero VAD finds speech,<br/>Parakeet (or Bark, or SenseVoice)<br/>turns it into text"]
+        asr["Silero VAD finds speech,<br/>Parakeet (or Bark, SenseVoice<br/>or Nemotron) turns it into text"]
         voices["pyannote finds speaker turns,<br/>WeSpeaker fingerprints each voice<br/>→ speakers A, B, C…"]
         combine["Who said what<br/>call-audio text split by speaker turns;<br/>mic lines that echo the call dropped"]
         match["Voiceprint match against<br/>people you've confirmed before"]
@@ -52,7 +52,7 @@ a script or a Shortcut to run [when a meeting is saved](settings.md#when-a-meeti
 given the meeting's folder, and what it does with it is up to it.
 [Security](security.md) lists it all. Silero,
 Parakeet (or the
-Bark or SenseVoice you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
+Bark, SenseVoice or Nemotron you choose instead), pyannote and WeSpeaker are small speech models (Parakeet
 is 0.6B parameters), run on the Neural Engine
 through [FluidAudio](https://github.com/FluidInference/FluidAudio)'s Core ML builds: they turn
 audio into text and voices into fingerprints, take no prompts, and can't write anything else. The
@@ -667,7 +667,7 @@ people is yours to do (see [Before you record](install.md#before-you-record)).
 
 On this Mac, in the background. The speech model (Parakeet unless you've chosen another)
 transcribes both tracks, spelling your [jargon](settings.md#summaries) as you listed it where it
-hears it (not with SenseVoice). The call audio is split into
+hears it (not with SenseVoice or Nemotron). The call audio is split into
 voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerprints, VBx
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the

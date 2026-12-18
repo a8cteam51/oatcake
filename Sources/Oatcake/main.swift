@@ -66,7 +66,8 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
     let parentCheck = whenParentChanges { exit(0) }
     Task {
         do {
-            try await SpeechModels.fetch(key, jargon: Config.load().jargon)
+            let config = Config.load()
+            try await SpeechModels.fetch(key, language: config.asrLanguage, jargon: config.jargon)
             post(AnalysisProgress(done: true))
             exit(0)
         } catch {

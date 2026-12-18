@@ -92,6 +92,8 @@ From FluidInference's Core ML conversions on Hugging Face:
 - Underdog Bark 3.0 Clean (Conway Research's retraining of Parakeet v3), when chosen: CC-BY-4.0
 - SenseVoiceSmall (Alibaba's FunAudioLLM), when chosen:
   [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)
+- NVIDIA Nemotron 3.5 ASR Streaming Multilingual 0.6B, when chosen:
+  [OpenMDW-1.1](https://openmdw.ai/license/1-1/)
 - pyannote speaker-diarization-community-1 (segmentation and WeSpeaker-based embedding): CC-BY-4.0
 - Silero VAD: MIT
 

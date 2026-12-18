@@ -9,6 +9,13 @@ FluidAudio pins the diarisation models itself), so a change to a repository can'
 Oatcake runs. Updating either is a deliberate change: bump it, then check transcripts and
 speaker separation on a known meeting.
 
+FluidAudio is at 0.18.6 and not the 0.18.7 after it (December 2026, #188). 0.18.7 groups a call's
+voices differently. On made-up calls of synthetic voices it gave what 0.18.6 gives, but on four
+of six made of recorded voices (public read-speech clips joined into calls of 1 to 5 minutes) it
+found fewer voices: 2 for 3, 1 for 3, 1 for 2 and 2 for 4, once putting a low voice and a high
+one (about 130 and 220 Hz) together. Nobody labelled who speaks in those clips, so that's a difference, not a score;
+it wants a check on real calls before it's taken. The speaker model itself is the same in both.
+
 | Model | Used for | Licence |
 | --- | --- | --- |
 | Silero VAD | finding speech | MIT |
@@ -16,6 +23,7 @@ speaker separation on a known meeting.
 | Underdog Bark 3.0 Clean (Conway Research; a retraining of Parakeet v3) | English, leaving out "um", false starts and repeats | CC-BY-4.0 |
 | Parakeet Ultra (post-trained v3) | 25 European languages | CC-BY-4.0 |
 | SenseVoiceSmall (Alibaba's FunAudioLLM) | Chinese, Cantonese, Japanese, Korean and English | [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE): use, change and share with credit; "for reference and learning purposes only", and later versions apply automatically |
+| Nemotron 3.5 ASR Streaming Multilingual 0.6B (NVIDIA) | Arabic or Hindi, whichever is chosen | [OpenMDW-1.1](https://openmdw.ai/license/1-1/): use, change and share without restriction, keeping the licence and the notices with any copy; rights end for whoever sues over the model |
 | pyannote community-1 (segmentation and its WeSpeaker-based embedding) | speaker turns and voice fingerprints | CC-BY-4.0 |
 | Parakeet TDT-CTC 110M (NVIDIA; its CTC half) | listening for your jargon, with the Parakeet models and Bark; about 100 MB, fetched only once there's jargon listed | CC-BY-4.0 |
 
@@ -38,7 +46,8 @@ vocabulary boosting: where a word the speech model wrote is close in spelling to
 110M model scores the term and the written words against that moment of audio, and the term is
 written when it scores better. A stretch of speech with no word near a term isn't given to the
 second model at all. Nothing like it exists for SenseVoice, which doesn't say when each word was
-said.
+said, and it isn't run with Nemotron: the 110M model is an English one, and nothing here has
+tried it on Arabic or Hindi.
 
 - **Measured** in November 2026 before it was built (#203): 18 terms (products and invented
   surnames), each in four made-up sentences read by three of six macOS voices, 216 in all, with
@@ -240,8 +249,24 @@ Parakeet and Bark give each word's time, so a line that two people share is spli
 SenseVoice gives a stretch of speech (up to 14 seconds) as text alone, so the whole stretch goes to
 the voice that said most of it. It's asked for punctuation (FluidAudio leaves it out unless asked),
 and a stretch it returns nothing for, not even a language, is tried again in two halves: one
-Japanese test sentence came back empty until it was. Checked with synthesised speech (`say`), not
-real calls:
+Japanese test sentence came back empty until it was.
+
+Nemotron is told which language to expect (Settings › Models › Language, `asrLanguage` in
+`config.json`: `ar` or `hi`), never left on its "auto": left to guess, it began some Hindi
+sentences in another script, and it only names the language it heard once a sentence has ended.
+A language the model's own list doesn't have stops the transcript with a message rather than
+falling back to "auto", which is what FluidAudio would do. It's a streaming model used a stretch
+at a time like the others (each stretch starts afresh), and gives each word's time, so shared
+lines are split between voices. Its punctuation is left out of those times: it writes a full stop
+or a danda late, sometimes once the next person has begun, and a word stretched to reach it went
+to the wrong voice. Its repository holds eight builds; Oatcake fetches one, every language's
+letters at 2.24 seconds a step (`multilingual/2240ms`, 665 MB), with the encoder FluidAudio
+0.18.4 added for the M2 and M3 Neural Engines, into Oatcake's own models folder at a fixed commit.
+The other languages the model lists aren't offered: Parakeet or SenseVoice already covers most
+of them, and the rest (Turkish, Vietnamese, Norwegian, and Hebrew and Thai, which its makers say
+need more training) haven't been checked.
+
+Checked with synthesised speech (`say`), not real calls, except where it says:
 
 - **Bark 3.0 Clean** wrote the English test passage exactly, with punctuation. On LibriSpeech its
   makers measure it a little behind Parakeet v3 (4.66% of words wrong on test-other, to 4.12%);
@@ -250,6 +275,21 @@ real calls:
 - **SenseVoice** got the Chinese and Japanese test sentences nearly right, with a word or two
   misheard (迁移 as 签移), the Korean with a repeated syllable, and English noticeably worse than
   Parakeet ("morning oil" for "morning all").
+- **Nemotron** was measured before it was built (#188, 12 December 2026) on the whole FLEURS test
+  sets, people reading Wikipedia sentences aloud: 11.4% of words wrong in Arabic (428 clips) and
+  14.6% in Hindi (418), with the language given and numbers written as words counted as errors.
+  Its makers measure 12.0% and 6.8%, with their own tidying of the text. On ten English clips it
+  got 11.0% of words wrong to Parakeet's 2.3%, so it isn't offered for English. Only one Arabic
+  sentence in five and two Hindi ones in five came back with any punctuation. With punctuation
+  left out of the word times, every one of 184 Arabic and 315 Hindi words in pairs of clips
+  joined end to end went to the right speaker; its words start about 0.3 seconds late.
+  In Oatcake itself (18 December 2026, an M5 Max): 24 of those clips of each language as one
+  made-up call got 7.1% of 482 Arabic words and 12.3% of 657 Hindi words wrong, counted the same
+  way, all in the right script, and the five-minute Hindi one took 10 seconds to process, voices
+  included. Made-up calls where the next person starts 0.2 seconds after the last (a macOS
+  voice and a recorded one in Arabic, two macOS voices in Hindi) had every line change voice at
+  the right word. FLEURS is clean, read, standard speech: a real call, and dialect, will be harder,
+  and no real call in either language has been tried.
 
 ## Search by meaning
 
