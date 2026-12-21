@@ -229,7 +229,7 @@ public actor MeaningIndex {
     private let file: URL
     /// What the numbers came from: they mean nothing to another model, so a file from another is thrown away.
     private let model: String
-    private var loaded = false
+    private var loaded: Task<Void, Never>?
     private var meetings: [String: Entry] = [:]
     private var vectors: [String: [Float]] = [:]
     private var lastSaved = Date.distantPast
@@ -261,17 +261,16 @@ public actor MeaningIndex {
      * that's new or changed is read and has its new pieces worked out (`embed`), and those that have
      * gone are left out. `progress` is told how many of those that needed it are done, of how many,
      * after each. Saved every quarter of a minute or so, and at the end, so an update that's stopped
-     * (`stopped`, or its task cancelled) keeps what it did. Throws what `embed` throws.
+     * (`stopped`, or its task cancelled) keeps what it did. A piece the model refuses is left without
+     * numbers, and not sent again until its meeting changes (numbersOrRefused). Throws what `embed`
+     * throws when the server itself isn't answering.
      */
     public func update(_ library: Meetings, meetings nodes: [TreeNode], embed: Embed,
                        progress: @Sendable (_ done: Int, _ of: Int) async -> Void = { _, _ in },
                        stopped: @Sendable () async -> Bool = { false }) async throws {
         await load()
+        guard await leftOutGone(library, nodes) else { return }
         let root = library.root
-        let here = Set(nodes.map(\.path))
-        let gone = meetings.keys.filter { !here.contains($0) }
-        for path in gone { meetings.removeValue(forKey: path) }
-        if !gone.isEmpty { unsaved = true }
         // Which have changed is told by their files alone, which is quick, before any is read.
         let paths = nodes.sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }.map(\.path)
         let stamps = await offTaskThreads { paths.map { meaningFilesStamp(root, $0) } }
@@ -283,8 +282,15 @@ public actor MeaningIndex {
             if await stopped() { return }
             // Read after its files were described, so a change made in between is seen next time.
             let read = await offTaskThreads { () -> (title: String, chunks: [MeaningChunk])? in
-                guard let files = try? library.read(path) else { return nil }
-                return (titleOfMeeting(path, files.meta), meaningChunks(summary: files.summary, transcript: files.transcript))
+                // A summary or transcript that's there and can't be read (its permissions, or an
+                // iCloud file that isn't downloaded) isn't taken for an empty one: the meeting is left
+                // for a later update. Taken as read, it would stay so, as being let read needn't
+                // change its stamp.
+                guard let dir = try? resolveInside(root, path),
+                      let summary = try? library.readIfThere(path, .summary),
+                      let transcript = try? library.readIfThere(path, .transcript) else { return nil }
+                let meta = fileInside(root, dir, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) } ?? MeetingMeta()
+                return (titleOfMeeting(path, meta), meaningChunks(summary: summary, transcript: transcript))
             }
             guard let read else { continue }
             let inputs = read.chunks.map { meaningInput(title: read.title, $0) }
@@ -298,10 +304,11 @@ public actor MeaningIndex {
                 if Task.isCancelled { throw CancellationError() }
                 if await stopped() { return }
                 let batch = Array(missing[start..<min(start + 16, missing.count)])
-                let numbers = try await embed(batch.map(\.input), false)
-                guard numbers.count == batch.count else { throw OatcakeError("The model for search by meaning gave the wrong number of answers.") }
-                for (each, vector) in zip(batch, numbers) { vectors[each.key] = unitLength(vector) }
+                let numbers = try await numbersOrRefused(batch.map(\.input), embed)
+                for (each, vector) in zip(batch, numbers) { vectors[each.key] = vector.map(unitLength) }
             }
+            // A refused piece keeps its place among the keys, without numbers, so each piece's place
+            // still says which part of its file it is (MeaningPlace).
             let summaryCount = read.chunks.prefix { $0.file == .summary }.count
             meetings[path] = Entry(files: stamp, summary: Array(keys.prefix(summaryCount)), transcript: Array(keys.dropFirst(summaryCount)))
             unsaved = true
@@ -309,12 +316,42 @@ public actor MeaningIndex {
             await progress(done, owed.count)
             saveIfDue()
         }
-        // Every meeting is up to date: numbers no meeting uses any more go.
+        // Every meeting is up to date: numbers no meeting uses any more go. Looked for one by one,
+        // not counted: a refused piece's key is used but has none.
         let used = Set(meetings.values.flatMap { $0.summary + $0.transcript })
-        if vectors.count > used.count {
+        if vectors.keys.contains(where: { !used.contains($0) }) {
             vectors = vectors.filter { used.contains($0.key) }
             unsaved = true
         }
+    }
+
+    /**
+     * Leaves out the meetings that have gone from `nodes`, as update does first, for while the model
+     * isn't on this Mac to bring the rest up to date: what was read from a meeting moved to the Trash
+     * doesn't wait for it. Their numbers stay until an update has been through every meeting, so
+     * one moved meanwhile is found again with its own.
+     */
+    public func leaveOutGone(_ library: Meetings, meetings nodes: [TreeNode]) async {
+        await load()
+        guard await leftOutGone(library, nodes) else { return }
+        saveIfDue(force: true)
+    }
+
+    /// The meetings that have gone from `nodes`, left out. False, with nothing left out, while the
+    /// Meetings folder can't be listed; those under a folder inside it that can't be are kept.
+    private func leftOutGone(_ library: Meetings, _ nodes: [TreeNode]) async -> Bool {
+        // Read while it isn't there (on a drive that isn't plugged in) or can't be listed, the
+        // Meetings folder has no meetings, but they haven't gone: left out, every one would be worked
+        // out again when it's back.
+        guard await offTaskThreads({ library.canBeListed }) else { return false }
+        let here = Set(nodes.map(\.path))
+        let missing = meetings.keys.filter { !here.contains($0) }
+        // The same goes for a folder inside it, at any depth: what's under one that can't be listed stays.
+        let kept = missing.isEmpty ? [] : await offTaskThreads { library.underFoldersThatCantBeListed(missing) }
+        let gone = missing.filter { !kept.contains($0) }
+        for path in gone { meetings.removeValue(forKey: path) }
+        if !gone.isEmpty { unsaved = true }
+        return true
     }
 
     /**
@@ -363,11 +400,15 @@ public actor MeaningIndex {
         var keys: [String]
     }
 
-    /// Reads what was kept, once. A file that can't be read, or is another model's, is as good as
-    /// none: everything is worked out again.
+    /// Reads what was kept, once: whatever asks while it's being read (a search just after launch)
+    /// waits for that read, rather than finding the index empty. A file that can't be read, or is
+    /// another model's, is as good as none: everything is worked out again.
     private func load() async {
-        guard !loaded else { return }
-        loaded = true
+        if loaded == nil { loaded = Task { await readKept() } }
+        await loaded?.value
+    }
+
+    private func readKept() async {
         let file = file, model = model
         let kept = await offTaskThreads { () -> (meetings: [String: Entry], vectors: [String: [Float]])? in
             guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
@@ -439,6 +480,44 @@ func meaningFilesStamp(_ root: URL, _ path: String) -> String {
         guard let file = fileInside(root, dir, name), let stamp = FileStamp(file) else { return "-" }
         return "\(stamp.size).\(stamp.seconds).\(stamp.nanoseconds).\(stamp.inode).\(stamp.mode)"
     }.joined(separator: " ")
+}
+
+/// A short text any server that's answering gives numbers for: asked after a text that failed, it
+/// tells one the model refuses from a server that has stopped or isn't answering.
+private let meaningProbe = meaningQuery("a meeting")
+
+/**
+ * `texts`' numbers, nil for each the model refuses (llama.cpp fails a whole request with one text
+ * too long for it), so the rest of an update goes on without it. A request that fails is asked again
+ * a text at a time to find which. A text is only taken as refused while the server still answers a
+ * short one after it: when that fails too, the server itself is failing, and that's thrown, so the
+ * update stops and is tried again later with nothing taken as refused.
+ */
+private func numbersOrRefused(_ texts: [String], _ embed: MeaningIndex.Embed) async throws -> [[Float]?] {
+    do {
+        return try await numbersFor(texts, embed)
+    } catch let error where !isCancellation(error) {
+        _ = try await numbersFor([meaningProbe], embed)
+        guard texts.count > 1 else { return [nil] }
+        var numbers: [[Float]?] = []
+        for text in texts {
+            do {
+                numbers.append(try await numbersFor([text], embed)[0])
+            } catch let error where !isCancellation(error) {
+                numbers.append(nil)
+            }
+        }
+        // Still answering after them: those that failed were refused, not lost to the server stopping part-way.
+        if numbers.contains(where: { $0 == nil }) { _ = try await numbersFor([meaningProbe], embed) }
+        return numbers
+    }
+}
+
+/// `embed`'s numbers for `texts`, a list for each.
+private func numbersFor(_ texts: [String], _ embed: MeaningIndex.Embed) async throws -> [[Float]] {
+    let numbers = try await embed(texts, false)
+    guard numbers.count == texts.count else { throw OatcakeError("The model for search by meaning gave the wrong number of answers.") }
+    return numbers
 }
 
 private func unitLength(_ vector: [Float]) -> [Float] {

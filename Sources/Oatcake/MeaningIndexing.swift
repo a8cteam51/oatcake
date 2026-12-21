@@ -62,7 +62,8 @@ final class MeaningIndexing {
                 }
             }
             available = await meaning.isAvailable
-            guard available else { return }
+            // Without the model nothing is worked out, but a meeting that has gone still goes.
+            guard available else { return await meaning.index.leaveOutGone(meetings, meetings: nodes) }
             if indexed == nil { indexed = await meaning.index.count }
             do {
                 try await meaning.update(meetings, meetings: nodes, progress: { done, of in

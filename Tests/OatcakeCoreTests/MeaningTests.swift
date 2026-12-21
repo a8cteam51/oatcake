@@ -19,15 +19,27 @@ import Testing
         return themes.map { words in words.contains(where: text.contains) ? 1 : 0 } + [0.2]
     }
 
-    /// The stand-in model, which notes every text it's given.
+    /// The stand-in model, which notes every text it's given. With `refusing`, a request with a text
+    /// that has it fails, as llama.cpp's server fails one with a text too long for it.
     final class Model: @unchecked Sendable {
         private let lock = NSLock()
         private var given: [String] = []
+        private let refusing: String?
+        private var stopped = false
+        init(refusing: String? = nil) { self.refusing = refusing }
         var texts: [String] { lock.withLock { given } }
         func forget() { lock.withLock { given = [] } }
+        /// As a server that has stopped: nothing is answered until it's started again.
+        func stop(_ stop: Bool = true) { lock.withLock { stopped = stop } }
         var embed: MeaningIndex.Embed {
             { texts, _ in
-                self.lock.withLock { self.given += texts }
+                try self.lock.withLock {
+                    if self.stopped { throw URLError(.cannotConnectToHost) }
+                    self.given += texts
+                    if let refusing = self.refusing, texts.contains(where: { $0.contains(refusing) }) {
+                        throw OatcakeError("The model at http://127.0.0.1:8080/v1 returned 500: input is too large to process")
+                    }
+                }
                 return texts.map(MeaningTests.themed)
             }
         }
@@ -122,6 +134,207 @@ import Testing
         #expect(mode == 0o600)
         // Numbers from another model mean nothing here: its file is as good as none.
         #expect(await MeaningIndex(file: file, model: "another").count == 0)
+    }
+
+    /// A Meetings folder that isn't there (on a drive that isn't plugged in), or that can't be listed,
+    /// reads as empty: its meetings haven't gone, so the index keeps them, on the disk too, and nothing
+    /// is worked out again when the folder is back.
+    @Test func aFolderThatIsAwayKeepsItsIndex() async throws {
+        let meetings = TestMeetings()
+        let away = meetings.root.deletingLastPathComponent().appendingPathComponent(meetings.root.lastPathComponent + " away")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: meetings.root.path)
+            try? FileManager.default.removeItem(at: away)
+            meetings.remove()
+        }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        try meetings.write("Team/2026-11-09 1000 Weekly sync", .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write("Team/2026-11-10 1200 Lunch", .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: #"{"title":"Lunch"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 2)
+        model.forget()
+
+        try FileManager.default.moveItem(at: meetings.root, to: away)
+        #expect(lib.tree().allMeetings.isEmpty)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 2)
+        #expect(await search(model, file: file).index.count == 2)
+        try FileManager.default.moveItem(at: away, to: meetings.root)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: meetings.root.path)
+        #expect(lib.tree().allMeetings.isEmpty)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: meetings.root.path)
+        #expect(await meaning.index.count == 2)
+
+        // Back: nothing to work out again.
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        #expect(await meaning.index.count == 2)
+    }
+
+    /// A folder inside the Meetings folder that can't be listed reads as empty too: the meetings under
+    /// it stay in the index, while one that has really gone from a folder beside it still goes.
+    @Test func aSubfolderThatCantBeListedKeepsItsMeetings() async throws {
+        let meetings = TestMeetings()
+        let team = meetings.root.appendingPathComponent("Team")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: team.path)
+            meetings.remove()
+        }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        try meetings.write("Team/2026-11-09 1000 Weekly sync", .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write("Team/Launches/2026-11-10 1200 Lunch", .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write("Design/2026-11-11 1400 Review", .summary, "## Icon\n- The darker icon is kept.\n", meta: #"{"title":"Review"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 3)
+        model.forget()
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: team.path)
+        try FileManager.default.removeItem(at: meetings.root.appendingPathComponent("Design/2026-11-11 1400 Review"))
+        #expect(lib.tree().allMeetings.isEmpty)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: team.path)
+        #expect(await meaning.index.count == 2)
+
+        // Back: nothing to work out again.
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        #expect(await meaning.index.count == 2)
+    }
+
+    /// While search by meaning's model isn't on this Mac nothing can be worked out, but a meeting moved
+    /// to the Trash still goes from the index, on the disk too. Not while the Meetings folder isn't
+    /// there, as its meetings haven't gone. A meeting moved meanwhile keeps its numbers: once the model
+    /// is back, it has nothing to work out.
+    @Test func aMeetingThatHasGoneGoesWithoutTheModel() async throws {
+        let meetings = TestMeetings()
+        let away = meetings.root.deletingLastPathComponent().appendingPathComponent(meetings.root.lastPathComponent + " away")
+        defer {
+            try? FileManager.default.removeItem(at: away)
+            meetings.remove()
+        }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        let sync = "Team/2026-11-09 1000 Weekly sync", lunch = "Team/2026-11-10 1200 Lunch", review = "Design/2026-11-11 1400 Review"
+        try meetings.write(sync, .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write(lunch, .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write(review, .summary, "## Hiring\n- Two interviews.\n", meta: #"{"title":"Review"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        model.forget()
+
+        try FileManager.default.removeItem(at: meetings.root.appendingPathComponent(review))
+        let moved = "Archive/2026-11-10 1200 Lunch"
+        try FileManager.default.createDirectory(at: meetings.root.appendingPathComponent("Archive"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: meetings.root.appendingPathComponent(lunch), to: meetings.root.appendingPathComponent(moved))
+        await meaning.index.leaveOutGone(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 1)
+        #expect(await search(model, file: file).index.count == 1)
+
+        try FileManager.default.moveItem(at: meetings.root, to: away)
+        await meaning.index.leaveOutGone(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 1)
+        try FileManager.default.moveItem(at: away, to: meetings.root)
+
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        #expect(await meaning.index.count == 2)
+    }
+
+    /// A piece the model refuses is left without numbers: the meetings after it are still read, one
+    /// that has gone still takes its numbers with it, and the piece isn't sent again until its meeting
+    /// changes. A server that isn't answering at all still stops the update, to be tried again later,
+    /// and nothing is taken as refused for it.
+    @Test func aPieceTheModelRefusesIsLeftOut() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        func meta(_ title: String, _ at: String) -> String { #"{"title":"\#(title)","startedAt":"\#(localISO(at))"}"# }
+        let odd = String(repeating: "👨‍👩‍👧‍👦", count: 3)
+        let trashed = "Team/2026-11-08 0900 Kick-off", review = "Team/2026-11-12 1000 Review"
+        let lunch = "Team/2026-11-10 1200 Lunch", sync = "Team/2026-11-09 1000 Sync"
+        try meetings.write(trashed, .summary, "## Hiring\n- Two interviews.\n", meta: meta("Kick-off", "2026-11-08 09:00"))
+        let lib = Meetings(root: meetings.root)
+        let model = Model(refusing: odd)
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+
+        // The newest meeting, read first, has a piece the model refuses, beside one it doesn't.
+        try FileManager.default.removeItem(at: meetings.root.appendingPathComponent(trashed))
+        try meetings.write(review, .summary, "## Budget\n- The budget is set.\n", meta: meta("Review", "2026-11-12 10:00"))
+        try meetings.write(review, .transcript, "**[00:05] Jane Doe:** \(odd)\n")
+        try meetings.write(lunch, .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: meta("Lunch", "2026-11-10 12:00"))
+        try meetings.write(sync, .summary, "## Venue\n- The offsite is at the hall.\n", meta: meta("Sync", "2026-11-09 10:00"))
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 3)
+        let close = try #require(await meaning.scores(for: "Who is on time off?", among: [review, lunch, sync]))
+        #expect(close.closeness.keys.sorted() == [lunch, review, sync].sorted())
+        // On the disk: the three meetings, and numbers for their pieces but the one refused, and none of the one that's gone.
+        let kept = try #require(MeaningIndex.decode(try Data(contentsOf: file), model: "stand-in"))
+        #expect(kept.meetings.keys.sorted() == [lunch, review, sync].sorted() && kept.vectors.count == 3)
+
+        // Not sent again while its meeting is as it was; sent again once it changes (here, still refused).
+        model.forget()
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        try meetings.write(review, .transcript, "**[00:05] Jane Doe:** \(odd) again\n")
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.contains("title: Review | text: Jane Doe: \(odd) again"))
+        model.forget()
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+
+        // A server that has stopped: the update stops, the meeting it was reading isn't taken as read,
+        // and it's read once the server is back.
+        try meetings.write(review, .transcript, "**[00:05] Jane Doe:** The hiring plan is on track.\n")
+        model.stop()
+        await #expect(throws: URLError.self) { try await meaning.update(lib, meetings: lib.tree().allMeetings) }
+        model.stop(false)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts == ["title: Review | text: Jane Doe: The hiring plan is on track."])
+    }
+
+    /// A transcript that's there and can't be read (an access-control entry stands in for an iCloud
+    /// file that isn't downloaded) isn't taken for an empty one: its meeting is left for a later update,
+    /// which reads it once it can be read, though nothing that the files' stamp is made of has changed.
+    @Test func aFileThatCantBeReadIsReadLater() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        let lunch = "Team/2026-11-10 1200 Lunch", sync = "Team/2026-11-09 1000 Sync"
+        try meetings.write(lunch, .summary, "## Food\n- Soup again.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write(lunch, .transcript, "**[03:10] Jane Smith:** I'm on holiday from Friday.\n")
+        try meetings.write(sync, .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Sync"}"#)
+        let transcript = meetings.root.appendingPathComponent(lunch).appendingPathComponent(MeetingFile.transcript.rawValue).path
+        func acl(_ change: String) async throws {
+            _ = try await offTaskThreads { Result { try runCapturing("/bin/chmod", [change, "everyone deny read", transcript]) } }.get()
+        }
+        // It doesn't stop the test's folder going at the end: only reading is denied.
+        try await acl("+a")
+        #expect(throws: (any Error).self) { try Data(contentsOf: URL(fileURLWithPath: transcript)) }
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 1)
+
+        try await acl("-a")
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 2)
+        #expect(model.texts.contains("title: Lunch | text: Jane Smith: I'm on holiday from Friday."))
     }
 
     /// Ask's mix: a meeting with none of the words can be read when it's close in meaning, and one
@@ -403,6 +616,25 @@ import Testing
             #expect(arguments[at + 1] == "2048")
         }
         #expect(LocalModels.find(LocalModels.embedding.id) == nil && LocalModels.embedding.downloadSize == "0.3 GB")
+    }
+
+    /// What's kept on the disk is read once, and whatever asks while it's being read (a search just
+    /// after launch) waits for it rather than finding the index empty. The file is as big as a
+    /// library of 150 meetings makes it, so reading it takes long enough for the others to ask.
+    @Test func whatAsksWhileTheIndexIsReadWaitsForIt() async throws {
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        var entries: [String: MeaningIndex.Entry] = [:], vectors: [String: [Float]] = [:]
+        let numbers = [Float](repeating: 0.5, count: 768)
+        for meeting in 0..<150 {
+            let keys = (0..<20).map { "\(meeting)-\($0)" }
+            entries["Team/Meeting \(meeting)"] = MeaningIndex.Entry(files: "1 2 3", summary: keys, transcript: [])
+            for key in keys { vectors[key] = numbers }
+        }
+        try #require(MeaningIndex.encode(meetings: entries, vectors: vectors, model: "stand-in")).write(to: file)
+        let index = MeaningIndex(file: file, model: "stand-in")
+        let asking = (0..<4).map { _ in Task { await index.count } }
+        for each in asking { #expect(await each.value == 150) }
     }
 
     /// What's kept on the disk reads back as it was written.
