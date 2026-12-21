@@ -448,9 +448,9 @@ microphone's symbol (its name is in its tip). The recorder is a small helper app
 yet**; if it hasn't started after a few seconds, the call's screen says to look for that prompt,
 with **Open System Settings** for the Microphone settings in case it was turned down before. Until
 then, **Cancel** throws the recording away (and **Close** does, if it never starts); either asks
-first if you've typed notes. If audio arrives while that question is still up, the question is
-taken back and a note says recording has started: the call is being recorded now, and **Stop**
-ends it. Neither throws away audio: if some has arrived after all (a recorder
+first if you've typed notes. If audio arrives while that question is still up, **Stop
+recording?** takes its place, saying that recording has started: the call is being recorded now,
+and the question stays until it's answered. Neither throws away audio: if some has arrived after all (a recorder
 that started late), the call ends as one whose recorder stopped by itself, and what was recorded is
 transcribed, with your notes. A call whose recorder never started holds nothing up: a recording
 started while its screen is still up (by a countdown, a reminder's button or a call notice) takes

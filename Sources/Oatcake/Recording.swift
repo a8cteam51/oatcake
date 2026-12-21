@@ -43,8 +43,8 @@ final class RecordingController {
     var app = AppServices()
     /// The question being asked about the call being recorded ("Stop recording?"), if one is.
     private var liveQuestion: Confirmation.ID?
-    /// That question is "Cancel recording?", which says nothing has been recorded yet: it's taken
-    /// back if audio arrives while it's up (followStart).
+    /// That question is "Cancel recording?", which says nothing has been recorded yet: "Stop
+    /// recording?" takes its place if audio arrives while it's up (followStart).
     private var asksToCancel = false
     /// The calendar: the event a call belongs to, its call link, and the next call for the menu bar.
     private let calendar: CalendarController
@@ -634,18 +634,23 @@ final class RecordingController {
     /// (Only the menu bar item offers Stop then.)
     func confirmStop() {
         if let live, recorderFailure != nil || state == .starting { return cancelRecording(hasNotes: hasNotes(live.id)) }
+        ask(stopQuestion())
+    }
+
+    /// "Stop recording?". `startedSince`: it takes the place of "Cancel recording?" (followStart),
+    /// and says first what has changed since that was asked.
+    private func stopQuestion(startedSince: Bool = false) -> Confirmation {
         // More can be recorded once it's saved, from the meeting's menu, as this may be doing already.
         let carriesOn = live?.carriesOn != nil
-        ask(Confirmation(
-            title: "Stop recording?",
-            text: carriesOn ? "Oatcake will transcribe this part of the call, ask you to check who’s who, and add it to the end of its meeting."
-                : "Oatcake will transcribe the call and ask you to check who’s who. To record more of it later, choose Carry On Recording from its meeting’s menu.",
-            ok: "Stop recording", cancel: "Keep recording", destructive: false) { [self] in await stopLive() })
+        let text = carriesOn ? "Oatcake will transcribe this part of the call, ask you to check who’s who, and add it to the end of its meeting."
+            : "Oatcake will transcribe the call and ask you to check who’s who. To record more of it later, choose Carry On Recording from its meeting’s menu."
+        return Confirmation(title: "Stop recording?", text: (startedSince ? "Recording has started. " : "") + text,
+                            ok: "Stop recording", cancel: "Keep recording", destructive: false) { [self] in await stopLive() }
     }
 
     /// A question about the call being recorded. If the recording ends some other way while it's
     /// still up (the recorder stops by itself, the call ends), the question goes with it. `toCancel`:
-    /// it's "Cancel recording?", which goes when audio arrives too (followStart).
+    /// it's "Cancel recording?", which "Stop recording?" takes the place of when audio arrives (followStart).
     private func ask(_ question: Confirmation, toCancel: Bool = false) {
         // One at a time: a second, queued behind the first, would replace it here, and the first would
         // then stay up after the call had ended.
@@ -658,13 +663,18 @@ final class RecordingController {
     /// With each status: audio has arrived while "Cancel recording?" was still up (the recorder got
     /// going while it waited for an answer, or one taken for not having started turned up). Nothing
     /// having been recorded is no longer so, and left up, the question would sit over a call that
-    /// was being recorded as if it weren't. It's taken back: the call is a recording like any other
-    /// now, which Stop ends.
+    /// was being recorded as if it weren't. "Stop recording?" takes its place, saying that recording
+    /// has started: whoever asked wanted the call ended, and a note that goes after a moment could
+    /// be missed, with the call recorded from then on.
     private func followStart() {
-        guard started, asksToCancel, let liveQuestion, app.isAsking(liveQuestion) else { return }
-        app.withdraw(liveQuestion)
-        self.liveQuestion = nil
-        toast("Recording has started. To end it, press Stop.")
+        guard started, asksToCancel, let asked = liveQuestion, app.isAsking(asked) else { return }
+        // Asked before the other is taken back, so that it waits behind it and is shown once that
+        // one's alert has gone (AppModel.endConfirmation).
+        let question = stopQuestion(startedSince: true)
+        app.confirm(question)
+        app.withdraw(asked)
+        liveQuestion = question.id
+        asksToCancel = false
     }
 
     /// Stops the call being recorded and starts processing it. If you're on its notes you go to its
