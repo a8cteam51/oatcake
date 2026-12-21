@@ -138,13 +138,16 @@ public struct CalendarFeedCaches: Sendable {
     private var active: Set<UUID> = []
     private var files: [UUID: URL] = [:]
     private var caches: [UUID: CalendarCache] = [:]
+    /// Feeds read from their file when it was due to be fetched again (CalendarCache.isStale), and not
+    /// fetched since: a call on it may have moved or been cancelled meanwhile.
+    private var awaitingFetch: Set<UUID> = []
 
     public init() {}
 
     public var values: Dictionary<UUID, CalendarCache>.Values { caches.values }
     public subscript(_ id: UUID) -> CalendarCache? { caches[id] }
 
-    public mutating func setSources(_ sources: [CalendarSource], in directory: URL = Paths.data) {
+    public mutating func setSources(_ sources: [CalendarSource], in directory: URL = Paths.data, now: Date = Date()) {
         let oldActive = active
         let oldFiles = files
         let connected = sources.filter(\.isConnected)
@@ -154,10 +157,15 @@ public struct CalendarFeedCaches: Sendable {
         for source in connected where !source.isFromShell && source.macCalendarID == nil {
             let file = source.cacheFile(in: directory)
             files[source.fetchID] = file
-            if oldFiles[source.fetchID] != file { caches[source.fetchID] = CalendarCache.load(file) }
+            if oldFiles[source.fetchID] != file {
+                let cache = CalendarCache.load(file)
+                caches[source.fetchID] = cache
+                if cache.isStale(now: now) { awaitingFetch.insert(source.fetchID) }
+            }
         }
         for id in oldActive.subtracting(active) {
             caches[id] = nil
+            awaitingFetch.remove(id)
             if let file = oldFiles[id] { try? FileManager.default.removeItem(at: file) }
         }
     }
@@ -166,8 +174,23 @@ public struct CalendarFeedCaches: Sendable {
     public mutating func receive(_ cache: CalendarCache, from id: UUID) -> Bool {
         guard active.contains(id) else { return false }
         caches[id] = cache
+        // Fetched or failed: after a failure (offline, say), what was saved is all there is to go on.
+        awaitingFetch.remove(id)
         if let file = files[id] { try? cache.save(to: file) }
         return true
+    }
+
+    /**
+     * Of `events`, merged from `sources` (`merged`), those call reminders can go out for: not one only
+     * on feeds whose saved events were due to be fetched again when Oatcake opened, until that fetch
+     * has come in or failed. Otherwise a call moved or cancelled since the last fetch is reminded of
+     * at its old time, when Oatcake is opened just before it. A feed fetched within the hour (as when
+     * an update opens Oatcake again) isn't waited for: it's as fresh as a running Oatcake's.
+     */
+    public func remindable(_ events: [CalendarEvent], from sources: [CalendarSource], merged: MergedCalendar) -> [CalendarEvent] {
+        let waiting = Set(sources.filter { awaitingFetch.contains($0.fetchID) }.map(\.id))
+        guard !waiting.isEmpty else { return events }
+        return events.filter { (merged.sourcesByEvent[$0.id] ?? []).contains { !waiting.contains($0) } }
     }
 }
 

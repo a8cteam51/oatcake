@@ -30,18 +30,24 @@ final class ICalComponent {
 /// for down all of it.
 let componentDepthLimit = 16
 
-func parseICal(_ text: String) -> ICalComponent {
+func parseICal(_ text: String) -> ICalComponent { parseICal(Data(text.utf8)) }
+
+func parseICal(_ data: Data) -> ICalComponent {
+    var bytes = [UInt8](data)[...]
     // A byte-order mark in front would hide the first BEGIN.
-    let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
-    // Unfold: a line starting with a space or tab continues the one before.
-    var lines: [String] = []
-    for raw in text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n") {
-        if let first = raw.first, first == " " || first == "\t", !lines.isEmpty {
-            lines[lines.count - 1] += raw.dropFirst()
-        } else if !raw.isEmpty {
-            lines.append(raw)
+    if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
+    // Unfold: a line starting with a space or tab continues the one before. Done on the bytes, before
+    // they're read as text: a line is folded where its bytes reach 75, which can be inside a
+    // character ("é" is two bytes), and each half read by itself is "�".
+    var unfolded: [[UInt8]] = []
+    for raw in bytes.split(whereSeparator: { $0 == 0x0A || $0 == 0x0D }) {
+        if let first = raw.first, first == 0x20 || first == 0x09, !unfolded.isEmpty {
+            unfolded[unfolded.count - 1] += raw.dropFirst()
+        } else {
+            unfolded.append(Array(raw))
         }
     }
+    let lines = unfolded.map { String(decoding: $0, as: UTF8.self) }
     let root = ICalComponent(name: "ROOT")
     var stack = [root]
     for line in lines {

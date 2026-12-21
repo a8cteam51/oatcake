@@ -167,6 +167,53 @@ struct CalendarSourceTests {
         #expect(reopened[personal.id] == good)
     }
 
+    /// Opened four minutes before a call, with one calendar last fetched yesterday and another half an
+    /// hour ago: yesterday's isn't reminded from until this launch's fetch of it is in, as the call may
+    /// have moved or been cancelled since. The other's calls are reminded of at once, and so is a call
+    /// that's on both. A fetch that fails (offline, say) lets yesterday's events count again.
+    @Test func remindersWaitForACalendarSavedTooLongAgo() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = parseISO("2026-11-18T09:56:00Z")!
+        let work = CalendarSource(name: "Work", colour: .blue, address: "https://example.com/work.ics")
+        let personal = CalendarSource(name: "Personal", colour: .orange, address: "https://example.com/personal.ics")
+        func event(_ id: String, at time: String = "10:00") -> CalendarEvent {
+            CalendarEvent(id: id, title: id, start: "2026-11-18T\(time):00.000Z", end: "2026-11-18T\(time):30.000Z", allDay: false, attendees: [])
+        }
+        let sync = event("Weekly sync"), allHands = event("All hands"), dentist = event("Dentist")
+        func opened() throws -> CalendarFeedCaches {
+            try CalendarCache(checkedAt: "2026-11-17T17:00:00Z", updatedAt: "2026-11-17T17:00:00Z", events: [sync, allHands]).save(to: work.cacheFile(in: root))
+            try CalendarCache(checkedAt: "2026-11-18T09:30:00Z", updatedAt: "2026-11-18T09:30:00Z", events: [allHands, dentist]).save(to: personal.cacheFile(in: root))
+            var caches = CalendarFeedCaches()
+            caches.setSources([work, personal], in: root, now: now)
+            return caches
+        }
+        func reminded(_ caches: CalendarFeedCaches) -> [String] {
+            let merged = MergedCalendar([work, personal].map { ($0.id, caches[$0.fetchID]?.events ?? []) })
+            var sent = SentReminders()
+            return sent.due(caches.remindable(merged.events, from: [work, personal], merged: merged), minutes: [5], at: now).map(\.id)
+        }
+
+        var caches = try opened()
+        #expect(reminded(caches) == ["All hands", "Dentist"])
+        // The fetch comes in: the sync has moved to the afternoon.
+        caches.receive(CalendarCache(checkedAt: "2026-11-18T09:56:01Z", updatedAt: "2026-11-18T09:56:01Z", events: [event("Weekly sync, moved", at: "14:00"), allHands]),
+                       from: work.fetchID)
+        #expect(reminded(caches) == ["All hands", "Dentist"])
+
+        // Offline: the fetch fails, keeping yesterday's events, and they're reminded of.
+        caches = try opened()
+        caches.receive(CalendarCache(checkedAt: "2026-11-18T09:56:01Z", updatedAt: "2026-11-17T17:00:00Z", error: "this Mac isn’t connected to the internet",
+                                     failures: 1, events: [sync, allHands]), from: work.fetchID)
+        #expect(reminded(caches) == ["All hands", "Dentist", "Weekly sync"])
+
+        // Fetched within the hour, as after an update opens Oatcake again: nothing waits.
+        try CalendarCache(checkedAt: "2026-11-18T09:40:00Z", updatedAt: "2026-11-18T09:40:00Z", events: [sync, allHands]).save(to: work.cacheFile(in: root))
+        var reopened = CalendarFeedCaches()
+        reopened.setSources([work, personal], in: root, now: now)
+        #expect(reminded(reopened) == ["All hands", "Dentist", "Weekly sync"])
+    }
+
     @Test func seriesIgnoreSurvivesAMergedStandaloneCopy() throws {
         let from = parseISO("2026-11-25T00:00:00Z")!, to = parseISO("2026-11-28T00:00:00Z")!
         func event(_ details: String) throws -> CalendarEvent {

@@ -93,6 +93,8 @@ final class CalendarController {
                 guard let self, !Task.isCancelled else { return }
                 self.fetches[id] = nil
                 if self.caches.receive(cache, from: id) { self.merge() }
+                // A reminder held for this fetch (CalendarFeedCaches.remindable) goes now, not at the next look.
+                self.checkReminders()
             }
         }
         readMacCalendars(force: force)
@@ -182,7 +184,7 @@ final class CalendarController {
     // notification itself opens New recording for the event.
     func checkReminders() {
         guard config.callReminders else { return }
-        let due = reminded.due(events, minutes: config.reminderMinutes, at: Date(), recording: recordingEvent())
+        let due = reminded.due(caches.remindable(events, from: sources, merged: merged), minutes: config.reminderMinutes, at: Date(), recording: recordingEvent())
         guard !due.isEmpty else { return }
         try? reminded.save()
         due.forEach(Reminders.show)

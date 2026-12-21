@@ -445,6 +445,35 @@ import Testing
             == ["2026-11-02T15:00:00.000Z", "2026-11-04T15:00:00.000Z", "2026-11-05T15:00:00.000Z"])
     }
 
+    /// An end before the start, from a DURATION below nothing or a DTEND before DTSTART, can't be used:
+    /// the event lasts as long as one given no end at all does (none for a time, a day for a date),
+    /// rather than ending before it starts and leaving Upcoming early.
+    @Test func anEndBeforeTheStart() {
+        let from = parseISO("2026-11-01T00:00:00Z")!, to = parseISO("2026-12-01T00:00:00Z")!
+        let ends = { (ics: String) in parseCalendar(ics, from: from, to: to).map { $0.endDate.timeIntervalSince($0.startDate) } }
+        #expect(ends(feed("DTSTART:20261110T100000Z")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DURATION:-PT1H")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DTEND:20261110T090000Z")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DURATION:-PT30M", "RRULE:FREQ=DAILY;COUNT=2")) == [0, 0])
+        #expect(ends(feed("DTSTART;VALUE=DATE:20261110")) == [86_400])
+        #expect(ends(feed("DTSTART;VALUE=DATE:20261110", "DTEND;VALUE=DATE:20261109")) == [86_400])
+        #expect(ends(feed("DTSTART;VALUE=DATE:20261110", "DURATION:-P1D")) == [86_400])
+        // An end at the start, or after it, is kept.
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DTEND:20261110T100000Z")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DURATION:PT45M")) == [2700])
+        // Not over before it has begun: still upcoming in the hour before it.
+        let call = parseCalendar(feed("DTSTART:20261110T100000Z", "DURATION:-PT1H"), from: from, to: to)
+        #expect(upcomingCalls(call, at: parseISO("2026-11-10T09:30:00Z")!).count == 1)
+    }
+
+    /// TEXT values escape commas, semicolons and backslashes, and a title reads with them as written.
+    @Test func escapedCharactersInATitle() {
+        let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:e\nDTSTART:20261110T100000Z\nDURATION:PT30M\n"
+            + #"SUMMARY:Jane Doe\, John Smith\; budget \\ forecast \\n notes"# + "\nEND:VEVENT\nEND:VCALENDAR\n"
+        let events = parseCalendar(ics, from: parseISO("2026-11-01T00:00:00Z")!, to: parseISO("2026-12-01T00:00:00Z")!)
+        #expect(events.map(\.title) == [#"Jane Doe, John Smith; budget \ forecast \n notes"#])
+    }
+
     /// The calendar is fetched again after an hour, and a fetch that only changes how somebody answered is a change.
     @Test func staleAndChanged() {
         let now = parseISO("2026-11-10T12:00:00Z")!
@@ -563,6 +592,23 @@ import Testing
             while let inner = innermost.children.last { (depth, innermost) = (depth + 1, inner) }
             #expect(!calendar.closed && depth == componentDepthLimit)
         }
+    }
+
+    /// A long line is folded where its bytes reach 75 (RFC 5545), which can fall inside a character:
+    /// between the two bytes of "é", or after the first of the three of "–". The lines are joined
+    /// before they're read as text, so neither half reads as "�".
+    @Test func foldInsideACharacter() async throws {
+        let start = isoString(Date().addingTimeInterval(3600)).prefix(19).replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ":", with: "") + "Z"
+        var feed = Data("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:cafe\r\nDTSTART:\(start)\r\nDURATION:PT30M\r\nSUMMARY:Caf".utf8)
+        feed.append(contentsOf: [0xC3, 0x0D, 0x0A, 0x20, 0xA9])
+        feed.append(contentsOf: Data(" with Jane Doe ".utf8))
+        feed.append(contentsOf: [0xE2, 0x0D, 0x0A, 0x09, 0x80, 0x93])
+        feed.append(contentsOf: Data(" John Smith\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".utf8))
+        let body = feed
+        let server = try await StandIn { _ in .init(body: body) }
+        let fetched = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache())
+        #expect(fetched.error == nil)
+        #expect(fetched.events.map(\.title) == ["Café with Jane Doe – John Smith"])
     }
 
     /// A feed gives a limited number of events, however few bytes make them. One that gives more is
