@@ -207,6 +207,39 @@ import Testing
         #expect(files.meta.participants == ["John Doe", "Jane Smith"] && !Recordings.hasAudio(done))
     }
 
+    /// A name put right in Who's who (Jane Smith, from the transcript as it was, made Joe Bloggs) takes
+    /// the fingerprint saved from the call with it, as Rename People does: left with her too, one voice
+    /// would be two people, and the next call recognised as neither. Only when everyone the old name
+    /// was has the one new name: split between two, the fingerprint stays where it is.
+    @Test func aNamePutRightTakesTheCallsFingerprint() async throws {
+        let place = Place()
+        defer { place.remove() }
+        let config = place.config
+        let (rel, first) = try savedCall(place, config)
+        var rec = try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings)
+        rec = try analysed(rec, place, lines: [Line(speaker: "B", start: 41, end: 70, text: "The deck is running late."),
+                                               Line(speaker: "B", start: 75, end: 100, text: "It needs another week.")],
+                           speakers: [speaker("B", 200, [0.6, 0.8, 0])])
+        nameVoicesFromBefore(rec, meetingsRoot: place.meetings)
+        #expect(try loadAnalysis(rec).speakers.first?.suggestion == Suggestion(name: "Jane Smith", how: .earlier, detail: ""))
+        try place.save(config, rec, ["B": .name("Joe Bloggs")])
+        var prints = Voiceprints.load(place.voiceprints)
+        // Hers was the one from the call's own track, and her only one, so she's forgotten.
+        #expect(prints.people["Jane Smith"] == nil)
+        #expect(prints.people["Joe Bloggs"]?.samples.map(\.call) == [first] && prints.people["Joe Bloggs"]?.samples.map(\.embedding) == [[1, 0, 0]])
+        #expect(prints.match([1, 0, 0])?.name == "Joe Bloggs")
+
+        // Again, his two paragraphs as two voices now, one of them given to someone else: his stays his.
+        rec = try analysed(try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings),
+                           place, lines: [Line(speaker: "B", start: 41, end: 70, text: "The deck is running late."),
+                                          Line(speaker: "C", start: 75, end: 100, text: "It needs another week.")],
+                           speakers: [speaker("B", 100, [0.6, 0.8, 0]), speaker("C", 100, [0, 0, 1])])
+        try place.save(config, rec, ["B": .name("Joe Bloggs"), "C": .name("Richard Roe")])
+        prints = Voiceprints.load(place.voiceprints)
+        #expect(prints.people["Joe Bloggs"]?.samples.map(\.embedding) == [[1, 0, 0]])
+        #expect(prints.people["Richard Roe"]?.samples.map(\.call) == [first] && prints.people["Richard Roe"]?.samples.map(\.embedding) == [[0, 0, 1]])
+    }
+
     /// A meeting saved without checking who's who keeps its recording's analysis to name its voices
     /// from later. That would write the old lines back over a regenerated transcript, so it's put aside.
     @Test func aMeetingSavedWithoutCheckingIsCheckedNow() async throws {

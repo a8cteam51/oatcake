@@ -418,6 +418,18 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // carried on: a part's fingerprints are under that part's own recording.
     let call = regenerating ? kept?.recording ?? rec.id : rec.id
     let fromBefore = regenerating ? Set(kept?.recordings ?? []).union([call]) : []
+    // A name put right in Who's who takes the call's fingerprint with it, as Rename People does
+    // (moveCallVoiceprints): left under the name the transcript had, the one voice would be two
+    // people, and recognised as neither. Only when every voice the old transcript gave that name has
+    // the one new name, as for naming voices later; "Several people" is nobody's to take.
+    if regenerating, !unchecked {
+        var after: [String: Set<String>] = [:]
+        for (id, old) in namesFromBefore(analysis.lines, transcript: keptTranscript, partsAt: (kept?.carriedOn ?? []).map(\.at)) {
+            if let new = savedNames[id] { after[old, default: []].insert(new) }
+        }
+        let renames = after.compactMapValues { $0.count == 1 ? $0.first : nil }.filter { $0.key != $0.value && $0.value != "Several people" }
+        for id in fromBefore.sorted() where !renames.isEmpty { try moveCallVoiceprints(call: id, renames: renames, me: config.myName, file: voiceprints) }
+    }
     if !unchecked, analysis.embeddingModel == voiceprintModel {
         // Voices merged into one person in review give one fingerprint for the call: the one with the
         // most speech, not a stray half-minute of them.
