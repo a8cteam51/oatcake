@@ -114,12 +114,13 @@ import Testing
         let file = dir.appendingPathComponent("todo.md")
         try "- [ ] Send the deck — Jane\n".write(to: file, atomically: true, encoding: .utf8)
         let mine = Meetings(root: root), summary = Meetings(root: root)
+        let deck = parseTodos("- [ ] Send the deck — Jane\n")[0]
         let config = with(Config.defaults()) { $0.outputDir = root.path }
         DispatchQueue.concurrentPerform(iterations: 40) { i in
             switch i % 3 {
             case 0: try? mine.addTodo(rel, "Added \(i)")
             case 1: try? writeSummary(SummaryDraft(summary: "Summary \(i)\n", todo: "- [ ] From the summary \(i)\n"), config: config, meeting: rel)
-            default: _ = try? summary.toggleTodo(rel, line: 0, text: "Send the deck")
+            default: _ = try? summary.toggleTodo(rel, deck)
             }
         }
         let todos = parseTodos(readText(file))

@@ -209,24 +209,35 @@ public func toggleTodo(_ markdown: String, line: Int) -> String {
     return lines.joined(separator: "\n")
 }
 
+/// todo.md with `todo`, as the list on screen read it, ticked or unticked where it is now (findTodo).
+/// nil when it can't be told which to-do that is any more.
+public func toggleTodo(_ markdown: String, _ todo: Todo) -> String? {
+    findTodo(markdown, todo).map { toggleTodo(markdown, line: $0.line) }
+}
+
 /**
- * todo.md with the to-do `text` ticked or unticked: the one at `line` when that's still it, otherwise
- * the first with that text, since the file may have changed since the list on screen was read. nil
- * when it's no longer there.
+ * `known`, a to-do as a list on screen read it, in todo.md as it is now, which may have changed since:
+ * the one at its line when that's still it, otherwise the only other one that says the same
+ * (sameTodo). nil when none does, or several do and there's no telling which it was: one with the same
+ * task and another owner is someone else's to-do, never taken for it.
  */
-public func toggleTodo(_ markdown: String, line: Int, text: String) -> String? {
-    findTodo(markdown, line: line, text: text).map { toggleTodo(markdown, line: $0.line) }
-}
-
-private func findTodo(_ markdown: String, line: Int, text: String) -> Todo? {
+private func findTodo(_ markdown: String, _ known: Todo) -> Todo? {
     let todos = parseTodos(markdown)
-    return todos.first(where: { $0.line == line && $0.text == text }) ?? todos.first(where: { $0.text == text })
+    if let there = todos.first(where: { $0.line == known.line }), sameTodo(there, known) { return there }
+    let alike = todos.filter { sameTodo($0, known) }
+    return alike.count == 1 ? alike[0] : nil
 }
 
-/// todo.md with the to-do `text` (found as toggleTodo finds it) written as `body` instead, its tick
-/// kept, or taken out when `body` is nil. nil when it's no longer there.
-public func editTodo(_ markdown: String, line: Int, text: String, to body: String?) -> String? {
-    guard let found = findTodo(markdown, line: line, text: text) else { return nil }
+/// Whether two readings of a to-do say the same: its task, owner, due date and time. Not its tick:
+/// ticking it doesn't make it another to-do, and ⌘Z finds it ticked.
+private func sameTodo(_ a: Todo, _ b: Todo) -> Bool {
+    a.text == b.text && a.owner == b.owner && a.due == b.due && a.stamp == b.stamp
+}
+
+/// todo.md with `todo` (found as toggleTodo finds it) written as `body` instead, its tick kept, or
+/// taken out when `body` is nil. nil when it can't be told which to-do that is any more.
+public func editTodo(_ markdown: String, _ todo: Todo, to body: String?) -> String? {
+    guard let found = findTodo(markdown, todo) else { return nil }
     var lines = markdown.components(separatedBy: "\n")
     if let body {
         guard let box = lines[found.line].range(of: #"^\s*[-*]\s+\[( |x|X)\]\s+"#, options: .regularExpression) else { return nil }
@@ -324,8 +335,7 @@ public struct TodoItem: Identifiable, Equatable, Sendable {
     /// this item's list (findTodo). Not whichever is on its line now: a line above taken out of the
     /// file moves it up, and the to-do under it takes its line.
     public func isSame(as known: TodoItem) -> Bool {
-        meeting.path == known.meeting.path && todo.text == known.todo.text
-            && findTodo(meeting.todo, line: known.todo.line, text: known.todo.text)?.line == todo.line
+        meeting.path == known.meeting.path && sameTodo(todo, known.todo) && findTodo(meeting.todo, known.todo)?.line == todo.line
     }
 
     public func isOverdue(today: Date = Calendar.current.startOfDay(for: Date())) -> Bool {

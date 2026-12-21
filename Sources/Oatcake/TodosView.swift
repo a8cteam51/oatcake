@@ -463,7 +463,7 @@ struct TodosView: View {
     private func change(_ item: TodoItem, to body: String?) {
         let path = item.meeting.path
         do {
-            guard try model.library.editTodo(path, line: item.todo.line, text: item.todo.text, to: body) else {
+            guard try model.library.editTodo(path, item.todo, to: body) else {
                 // It isn't in the file as it's shown here: nothing was changed, and the list is read again.
                 withAnimation { local[path] = nil }
                 return model.toast("That to-do has changed in your list since this page was read, so it wasn’t changed. The list has been read again.")
