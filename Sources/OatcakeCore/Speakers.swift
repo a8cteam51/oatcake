@@ -176,8 +176,9 @@ func addVoiceprints(_ entries: [(name: String, embedding: [Float])], call: Strin
 
 extension Voiceprints {
     func save(_ file: URL = Paths.voiceprints) throws {
-        // A file that's there and can't be read loaded as nobody: it's kept beside this one, not lost to it.
-        if FileManager.default.exists(file), tryJSON(Voiceprints.self, file) == nil { keepUnreadable(file) }
+        // A file that's there and can't be read loaded as nobody: it's kept beside this one, not lost to
+        // it. One that can't be kept either (it can't be read at all) is left as it is, and that's said.
+        if FileManager.default.exists(file), tryJSON(Voiceprints.self, file) == nil, keepUnreadable(file) == nil { throw unreadableDataFile(file) }
         try writeAtomic(file, String(decoding: try JSONEncoder().encode(self), as: UTF8.self) + "\n")
     }
 }

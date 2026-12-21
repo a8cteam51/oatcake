@@ -306,6 +306,29 @@ import Testing
         #expect(readText(kept) == #"{"myName": "John", "outputDir": }"#)
     }
 
+    /// A file that can't be read at all (its permissions, say) can't be copied either, and nor can one
+    /// in a folder nothing can be added to: the notice doesn't say it was kept, and says what changing
+    /// a setting may do.
+    @Test func settingsThatCannotBeCopied() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-config-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("config.json"), kept = dir.appendingPathComponent("config.unreadable.json")
+        try with(Config.defaults()) { $0.myName = "John Doe" }.save(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        let locked = Config.loadWithProblem(file: file)
+        #expect(locked.config.myName == Config.defaults().myName && !FileManager.default.fileExists(atPath: kept.path))
+        #expect(locked.problem == "Oatcake couldn’t read its settings (config.json), so it has started with the ones it comes with. It couldn’t keep a copy of the file, so changing a setting may save over it, and your Meetings folder may need choosing again in Settings › Storage.")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        try #"{"myName":"John Doe","keepAudio":"yes"}"#.write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        let some = Config.loadWithProblem(file: file)
+        #expect(some.config.myName == "John Doe" && !FileManager.default.fileExists(atPath: kept.path))
+        #expect(some.problem == "Oatcake couldn’t read some of its settings in config.json (keepAudio), so it has started without what it couldn’t read. It couldn’t keep a copy of the file, so changing a setting may save over it.")
+    }
+
     /// A setting that's there and can't be read (a value of the wrong kind, or null where there has to
     /// be one) is said as a file that can't be read is, and the file is kept beside it; the others
     /// are read. A list keeps the items that can be read. A setting that isn't there (added since the

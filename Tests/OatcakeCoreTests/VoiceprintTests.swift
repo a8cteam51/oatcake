@@ -45,6 +45,23 @@ import Testing
         #expect(knownVoices(file).map(\.name) == ["Jane"] && readText(kept) == "{ not what it should be")
     }
 
+    /// A file that can't be read at all (its permissions, say) can't be kept beside a new one either:
+    /// it's left as it is, and the change is refused, saying so, rather than saved over it.
+    @Test func aFileThatCannotBeReadIsLeftAsItIs() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("voiceprints-\(UUID().uuidString).json")
+        let kept = file.deletingPathExtension().appendingPathExtension("unreadable.json")
+        defer { try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: kept) }
+        try Voiceprints(model: voiceprintModel, people: ["Jane Doe": .init(samples: [.init(embedding: [1, 0], call: "a", at: "2026-11-01T10:00:00.000Z")])]).save(file)
+        let before = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        #expect(knownVoices(file).isEmpty)
+        let unreadable = OatcakeError("Oatcake couldn’t read \(file.lastPathComponent), in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh.")
+        #expect(throws: unreadable) { try addVoiceprints([(name: "Joe Bloggs", embedding: [0, 1])], call: "b", file: file) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        #expect(try Data(contentsOf: file) == before && !FileManager.default.fileExists(atPath: kept.path))
+    }
+
     /// A call's save and the People page change voiceprints.json at the same time, each on a thread
     /// of its own as in the app (the save off the main thread, the People page on it): neither's
     /// change is lost to the other's. Nobody forgotten comes back, and nobody saved goes missing.
