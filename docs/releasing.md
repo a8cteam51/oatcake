@@ -18,15 +18,21 @@ key are. It zips the app, writes and signs
 `latest.json` (`Scripts/sign-manifest.swift`) with the commit subjects since the previous tag as
 notes, attaches the zip, `latest.json` and `install.sh` to a new GitHub release, and checks the
 public feed serves that `latest.json` and `install.sh`. It stops if the tag doesn't match
-`VERSION`. Running it by hand from the Actions tab builds and signs without releasing.
+`VERSION`, or if the tagged commit isn't on `trunk`. Running it by hand from the Actions tab
+builds and signs without releasing.
 
 Who can release is settled on GitHub, not in the workflow file:
 
 - The job that signs runs in the **release** environment, which holds the secrets below, lets
   itself be used only from `trunk` and from `v*` tags, and waits for a named approver before it
-  starts. A branch can change its own copy of the workflow, but it can't read the secrets or sign
-  anything. The job that tests and builds isn't in that environment: it starts without approval
-  and has nothing to sign with.
+  starts. Nobody else can let it through: the environment's "Allow administrators to bypass
+  configured protection rules" is off. A branch can change its own copy of the workflow, but it
+  can't read the secrets or sign anything. The job that tests and builds isn't in that
+  environment: it starts without approval and has nothing to sign with.
+- The approver is the last check that a release is `trunk`'s. The workflow's own check that the
+  tag is on `trunk` is part of the tagged commit, so it catches a slip, not a tag whose commit
+  has changed the workflow. Before approving, see that the tag is on `trunk`:
+  `git fetch origin --tags && git merge-base --is-ancestor vX.Y.Z origin/trunk && echo "on trunk"`.
 - A ruleset keeps `v*` tags from being made, moved or deleted by anyone but the repository's
   admins.
 - The install line fetches `install.sh` from the latest release, so what it runs was approved
