@@ -122,7 +122,10 @@ Settings, with **Open notification settings**.
   Each call is reminded once for each; if Oatcake opens when more than one of them has come, one
   reminder covers them. Which reminders have gone out is kept in `reminders.json` in Oatcake's
   data folder, so opening Oatcake again (an update does) doesn't remind again. A call you're
-  already recording isn't reminded of: its sound would go into the recording.
+  already recording isn't reminded of: its sound would go into the recording. When Oatcake opens,
+  a calendar that's due to be fetched again (one last fetched more than an hour ago, say) is
+  fetched before any of its calls is reminded of, so a call moved or cancelled since isn't
+  reminded at its old time; if that fetch fails (offline, say), its last fetched events are used.
 - **Show my next call in the menu bar** (on to start with, with a calendar connected): Oatcake's
   oatcake with the time until it starts, and what's coming up in its menu (see
   [The menu bar](how-it-works.md#the-menu-bar)). Turning this off hides calendar details, not the
