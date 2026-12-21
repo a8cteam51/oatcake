@@ -43,6 +43,9 @@ final class RecordingController {
     var app = AppServices()
     /// The question being asked about the call being recorded ("Stop recording?"), if one is.
     private var liveQuestion: Confirmation.ID?
+    /// That question is "Cancel recording?", which says nothing has been recorded yet: it's taken
+    /// back if audio arrives while it's up (followStart).
+    private var asksToCancel = false
     /// The calendar: the event a call belongs to, its call link, and the next call for the menu bar.
     private let calendar: CalendarController
     /// The language model, fetched while the first call is recorded.
@@ -349,6 +352,7 @@ final class RecordingController {
             Task { @MainActor in
                 guard let live = self.live else { return }
                 self.status = Recordings.status(live)
+                self.followStart()
                 self.followPause()
                 self.followSleep()
                 self.trackSilence()
@@ -640,13 +644,27 @@ final class RecordingController {
     }
 
     /// A question about the call being recorded. If the recording ends some other way while it's
-    /// still up (the recorder stops by itself, the call ends), the question goes with it.
-    private func ask(_ question: Confirmation) {
+    /// still up (the recorder stops by itself, the call ends), the question goes with it. `toCancel`:
+    /// it's "Cancel recording?", which goes when audio arrives too (followStart).
+    private func ask(_ question: Confirmation, toCancel: Bool = false) {
         // One at a time: a second, queued behind the first, would replace it here, and the first would
         // then stay up after the call had ended.
         if let liveQuestion, app.isAsking(liveQuestion) { return }
         liveQuestion = question.id
+        asksToCancel = toCancel
         app.confirm(question)
+    }
+
+    /// With each status: audio has arrived while "Cancel recording?" was still up (the recorder got
+    /// going while it waited for an answer, or one taken for not having started turned up). Nothing
+    /// having been recorded is no longer so, and left up, the question would sit over a call that
+    /// was being recorded as if it weren't. It's taken back: the call is a recording like any other
+    /// now, which Stop ends.
+    private func followStart() {
+        guard started, asksToCancel, let liveQuestion, app.isAsking(liveQuestion) else { return }
+        app.withdraw(liveQuestion)
+        self.liveQuestion = nil
+        toast("Recording has started. To end it, press Stop.")
     }
 
     /// Stops the call being recorded and starts processing it. If you're on its notes you go to its
@@ -710,7 +728,7 @@ final class RecordingController {
         }
         ask(Confirmation(title: "Cancel recording?",
                                     text: "Nothing has been recorded yet. The notes you’ve typed for it will be deleted.",
-                                    ok: "Cancel recording", cancel: "Keep waiting", action: cancel))
+                                    ok: "Cancel recording", cancel: "Keep waiting", action: cancel), toCancel: true)
     }
 
     /**
@@ -1007,15 +1025,23 @@ final class RecordingController {
     /// screen offers, without the question its Stop asks (pressing it is the answer, and asking would
     /// bring Oatcake in front of the call). What was recorded is transcribed as after any Stop. Until
     /// audio has arrived it's Cancel there, and here: nothing has been recorded to keep. That one still
-    /// asks first if notes have been typed for it, as they'd be deleted. A notification left from an
-    /// earlier recording stops nothing.
+    /// asks first if notes have been typed for it, as they'd be deleted, and for that question the
+    /// window does come forward (AppModel.stopFromNotification). A notification left from an earlier
+    /// recording stops nothing.
     func stopFromNotification(_ id: String) {
         guard let live, live.id == id else { return }
         if recorderFailure != nil || state == .starting {
-            cancelRecording(hasNotes: hasNotes(live.id))
+            cancelRecording(hasNotes: stopFromNotificationAsks(id))
         } else {
             Task { await stopLive() }
         }
+    }
+
+    /// Whether that Stop, pressed now, would ask before doing anything: nothing has been recorded,
+    /// and the call has notes (prep notes too, read by its screen or not: hasNotes).
+    func stopFromNotificationAsks(_ id: String) -> Bool {
+        guard let live, live.id == id, recorderFailure != nil || state == .starting else { return false }
+        return hasNotes(live.id)
     }
 
     // MARK: - Live transcript
