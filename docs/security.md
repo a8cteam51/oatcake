@@ -319,7 +319,10 @@
   the disk is the copy that's running: if a file in it has been changed, added or taken away (or
   the app signed again since it was opened), the server isn't started and Oatcake says so. That
   leaves a moment, between the check and the server loading its libraries, in which a file could
-  still be swapped. A development copy running llama.cpp from `OATCAKE_LLAMA_DIR` isn't checked.
+  still be swapped. A development copy running llama.cpp from `OATCAKE_LLAMA_DIR` isn't checked,
+  and only a copy signed ad hoc reads that variable: one signed with a certificate, as every
+  release is, starts the server inside itself or none, and is checked whatever its folder is
+  called.
 - Once a meeting is saved, the recording's working folder in Oatcake's own data folder is
   deleted: the audio, the analysis with its voice fingerprints, and the working copy of your
   notes. With **Keep call audio after saving** on, the audio goes into the meeting's own folder as

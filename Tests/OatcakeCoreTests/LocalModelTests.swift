@@ -708,7 +708,10 @@ import Testing
         #expect(await LocalModels.isReady(model, in: own, ollama: store))
     }
 
-    /// Opt in with an isolated Ollama store containing the exact pinned Qwen3 4B GGUF and a llama.cpp build.
+    /// Opt in with an isolated Ollama store containing the exact pinned Qwen3 4B GGUF, and
+    /// OATCAKE_LLAMA_DIR naming a folder with a llama.cpp build. The server is handed to
+    /// `ModelServer` here: the test runner is signed with a certificate, so it doesn't read that
+    /// variable itself.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["OATCAKE_TEST_OLLAMA_REUSE"] == "1"))
     func realOllamaModelReuse() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-check-\(UUID().uuidString)")
@@ -722,7 +725,9 @@ import Testing
         try await ModelDownload.fetch(model, to: file, available: 0, ollama: ollama) { _ in }
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(!LocalModels.hasPartialDownload(model, in: dir))
-        let server = ModelServer(data: dir, models: dir, ollama: ollama)
+        let llama = try #require(ProcessInfo.processInfo.environment["OATCAKE_LLAMA_DIR"], "Set OATCAKE_LLAMA_DIR to a folder holding llama-server.")
+        let server = ModelServer(data: dir, models: dir, ollama: ollama, standIn: nil,
+                                 program: URL(fileURLWithPath: llama, isDirectory: true).appendingPathComponent("llama-server"))
         do {
             try Data("unfinished".utf8).write(to: file.appendingPathExtension("part"))
             _ = try await server.lease(model, context: LocalModels.context(forTokens: 100))
@@ -807,6 +812,41 @@ import Testing
         #expect(throws: CancellationError.self) { try LocalModels.verify(model, in: dir, stopped: { true }) }
         #expect(FileManager.default.fileExists(atPath: LocalModels.file(model, in: dir).path))
         try LocalModels.verify(model, in: dir, stopped: { false })
+    }
+
+    /// A copy signed with a certificate only ever looks for llama.cpp's server inside itself. A
+    /// development copy, signed ad hoc, may be pointed at one in another folder.
+    @Test func aSignedCopyStartsOnlyItsOwnServer() {
+        let resources = URL(fileURLWithPath: "/Applications/Oatcake.app/Contents/Resources", isDirectory: true)
+        let inside = resources.appendingPathComponent("llama", isDirectory: true)
+        #expect(ModelServer.serverFolders(inside: resources, named: "/tmp/llama", certificateSigned: true).map(\.path) == [inside.path])
+        #expect(ModelServer.serverFolders(inside: resources, named: nil, certificateSigned: true).map(\.path) == [inside.path])
+        // Its own first, so the folder named from outside is only reached by a copy built without.
+        #expect(ModelServer.serverFolders(inside: resources, named: "/tmp/llama", certificateSigned: false).map(\.path) == [inside.path, "/tmp/llama"])
+        #expect(ModelServer.serverFolders(inside: nil, named: "/tmp/llama", certificateSigned: true).isEmpty)
+    }
+
+    /// Which copies count as signed with a certificate: the system's own programs do, one signed
+    /// here ad hoc doesn't, and a file with no signature to read gets the stricter answer.
+    @Test func adHocIsToldFromACertificate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-signed-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func code(_ url: URL) throws -> SecStaticCode {
+            var code: SecStaticCode?
+            guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { throw OatcakeError("No code at \(url.path)") }
+            return code
+        }
+        #expect(ModelServer.signedWithCertificate(try code(URL(fileURLWithPath: "/usr/bin/true"))))
+
+        let adHoc = dir.appendingPathComponent("ad-hoc")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: adHoc)
+        try runCapturing("/usr/bin/codesign", ["--force", "--sign", "-", adHoc.path])
+        #expect(!ModelServer.signedWithCertificate(try code(adHoc)))
+
+        let unsigned = dir.appendingPathComponent("unsigned")
+        try Data("Not a program".utf8).write(to: unsigned)
+        #expect(ModelServer.signedWithCertificate(try code(unsigned)))
     }
 
     /// llama.cpp's server isn't started when anything in the app has been changed, added or taken

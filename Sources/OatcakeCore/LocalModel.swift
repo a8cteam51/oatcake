@@ -632,10 +632,38 @@ public actor ModelServer {
 
     /// llama.cpp's server: inside Oatcake.app, or (for a development copy that has none) in the folder OATCAKE_LLAMA_DIR names.
     public static var binary: URL? {
-        // The one inside Oatcake.app whenever there is one: the folder named from outside is only for a copy built without.
-        let folders = [Bundle.main.resourceURL?.appendingPathComponent("llama", isDirectory: true),
-                       ProcessInfo.processInfo.environment["OATCAKE_LLAMA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }]
-        return folders.compactMap { $0?.appendingPathComponent("llama-server") }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        serverFolders(inside: Bundle.main.resourceURL, named: ProcessInfo.processInfo.environment["OATCAKE_LLAMA_DIR"], certificateSigned: certificateSigned)
+            .map { $0.appendingPathComponent("llama-server") }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /**
+     * Where llama.cpp's server is looked for, in order. The one inside this copy first, whenever
+     * there is one. A folder named from outside is only for a development copy built without, and
+     * only a copy signed ad hoc is one: a copy signed with a certificate (a release, or a local
+     * build with the release certificate) starts the server its own signature covers or none, so
+     * taking that server out of it doesn't send it to another.
+     */
+    static func serverFolders(inside resources: URL?, named: String?, certificateSigned: Bool) -> [URL] {
+        let inside = resources?.appendingPathComponent("llama", isDirectory: true)
+        let outside = certificateSigned ? nil : named.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        return [inside, outside].compactMap { $0 }
+    }
+
+    /// Whether the copy that's running is signed with a certificate. Worked out once: it can't change while running.
+    static let certificateSigned: Bool = {
+        var me: SecCode?, onDisk: SecStaticCode?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &onDisk) == errSecSuccess, let onDisk else { return true }
+        return signedWithCertificate(onDisk)
+    }()
+
+    /// Whether a program is signed with a certificate, as against ad hoc (what `swift build` and a
+    /// bundle made without the release certificate are). One whose signature can't be read counts
+    /// as signed with one, which is the stricter answer.
+    static func signedWithCertificate(_ code: SecStaticCode) -> Bool {
+        var signing: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &signing) == errSecSuccess,
+              let flags = (signing as? [String: Any])?[kSecCodeInfoFlags as String] as? UInt32 else { return true }
+        return !SecCodeSignatureFlags(rawValue: flags).contains(.adhoc)
     }
 
     /// Where the note of its process ID and its log go, and where the models' files are: Oatcake's
@@ -652,12 +680,16 @@ public actor ModelServer {
     /// left running until it's stopped, and the chat that a stand-in for the model answers.
     typealias StandIn = @Sendable (_ model: LocalModel, _ context: Int) -> (program: URL, arguments: [String], chat: LocalChat)
     private let standIn: StandIn?
+    /// In tests that start the real server, where it is: the test runner is no copy of Oatcake and
+    /// has none inside it, and is signed with a certificate, so `binary` finds it none. Nothing
+    /// outside this module can name one.
+    private let program: URL?
 
     public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, name: String = "model-server") {
         self.init(data: data, models: models, ollama: ollama, standIn: nil, name: name)
     }
 
-    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, name: String = "model-server") {
+    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, program: URL? = nil, name: String = "model-server") {
         self.data = data
         self.name = name
         pidFile = Self.pidFile(in: data, name: name)
@@ -665,6 +697,7 @@ public actor ModelServer {
         self.models = models
         self.ollama = ollama
         self.standIn = standIn
+        self.program = program
     }
 
     private static func pidFile(in data: URL, name: String) -> URL { data.appendingPathComponent("\(name).pid") }
@@ -745,13 +778,16 @@ public actor ModelServer {
             running = (model.id, context, stand.chat)
             return stand.chat
         }
-        guard let binary = Self.binary else {
+        guard let binary = program ?? Self.binary else {
             throw OatcakeError("This copy of Oatcake was built without llama.cpp, which runs the language model. Build it with Scripts/bundle.sh.")
         }
         // Only the server inside Oatcake.app is covered by its signature: one named by
-        // OATCAKE_LLAMA_DIR is a development copy's own.
+        // OATCAKE_LLAMA_DIR is a development copy's own. A copy signed with a certificate is checked
+        // whatever its folder is called: it's the signature that makes it Oatcake, not the name.
         let app = Bundle.main.bundleURL
-        if app.pathExtension == "app", binary.path.hasPrefix(app.path + "/") { try await offTaskThreads { Result { try Self.checkSealed(app) } }.get() }
+        if program == nil, Self.certificateSigned || (app.pathExtension == "app" && binary.path.hasPrefix(app.path + "/")) {
+            try await offTaskThreads { Result { try Self.checkSealed(app) } }.get()
+        }
         let file: URL
         if LocalModels.isDownloaded(model, in: models) {
             let models = models
