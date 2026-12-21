@@ -624,7 +624,12 @@ final class RecordingController {
         setPaused(false)
     }
 
+    /// Stop, on the call's screen, in the Recording menu or in the menu bar item: asks first. Until
+    /// audio has arrived it's Cancel, as on the call's screen and its notification: nothing has been
+    /// recorded to keep, and stopping would send the call on to be transcribed with nothing in it.
+    /// (Only the menu bar item offers Stop then.)
     func confirmStop() {
+        if let live, recorderFailure != nil || state == .starting { return cancelRecording(hasNotes: hasNotes(live.id)) }
         // More can be recorded once it's saved, from the meeting's menu, as this may be doing already.
         let carriesOn = live?.carriesOn != nil
         ask(Confirmation(
