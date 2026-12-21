@@ -810,6 +810,10 @@ final class RecordingController {
         }
     }
 
+    /// Whether throwing the call `id` away would delete notes, whether or not its screen has read
+    /// them (Recordings.hasNotes): asked before every way of throwing it away.
+    func hasNotes(_ id: String) -> Bool { Recordings.hasNotes(id, typed: liveNotes[id]?.map(\.text)) }
+
     /// Saved 600 ms after the last keystroke.
     func liveNotesChanged(_ id: String) {
         notesSaveTask?.cancel()
@@ -1001,7 +1005,7 @@ final class RecordingController {
     func stopFromNotification(_ id: String) {
         guard let live, live.id == id else { return }
         if recorderFailure != nil || state == .starting {
-            cancelRecording(hasNotes: (liveNotes[live.id] ?? []).contains { !$0.text.trimmed.isEmpty })
+            cancelRecording(hasNotes: hasNotes(live.id))
         } else {
             Task { await stopLive() }
         }

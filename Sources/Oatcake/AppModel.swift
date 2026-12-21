@@ -1258,11 +1258,10 @@ final class AppModel {
     /// `whyUpdateWaits`, which covers the rest, just before it quits.)
     var quitQuestion: (title: String, text: String, ok: String)? { workUnderWay.quitQuestion }
 
-    /// The title of the call on the live screen that couldn't be recorded, when notes have been typed
-    /// for it: quitting deletes it, notes and all, as Close does.
+    /// The title of the call on the live screen that couldn't be recorded, when it has notes (prep
+    /// too, read by its screen or not): quitting deletes it, notes and all, as Close does.
     private var notesOfCallNotRecorded: String? {
-        guard let live = recording.live, recording.recorderFailure != nil,
-              recording.liveNotes[live.id]?.contains(where: { !$0.text.trimmed.isEmpty }) == true else { return nil }
+        guard let live = recording.live, recording.recorderFailure != nil, recording.hasNotes(live.id) else { return nil }
         return live.title
     }
 
