@@ -139,6 +139,13 @@ public func knownPeople(_ file: URL = Paths.voiceprints) -> [String] {
     Voiceprints.load(file).people.keys.sorted()
 }
 
+/// voiceprints.json is read, changed and written back by a call's save (off the main thread) and by
+/// the People page and Rename People (on it): one change at a time, so neither undoes the other.
+/// Every change below takes it, for its reading and writing only. Only Oatcake itself writes the
+/// file, so a lock in this process is enough. Recursive, so Merge Into can check who's known and
+/// rename under the one hold.
+private let changingVoiceprints = NSRecursiveLock()
+
 /// A name Oatcake knows already, written another way this time, gets its fingerprint under the
 /// spelling it has (Voiceprints.name(keptFor:)).
 /// `keeping`: someone who has a fingerprint from one of these recordings already keeps what they have,
@@ -147,6 +154,8 @@ public func knownPeople(_ file: URL = Paths.voiceprints) -> [String] {
 func addVoiceprints(_ entries: [(name: String, embedding: [Float])], call: String, keeping: Set<String> = [], file: URL = Paths.voiceprints) throws {
     // Nothing new: leave the file as it is (an Electron-era file keeps its old fingerprints on disk).
     guard !entries.isEmpty else { return }
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     var given = Set<String>()
     for entry in entries {
@@ -167,8 +176,9 @@ func addVoiceprints(_ entries: [(name: String, embedding: [Float])], call: Strin
 
 extension Voiceprints {
     func save(_ file: URL = Paths.voiceprints) throws {
-        // A file that's there and can't be read loaded as nobody: it's kept beside this one, not lost to it.
-        if FileManager.default.exists(file), tryJSON(Voiceprints.self, file) == nil { keepUnreadable(file) }
+        // A file that's there and can't be read loaded as nobody: it's kept beside this one, not lost to
+        // it. One that can't be kept either (it can't be read at all) is left as it is, and that's said.
+        if FileManager.default.exists(file), tryJSON(Voiceprints.self, file) == nil, keepUnreadable(file) == nil { throw unreadableDataFile(file) }
         try writeAtomic(file, String(decoding: try JSONEncoder().encode(self), as: UTF8.self) + "\n")
     }
 }
@@ -200,6 +210,8 @@ public func knownVoices(_ file: URL = Paths.voiceprints) -> [KnownVoice] {
 public func renameVoice(_ name: String, to newName: String, file: URL = Paths.voiceprints) throws {
     let clean = newName.trimmed
     guard !clean.isEmpty else { throw OatcakeError("Give them a name.") }
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     guard let person = prints.people.removeValue(forKey: name) else { throw OatcakeError("Oatcake doesn't know \(name)'s voice.") }
     var merged = prints.people[clean] ?? Voiceprints.Person(samples: [])
@@ -226,6 +238,8 @@ public func mergedFingerprints(_ name: String, into other: String, file: URL = P
  */
 public func mergeVoice(_ name: String, into other: String, file: URL = Paths.voiceprints) throws {
     guard name != other else { throw OatcakeError("Pick someone else to merge \(name) into.") }
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     let people = Voiceprints.load(file).people
     guard people[other] != nil else { throw OatcakeError("Oatcake doesn't know \(other)'s voice any more.") }
     guard people[name] != nil else { throw OatcakeError("Oatcake doesn't know \(name)'s voice any more.") }
@@ -245,6 +259,8 @@ public func mergeVoice(_ name: String, into other: String, file: URL = Paths.voi
  * (Voiceprints.name(keptFor:)), which needn't be the meeting's.
  */
 func moveCallVoiceprints(call: String, renames: [String: String], me: String, file: URL = Paths.voiceprints) throws {
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     var changed = false
     var moving: [(name: String, sample: Voiceprints.Sample)] = []
@@ -302,6 +318,8 @@ private func worthRemembering(_ name: String, me: String) -> Bool {
 /// Forgets a person's voice: Oatcake no longer recognises them or suggests their name. Their email
 /// address goes with the rest.
 public func forgetVoice(_ name: String, file: URL = Paths.voiceprints) throws {
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     prints.people.removeValue(forKey: name)
     try prints.save(file)
@@ -325,6 +343,8 @@ func inviteEmail(_ text: String?) -> String? {
  */
 func addVoiceEmails(_ emails: [String: String], file: URL = Paths.voiceprints) throws {
     guard !emails.isEmpty else { return }
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     var changed = false
     // In order, so two voices confirmed under two spellings of one name give the same address each time.
@@ -342,6 +362,8 @@ func addVoiceEmails(_ emails: [String: String], file: URL = Paths.voiceprints) t
  * under this name with another address replaces it, as it would one from an invite.
  */
 public func setVoiceEmail(_ name: String, to typed: String, file: URL = Paths.voiceprints) throws {
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     guard prints.people[name] != nil else { throw OatcakeError("Oatcake doesn't know \(name)'s voice any more.") }
     var email: String?
@@ -357,6 +379,8 @@ public func setVoiceEmail(_ name: String, to typed: String, file: URL = Paths.vo
 /// People › Remove Email: the address goes and the person stays. A later call whose invite
 /// lists them gives it back.
 public func removeVoiceEmail(_ name: String, file: URL = Paths.voiceprints) throws {
+    changingVoiceprints.lock()
+    defer { changingVoiceprints.unlock() }
     var prints = Voiceprints.load(file)
     guard prints.people[name]?.email != nil else { return }
     prints.people[name]?.email = nil

@@ -1067,7 +1067,9 @@ to run when a meeting is saved doesn't run again. A meeting
 are the ones this transcript was saved with. Someone whose fingerprint was kept
 from the call keeps that one: it's from the call's own track, and the meeting's audio has everyone
 mixed. A voice with none from the call (yours, on a call you recorded) is remembered from this
-transcript.
+transcript. A name put right in Who's who (Jane Smith, from the old transcript, made Joe Bloggs)
+takes the fingerprint saved from the call with it, as [Rename People](#rename-people) does, when
+every voice the old transcript gave that name has the one new name.
 
 If no speech is found in the audio, the transcript is left as it is. If the meeting has gone to
 the Trash by the time the new transcript is saved, it isn't saved as a meeting of its own: put the

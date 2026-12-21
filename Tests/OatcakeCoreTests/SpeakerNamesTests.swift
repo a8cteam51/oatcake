@@ -72,7 +72,7 @@ import Testing
         #expect(files.meta.participants == ["Tester", "John", "Jane"])
         // meeting.json's other keys stay as they were: the calendar series it was recorded from, say.
         #expect(files.meta.series == "series-weekly")
-        // A meeting with no recording (an import) has no fingerprint to move.
+        // A meeting with no recording, and from no Quill meeting, has no fingerprint to move.
         #expect(!FileManager.default.fileExists(atPath: m.root.appendingPathComponent("voiceprints.json").path))
     }
 

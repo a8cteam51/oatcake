@@ -197,7 +197,7 @@ func readJSONIfThere<T: Decodable>(_ type: T.Type, _ url: URL) throws -> T? {
     }
 }
 
-private func unreadableDataFile(_ url: URL) -> OatcakeError {
+func unreadableDataFile(_ url: URL) -> OatcakeError {
     OatcakeError("Oatcake couldn’t read \(url.lastPathComponent), in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh.")
 }
 
@@ -254,17 +254,20 @@ public func offTaskThreads<T: Sendable, E: Error>(stoppable work: @escaping @Sen
 }
 
 /// Keeps a file that can't be read beside itself ("config.unreadable.json") before a new one takes
-/// its place. Returns where it went.
+/// its place. Returns where it went, or nil when no copy could be made: one that can't be read at
+/// all (its permissions, a disk fault) can't be copied either.
 @discardableResult
-func keepUnreadable(_ file: URL) -> URL {
+func keepUnreadable(_ file: URL) -> URL? {
     let kept = file.deletingPathExtension().appendingPathExtension("unreadable").appendingPathExtension(file.pathExtension)
     // The same unreadable file is met again every time it's read, until something replaces it: it's kept once.
     if let before = try? Data(contentsOf: kept), let now = try? Data(contentsOf: file), before == now { return kept }
     // Copied beside it and then renamed over the earlier kept copy, so a copy that fails loses neither.
     let arriving = kept.appendingPathExtension("arriving")
     try? FileManager.default.removeItem(at: arriving)
-    if (try? FileManager.default.copyItem(at: file, to: arriving)) != nil, rename(arriving.path, kept.path) != 0 {
+    guard (try? FileManager.default.copyItem(at: file, to: arriving)) != nil else { return nil }
+    guard rename(arriving.path, kept.path) == 0 else {
         try? FileManager.default.removeItem(at: arriving)
+        return nil
     }
     return kept
 }

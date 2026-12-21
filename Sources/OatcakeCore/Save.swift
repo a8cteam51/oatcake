@@ -415,9 +415,23 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // from, which Rename People moves them by. Someone who has one from that call keeps it: it's from
     // the call's own track, and this one is from everyone mixed together. Only a voice with none from
     // it (yours, on a call you recorded) is remembered from here. From any part of it, for a meeting
-    // carried on: a part's fingerprints are under that part's own recording.
-    let call = regenerating ? kept?.recording ?? rec.id : rec.id
+    // carried on: a part's fingerprints are under that part's own recording. One imported from Quill
+    // has no recording of Oatcake's: its fingerprints go under the Quill meeting it came from, as
+    // Rename People finds them, and not under this copy of its audio, which goes once it's saved.
+    let call = regenerating ? kept?.recording ?? kept?.quillMeeting ?? rec.id : rec.id
     let fromBefore = regenerating ? Set(kept?.recordings ?? []).union([call]) : []
+    // A name put right in Who's who takes the call's fingerprint with it, as Rename People does
+    // (moveCallVoiceprints): left under the name the transcript had, the one voice would be two
+    // people, and recognised as neither. Only when every voice the old transcript gave that name has
+    // the one new name, as for naming voices later; "Several people" is nobody's to take.
+    if regenerating, !unchecked {
+        var after: [String: Set<String>] = [:]
+        for (id, old) in namesFromBefore(analysis.lines, transcript: keptTranscript, partsAt: (kept?.carriedOn ?? []).map(\.at)) {
+            if let new = savedNames[id] { after[old, default: []].insert(new) }
+        }
+        let renames = after.compactMapValues { $0.count == 1 ? $0.first : nil }.filter { $0.key != $0.value && $0.value != "Several people" }
+        for id in fromBefore.sorted() where !renames.isEmpty { try moveCallVoiceprints(call: id, renames: renames, me: config.myName, file: voiceprints) }
+    }
     if !unchecked, analysis.embeddingModel == voiceprintModel {
         // Voices merged into one person in review give one fingerprint for the call: the one with the
         // most speech, not a stray half-minute of them.

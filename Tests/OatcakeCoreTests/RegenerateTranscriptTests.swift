@@ -207,6 +207,39 @@ import Testing
         #expect(files.meta.participants == ["John Doe", "Jane Smith"] && !Recordings.hasAudio(done))
     }
 
+    /// A name put right in Who's who (Jane Smith, from the transcript as it was, made Joe Bloggs) takes
+    /// the fingerprint saved from the call with it, as Rename People does: left with her too, one voice
+    /// would be two people, and the next call recognised as neither. Only when everyone the old name
+    /// was has the one new name: split between two, the fingerprint stays where it is.
+    @Test func aNamePutRightTakesTheCallsFingerprint() async throws {
+        let place = Place()
+        defer { place.remove() }
+        let config = place.config
+        let (rel, first) = try savedCall(place, config)
+        var rec = try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings)
+        rec = try analysed(rec, place, lines: [Line(speaker: "B", start: 41, end: 70, text: "The deck is running late."),
+                                               Line(speaker: "B", start: 75, end: 100, text: "It needs another week.")],
+                           speakers: [speaker("B", 200, [0.6, 0.8, 0])])
+        nameVoicesFromBefore(rec, meetingsRoot: place.meetings)
+        #expect(try loadAnalysis(rec).speakers.first?.suggestion == Suggestion(name: "Jane Smith", how: .earlier, detail: ""))
+        try place.save(config, rec, ["B": .name("Joe Bloggs")])
+        var prints = Voiceprints.load(place.voiceprints)
+        // Hers was the one from the call's own track, and her only one, so she's forgotten.
+        #expect(prints.people["Jane Smith"] == nil)
+        #expect(prints.people["Joe Bloggs"]?.samples.map(\.call) == [first] && prints.people["Joe Bloggs"]?.samples.map(\.embedding) == [[1, 0, 0]])
+        #expect(prints.match([1, 0, 0])?.name == "Joe Bloggs")
+
+        // Again, his two paragraphs as two voices now, one of them given to someone else: his stays his.
+        rec = try analysed(try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings),
+                           place, lines: [Line(speaker: "B", start: 41, end: 70, text: "The deck is running late."),
+                                          Line(speaker: "C", start: 75, end: 100, text: "It needs another week.")],
+                           speakers: [speaker("B", 100, [0.6, 0.8, 0]), speaker("C", 100, [0, 0, 1])])
+        try place.save(config, rec, ["B": .name("Joe Bloggs"), "C": .name("Richard Roe")])
+        prints = Voiceprints.load(place.voiceprints)
+        #expect(prints.people["Joe Bloggs"]?.samples.map(\.embedding) == [[1, 0, 0]])
+        #expect(prints.people["Richard Roe"]?.samples.map(\.call) == [first] && prints.people["Richard Roe"]?.samples.map(\.embedding) == [[0, 0, 1]])
+    }
+
     /// A meeting saved without checking who's who keeps its recording's analysis to name its voices
     /// from later. That would write the old lines back over a regenerated transcript, so it's put aside.
     @Test func aMeetingSavedWithoutCheckingIsCheckedNow() async throws {
@@ -359,6 +392,41 @@ import Testing
         #expect(files.transcript == "**[00:41] Jane Smith:** The deck is running late.\n" && files.meta.source == "quill" && files.meta.recording == nil)
         // You weren't in it as it was imported, and no voice in it is you.
         #expect(files.meta.participants == ["Jane Smith"])
+    }
+
+    /// A meeting imported from Quill with its audio has no recording of Oatcake's for its voices'
+    /// fingerprints to be kept under, so they're kept under the Quill meeting it came from: regenerated
+    /// again, it keeps the one set, and Rename People moves them as it would any meeting's.
+    @Test func aMeetingFromQuillKeepsOneSetOfFingerprints() async throws {
+        let place = Place()
+        defer { place.remove() }
+        let config = place.config
+        let (made, _) = try savedCall(place, config)
+        try FileManager.default.removeItem(at: place.voiceprints)
+        let rel = "Quill/2026-11-09 1100 Review"
+        let dir = place.meetings.appendingPathComponent(rel)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: place.meetings.appendingPathComponent(made + "/audio.m4a"), to: dir.appendingPathComponent("audio.m4a"))
+        try #"{"source":"quill","quillMeeting":"made-up","title":"Review","participants":["Jane Smith"]}"#
+            .write(to: dir.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+        try "**[00:41] Jane Smith:** The deck is late.\n".write(to: dir.appendingPathComponent("transcript.md"), atomically: true, encoding: .utf8)
+        let before = try Data(contentsOf: dir.appendingPathComponent("meeting.json"))
+
+        for embedding: [Float] in [[1, 0, 0], [0.8, 0.6, 0]] {
+            let rec = try analysed(try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings),
+                                   place, lines: [Line(speaker: "A", start: 41, end: 70, text: "The deck is running late.")], speakers: [speaker("A", 200, embedding)])
+            try place.save(config, rec, ["A": .name("Jane Smith")])
+            #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty && waiting(place).isEmpty)
+        }
+        // The first time's, kept the second time as a recording's is.
+        #expect(Voiceprints.load(place.voiceprints).people["Jane Smith"]?.samples.map(\.call) == ["made-up"])
+        #expect(Voiceprints.load(place.voiceprints).people["Jane Smith"]?.samples.map(\.embedding) == [[1, 0, 0]])
+        // meeting.json is as it was imported, but for who was in it, which is the same.
+        #expect(try Data(contentsOf: dir.appendingPathComponent("meeting.json")) == before)
+
+        try Meetings(root: place.meetings).renameSpeakers(rel, ["Jane Smith": "Joe Bloggs"], me: config.myName, voiceprints: place.voiceprints)
+        let prints = Voiceprints.load(place.voiceprints)
+        #expect(prints.people["Jane Smith"] == nil && prints.people["Joe Bloggs"]?.samples.map(\.call) == ["made-up"])
     }
 
     // MARK: - Names from the transcript as it was
