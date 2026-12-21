@@ -398,12 +398,16 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // same name. (The summary is written again without it: see leavesOutSavedVoice.)
         let gone = Set(before.filter { savedNames[$0.key] == nil }.values).subtracting(after.keys).subtracting(elsewhere)
         if !renames.isEmpty || !gone.isEmpty {
-            let files = try meetings.read(outRel)
-            for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
-                // The summary's copy of your notes stays word for word, as notes.md does.
-                let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, renames) }
-                    : renamePeople(file == .todo ? withoutTodos(of: gone, in: text) : text, renames)
-                if renamed != text { try meetings.write(outRel, file, renamed) }
+            // Read and written back under the locks every change to a meeting's files takes, so a
+            // to-do ticked or added meanwhile (in the window, or over MCP) isn't written over.
+            try meetings.changingFiles {
+                let files = try meetings.read(outRel)
+                for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
+                    // The summary's copy of your notes stays word for word, as notes.md does.
+                    let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, renames) }
+                        : renamePeople(file == .todo ? withoutTodos(of: gone, in: text) : text, renames)
+                    if renamed != text { try writeAtomic(out.appendingPathComponent(file.rawValue), renamed) }
+                }
             }
         }
     }
