@@ -680,12 +680,16 @@ public actor ModelServer {
     /// left running until it's stopped, and the chat that a stand-in for the model answers.
     typealias StandIn = @Sendable (_ model: LocalModel, _ context: Int) -> (program: URL, arguments: [String], chat: LocalChat)
     private let standIn: StandIn?
+    /// In tests that start the real server, where it is: the test runner is no copy of Oatcake and
+    /// has none inside it, and is signed with a certificate, so `binary` finds it none. Nothing
+    /// outside this module can name one.
+    private let program: URL?
 
     public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, name: String = "model-server") {
         self.init(data: data, models: models, ollama: ollama, standIn: nil, name: name)
     }
 
-    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, name: String = "model-server") {
+    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, program: URL? = nil, name: String = "model-server") {
         self.data = data
         self.name = name
         pidFile = Self.pidFile(in: data, name: name)
@@ -693,6 +697,7 @@ public actor ModelServer {
         self.models = models
         self.ollama = ollama
         self.standIn = standIn
+        self.program = program
     }
 
     private static func pidFile(in data: URL, name: String) -> URL { data.appendingPathComponent("\(name).pid") }
@@ -773,14 +778,14 @@ public actor ModelServer {
             running = (model.id, context, stand.chat)
             return stand.chat
         }
-        guard let binary = Self.binary else {
+        guard let binary = program ?? Self.binary else {
             throw OatcakeError("This copy of Oatcake was built without llama.cpp, which runs the language model. Build it with Scripts/bundle.sh.")
         }
         // Only the server inside Oatcake.app is covered by its signature: one named by
         // OATCAKE_LLAMA_DIR is a development copy's own. A copy signed with a certificate is checked
         // whatever its folder is called: it's the signature that makes it Oatcake, not the name.
         let app = Bundle.main.bundleURL
-        if Self.certificateSigned || (app.pathExtension == "app" && binary.path.hasPrefix(app.path + "/")) {
+        if program == nil, Self.certificateSigned || (app.pathExtension == "app" && binary.path.hasPrefix(app.path + "/")) {
             try await offTaskThreads { Result { try Self.checkSealed(app) } }.get()
         }
         let file: URL

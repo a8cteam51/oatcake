@@ -708,7 +708,10 @@ import Testing
         #expect(await LocalModels.isReady(model, in: own, ollama: store))
     }
 
-    /// Opt in with an isolated Ollama store containing the exact pinned Qwen3 4B GGUF and a llama.cpp build.
+    /// Opt in with an isolated Ollama store containing the exact pinned Qwen3 4B GGUF, and
+    /// OATCAKE_LLAMA_DIR naming a folder with a llama.cpp build. The server is handed to
+    /// `ModelServer` here: the test runner is signed with a certificate, so it doesn't read that
+    /// variable itself.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["OATCAKE_TEST_OLLAMA_REUSE"] == "1"))
     func realOllamaModelReuse() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-ollama-check-\(UUID().uuidString)")
@@ -722,7 +725,9 @@ import Testing
         try await ModelDownload.fetch(model, to: file, available: 0, ollama: ollama) { _ in }
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(!LocalModels.hasPartialDownload(model, in: dir))
-        let server = ModelServer(data: dir, models: dir, ollama: ollama)
+        let llama = try #require(ProcessInfo.processInfo.environment["OATCAKE_LLAMA_DIR"], "Set OATCAKE_LLAMA_DIR to a folder holding llama-server.")
+        let server = ModelServer(data: dir, models: dir, ollama: ollama, standIn: nil,
+                                 program: URL(fileURLWithPath: llama, isDirectory: true).appendingPathComponent("llama-server"))
         do {
             try Data("unfinished".utf8).write(to: file.appendingPathExtension("part"))
             _ = try await server.lease(model, context: LocalModels.context(forTokens: 100))
