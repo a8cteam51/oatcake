@@ -571,10 +571,22 @@ extension View {
      * Oatcake's own controls that float over the page (Ask's field, a toast): Liquid Glass from
      * macOS 26, as the system's own controls there are. Before macOS 26 they keep what they had: a
      * material, with a hairline edge (`edge`) and a shadow (`shadow`, its radius and drop).
+     *
+     * A field keeps its edge over the glass too: the glass alone stands off the window at about
+     * 1.3:1, and a field to type in needs an edge of 3:1 to be found. The window's colour goes
+     * under the line, so it shows as it does on the window (Color.line), whatever the glass behind
+     * it shows. A toast has no edge on either: its words say what it is.
      */
     @ViewBuilder func floatingGlass<S: InsettableShape>(in shape: S, edge: Bool = true, shadow: (radius: CGFloat, y: CGFloat)? = nil) -> some View {
         if #available(macOS 26, *) {
             glassEffect(.regular, in: shape)
+                .overlay {
+                    if edge {
+                        shape.strokeBorder(Color(nsColor: .windowBackgroundColor))
+                            .overlay(shape.strokeBorder(Color.line))
+                            .allowsHitTesting(false)
+                    }
+                }
         } else {
             background(.regularMaterial, in: shape)
                 .overlay { if edge { shape.strokeBorder(Color.line) } }
