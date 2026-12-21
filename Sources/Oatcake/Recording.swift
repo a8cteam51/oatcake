@@ -696,7 +696,9 @@ final class RecordingController {
             // Unless a call started meanwhile has taken its place (startRecording): the screen is that call's.
             if live?.id == rec.id {
                 endLive()
-                app.showFolder()
+                // Only from its screen, if you're still on it: its screen would be empty now. Anywhere you've
+                // gone since (or were already, cancelling from the notification or the menu bar) stays.
+                if selection == .live { app.showFolder() }
             }
             refresh()
             try discarded.get()
