@@ -178,7 +178,9 @@ other parts of Oatcake depend on them:
   and to carry it on. Change it and those stop, and audio kept for a meeting that can't be found
   goes to the Trash.
 - `granolaNote` and `quillMeeting` are how importing again knows a meeting is here already.
-  Without them it's imported a second time.
+  Without them it's imported a second time. A meeting from Quill, which has no `recording`, also
+  keeps its voices' fingerprints by `quillMeeting` once its transcript is regenerated, and
+  **Rename People…** finds them by it.
 - `startedAt`, `endedAt`, `length` and `carriedOn` place a meeting's parts on its clock: a part
   carried on later starts where they say the meeting ended.
 

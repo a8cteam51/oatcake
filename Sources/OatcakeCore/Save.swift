@@ -415,8 +415,10 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // from, which Rename People moves them by. Someone who has one from that call keeps it: it's from
     // the call's own track, and this one is from everyone mixed together. Only a voice with none from
     // it (yours, on a call you recorded) is remembered from here. From any part of it, for a meeting
-    // carried on: a part's fingerprints are under that part's own recording.
-    let call = regenerating ? kept?.recording ?? rec.id : rec.id
+    // carried on: a part's fingerprints are under that part's own recording. One imported from Quill
+    // has no recording of Oatcake's: its fingerprints go under the Quill meeting it came from, as
+    // Rename People finds them, and not under this copy of its audio, which goes once it's saved.
+    let call = regenerating ? kept?.recording ?? kept?.quillMeeting ?? rec.id : rec.id
     let fromBefore = regenerating ? Set(kept?.recordings ?? []).union([call]) : []
     // A name put right in Who's who takes the call's fingerprint with it, as Rename People does
     // (moveCallVoiceprints): left under the name the transcript had, the one voice would be two

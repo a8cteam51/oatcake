@@ -394,6 +394,41 @@ import Testing
         #expect(files.meta.participants == ["Jane Smith"])
     }
 
+    /// A meeting imported from Quill with its audio has no recording of Oatcake's for its voices'
+    /// fingerprints to be kept under, so they're kept under the Quill meeting it came from: regenerated
+    /// again, it keeps the one set, and Rename People moves them as it would any meeting's.
+    @Test func aMeetingFromQuillKeepsOneSetOfFingerprints() async throws {
+        let place = Place()
+        defer { place.remove() }
+        let config = place.config
+        let (made, _) = try savedCall(place, config)
+        try FileManager.default.removeItem(at: place.voiceprints)
+        let rel = "Quill/2026-11-09 1100 Review"
+        let dir = place.meetings.appendingPathComponent(rel)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: place.meetings.appendingPathComponent(made + "/audio.m4a"), to: dir.appendingPathComponent("audio.m4a"))
+        try #"{"source":"quill","quillMeeting":"made-up","title":"Review","participants":["Jane Smith"]}"#
+            .write(to: dir.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+        try "**[00:41] Jane Smith:** The deck is late.\n".write(to: dir.appendingPathComponent("transcript.md"), atomically: true, encoding: .utf8)
+        let before = try Data(contentsOf: dir.appendingPathComponent("meeting.json"))
+
+        for embedding: [Float] in [[1, 0, 0], [0.8, 0.6, 0]] {
+            let rec = try analysed(try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings),
+                                   place, lines: [Line(speaker: "A", start: 41, end: 70, text: "The deck is running late.")], speakers: [speaker("A", 200, embedding)])
+            try place.save(config, rec, ["A": .name("Jane Smith")])
+            #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty && waiting(place).isEmpty)
+        }
+        // The first time's, kept the second time as a recording's is.
+        #expect(Voiceprints.load(place.voiceprints).people["Jane Smith"]?.samples.map(\.call) == ["made-up"])
+        #expect(Voiceprints.load(place.voiceprints).people["Jane Smith"]?.samples.map(\.embedding) == [[1, 0, 0]])
+        // meeting.json is as it was imported, but for who was in it, which is the same.
+        #expect(try Data(contentsOf: dir.appendingPathComponent("meeting.json")) == before)
+
+        try Meetings(root: place.meetings).renameSpeakers(rel, ["Jane Smith": "Joe Bloggs"], me: config.myName, voiceprints: place.voiceprints)
+        let prints = Voiceprints.load(place.voiceprints)
+        #expect(prints.people["Jane Smith"] == nil && prints.people["Joe Bloggs"]?.samples.map(\.call) == ["made-up"])
+    }
+
     // MARK: - Names from the transcript as it was
 
     /// A transcript as a meeting has it: you until 0:30, Jane Smith until 1:00, you until 1:30, Jane

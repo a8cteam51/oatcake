@@ -100,7 +100,9 @@ extension Meetings {
         do {
             try changeMeetingJSON(rel) { meta in
                 let later = (meta["carriedOn"] as? [[String: Any]] ?? []).compactMap { $0["recording"] as? String }
-                calls = [meta["recording"] as? String].compactMap { $0 } + later
+                // A meeting imported from Quill has its voices' fingerprints, from regenerating its
+                // transcript, under the Quill meeting it came from (saveMeeting).
+                calls = [(meta["recording"] as? String) ?? (meta["quillMeeting"] as? String)].compactMap { $0 } + later
                 if let people = meta["participants"] as? [String] {
                     var renamed: [String] = []
                     for name in people.map({ changes[$0] ?? $0 }) where !renamed.contains(name) { renamed.append(name) }
