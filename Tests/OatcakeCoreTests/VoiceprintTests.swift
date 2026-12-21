@@ -45,6 +45,27 @@ import Testing
         #expect(knownVoices(file).map(\.name) == ["Jane"] && readText(kept) == "{ not what it should be")
     }
 
+    /// A call's save and the People page change voiceprints.json at the same time, each on a thread
+    /// of its own as in the app (the save off the main thread, the People page on it): neither's
+    /// change is lost to the other's. Nobody forgotten comes back, and nobody saved goes missing.
+    /// The file has enough fingerprints in it for reading and writing it to take a while.
+    @Test func twoChangesAtOnceAreBothKept() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("voiceprints-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let embedding = (0..<256).map { Float($0) / 256 }
+        let samples = (0..<maxSamplesPerPerson).map { Voiceprints.Sample(embedding: embedding, call: "call-\($0)", at: "2026-11-01T10:00:00.000Z") }
+        var people: [String: Voiceprints.Person] = ["Jane Doe": .init(samples: samples)]
+        for i in 1...25 { people["John Doe \(i)"] = .init(samples: samples) }
+        try Voiceprints(model: voiceprintModel, people: people).save(file)
+
+        async let forgetting: Void = offTaskThreads { for i in 1...25 { try? forgetVoice("John Doe \(i)", file: file) } }
+        async let saving: Void = offTaskThreads {
+            for i in 1...25 { try? addVoiceprints([(name: "Jane Smith \(i)", embedding: embedding)], call: "new-\(i)", file: file) }
+        }
+        _ = await (forgetting, saving)
+        #expect(Set(Voiceprints.load(file).people.keys) == Set(["Jane Doe"] + (1...25).map { "Jane Smith \($0)" }))
+    }
+
     /// Rename People in a saved meeting moves that call's fingerprint to the new name. When the name
     /// is only spelt out and it was their one fingerprint, their address goes with it; when the new
     /// name is someone else, it doesn't.
