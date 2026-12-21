@@ -289,8 +289,15 @@ public actor MeaningIndex {
             if await stopped() { return }
             // Read after its files were described, so a change made in between is seen next time.
             let read = await offTaskThreads { () -> (title: String, chunks: [MeaningChunk])? in
-                guard let files = try? library.read(path) else { return nil }
-                return (titleOfMeeting(path, files.meta), meaningChunks(summary: files.summary, transcript: files.transcript))
+                // A summary or transcript that's there and can't be read (its permissions, or an
+                // iCloud file that isn't downloaded) isn't taken for an empty one: the meeting is left
+                // for a later update. Taken as read, it would stay so, as being let read needn't
+                // change its stamp.
+                guard let dir = try? resolveInside(root, path),
+                      let summary = try? library.readIfThere(path, .summary),
+                      let transcript = try? library.readIfThere(path, .transcript) else { return nil }
+                let meta = fileInside(root, dir, "meeting.json").flatMap { tryJSON(MeetingMeta.self, $0) } ?? MeetingMeta()
+                return (titleOfMeeting(path, meta), meaningChunks(summary: summary, transcript: transcript))
             }
             guard let read else { continue }
             let inputs = read.chunks.map { meaningInput(title: read.title, $0) }

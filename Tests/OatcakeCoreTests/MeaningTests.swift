@@ -231,6 +231,37 @@ import Testing
         #expect(model.texts == ["title: Review | text: Jane Doe: The hiring plan is on track."])
     }
 
+    /// A transcript that's there and can't be read (an access-control entry stands in for an iCloud
+    /// file that isn't downloaded) isn't taken for an empty one: its meeting is left for a later update,
+    /// which reads it once it can be read, though nothing that the files' stamp is made of has changed.
+    @Test func aFileThatCantBeReadIsReadLater() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        let lunch = "Team/2026-11-10 1200 Lunch", sync = "Team/2026-11-09 1000 Sync"
+        try meetings.write(lunch, .summary, "## Food\n- Soup again.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write(lunch, .transcript, "**[03:10] Jane Smith:** I'm on holiday from Friday.\n")
+        try meetings.write(sync, .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Sync"}"#)
+        let transcript = meetings.root.appendingPathComponent(lunch).appendingPathComponent(MeetingFile.transcript.rawValue).path
+        func acl(_ change: String) async throws {
+            _ = try await offTaskThreads { Result { try runCapturing("/bin/chmod", [change, "everyone deny read", transcript]) } }.get()
+        }
+        // It doesn't stop the test's folder going at the end: only reading is denied.
+        try await acl("+a")
+        #expect(throws: (any Error).self) { try Data(contentsOf: URL(fileURLWithPath: transcript)) }
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 1)
+
+        try await acl("-a")
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 2)
+        #expect(model.texts.contains("title: Lunch | text: Jane Smith: I'm on holiday from Friday."))
+    }
+
     /// Ask's mix: a meeting with none of the words can be read when it's close in meaning, and one
     /// with a rare word that's searched for stays first though another is closer in meaning.
     @Test func wordsAndMeaningTogether() throws {
