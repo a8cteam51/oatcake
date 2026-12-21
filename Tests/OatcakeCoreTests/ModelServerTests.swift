@@ -315,6 +315,46 @@ import Testing
         #expect(await hasGone(second))
         #expect(await hasGone(secondWatcher))
     }
+
+    /// A server that has ended by itself isn't sent anything when it's stopped later, and leaves no
+    /// note of its process ID for stopLeftover: once it has gone, the system may give its number to
+    /// another program. Here a process the stand-in leaves behind in its group stands in for that
+    /// program, holding the group's number. A server still running is stopped as before, with what
+    /// it started.
+    @Test func aServerThatHasEndedIsNotSignalled() async throws {
+        let desk = try await Desk()
+        let pidFile = desk.data.appendingPathComponent("model-server.pid")
+        let left = desk.data.appendingPathComponent("left")
+        defer {
+            stopStarted(left)
+            stopStarted(pidFile)
+            desk.tidy()
+        }
+        let ends = Locked(true)
+        let server = desk.server { _, _ in
+            (URL(fileURLWithPath: "/bin/sh"), ["-c", "/bin/sleep 120 & echo $! >> '\(left.path)'; " + (ends.value ? "exit 0" : "exec /bin/sleep 120")])
+        }
+        try await desk.ask(server, "A", ["A"])
+        try await desk.until { notedPids(left).count == 1 }
+        let other = notedPids(left)[0]
+        let giveUp = Date().addingTimeInterval(60)
+        while await server.isRunning, Date() < giveUp { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await !server.isRunning)
+        #expect(!FileManager.default.fileExists(atPath: pidFile.path))
+        await server.stop()
+        #expect(await !hasGone(other, within: 1))
+        if isRunning(other, program: "sleep") { kill(other, SIGKILL) }
+        #expect(await hasGone(other))
+
+        ends.value = false
+        try await desk.ask(server, "B", ["B"])
+        try await desk.until { notedPids(left).count == 2 && notedPids(pidFile).count == 1 }
+        let (running, started) = (notedPids(pidFile)[0], notedPids(left)[1])
+        try await desk.until { isRunning(running, program: "sleep") }
+        await server.stop()
+        #expect(await hasGone(running))
+        #expect(await hasGone(started))
+    }
 }
 
 /// The process IDs a test's stand-ins noted in `file`, one a line.

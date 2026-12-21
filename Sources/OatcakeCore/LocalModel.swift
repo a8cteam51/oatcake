@@ -893,7 +893,8 @@ public actor ModelServer {
      * closes it and the read below returns: the server is asked to stop, then made to 5 seconds later,
      * as stopWithWhatItStarted would. Only the server is signalled, by the number of the shell's own
      * child, and the watch is stopped the moment the server ends, so it isn't left to signal a number
-     * the system may give to something else. When the server ends by itself, so does the shell,
+     * the system may give to something else; the note of its process ID goes too, so stopLeftover
+     * doesn't signal that number either. When the server ends by itself, so does the shell,
      * which is how Oatcake sees it end. Nothing else holds the pipe: the server, and anything it
      * starts, aren't given it. Asked to stop while it's starting the server or the watch (stop(),
      * just after a start), it notes it and passes it on once both are under way: a signal to the
@@ -917,6 +918,7 @@ public actor ModelServer {
         wait "$server"
         status=$?
         kill "$watch" 2>/dev/null
+        /bin/rm -f "$pidfile"
         exit "$status"
         """
 
@@ -962,7 +964,9 @@ public actor ModelServer {
     /// with nothing to do, and before it's started again. It's asked to stop, with anything it
     /// started, and made to a little later (stopWithWhatItStarted); the next isn't started until it has gone.
     public func stop() {
-        if let process {
+        // Only while the watcher is running: once it has ended by itself, its number, which is its
+        // group's, may be the system's to give to another program.
+        if let process, process.isRunning {
             // The watcher, the server and anything else of theirs, which are its process group.
             stopWithWhatItStarted(process)
             stopping.append((process.processIdentifier, Date().addingTimeInterval(madeToStopAfter + 2)))
