@@ -319,6 +319,15 @@ public struct TodoItem: Identifiable, Equatable, Sendable {
     public var dueDate: Date?
     public var id: String { "\(meeting.path):\(todo.line)" }
 
+    /// Whether this is the to-do `known` was when it was read, a row kept while its list is read again
+    /// (the one being edited on the To-dos page): the one a tick or an edit of `known` would change in
+    /// this item's list (findTodo). Not whichever is on its line now: a line above taken out of the
+    /// file moves it up, and the to-do under it takes its line.
+    public func isSame(as known: TodoItem) -> Bool {
+        meeting.path == known.meeting.path && todo.text == known.todo.text
+            && findTodo(meeting.todo, line: known.todo.line, text: known.todo.text)?.line == todo.line
+    }
+
     public func isOverdue(today: Date = Calendar.current.startOfDay(for: Date())) -> Bool {
         !todo.done && dueDate.map { $0 < today } == true
     }

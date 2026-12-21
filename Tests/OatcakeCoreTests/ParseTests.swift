@@ -70,6 +70,24 @@ import Testing
         #expect(parseTodos("- [ ] " + typedTodo(typedForm(todo))).first.map { [$0.text, $0.owner, $0.due, $0.stamp] } == ["Send the deck", "Jane", "Fri, Nov 6", "12:34"])
     }
 
+    /// A to-do being edited on the To-dos page stays the one it was opened on when its list is read
+    /// again. A line above it taken out of the file outside Oatcake moves it up a line, and the to-do
+    /// under it takes the line it was on: that one isn't it.
+    @Test func editedTodoStaysTheOneOpened() {
+        let item = { (todo: String, line: Int) in
+            TodoItem(todo: parseTodos(todo).first { $0.line == line }!, meeting: MeetingTodos(path: "", title: "", startedAt: nil, todo: todo), dueDate: nil)
+        }
+        let opened = item("- [ ] Call the printer\n- [ ] Book the big room — Jane Smith\n- [ ] Order lunch\n", 1)
+        let moved = "- [ ] Book the big room — Jane Smith\n- [ ] Order lunch\n"
+        #expect(!item(moved, 1).isSame(as: opened))
+        #expect(item(moved, 0).isSame(as: opened))
+        #expect(editTodo(moved, line: opened.todo.line, text: opened.todo.text, to: "Book the small room — Jane Smith") == "- [ ] Book the small room — Jane Smith\n- [ ] Order lunch\n")
+        // Taken out itself: no row is it, and what was typed is written to none of them.
+        let gone = "- [ ] Call the printer\n- [ ] Order lunch\n"
+        #expect(!item(gone, 0).isSame(as: opened) && !item(gone, 1).isSame(as: opened))
+        #expect(editTodo(gone, line: opened.todo.line, text: opened.todo.text, to: "Book the small room — Jane Smith") == nil)
+    }
+
     /// The To-dos page's groups by due date. Weeks are counted in calendar days: in New York the clocks
     /// go back on Sunday 1 November 2026, and next week's Sunday (the 8th) is still next week from Monday the 26th.
     @Test func dueGroups() {

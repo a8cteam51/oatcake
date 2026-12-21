@@ -53,8 +53,9 @@ struct TodosView: View {
     @ViewState private var owner = Remembered.owner
     @ViewState private var adding = false
     @ViewState private var draft = ""
-    /// The to-do of your own list being edited in place (its item ID), and what it says so far.
-    @ViewState private var editing: String?
+    /// The to-do of your own list being edited in place, as it was when Edit was chosen, and what it
+    /// says so far. Kept whole rather than by its line, which another to-do can take while it's open.
+    @ViewState private var editing: TodoItem?
     @ViewState private var edited = ""
     @FocusState private var editFocused: Bool
     /// A list's text straight after a tick or an add here, until the app has read it back from disk,
@@ -293,15 +294,16 @@ struct TodosView: View {
     }
 
     @ViewBuilder private func row(_ item: TodoItem, today: Date, myName: String, showOwner: Bool, ownerInCaption: Bool = false) -> some View {
-        if editing == item.id {
-            editRow(item)
+        // On the row that's the to-do it was opened on, and none if that's gone (closed, nothing saved).
+        if let editing, item.isSame(as: editing) {
+            editRow(editing)
         } else if item.meeting.path.isEmpty {
             // Your own list's to-dos are only here, so they're put right here.
             todoRow(item, today: today, myName: myName, showOwner: showOwner, ownerInCaption: ownerInCaption)
                 .contextMenu {
                     Button("Edit") {
                         edited = typedForm(item.todo)
-                        editing = item.id
+                        editing = item
                     }
                     Button("Delete", role: .destructive) { change(item, to: nil) }
                 }
