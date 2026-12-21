@@ -64,7 +64,7 @@ extension SettingsView {
         } header: {
             Text("Language model")
         } footer: {
-            Text("Writes summaries, to-dos and drafts for sharing, suggests names and answers questions. It runs on this Mac; nothing from your calls is sent anywhere.")
+            Text("Writes summaries, to-dos and drafts for sharing, suggests names and answers questions. \(whereModelRuns(llm))")
                 .settingsHint()
         }
         // The chosen model's download (or the server's details) and Test, in a group under the list:
@@ -356,7 +356,7 @@ private struct MeaningRow: View {
         } else {
             let error = model.downloads.modelDownloadErrors[embedding.id]
             LabeledContent {
-                Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(embedding) }
+                Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(embedding, asked: true) }
             } label: {
                 Text("\(embedding.title) isn’t downloaded yet")
                 Text(error ?? "\(embedding.downloadSize), from Hugging Face. It downloads by itself once the language model is here; until then Ask and search find meetings by their words.")
@@ -443,7 +443,7 @@ private struct ModelRow: View {
             LabeledContent {
                 HStack {
                     removePartial
-                    Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(chosen) }
+                    Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(chosen, asked: true) }
                 }
             } label: {
                 Text("\(chosen.title) isn’t downloaded yet")

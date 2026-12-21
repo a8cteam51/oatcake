@@ -1,7 +1,8 @@
 import OatcakeCore
 import SwiftUI
 
-/// The middle column: the selected folder's meetings, newest first (every meeting for the top level).
+/// The middle column: the selected folder's meetings, newest first (every meeting for the top level),
+/// or those of the tag or category chosen in the sidebar, from every folder.
 struct MeetingListView: View {
     @Environment(AppModel.self) private var model
     /// The meetings selected with ⌘- or ⇧-click. One selected meeting is the open one, so this only
@@ -9,16 +10,33 @@ struct MeetingListView: View {
     @ViewState private var picked: Set<String> = []
     /// The folder's meetings in order, sorted again only when the folder or a meeting in it changes:
     /// the body runs again for each arrow key through the list, as it reads what's selected.
-    @ViewState private var sortedRows = LastResult<TreeNode?, [TreeNode]>()
+    @ViewState private var sortedRows = LastResult<Listed, [TreeNode]>()
+
+    /// What the list is of: a folder, and the tag or category that narrows it, if one does.
+    private struct Listed: Equatable {
+        var folder: TreeNode?
+        var group: MeetingGroup?
+    }
 
     var body: some View {
         let folder = model.library.tree?.find(model.folder) ?? model.library.tree
-        // The top level lists every meeting, each labelled with the folder it's in.
+        // A tag or category chosen in the sidebar: its meetings, in place of the folder's.
+        let group = model.group
+        // The top level lists every meeting, each labelled with the folder it's in; so does a tag or a
+        // category, whose meetings are from every folder.
         let everything = folder?.path.isEmpty ?? true
-        let rows = sortedRows(folder, listedIn)
+        let rows = sortedRows(Listed(folder: folder, group: group)) { listedIn($0.folder, group: $0.group) }
         // What's listed, and how many, are named in the toolbar above the list, as Mail names a mailbox.
-        let title = everything ? "All meetings" : baseName(folder!.path)
-        let subtitle = folder == nil ? "" : "\(everything || parentOf(folder!.path).isEmpty ? "" : folderPath(parentOf(folder!.path)) + " · ")\(rows.count) meeting\(rows.count == 1 ? "" : "s")"
+        // A tag's or a category's name says which of the two it is under it.
+        let title = group?.name ?? (everything ? "All meetings" : baseName(folder!.path))
+        let above = if let group {
+            "\(group.kind) · "
+        } else if everything || parentOf(folder!.path).isEmpty {
+            ""
+        } else {
+            "\(folderPath(parentOf(folder!.path))) · "
+        }
+        let subtitle = folder == nil ? "" : "\(above)\(rows.count) meeting\(rows.count == 1 ? "" : "s")"
         Group {
             if folder == nil {
                 // The Meetings folder is still being read, just after launch: not "no meetings".

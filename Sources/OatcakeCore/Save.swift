@@ -398,12 +398,16 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // same name. (The summary is written again without it: see leavesOutSavedVoice.)
         let gone = Set(before.filter { savedNames[$0.key] == nil }.values).subtracting(after.keys).subtracting(elsewhere)
         if !renames.isEmpty || !gone.isEmpty {
-            let files = try meetings.read(outRel)
-            for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
-                // The summary's copy of your notes stays word for word, as notes.md does.
-                let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, renames) }
-                    : renamePeople(file == .todo ? withoutTodos(of: gone, in: text) : text, renames)
-                if renamed != text { try meetings.write(outRel, file, renamed) }
+            // Read and written back under the locks every change to a meeting's files takes, so a
+            // to-do ticked or added meanwhile (in the window, or over MCP) isn't written over.
+            try meetings.changingFiles {
+                let files = try meetings.read(outRel)
+                for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
+                    // The summary's copy of your notes stays word for word, as notes.md does.
+                    let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, renames) }
+                        : renamePeople(file == .todo ? withoutTodos(of: gone, in: text) : text, renames)
+                    if renamed != text { try writeAtomic(out.appendingPathComponent(file.rawValue), renamed) }
+                }
             }
         }
     }
@@ -415,9 +419,23 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     // from, which Rename People moves them by. Someone who has one from that call keeps it: it's from
     // the call's own track, and this one is from everyone mixed together. Only a voice with none from
     // it (yours, on a call you recorded) is remembered from here. From any part of it, for a meeting
-    // carried on: a part's fingerprints are under that part's own recording.
-    let call = regenerating ? kept?.recording ?? rec.id : rec.id
+    // carried on: a part's fingerprints are under that part's own recording. One imported from Quill
+    // has no recording of Oatcake's: its fingerprints go under the Quill meeting it came from, as
+    // Rename People finds them, and not under this copy of its audio, which goes once it's saved.
+    let call = regenerating ? kept?.recording ?? kept?.quillMeeting ?? rec.id : rec.id
     let fromBefore = regenerating ? Set(kept?.recordings ?? []).union([call]) : []
+    // A name put right in Who's who takes the call's fingerprint with it, as Rename People does
+    // (moveCallVoiceprints): left under the name the transcript had, the one voice would be two
+    // people, and recognised as neither. Only when every voice the old transcript gave that name has
+    // the one new name, as for naming voices later; "Several people" is nobody's to take.
+    if regenerating, !unchecked {
+        var after: [String: Set<String>] = [:]
+        for (id, old) in namesFromBefore(analysis.lines, transcript: keptTranscript, partsAt: (kept?.carriedOn ?? []).map(\.at)) {
+            if let new = savedNames[id] { after[old, default: []].insert(new) }
+        }
+        let renames = after.compactMapValues { $0.count == 1 ? $0.first : nil }.filter { $0.key != $0.value && $0.value != "Several people" }
+        for id in fromBefore.sorted() where !renames.isEmpty { try moveCallVoiceprints(call: id, renames: renames, me: config.myName, file: voiceprints) }
+    }
     if !unchecked, analysis.embeddingModel == voiceprintModel {
         // Voices merged into one person in review give one fingerprint for the call: the one with the
         // most speech, not a stray half-minute of them.
@@ -745,6 +763,11 @@ let replyTokens = 8_192
 /// a server of your own.
 func replyRoom(_ llm: LlmConfig) -> Int { LocalModels.find(llm.model)?.replyTokens ?? replyTokens }
 
+/// The least room for a reply that makes joining a long call's notes worth asking for: about 750
+/// words, a summary of middling length in the tests (docs/models.md has them at 415 to 1,134). With
+/// less left of the window than that, the reply would be cut off before it was done.
+let leastJoinReplyTokens = 1_024
+
 private let notesSystem = "You write meeting notes from a call's transcript. Use only what the transcript and the note-taker's own notes say. Name who said or decided what."
 
 /// What the model is told when it writes a summary, after it has been given the transcript. It can
@@ -817,10 +840,10 @@ let todosSchema = #"{"type":"object","properties":{"todos":{"type":"array","item
  * the other, each a plain task with the transcript in front of it: a small model follows that far
  * better than one long set of instructions, and the second question costs little because the model
  * has just read the same transcript. A call too long for the model to take in at once on this Mac
- * is done in parts, and the parts' notes are joined. `earlier`: the transcript is a later part of a
- * meeting that was carried on (draftCarriedOn), and this is the meeting before it. `reusingTags`:
- * tags are suggested too, with these tags in use to reuse (tagsToReuse), and none the meeting is
- * `tagged` with.
+ * is done in parts, and the parts' notes are joined, or left one after another when they can't be.
+ * `earlier`: the transcript is a later part of a meeting that was carried on (draftCarriedOn), and
+ * this is the meeting before it. `reusingTags`: tags are suggested too, with these tags in use to
+ * reuse (tagsToReuse), and none the meeting is `tagged` with.
  */
 func summarise(_ config: Config, title: String, participants: [String], notes: [Note], transcript: String, only: SummaryPart?,
                summaryTask: String, earlier: EarlierParts? = nil, reusingTags: [String]? = nil, tagged: [String] = []) async throws -> SummaryDraft {
@@ -909,8 +932,23 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     if summaries.count > 1, only != .todos {
         // The parts' notes have their times: there's no transcript here to take others from.
         let join = joinRequest(head: head, notes: summaries, task: timed ? summaryTask + "\n" + mergeTimesFormat : summaryTask, room: room)
-        summary = try await withModel(config.llm, tokens: join.tokens) { model, _ in
-            summaryBody(try await model.complete(join.messages, think: reasoning.summary, maxTokens: room))
+        // The parts' notes aren't lost to this one request: until the model has joined them, they're
+        // the summary as they are, one part after another. That's longer, and a topic the call came
+        // back to is written up twice, but it's all there, with every part's to-dos.
+        summary = summaries.joined(separator: "\n\n")
+        // Each part was cut to fit the window, but nothing holds the notes on all of them to it: on a
+        // very long call with a small window they pass it. While the window has the request and a
+        // short reply, it's sent as it always was, in the biggest window there is: a summary seldom
+        // needs its whole room, so one that leaves less than that is usually written all the same.
+        // A request that leaves no room for even a short reply would be refused or cut off, so it
+        // isn't sent. One that's sent and fails, or is cut off, leaves the notes too. Not one that
+        // was stopped: then the summary stops, as it does while a part is being written.
+        if join.tokens - room + leastJoinReplyTokens <= largestContext(config.llm) {
+            do {
+                summary = try await withModel(config.llm, tokens: join.tokens) { model, _ in
+                    summaryBody(try await model.complete(join.messages, think: reasoning.summary, maxTokens: room))
+                }
+            } catch where !isCancellation(error) && !Task.isCancelled {}
         }
     }
     // Everyone is they/them: a he or she from the model is a guess from a name (theyThem). A time
@@ -983,10 +1021,11 @@ func todoLines(_ reply: String) -> [String]? {
         var todos: [Item]
     }
     guard let parsed = try? parseJsonObject(Reply.self, reply) else { return nil }
-    /// A small model sometimes writes the word instead of leaving the value empty.
+    /// A small model sometimes writes the word instead of leaving the value empty. A line break it
+    /// puts in one is a space: in todo.md it would end the to-do there, without what comes after.
     func known(_ value: String?) -> String? {
         guard let v = value?.trimmed, !v.isEmpty, !wordsForNothing.contains(v.lowercased()) else { return nil }
-        return v.replacingOccurrences(of: " — ", with: ", ")
+        return v.replacingOccurrences(of: #"\s*\R\s*"#, with: " ", options: .regularExpression).replacingOccurrences(of: " — ", with: ", ")
     }
     return parsed.todos.compactMap { item in
         guard let task = known(item.task) else { return nil }

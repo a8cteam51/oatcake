@@ -307,6 +307,13 @@ public func calendarWindow(around now: Date) -> DateInterval {
 /// sends without end is stopped there rather than filling the memory.
 let calendarSizeLimit = 50_000_000
 
+/// More events than a calendar has from a day ago to two weeks ahead: a meeting in every quarter of
+/// an hour, day and night, is 1,440. A feed with more has gone wrong (a meeting set to repeat every
+/// minute, say: a hundred bytes that give 20,000 events) and is refused, as one too large to read
+/// is. Every event is kept in the cache file, which is written, and read back at launch, on the main
+/// actor: with no limit, a feed of ten kilobytes gave two million events.
+let calendarEventLimit = 2000
+
 /**
  * Downloads the calendar and keeps the events from a day ago to two weeks ahead. A failed fetch keeps
  * the previous events and records the error. The address is a secret, so it never appears in errors.
@@ -334,12 +341,13 @@ public func fetchCalendar(_ address: String, previous: CalendarCache, timeLimit:
             throw OatcakeError("the calendar address returned \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))".trimmed)
         }
         let data = try await readCalendar(bytes, limit: calendarSizeLimit, expected: response.expectedContentLength)
-        let calendar = parseICal(String(decoding: data, as: UTF8.self))
+        let calendar = parseICal(data)
         guard calendar.name == "VCALENDAR", calendar.closed else {
             throw OatcakeError("the address didn’t return a complete iCal feed")
         }
         let window = calendarWindow(around: Date())
-        let events = parseCalendar(calendar, from: window.start, to: window.end)
+        let events = parseCalendar(calendar, from: window.start, to: window.end, limit: calendarEventLimit)
+        guard events.count <= calendarEventLimit else { throw OatcakeError("the calendar has too many events to read") }
         return CalendarCache(checkedAt: checkedAt, updatedAt: checkedAt, error: nil, events: events)
     } catch {
         var cache = previous

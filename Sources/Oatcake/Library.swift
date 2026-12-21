@@ -23,8 +23,10 @@ final class Library {
     private(set) var meetings: Meetings
     var tree: TreeNode? {
         didSet {
-            tags = tree.map(tagsInUse) ?? []
-            categories = tree.map { categoriesInUse($0) } ?? []
+            tagGroups = tree.map(OatcakeCore.tagGroups) ?? []
+            categoryGroups = tree.map(OatcakeCore.categoryGroups) ?? []
+            tags = tagGroups.map(\.group.name)
+            categories = categoryGroups.map(\.group.name)
             meetingCount = tree?.allMeetings.count ?? 0
         }
     }
@@ -33,6 +35,9 @@ final class Library {
     private(set) var tags: [String] = []
     /// Every category the meetings have (categoriesInUse), worked out with them.
     private(set) var categories: [String] = []
+    /// The same tags and categories, each with how many meetings: the sidebar's Tags and Categories.
+    private(set) var tagGroups: [GroupCount] = []
+    private(set) var categoryGroups: [GroupCount] = []
     /// How many meetings there are, in every folder: All meetings' count in the sidebar. Counted when
     /// the tree is read, not each time the sidebar is drawn (a click on a meeting, the half-minute tick).
     private(set) var meetingCount = 0
@@ -256,12 +261,13 @@ final class Library {
     }
 
     /// Ticks or unticks a to-do in todo.md as it is now, not as a view last read it: a tick never
-    /// writes back over to-dos that have arrived since (the summary's, say). `text` is the to-do's
-    /// task, which finds it if its line has moved. "" is the Meetings folder's own list.
-    /// False when the to-do isn't in the file any more (it was reworded or removed there): nothing was written.
+    /// writes back over to-dos that have arrived since (the summary's, say). `todo` is as the view
+    /// read it: what it says finds it if its line has moved. "" is the Meetings folder's own list.
+    /// False when the to-do isn't in the file any more (it was reworded or removed there), or another
+    /// says the same and there's no telling which it is: nothing was written.
     @discardableResult
-    func toggleTodo(_ path: String, line: Int, text: String) throws -> Bool {
-        let ticked = try meetings.toggleTodo(path, line: line, text: text)
+    func toggleTodo(_ path: String, _ todo: Todo) throws -> Bool {
+        let ticked = try meetings.toggleTodo(path, todo)
         refresh()
         return ticked
     }
@@ -272,10 +278,10 @@ final class Library {
         refresh()
     }
 
-    /// Rewrites a to-do in todo.md as it is now, or takes it out (`body` nil). False when it isn't
-    /// in the file any more: nothing was written.
-    func editTodo(_ path: String, line: Int, text: String, to body: String?) throws -> Bool {
-        let changed = try meetings.editTodo(path, line: line, text: text, to: body)
+    /// Rewrites a to-do in todo.md as it is now, or takes it out (`body` nil). False when it can't be
+    /// found there as toggleTodo finds it: nothing was written.
+    func editTodo(_ path: String, _ todo: Todo, to body: String?) throws -> Bool {
+        let changed = try meetings.editTodo(path, todo, to: body)
         refresh()
         return changed
     }
@@ -291,7 +297,7 @@ final class Library {
      */
     func tick(_ path: String, _ todo: Todo, undo: UndoManager?, shown: @escaping @MainActor (String?) -> Void) {
         do {
-            guard try toggleTodo(path, line: todo.line, text: todo.text) else {
+            guard try toggleTodo(path, todo) else {
                 toast(todoChangedMessage)
                 return shown(nil)
             }

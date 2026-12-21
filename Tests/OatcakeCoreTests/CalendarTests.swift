@@ -445,6 +445,35 @@ import Testing
             == ["2026-11-02T15:00:00.000Z", "2026-11-04T15:00:00.000Z", "2026-11-05T15:00:00.000Z"])
     }
 
+    /// An end before the start, from a DURATION below nothing or a DTEND before DTSTART, can't be used:
+    /// the event lasts as long as one given no end at all does (none for a time, a day for a date),
+    /// rather than ending before it starts and leaving Upcoming early.
+    @Test func anEndBeforeTheStart() {
+        let from = parseISO("2026-11-01T00:00:00Z")!, to = parseISO("2026-12-01T00:00:00Z")!
+        let ends = { (ics: String) in parseCalendar(ics, from: from, to: to).map { $0.endDate.timeIntervalSince($0.startDate) } }
+        #expect(ends(feed("DTSTART:20261110T100000Z")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DURATION:-PT1H")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DTEND:20261110T090000Z")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DURATION:-PT30M", "RRULE:FREQ=DAILY;COUNT=2")) == [0, 0])
+        #expect(ends(feed("DTSTART;VALUE=DATE:20261110")) == [86_400])
+        #expect(ends(feed("DTSTART;VALUE=DATE:20261110", "DTEND;VALUE=DATE:20261109")) == [86_400])
+        #expect(ends(feed("DTSTART;VALUE=DATE:20261110", "DURATION:-P1D")) == [86_400])
+        // An end at the start, or after it, is kept.
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DTEND:20261110T100000Z")) == [0])
+        #expect(ends(feed("DTSTART:20261110T100000Z", "DURATION:PT45M")) == [2700])
+        // Not over before it has begun: still upcoming in the hour before it.
+        let call = parseCalendar(feed("DTSTART:20261110T100000Z", "DURATION:-PT1H"), from: from, to: to)
+        #expect(upcomingCalls(call, at: parseISO("2026-11-10T09:30:00Z")!).count == 1)
+    }
+
+    /// TEXT values escape commas, semicolons and backslashes, and a title reads with them as written.
+    @Test func escapedCharactersInATitle() {
+        let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:e\nDTSTART:20261110T100000Z\nDURATION:PT30M\n"
+            + #"SUMMARY:Jane Doe\, John Smith\; budget \\ forecast \\n notes"# + "\nEND:VEVENT\nEND:VCALENDAR\n"
+        let events = parseCalendar(ics, from: parseISO("2026-11-01T00:00:00Z")!, to: parseISO("2026-12-01T00:00:00Z")!)
+        #expect(events.map(\.title) == [#"Jane Doe, John Smith; budget \ forecast \n notes"#])
+    }
+
     /// The calendar is fetched again after an hour, and a fetch that only changes how somebody answered is a change.
     @Test func staleAndChanged() {
         let now = parseISO("2026-11-10T12:00:00Z")!
@@ -534,6 +563,77 @@ import Testing
         #expect(try await readCalendar(bytes(100), limit: 100).count == 100)
         await #expect(throws: OatcakeError("the calendar is too large to read")) { try await readCalendar(bytes(101), limit: 100) }
         await #expect(throws: OatcakeError.self) { try await readCalendar(bytes(0), limit: 100, expected: 101) }
+    }
+
+    /// Components are read only so deep inside one another (componentDepthLimit), so a small feed of
+    /// BEGIN lines can't build a tree too deep to free (which ended the app), and an END that closes
+    /// nothing has only that many to be looked for in. (The feeds are written here: no calendar
+    /// sends them.)
+    @Test func componentsNestedTooDeep() async throws {
+        func nested(_ levels: Int) -> String {
+            "BEGIN:VCALENDAR\n" + String(repeating: "BEGIN:X-INNER\n", count: levels - 1) + String(repeating: "END:X-INNER\n", count: levels - 1) + "END:VCALENDAR\n"
+        }
+        #expect(parseICal(nested(componentDepthLimit)).closed)
+        // One deeper, and the reading stops with the calendar still open: not a whole feed.
+        #expect(!parseICal(nested(componentDepthLimit + 1)).closed)
+
+        // Through a fetch, as the app reads a feed, and far deeper than ended it: 50,000 components
+        // in 450 KB, each inside the one before.
+        let deep = "BEGIN:VCALENDAR\n" + String(repeating: "BEGIN:A\n", count: 50_000) + "END:VCALENDAR\n"
+        let server = try await StandIn { _ in .init(body: Data(deep.utf8)) }
+        let refused = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache(updatedAt: "2026-11-10T08:00:00Z"))
+        #expect(refused.error == "the address didn’t return a complete iCal feed" && refused.updatedAt == "2026-11-10T08:00:00Z")
+
+        // Each END here closes nothing, and was looked for among every component opened before it,
+        // so twice the feed took four times as long. Now either size is read just as far, and no further.
+        for pairs in [16_000, 32_000] {
+            let calendar = parseICal("BEGIN:VCALENDAR\n" + String(repeating: "BEGIN:A\nEND:Z\n", count: pairs) + "END:VCALENDAR\n")
+            var depth = 1, innermost = calendar
+            while let inner = innermost.children.last { (depth, innermost) = (depth + 1, inner) }
+            #expect(!calendar.closed && depth == componentDepthLimit)
+        }
+    }
+
+    /// A long line is folded where its bytes reach 75 (RFC 5545), which can fall inside a character:
+    /// between the two bytes of "é", or after the first of the three of "–". The lines are joined
+    /// before they're read as text, so neither half reads as "�".
+    @Test func foldInsideACharacter() async throws {
+        let start = isoString(Date().addingTimeInterval(3600)).prefix(19).replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ":", with: "") + "Z"
+        var feed = Data("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:cafe\r\nDTSTART:\(start)\r\nDURATION:PT30M\r\nSUMMARY:Caf".utf8)
+        feed.append(contentsOf: [0xC3, 0x0D, 0x0A, 0x20, 0xA9])
+        feed.append(contentsOf: Data(" with Jane Doe ".utf8))
+        feed.append(contentsOf: [0xE2, 0x0D, 0x0A, 0x09, 0x80, 0x93])
+        feed.append(contentsOf: Data(" John Smith\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".utf8))
+        let body = feed
+        let server = try await StandIn { _ in .init(body: body) }
+        let fetched = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache())
+        #expect(fetched.error == nil)
+        #expect(fetched.events.map(\.title) == ["Café with Jane Doe – John Smith"])
+    }
+
+    /// A feed gives a limited number of events, however few bytes make them. One that gives more is
+    /// refused as a fetch that failed is, keeping the events it gave before, where it used to fill
+    /// the cache file with them. (The feeds are written here: no calendar sends them.)
+    @Test func feedEventLimit() async throws {
+        // Ten meetings that each repeat every minute: 200,000 events in the window, from a kilobyte.
+        let everyMinute = "BEGIN:VCALENDAR\n"
+            + (0..<10).map { "BEGIN:VEVENT\nUID:\($0)\nDTSTART:20260101T000000Z\nRRULE:FREQ=MINUTELY\nSUMMARY:Standup\nEND:VEVENT\n" }.joined() + "END:VCALENDAR\n"
+        let window = calendarWindow(around: Date())
+        // Reading stops at one event more than the limit, which is how a feed over it is told from one at it.
+        #expect(parseCalendar(parseICal(everyMinute), from: window.start, to: window.end, limit: 100).count == 101)
+
+        // One meeting that started an hour ago and repeats every minute, `times` times in all.
+        let start = isoString(Date().addingTimeInterval(-3600)).prefix(19).replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ":", with: "") + "Z"
+        func repeated(_ times: Int) -> String {
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:repeated\nDTSTART:\(start)\nRRULE:FREQ=MINUTELY;COUNT=\(times)\nSUMMARY:Standup\nEND:VEVENT\nEND:VCALENDAR\n"
+        }
+        let feeds = ["/at-the-limit.ics": repeated(calendarEventLimit), "/one-over.ics": repeated(calendarEventLimit + 1)]
+        let server = try await StandIn { request in .init(body: Data((feeds[request.path] ?? "").utf8)) }
+        let whole = await fetchCalendar(server.address + "/at-the-limit.ics", previous: CalendarCache())
+        #expect(whole.error == nil && whole.events.count == calendarEventLimit)
+        let refused = await fetchCalendar(server.address + "/one-over.ics", previous: whole)
+        #expect(refused.error == "the calendar has too many events to read" && refused.failures == 1)
+        #expect(refused.events == whole.events && refused.updatedAt == whole.updatedAt)
     }
 
     /// Feeds that RFC 5545 allows, or that break its rules, and that the reader got wrong. Whether

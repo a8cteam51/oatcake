@@ -209,24 +209,35 @@ public func toggleTodo(_ markdown: String, line: Int) -> String {
     return lines.joined(separator: "\n")
 }
 
+/// todo.md with `todo`, as the list on screen read it, ticked or unticked where it is now (findTodo).
+/// nil when it can't be told which to-do that is any more.
+public func toggleTodo(_ markdown: String, _ todo: Todo) -> String? {
+    findTodo(markdown, todo).map { toggleTodo(markdown, line: $0.line) }
+}
+
 /**
- * todo.md with the to-do `text` ticked or unticked: the one at `line` when that's still it, otherwise
- * the first with that text, since the file may have changed since the list on screen was read. nil
- * when it's no longer there.
+ * `known`, a to-do as a list on screen read it, in todo.md as it is now, which may have changed since:
+ * the one at its line when that's still it, otherwise the only other one that says the same
+ * (sameTodo). nil when none does, or several do and there's no telling which it was: one with the same
+ * task and another owner is someone else's to-do, never taken for it.
  */
-public func toggleTodo(_ markdown: String, line: Int, text: String) -> String? {
-    findTodo(markdown, line: line, text: text).map { toggleTodo(markdown, line: $0.line) }
-}
-
-private func findTodo(_ markdown: String, line: Int, text: String) -> Todo? {
+private func findTodo(_ markdown: String, _ known: Todo) -> Todo? {
     let todos = parseTodos(markdown)
-    return todos.first(where: { $0.line == line && $0.text == text }) ?? todos.first(where: { $0.text == text })
+    if let there = todos.first(where: { $0.line == known.line }), sameTodo(there, known) { return there }
+    let alike = todos.filter { sameTodo($0, known) }
+    return alike.count == 1 ? alike[0] : nil
 }
 
-/// todo.md with the to-do `text` (found as toggleTodo finds it) written as `body` instead, its tick
-/// kept, or taken out when `body` is nil. nil when it's no longer there.
-public func editTodo(_ markdown: String, line: Int, text: String, to body: String?) -> String? {
-    guard let found = findTodo(markdown, line: line, text: text) else { return nil }
+/// Whether two readings of a to-do say the same: its task, owner, due date and time. Not its tick:
+/// ticking it doesn't make it another to-do, and ⌘Z finds it ticked.
+private func sameTodo(_ a: Todo, _ b: Todo) -> Bool {
+    a.text == b.text && a.owner == b.owner && a.due == b.due && a.stamp == b.stamp
+}
+
+/// todo.md with `todo` (found as toggleTodo finds it) written as `body` instead, its tick kept, or
+/// taken out when `body` is nil. nil when it can't be told which to-do that is any more.
+public func editTodo(_ markdown: String, _ todo: Todo, to body: String?) -> String? {
+    guard let found = findTodo(markdown, todo) else { return nil }
     var lines = markdown.components(separatedBy: "\n")
     if let body {
         guard let box = lines[found.line].range(of: #"^\s*[-*]\s+\[( |x|X)\]\s+"#, options: .regularExpression) else { return nil }
@@ -319,6 +330,14 @@ public struct TodoItem: Identifiable, Equatable, Sendable {
     public var dueDate: Date?
     public var id: String { "\(meeting.path):\(todo.line)" }
 
+    /// Whether this is the to-do `known` was when it was read, a row kept while its list is read again
+    /// (the one being edited on the To-dos page): the one a tick or an edit of `known` would change in
+    /// this item's list (findTodo). Not whichever is on its line now: a line above taken out of the
+    /// file moves it up, and the to-do under it takes its line.
+    public func isSame(as known: TodoItem) -> Bool {
+        meeting.path == known.meeting.path && sameTodo(todo, known.todo) && findTodo(meeting.todo, known.todo)?.line == todo.line
+    }
+
     public func isOverdue(today: Date = Calendar.current.startOfDay(for: Date())) -> Bool {
         !todo.done && dueDate.map { $0 < today } == true
     }
@@ -394,12 +413,25 @@ private final class DueFormatters: @unchecked Sendable {
         return f
     }
 
-    /// The year, month and day of the first format that reads one of `texts`.
+    /**
+     * The year, month and day of the first format that reads one of `texts` as the day written in it.
+     * A lenient format reads many spellings of a date, and also makes a date of text that isn't in
+     * its form ("2026-12-18" read as month, day, year is a day in the year 186) or isn't a day at all
+     * ("Feb 30" is the 2nd of March). So a reading counts only when its numbers are the ones written:
+     * a day and a year beside a month's name, or in numbers alone, month first or year first.
+     */
     func day(_ texts: [String]) -> DateComponents? {
         lock.withLock {
             for formatter in formatters {
-                if let d = texts.lazy.compactMap({ formatter.date(from: $0) }).first {
-                    return formatter.calendar.dateComponents(in: formatter.timeZone, from: d)
+                for text in texts {
+                    guard let read = formatter.date(from: text) else { continue }
+                    let day = formatter.calendar.dateComponents(in: formatter.timeZone, from: read)
+                    guard let y = day.year, let m = day.month, let d = day.day else { continue }
+                    // Digits of any script, as the formats read them. A run too long for an Int wraps round rather than trapping.
+                    let written = text.split(whereSeparator: { !$0.isWholeNumber }).map { $0.reduce(0) { $0 &* 10 &+ ($1.wholeNumberValue ?? 0) } }
+                    if written.sorted() == [y, d].sorted() || written == [m, d, y] || written == [y, m, d] { return day }
+                    // Day first: the formats come to this reading only once month first has failed, so "18/12/2026" and never "5/6/2026".
+                    if written == [d, m, y] { return day }
                 }
             }
             return nil
@@ -420,8 +452,10 @@ public func dueDate(_ due: String, meetingDate: Date? = nil) -> Date? {
     let text = due.replacingOccurrences(of: #"^[A-Za-z]+,\s*"#, with: "", options: .regularExpression).trimmed
     let hasYear = text.range(of: #"\d{4}"#, options: .regularExpression) != nil
     let candidates = hasYear ? [text] : ["\(text) \(calendar.component(.year, from: met))"]
-    guard let day = dueFormatters.day(candidates),
-          var date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day)) else { return nil }
+    guard let day = dueFormatters.day(candidates), let year = day.year,
+          // A year a century or more from the meeting is a slip of the hand, and no day to group by or be reminded on.
+          abs(year - calendar.component(.year, from: met)) < 100,
+          var date = calendar.date(from: DateComponents(year: year, month: day.month, day: day.day)) else { return nil }
     if !hasYear, date < met.addingTimeInterval(-60 * 86_400) { date = calendar.date(byAdding: .year, value: 1, to: date)! }
     return calendar.startOfDay(for: date)
 }

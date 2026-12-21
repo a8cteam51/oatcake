@@ -44,7 +44,13 @@ public func keptTags(_ tags: [String]?) -> [String] {
  * spelt as most of its meetings have it, and on a tie as the spelling that sorts first.
  */
 public func tagsInUse(_ tree: TreeNode) -> [String] {
-    tagCounts(tree).map(\.tag).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    aToZ(tagCounts(tree)).map(\.tag)
+}
+
+/// Tags or categories with their counts, A to Z: the order those in use are listed in wherever they
+/// are (completing one being typed, the sidebar's Tags and Categories).
+func aToZ(_ counts: [(tag: String, meetings: Int)]) -> [(tag: String, meetings: Int)] {
+    counts.sorted { $0.tag.localizedStandardCompare($1.tag) == .orderedAscending }
 }
 
 /// Each tag the meetings in `tree` have, spelt as tagsInUse spells it, with how many meetings have it.

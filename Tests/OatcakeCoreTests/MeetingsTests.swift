@@ -152,7 +152,7 @@ import Testing
         #expect(meetings.search("figures", in: all).map(\.path).contains(rel))
         #expect(!meetings.allTodos().contains { $0.path == rel })
         #expect(try meetings.readTodo(rel) == "")
-        #expect(try meetings.toggleTodo(rel, line: 0, text: "Pay the invoice") == false)
+        #expect(try meetings.toggleTodo(rel, parseTodos("- [ ] Pay the invoice")[0]) == false)
         #expect(throws: OatcakeError.self) { try meetings.retitle(details, to: "Renamed") }
 
         try meetings.addTodo(rel, "Send the deck")
@@ -361,23 +361,26 @@ import Testing
         let meetings = Meetings(root: root)
         // The screen read "One" and "Two"; the summary's to-do has been put above them since.
         try "- [ ] From the summary\n- [ ] One\n- [ ] Two\n".write(to: file, atomically: true, encoding: .utf8)
-        try meetings.toggleTodo(rel, line: 1, text: "Two")
+        let shown = parseTodos("- [ ] One\n- [ ] Two\n")
+        try meetings.toggleTodo(rel, shown[1])
         #expect(readText(file) == "- [ ] From the summary\n- [ ] One\n- [x] Two\n")
-        try meetings.toggleTodo(rel, line: 1, text: "One")
-        try meetings.toggleTodo(rel, line: 0, text: "No longer there")
+        try meetings.toggleTodo(rel, shown[0])
+        try meetings.toggleTodo(rel, with(shown[0]) { $0.text = "No longer there" })
         try meetings.addTodo(rel, "Three — John")
         #expect(readText(file) == "- [ ] From the summary\n- [x] One\n- [x] Two\n- [ ] Three — John\n")
         // The Meetings folder's own list.
         try meetings.addTodo("", "Of my own")
-        try meetings.toggleTodo("", line: 0, text: "Of my own")
+        try meetings.toggleTodo("", parseTodos("- [ ] Of my own")[0])
         #expect(readText(root.appendingPathComponent("todo.md")) == "- [x] Of my own\n")
         // Your own list's to-dos can be put right, keeping their tick, or deleted; only todo.md is read for them.
         try meetings.addTodo("", "Renew the domian — John")
-        #expect(try meetings.editTodo("", line: 1, text: "Renew the domian", to: typedTodo("Renew the domain - John - due Fri")))
-        #expect(try meetings.editTodo("", line: 0, text: "Of my own", to: "Of my own, done — John"))
+        var mine = parseTodos(try meetings.readTodo(""))
+        #expect(try meetings.editTodo("", mine[1], to: typedTodo("Renew the domain - John - due Fri")))
+        #expect(try meetings.editTodo("", mine[0], to: "Of my own, done — John"))
         #expect(try meetings.readTodo("") == "- [x] Of my own, done — John\n- [ ] Renew the domain — John — due Fri\n")
-        #expect(try meetings.editTodo("", line: 0, text: "Of my own, done", to: nil))
-        #expect(try !meetings.editTodo("", line: 0, text: "Gone since", to: nil))
+        mine = parseTodos(try meetings.readTodo(""))
+        #expect(try meetings.editTodo("", mine[0], to: nil))
+        #expect(try !meetings.editTodo("", with(mine[0]) { $0.text = "Gone since" }, to: nil))
         #expect(try meetings.readTodo("") == "- [ ] Renew the domain — John — due Fri\n" && meetings.readTodo("Team").isEmpty)
         // A file with a byte that isn't text (another editor's doing) still reads, so it isn't taken for empty and saved over.
         try Data([0x2D, 0x20, 0x5B, 0x20, 0x5D, 0x20, 0xFF, 0x4F, 0x6E, 0x65, 0x0A]).write(to: file)

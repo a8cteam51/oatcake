@@ -49,7 +49,6 @@ struct LiveView: View {
     /// Not the recorder's whole status, which changes twice a second: the clock reads that (LiveClock).
     private var state: RecorderStatus.State { model.recording.state }
     private var started: Bool { model.recording.started }
-    private var lines: [LiveLine] { model.recording.liveNotes[rec.id] ?? [] }
 
     /// What ends the call in the toolbar. Nothing has been recorded until audio arrives, so until then
     /// it's Cancel, not Stop. A recorder that never started has nothing to stop either: Close throws
@@ -270,11 +269,11 @@ struct LiveView: View {
             // button it was made with, and VoiceOver heard Cancel as "Stop".
             switch endButton {
             case .close:
-                Button("Close") { model.recording.cancelRecording(hasNotes: lines.contains { !$0.text.trimmed.isEmpty }) }
+                Button("Close") { model.recording.cancelRecording(hasNotes: model.recording.hasNotes(rec.id)) }
                     .help("Close this screen: nothing was recorded")
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { endWidths[.close] = $0 }
             case .cancel:
-                Button("Cancel") { model.recording.cancelRecording(hasNotes: lines.contains { !$0.text.trimmed.isEmpty }) }
+                Button("Cancel") { model.recording.cancelRecording(hasNotes: model.recording.hasNotes(rec.id)) }
                     .help("Cancel recording")
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { endWidths[.cancel] = $0 }
             case .stop:

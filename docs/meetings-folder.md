@@ -178,7 +178,9 @@ other parts of Oatcake depend on them:
   and to carry it on. Change it and those stop, and audio kept for a meeting that can't be found
   goes to the Trash.
 - `granolaNote` and `quillMeeting` are how importing again knows a meeting is here already.
-  Without them it's imported a second time.
+  Without them it's imported a second time. A meeting from Quill, which has no `recording`, also
+  keeps its voices' fingerprints by `quillMeeting` once its transcript is regenerated, and
+  **Rename People…** finds them by it.
 - `startedAt`, `endedAt`, `length` and `carriedOn` place a meeting's parts on its clock: a part
   carried on later starts where they say the meeting ended.
 
@@ -307,7 +309,12 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - The due date is what was said: a date (`Fri, Nov 6`) or a day (`Friday`, `tomorrow`, `end of the
   week`), counted from the day of the meeting. A date with no year is in the meeting's year, or the
   next year when that would put it more than 60 days before the meeting.
-- A to-do is found by its text, to tick it, wherever its line has moved to. Lines that aren't
+- A date in numbers is read year first (`2026-11-06`) or month first (`11/6/2026`, `11/6`).
+  It's read day first only when its first number is past 12 (`18/11/2026`).
+- A due date that isn't a day (`ASAP`, `Nov 31`), or whose year is a century or more from the
+  meeting's, is kept as the words it is: the to-do has no day to be grouped by or reminded on.
+- A to-do is found by its task, owner, due date and time, to tick it, wherever its line has moved
+  to. If two say the same and neither is on its line any more, neither is ticked. Lines that aren't
   to-dos, such as headings, are left as they are.
 - The Meetings folder's own `todo.md` is written the same way. It has no meeting, so its due dates
   count from today.

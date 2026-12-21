@@ -173,6 +173,22 @@ func summarySections(_ body: String) -> [String] {
     return sections.map { $0.joined(separator: "\n").replacingOccurrences(of: #"^(?:[ \t]*\n)+|\s+$"#, with: "", options: .regularExpression) }
 }
 
+/**
+ * The summary of the meeting before part `index`, as the model is given it: the first part's, and the
+ * sections of the parts carried on before this one. They're found by their headings, not counted
+ * off: a part that added nothing has no section, so the first so many could take in this part's own
+ * (and its summary, written again, would be left out as a repeat of itself) or a later part's. A
+ * section under a heading this part or a later one has too (they carried on in the same minute) is
+ * left out: nothing says whose it is.
+ */
+func summaryBefore(part index: Int, in body: String, meta: MeetingMeta) -> String {
+    let sections = summarySections(body)
+    let headings = meta.recordings.indices.map { carriedOnWords(meta, part: $0).map(carriedOnHeading) }
+    let earlier = Set(headings.prefix(index).compactMap { $0 }).subtracting(headings.dropFirst(index).compactMap { $0 })
+    let before = sections.dropFirst().filter { earlier.contains($0.components(separatedBy: "\n").first?.trimmed ?? "") }
+    return (sections.prefix(1) + before).joined(separator: "\n\n")
+}
+
 private func joinedSections(_ sections: [String]) -> String {
     let kept = sections.filter { !$0.trimmed.isEmpty }
     return kept.isEmpty ? "" : kept.joined(separator: "\n\n") + "\n"
@@ -422,7 +438,7 @@ public func draftCarriedOn(_ config: Config, meeting rel: String, part recording
         guard let stamp = n.stamp, seconds(stamp) >= span.from, seconds(stamp) < span.to else { return nil }
         return Note(at: seconds(stamp), text: n.text)
     }
-    let before = summarySections(withoutYourNotes(forReading(files.summary))).prefix(index).joined(separator: "\n\n")
+    let before = summaryBefore(part: index, in: withoutYourNotes(forReading(files.summary)), meta: files.meta)
     let earlier = index == 0 ? nil : EarlierParts(summary: withoutTimes(before).trimmed, todos: parseTodos(files.todo), from: span.from)
     let task = config.summaryTask(template: files.meta.template) + (earlier == nil ? "" : "\n" + carriedOnSummaryTask)
     // With to-dos turned off (Settings › To-dos), only the summary is asked for, so todo.md is left alone.

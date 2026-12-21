@@ -223,6 +223,32 @@ public final class Meetings: @unchecked Sendable {
      */
     public var isMissing: Bool { !FileManager.default.isDirectory(root) }
 
+    /// The Meetings folder is there and what's in it can be listed. One that isn't, or can't be (its
+    /// permissions say no), reads as empty (tree), though its meetings haven't gone.
+    var canBeListed: Bool { (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil }
+
+    /// Which of `paths` (meetings, by their path in the Meetings folder) are under a folder that's
+    /// there and can't be listed. Such a folder reads as empty too (tree), at any depth, though the
+    /// meetings in it haven't gone. One under a folder that isn't there any more has gone.
+    func underFoldersThatCantBeListed(_ paths: [String]) -> Set<String> {
+        var blocked: [String: Bool] = [:]
+        func isBlocked(_ folder: String) -> Bool {
+            if let known = blocked[folder] { return known }
+            let url = root.appendingPathComponent(folder, isDirectory: true)
+            let answer = FileManager.default.isDirectory(url) && (try? FileManager.default.contentsOfDirectory(atPath: url.path)) == nil
+            blocked[folder] = answer
+            return answer
+        }
+        return Set(paths.filter { path in
+            var folder = ""
+            for part in path.split(separator: "/").dropLast() {
+                folder = folder.isEmpty ? String(part) : folder + "/" + part
+                if isBlocked(folder) { return true }
+            }
+            return false
+        })
+    }
+
     private func preview(_ file: URL) -> String {
         guard let stamp = FileStamp(file) else { return "" }
         if let cached = lock.withLock({ previews[file.path] }), cached.0 == stamp { return cached.1 }
@@ -522,9 +548,10 @@ public final class Meetings: @unchecked Sendable {
 
     /// Ticks or unticks a to-do in a meeting's todo.md ("" is the Meetings folder's own), read afresh:
     /// what's on screen may be older than the file, which the summary's to-dos are also added to.
+    /// False when it can't be told which to-do it is there now (findTodo): nothing was written.
     @discardableResult
-    public func toggleTodo(_ rel: String, line: Int, text: String) throws -> Bool {
-        try update(rel, .todo) { OatcakeCore.toggleTodo($0, line: line, text: text) }
+    public func toggleTodo(_ rel: String, _ todo: Todo) throws -> Bool {
+        try update(rel, .todo) { OatcakeCore.toggleTodo($0, todo) }
     }
 
     /// Adds a to-do to the end of a meeting's todo.md ("" is the Meetings folder's own), read afresh.
@@ -545,9 +572,10 @@ public final class Meetings: @unchecked Sendable {
     }
 
     /// Rewrites a to-do in a meeting's todo.md ("" is the Meetings folder's own), read afresh, or
-    /// takes it out when `body` is nil. False when it isn't in the file any more: nothing was written.
-    public func editTodo(_ rel: String, line: Int, text: String, to body: String?) throws -> Bool {
-        try update(rel, .todo) { OatcakeCore.editTodo($0, line: line, text: text, to: body) }
+    /// takes it out when `body` is nil. False when it can't be told which to-do it is there now
+    /// (findTodo): nothing was written.
+    public func editTodo(_ rel: String, _ todo: Todo, to body: String?) throws -> Bool {
+        try update(rel, .todo) { OatcakeCore.editTodo($0, todo, to: body) }
     }
 
     /// A meeting's todo.md on its own ("" is the Meetings folder's own), without the rest of the
@@ -1176,17 +1204,17 @@ public struct SearchQuery: Equatable, Sendable {
      * value, so the folders inside that one count too, and its own name doesn't; and someone it lists
      * as taking part has each `with:` value in their name; and it has each `tag:` tag, the whole
      * tag (`tag:plan` isn't "planning"); and its category is each `category:` value, the whole of it
-     * too. A meeting at the top level is in no folder, so `folder:` leaves it out. Folded as search
+     * too (TreeNode.hasTag and isInCategory, which the sidebar's Tags and Categories list by as
+     * well). A meeting at the top level is in no folder, so `folder:` leaves it out. Folded as search
      * folds its words.
      */
     public func admits(_ meeting: TreeNode) -> Bool {
         let folder = foldedForSearch((meeting.path as NSString).deletingLastPathComponent)
         let names = meeting.participants.map(foldedForSearch)
-        let tagged = Set(meeting.tags.map(foldedForSearch))
         return folders.allSatisfy { folder.contains(foldedForSearch($0)) }
             && people.allSatisfy { person in names.contains { $0.contains(foldedForSearch(person)) } }
-            && tags.allSatisfy { tagged.contains(foldedForSearch($0)) }
-            && categories.allSatisfy { category in meeting.category.map { sameTag($0, category) } == true }
+            && tags.allSatisfy(meeting.hasTag)
+            && categories.allSatisfy(meeting.isInCategory)
     }
 }
 

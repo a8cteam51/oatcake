@@ -134,7 +134,9 @@ words, how it did in the tests below.
   modification date has changed since it last passed; one that doesn't match is thrown away and
   downloaded again the next time it's needed (for Qwen4, only that file). A download that's interrupted carries on from where
   it stopped, and one whose connection drops part-way is tried again by itself, up to three times;
-  one that came down whole but didn't match isn't, and Settings › Models says so. Settings › Models shows download progress and lets you download or remove Oatcake's copy.
+  one that came down whole but didn't match isn't, and Settings › Models says so. Nor is it fetched
+  again for the summaries, questions and briefs that need the model after it, which say why instead,
+  until you choose **Try again** in Settings › Models or Oatcake is next opened. Settings › Models shows download progress and lets you download or remove Oatcake's copy.
 - **Reusing an Ollama model.** If Oatcake doesn't have its own copy, it checks Ollama's model folder
   (`~/.ollama/models`, or `OLLAMA_MODELS` if set for Oatcake). It uses the file in place only if its
   SHA-256 matches the exact GGUF Oatcake would download. A matching model name is not enough: a
@@ -230,7 +232,11 @@ words, how it did in the tests below.
   8,192): a summary's reached 15,500 in the tests. Qwen3 reads 32,768; a longer call
   stretches that with YaRN, by no more than it needs. A server of your own is sent as much at once as you've told Oatcake it holds
   (Settings › Models › Context; 16,384 at least), or 32,768 tokens. A call too long for this Mac
-  (or for that server) is summarised in parts, which are then joined. The other meetings Ask finds,
+  (or for that server) is summarised in parts, which are then joined. On a call of many hours
+  with a small window, the notes on its parts can be too long between them to join: when they'd
+  leave less than 1,024 tokens of the window for the reply (about 750 words), they aren't sent,
+  and the summary is each part's notes, one after another in the order of the call. So it is when
+  the request to join them fails, or its reply is cut off. The other meetings Ask finds,
   and the earlier meetings a brief is written from, get up to 6,000 tokens between them, or a tenth
   of the most the model can read at once on this Mac when that's more, but never more than 10,000:
   about what five meetings as long as a 35-minute call take whole, with their to-dos and matching
@@ -354,6 +360,10 @@ whatever words they use.
   a meeting (where the model also says whether to look beyond it), and any question while meaning
   can't help still have the model choose. On 11 follow-ups that lean on the question before, the
   model's phrases found the answering meeting 31 times in 33, and the follow-up's own words 27.
+  These count whether the answering meeting was among the five read, not which of its lines the
+  model was given. Those are its transcript's piece nearest the question and, sharing the
+  summary's room, up to eight lines where one of those words is said (the name a line starts
+  with doesn't count). Answers haven't been measured with them.
 - **How search shows it.** Under the meetings with the words, up to five others close in meaning
   to them, closest first, if any is close enough: a cosine of 0.68 or more (`meaningSearchFloor`).
   This model puts any search between about 0.6 and 0.8 from any meeting, so the floor is high: on

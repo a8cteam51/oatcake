@@ -72,7 +72,7 @@ import Testing
         #expect(files.meta.participants == ["Tester", "John", "Jane"])
         // meeting.json's other keys stay as they were: the calendar series it was recorded from, say.
         #expect(files.meta.series == "series-weekly")
-        // A meeting with no recording (an import) has no fingerprint to move.
+        // A meeting with no recording, and from no Quill meeting, has no fingerprint to move.
         #expect(!FileManager.default.fileExists(atPath: m.root.appendingPathComponent("voiceprints.json").path))
     }
 
@@ -153,6 +153,47 @@ import Testing
         #expect(prints.people["Jane"]?.samples.map(\.call) == ["earlier", "rec-1"])
         #expect(prints.people["Jane Doe"] == nil)
         #expect(prints.people["John"] == nil && prints.people["Voice 2"] == nil)
+    }
+
+    /// A name put right in its capitals or accents only is the same person: every fingerprint of
+    /// theirs goes under the new spelling, with their address, so they're one person there still and
+    /// the next call is recognised as them.
+    @Test func aNameRespeltTakesAllItsFingerprints() throws {
+        let m = TestMeetings()
+        defer { m.remove() }
+        let rel = "Team/2026-11-19 1000 Weekly"
+        try m.write(rel, .transcript, "**[00:05] Tester:** Hi José.\n\n**[00:09] José Doe:** Hi.\n",
+                    meta: #"{"title": "Weekly", "participants": ["Tester", "José Doe"], "recording": "rec-1"}"#)
+        let file = m.root.appendingPathComponent("voiceprints.json")
+        try Voiceprints(model: voiceprintModel, people: [
+            "José Doe": .init(samples: [sample([1, 0, 0], "earlier", "2026-11-01T10:00:00.000Z"), sample([0.8, 0.6, 0], "rec-1", "2026-11-19T10:00:00.000Z"),
+                                        sample([0.6, 0.8, 0], "later", "2026-11-20T10:00:00.000Z")], email: "jose.doe@example.com"),
+            "Joe Bloggs": .init(samples: [sample([0, 0, 1], "rec-1")]),
+        ]).save(file)
+        try Meetings(root: m.root).renameSpeakers(rel, ["José Doe": "Jose Doe"], me: "Tester", voiceprints: file)
+        let prints = Voiceprints.load(file)
+        #expect(Set(prints.people.keys) == ["Jose Doe", "Joe Bloggs"])
+        #expect(prints.people["Jose Doe"]?.samples.map(\.call) == ["earlier", "rec-1", "later"])
+        #expect(prints.people["Jose Doe"]?.email == "jose.doe@example.com")
+        #expect(prints.match([0.6, 0.8, 0])?.name == "Jose Doe")
+    }
+
+    /// A meeting can have someone's name in other capitals than their voice is kept under: this
+    /// call's fingerprint is still found to move, and one given the name of someone Oatcake knows
+    /// goes under the spelling that person has.
+    @Test func findsAFingerprintUnderAnotherSpelling() throws {
+        let (m, meetings) = try meeting()
+        defer { m.remove() }
+        let file = m.root.appendingPathComponent("voiceprints.json")
+        try Voiceprints(model: voiceprintModel, people: [
+            "JANE": .init(samples: [sample([1, 0, 0], "earlier"), sample([0, 1, 0], "rec-1")]),
+            "John Smith": .init(samples: [sample([0, 0.9, 0.1], "other")]),
+        ]).save(file)
+        try meetings.renameSpeakers("Team/2026-11-19 1000 Weekly", ["Jane": "john smith"], me: "Tester", voiceprints: file)
+        let prints = Voiceprints.load(file)
+        #expect(Set(prints.people.keys) == ["JANE", "John Smith"])
+        #expect(prints.people["JANE"]?.samples.map(\.call) == ["earlier"])
+        #expect(Set(prints.people["John Smith"]?.samples.map(\.call) ?? []) == ["other", "rec-1"])
     }
 
     /// A wrong name that came from a voice suggestion: this call's fingerprint was close to the old

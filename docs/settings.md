@@ -9,7 +9,10 @@ on its defaults, says so when it opens, and keeps the file beside it as `config.
 The same goes for a setting in it that can't be read (a value of the wrong kind, or `null` where
 there has to be one): that one is on its default, the others are as they were, and Oatcake says
 which. A list keeps the items that can be read. A setting that isn't in the file is on its default
-and says nothing. A
+and says nothing. A `config.json` that can't be read at all (its permissions, say) can't be copied either:
+Oatcake says so, and that changing a setting may save over it. A `voiceprints.json` that can't be
+read at all is left as it is: saving a call whose voices are named stops and says so, and the call
+waits under Who's who until it can be read. A
 setting that works by notification says so when notifications are turned off for Oatcake in System
 Settings, with **Open notification settings**.
 
@@ -73,8 +76,10 @@ Settings, with **Open notification settings**.
   feed fails, it keeps that feed’s last fetched events and reports the problem beside that calendar
   in Settings (not connected to the internet, server not found, no secure connection, too slow to
   answer), and tries again a minute later, then after waits that double, up to the hour. A fetch is
-  too slow if nothing comes for 30 seconds, or it hasn't finished after two minutes. The other
-  feeds continue to update.
+  too slow if nothing comes for 30 seconds, or it hasn't finished after two minutes. A feed with
+  more than 2,000 events from a day ago to two weeks ahead fails too, as having too many events to
+  read: no calendar has that many, and a feed that does has gone wrong (a meeting set to repeat
+  every minute, say). The other feeds continue to update.
 
   The sidebar shows one chronological list of timed events in progress or starting today or
   tomorrow, leaving out events you declined, and Home the first two of them ("No more calls today
@@ -120,7 +125,10 @@ Settings, with **Open notification settings**.
   Each call is reminded once for each; if Oatcake opens when more than one of them has come, one
   reminder covers them. Which reminders have gone out is kept in `reminders.json` in Oatcake's
   data folder, so opening Oatcake again (an update does) doesn't remind again. A call you're
-  already recording isn't reminded of: its sound would go into the recording.
+  already recording isn't reminded of: its sound would go into the recording. When Oatcake opens,
+  a calendar that's due to be fetched again (one last fetched more than an hour ago, say) is
+  fetched before any of its calls is reminded of, so a call moved or cancelled since isn't
+  reminded at its old time; if that fetch fails (offline, say), its last fetched events are used.
 - **Show my next call in the menu bar** (on to start with, with a calendar connected): Oatcake's
   oatcake with the time until it starts, and what's coming up in its menu (see
   [The menu bar](how-it-works.md#the-menu-bar)). Turning this off hides calendar details, not the
@@ -194,7 +202,10 @@ or removed.
   (marked "older model": kept for those who chose them), or a model server of your own: Ollama, LM Studio or another with the same
   chat API: **Endpoint** is its address (`http://localhost:11434/v1` for Ollama) and **Model** the
   model's name there. Its address has to be this Mac, a machine on
-  your network or a private IP address, and no key is sent to it. **Context**, for a server of your
+  your network or a private IP address, and no key is sent to it. It's sent what the model reads
+  from your calls: transcripts, summaries, to-dos and your notes. The line under the choices says
+  so while it's chosen; with one of Oatcake's models it says nothing from your calls is sent
+  anywhere (see [Security](security.md)). **Context**, for a server of your
   own, is how many tokens it's set to hold (Ollama's `num_ctx`, llama.cpp's `-c`): Oatcake sends no
   more than that at once, splitting a long call into parts if it has to. It doesn't change the
   server's setting, so match it to the server. Empty means 32,768, and Oatcake needs at least
@@ -280,7 +291,7 @@ without the switch.
 - **Tags** (on to start with): a meeting's [tags](how-it-works.md#tags), under its title, and with
   each summary written or regenerated, up to three tags the model suggests for the meeting, for you
   to add or dismiss. The suggestions go by the summary's reasoning switch. Turned off, no meeting
-  shows its Tags row and none are suggested; the tags and suggestions in each meeting's
+  shows its Tags row, the sidebar has no Tags section and none are suggested; the tags and suggestions in each meeting's
   `meeting.json` are left as they are, so turning it back on brings them back. `tag:` typed in
   search still finds the meetings tagged, and [other apps](#other-apps-local-mcp-server) are still
   given each meeting's tags. A meeting's [category](how-it-works.md#categories) doesn't go by this

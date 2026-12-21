@@ -191,6 +191,107 @@ import Testing
         #expect(server.requests[6].messages.user.contains("Notes on part 1 of 2:\n## This quarter\n- Agreed.\n\nNotes on part 2 of 2:\n## Next quarter\n- Agreed."))
     }
 
+    /// A call summarised in parts keeps every part's notes and to-dos when the notes can't be joined
+    /// into one summary. A request to join them that fails (refused as too long for the window, out
+    /// of room, a server that has gone) leaves the summary as the parts' notes, one after another in
+    /// the order of the call. One the window can't hold with even a short reply, by Oatcake's own
+    /// count, isn't sent at all, and gives the same. Notes the model can join are joined, as before:
+    /// those too long to leave a reply its whole room are still asked for, since a summary seldom
+    /// needs it all.
+    @Test func partsKeptWhenTheyCannotBeJoined() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Planning"
+        let turns = (0..<200).map { "**[\(clock(Double($0) * 30))] Jane Doe:** " + String(repeating: "We went through the plan for the quarter in detail. ", count: 12) }
+        try meetings.write(rel, .transcript, turns.joined(separator: "\n\n") + "\n", meta: #"{"title":"Planning","participants":["Jane Doe","John Doe"]}"#)
+        // A request about one part says which part it is, just before that part's first line and its time.
+        let partAsked = try NSRegularExpression(pattern: #", part (\d+) of \d+:\n\*\*\[([0-9:]+)\]"#)
+        // The model's notes on a part: a point with the time of the part's first line, then `more` points.
+        @Sendable func notes(_ part: String, from time: String, more: Int) -> String {
+            "## Topic \(part)\n- Jane Doe agreed item \(part). [\(time)]\n" + String(repeating: "- The figures need checking before the launch.\n", count: more)
+        }
+        let joined = "## Plan\n- Jane Doe agreed every item.\n"
+        let refused = #"{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error","n_prompt_tokens":20000,"n_ctx":16384}}"#
+        let cut = ###"{"choices":[{"message":{"content":"## Plan\n- Jane Doe agreed"},"finish_reason":"length"}]}"###
+        let window = 16_384
+        // How long each part's notes are, what the request to join them gets, and whether it's sent
+        // and its reply is the summary.
+        let cases: [(more: Int, reply: StandIn.Response, sent: Bool, joins: Bool)] = [
+            (0, .chat(joined), true, true),
+            (0, StandIn.Response(status: 400, body: Data(refused.utf8)), true, false),
+            (0, StandIn.Response(body: Data(cut.utf8)), true, false),
+            (0, StandIn.Response(hangsUp: true), true, false),
+            // Notes that pass the window with the reply's whole room, but not without it: joined when
+            // the reply is short enough, and kept as they are when it's cut off.
+            (150, .chat(joined), true, true),
+            (150, StandIn.Response(body: Data(cut.utf8)), true, false),
+            // Notes that pass the window by themselves: there's no asking for these to be joined.
+            (400, .chat(joined), false, false),
+        ]
+        for (more, reply, sent, joins) in cases {
+            let server = try await StandIn { request in
+                let user = request.messages.user
+                if user.contains("Notes on part 1 of ") { return reply }
+                guard let asked = firstMatch(partAsked, user), let part = asked[1], let time = asked[2] else { return StandIn.Response(status: 500) }
+                if request.json["response_format"] == nil { return .chat(notes(part, from: time, more: more)) }
+                // One to-do of the part's own, and one every part gives.
+                return .chat(#"{"todos":[{"task":"send the notes on item \#(part)","owner":"Jane Doe","due":null,"at":"[\#(time)]"},{"task":"book the room","owner":"John Doe","due":"Friday","at":null}]}"#)
+            }
+            var config = server.config
+            config.outputDir = meetings.root.path
+            config.chaptersEnabled = false
+            config.llm.own.context = window
+            let draft = try await draftSummary(config, meeting: rel)
+
+            let parts = server.requests.filter { $0.json["response_format"] == nil }.compactMap { firstMatch(partAsked, $0.messages.user) }
+            #expect(parts.count > 2 && parts.map { $0[1] } == (1...parts.count).map { "\($0)" })
+            #expect(server.requests.filter { $0.messages.user.contains("Notes on part 1 of ") }.count == (sent ? 1 : 0))
+            #expect(server.requests.count == parts.count * 2 + (sent ? 1 : 0))
+            let kept = parts.map { notes($0[1] ?? "", from: $0[2] ?? "", more: more).trimmed }.joined(separator: "\n\n") + "\n"
+            #expect(more == 0 || LocalModels.tokens(in: kept) + replyTokens > window)
+            #expect(sent || LocalModels.tokens(in: kept) > window)
+            #expect(draft.summary == (joins ? joined : kept))
+            // Every part's to-dos, with the one they all gave listed once, whatever became of the summary.
+            let todos = ["- [ ] Send the notes on item 1 — Jane Doe — [00:00]", "- [ ] Book the room — John Doe — due Friday"]
+                + parts.dropFirst().map { "- [ ] Send the notes on item \($0[1] ?? "") — Jane Doe — [\($0[2] ?? "")]" }
+            #expect(draft.todo == todos.joined(separator: "\n") + "\n" && draft.todoProblem == nil)
+
+            guard !sent else { continue }
+            // And they're written as any summary and its to-dos are.
+            try writeSummary(draft, config: config, meeting: rel)
+            let files = try Meetings(root: meetings.root).read(rel)
+            #expect(files.summary == kept && files.todo == draft.todo)
+            #expect(parseTodos(files.todo).map(\.owner) == ["Jane Doe", "John Doe"] + Array(repeating: "Jane Doe", count: parts.count - 1))
+        }
+    }
+
+    /// Stopped while the parts' notes are being joined: the summary stops, rather than coming back as
+    /// the parts' notes as if the request to join them had failed.
+    @Test func stoppedWhileJoiningTheParts() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Planning"
+        let turns = (0..<200).map { "**[\(clock(Double($0) * 30))] Jane Doe:** " + String(repeating: "We went through the plan for the quarter in detail. ", count: 12) }
+        try meetings.write(rel, .transcript, turns.joined(separator: "\n\n") + "\n", meta: #"{"title":"Planning","participants":["Jane Doe"]}"#)
+        let held = DispatchSemaphore(value: 0)
+        let server = try await StandIn { request in
+            // The parts' notes aren't joined until the summary has been stopped.
+            if request.messages.user.contains("Notes on part 1 of 2:") { _ = held.wait(timeout: .now() + 30) }
+            return .chat(request.json["response_format"] == nil ? "## Plan\n- Agreed.\n" : #"{"todos":[]}"#)
+        }
+        defer { held.signal() }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        config.chaptersEnabled = false
+        let summary = Task { [config] in try await draftSummary(config, meeting: rel) }
+        let giveUp = Date().addingTimeInterval(10)
+        while server.requests.count < 5, Date() < giveUp { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(server.requests.count == 5 && server.requests[4].messages.user.contains("Notes on part 1 of 2:"))
+        summary.cancel()
+        let stopped = await #expect(throws: (any Error).self) { try await summary.value }
+        #expect(stopped.map(isCancellation) == true)
+    }
+
     /// Stopped while the to-dos are being written: the summary stops too, rather than coming back
     /// without them as if they had failed, and nothing more is asked for.
     @Test func stoppedWhileWritingTodos() async throws {
@@ -586,6 +687,9 @@ import Testing
         // To-dos: what the model didn't know is left out, however it said so.
         let lines = todoLines(#"Here: {"todos":[{"task":"email Joe Bloggs the figures","owner":"John","due":"none","at":"1:02:03"},{"task":"","owner":"Jane","due":null,"at":null},{"task":"Review — the plan","owner":"N/A","due":"Fri, Oct 30","at":"soon"}]}"#)
         #expect(lines == ["- [ ] Email Joe Bloggs the figures — John — [1:02:03]", "- [ ] Review, the plan — due Fri, Oct 30"])
+        // A line break the model put in one stays inside it: a line of todo.md is a whole to-do.
+        let broken = todoLines(#"{"todos":[{"task":"send the deck\nto finance","owner":"Jane\nSmith","due":"Fri,\r\nOct 30","at":"12:34"}]}"#)
+        #expect(broken == ["- [ ] Send the deck to finance — Jane Smith — due Fri, Oct 30 — [12:34]"])
         // No to-dos is an answer; a reply that isn't the JSON asked for is no answer at all.
         #expect(todoLines(#"{"todos":[]}"#) == [] && todoLines("no JSON here") == nil)
         // A long call is cut between turns, and nothing is lost or repeated.

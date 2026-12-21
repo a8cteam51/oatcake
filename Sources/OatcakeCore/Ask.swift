@@ -65,7 +65,7 @@ public enum AskScope: Equatable, Hashable, Sendable {
         case .everything: return meetings
         // "" is the Meetings folder itself.
         case .folder(let path): return path.isEmpty ? meetings : meetings.filter { $0.path.hasPrefix(path + "/") }
-        case .category(let name): return meetings.filter { $0.category.map { sameTag($0, name) } == true }
+        case .category(let name): return meetings.filter { $0.isInCategory(name) }
         case .person(let name):
             let wanted = personKey(name)
             return wanted.isEmpty ? [] : meetings.filter { $0.participants.contains { personKey($0) == wanted } }
@@ -253,7 +253,7 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
             }
             if rel == nil, found.isEmpty {
                 found = otherMeetings(meetings, others: others, besides: nil, phrases: questionWords(question), tokens: extra, todos: config.todosEnabled,
-                                      meaning: await early)
+                                      meaning: await early, ownWords: firstFromHome)
             }
         }
         if rel == nil, found.isEmpty { return scope.nothingFound }
@@ -328,6 +328,10 @@ struct GivenSection {
 
     /// The summary: what's left.
     static func summary(_ body: String) -> GivenSection? { GivenSection("Summary", body) { _ in 2 } }
+
+    /// Transcript lines that say one of a question's own words, which is less to go on than a phrase
+    /// chosen to search for: they share what's left with the summary rather than going before it.
+    static func wordLines(_ title: String, _ body: String) -> GivenSection? { GivenSection(title, body) { _ in 2 } }
 }
 
 /**
@@ -453,10 +457,15 @@ func historyBlock(_ history: [AskExchange]) -> String {
  * (unless `todos` is false: they're turned off) and the transcript lines that match, in an equal
  * share of `tokens` (fitted: the lines and to-dos first, the summary cut to what's left); one with
  * no line that matches, its transcript's piece nearest the question in meaning, when that's known.
+ * With `ownWords`, the phrases are a question's own words, one each (a first question from Home),
+ * and any one of them finds little on its own: the nearest piece is given whether or not a line
+ * matches, a word counts only where it's said (not in the name a line starts with, or naming
+ * someone on the call would find their every line), and the lines that match share the summary's
+ * room rather than going before it.
  * The tags start at [M2] if a meeting is open and at [M1] otherwise.
  */
 func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String?, phrases: [String], tokens: Int, todos: Bool = true,
-                   meaning: MeaningScores? = nil) -> [(path: String, text: String)] {
+                   meaning: MeaningScores? = nil, ownWords: Bool = false) -> [(path: String, text: String)] {
     let phrases = phrases.map(\.trimmed).filter { !$0.isEmpty }.prefix(4)
     let folderOf = { (path: String) in (path as NSString).deletingLastPathComponent }
     let listed = others.map { (path: $0.path, label: "\(meetingTitle($0)) \(folderOf($0.path))") }
@@ -486,33 +495,50 @@ func otherMeetings(_ meetings: Meetings, others: [TreeNode], besides rel: String
     var found: [(path: String, text: String)] = []
     for node in ranked {
         guard let files = try? meetings.read(node.path) else { continue }
+        let nearest = meaning?.nearestTurns[node.path].flatMap { meaningChunks(summary: "", transcript: files.transcript).dropFirst($0).first?.lines } ?? []
         let lines = files.transcript.components(separatedBy: "\n\n").filter { paragraph in
-            let folded = foldedForSearch(paragraph)
+            // A line the nearest piece has isn't given twice.
+            if ownWords, nearest.contains(paragraph.trimmed) { return false }
+            let folded = foldedForSearch(ownWords ? saidIn(paragraph) : paragraph)
             return (matched[node.path] ?? []).contains { phrase in
                 foldedForSearch(phrase).split(whereSeparator: \.isWhitespace).allSatisfy { folded.contains($0) }
             }
         }.prefix(8).map { $0.trimmed.prefix(utf8: 700) }
-        let transcript: GivenSection?
-        if lines.isEmpty, let nearest = meaning?.nearestTurns[node.path],
-           let turns = meaningChunks(summary: "", transcript: files.transcript).dropFirst(nearest).first?.lines {
-            // Found by its meaning rather than its words: the part of the call nearest the question.
-            transcript = .transcript("Transcript lines nearest the question ([mm:ss] is the time into that call)",
-                                     turns.map { $0.prefix(utf8: 700) }.joined(separator: "\n\n"))
+        let matchTitle = "Transcript lines that match the search ([mm:ss] is the time into that call)"
+        let matching = ownWords ? GivenSection.wordLines(matchTitle, lines.joined(separator: "\n\n")) : .transcript(matchTitle, lines.joined(separator: "\n\n"))
+        let transcript: [GivenSection?]
+        if ownWords || lines.isEmpty, !nearest.isEmpty {
+            // Found by its meaning rather than its words, or by words that say little each: the part
+            // of the call nearest the question.
+            transcript = [.transcript("Transcript lines nearest the question ([mm:ss] is the time into that call)",
+                                      nearest.map { $0.prefix(utf8: 700) }.joined(separator: "\n\n")), matching]
         } else if rel == nil, lines.isEmpty {
             // A match on the title or participants alone can still have the answer in the transcript.
-            let excerpt = transcriptFor(files.transcript, question: phrases.joined(separator: " "), tokens: min(600, each / 2))
-            transcript = .transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)
+            // With ownWords no line says one of the words, so only the names lines start with could
+            // choose the excerpt: it's the call's start instead.
+            let excerpt = transcriptFor(files.transcript, question: ownWords ? "" : phrases.joined(separator: " "), tokens: min(600, each / 2))
+            transcript = [.transcript("Transcript excerpt ([mm:ss] is the time into that call)", excerpt.text)]
         } else {
-            transcript = .transcript("Transcript lines that match the search ([mm:ss] is the time into that call)", lines.joined(separator: "\n\n"))
+            transcript = [matching]
         }
         // As before summaries carried your notes: the other meetings' notes aren't given.
         let summary = GivenSection.summary(withoutYourNotes(forReading(files.summary)))
         let top = [heading(found.count + (rel == nil ? 1 : 2), node.path, files.meta), summary == nil ? "Summary: none was written." : nil]
-        let sections: [GivenSection?] = [summary, todos ? .todos("To-dos ([x] = done)", files.todo) : nil, transcript]
+        let sections: [GivenSection?] = [summary, todos ? .todos("To-dos ([x] = done)", files.todo) : nil] + transcript
         // Cut to its share of the room, which is counted in bytes.
         found.append((node.path, fitted(top.compactMap { $0 }.joined(separator: "\n\n"), sections.compactMap { $0 }, bytes: LocalModels.bytes(forTokens: each))))
     }
     return found
+}
+
+/// What's said in a paragraph of a transcript, without the time and the name each line starts with.
+private func saidIn(_ paragraph: String) -> String {
+    transcriptRows(paragraph).map { row in
+        switch row {
+        case .said(let line): line.text
+        case .plain(let text): text
+        }
+    }.joined(separator: "\n")
 }
 
 /**

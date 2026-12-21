@@ -415,6 +415,14 @@ public enum Recordings {
     /// The notes typed for the recording whose folder this is.
     static func notes(in dir: URL) -> [Note] { tryJSON([Note].self, dir.appendingPathComponent("notes.json")) ?? [] }
 
+    /// Whether throwing the call `id` away would delete notes: on its screen (`typed`, its lines as
+    /// shown, nil when the screen hasn't read them), or in its folder. Prep notes are put there as the
+    /// call starts, and only its screen reads them from there, so a call whose screen was never open
+    /// (the window closed since before it began) has them on disk alone. They count either way.
+    public static func hasNotes(_ id: String, typed: [String]?, recordings: URL = Paths.recordings) -> Bool {
+        typed?.contains { !$0.trimmed.isEmpty } == true || loadNotes(id, recordings: recordings).contains { !$0.text.trimmed.isEmpty }
+    }
+
     /**
      * Says whether several people are on a recording's microphone: during the call, from its screen,
      * or in Who's who before it's saved, which then has it analysed again (clearAnalysis). Kept in

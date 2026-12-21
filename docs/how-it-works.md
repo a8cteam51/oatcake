@@ -64,9 +64,9 @@ your own, on your Mac or your network, instead.
 
 ## The window
 
-With a folder or **All meetings** chosen, or a meeting open, the window is laid out as Mail's is,
-in three columns: the sidebar, the meetings in that folder, and the meeting itself, or the folder's
-page until you open one. The other
+With a folder, **All meetings**, a category or a tag chosen, or a meeting open, the window is laid
+out as Mail's is, in three columns: the sidebar, the meetings in that folder (or with that category
+or tag), and the meeting itself, or the folder's page until you open one. The other
 screens (Home, To-dos, People, Record a call, a call being recorded, Who's who, a person's page) have the
 rest of the window to themselves beside the sidebar, with their own name as the window's title.
 One toolbar runs
@@ -85,8 +85,8 @@ leaving the meeting where you were reading, with Find and a playing recording as
 one too narrow even for the sidebar, Ask and the meeting (or Home, or a call's screen) beside it,
 the sidebar makes way too.
 
-The sidebar has a recording in progress, Home, To-dos, People, Upcoming, Who's who, folders, and any
-meetings at the top level. A one-off call with no folder of its own is saved at the top level;
+The sidebar has a recording in progress, Home, To-dos, People, Upcoming, Who's who, folders, any
+meetings at the top level, and then Categories and Tags. A one-off call with no folder of its own is saved at the top level;
 drag it onto a folder to file it. **All meetings**, at the top of the Meetings section, lists every
 meeting, whatever folder it's in, and choosing it opens the newest. A folder lists only its own
 meetings, and says so when they're all in the folders inside it; an empty folder offers **Record
@@ -96,6 +96,23 @@ apply as you make them (see [Settings](settings.md)). Dates and times are writte
 Mac's region writes them ("Thu 29 Oct" or "Thu, Oct 29"), on its 12- or 24-hour clock. A note
 at the bottom of the window says what just happened; one that says something went wrong stays
 until you click it.
+
+Under the folders, **Categories** and then **Tags** list the same meetings another way: every
+[category](#categories) and every [tag](#tags) your meetings have, A to Z, each with how many
+meetings it has. Choose one and the meeting list shows its meetings, newest first, from every
+folder, each with its folder as under **All meetings**. Over the list is its name, and under that
+**Category** or **Tag** and how many meetings. They're the meetings `category:` and `tag:` find in
+search: the whole name, whatever its capitals and accents, so a tag spelt two ways is one row, in
+the spelling most of its meetings have. Like **All meetings**, a category or a tag has no page, so
+choosing one opens its newest meeting; a link to a meeting followed from there, or a call you save,
+shows the meeting in its own folder's list again. A recording or an imported file started from one
+goes where it would from **All meetings**. Point at either heading and click the arrow at its end to
+fold its rows away, and again to show them; each stays as you left it. A section is there only
+while a meeting has a category, or a tag, and Tags is hidden while **Tags** is turned off in
+[Settings › Summaries](settings.md#summaries). When the last meeting leaves the category or tag you
+chose (or tags are turned off), the list goes back to **All meetings**, with the meeting you had
+open still open. The rows are only for choosing: a meeting gets its category and tags under its
+own title, not by dragging it onto one.
 
 Each folder has a page, beside its meetings when you choose it in the sidebar. It counts the
 meetings in the folders inside it too, as Ask's folder choice does, so a client's folder with
@@ -212,13 +229,15 @@ Someone's email address comes from a calendar invite, when you confirm their voi
 [Who's who](#3-review-whos-who) under the name the invite has for them (or a call is saved under it
 because [every voice in it was known](#when-everyone-is-known)), or from **Add Email…**,
 and a later invite with a different address replaces it. An invite that lists their name under two
-different addresses gives neither. It's kept with their fingerprints in `voiceprints.json`, and never
-in a meeting. Renaming someone keeps it; merging keeps the address of the person merged into, or
-takes the other's if they have none.
+different addresses gives neither. An address the invite has no name for, which is theirs only by
+the name on its Gravatar profile, is given to someone who has none, and doesn't replace one they
+have. It's kept with their fingerprints in `voiceprints.json`, and never in a meeting. Renaming
+someone keeps it; merging keeps the address of the person merged into, or takes the other's if they
+have none.
 
 Oatcake opens where it was when it was last closed: Home, To-dos, People, a folder's page or the meeting
-that was open (on the tab last chosen), with the folder that was listed; or on a recording that was
-still going.
+that was open (on the tab last chosen), with the folder that was listed, or the category or tag if
+a meeting still has it; or on a recording that was still going.
 Closed on a person's page, it opens on Home. Home
 shows your next two calls (the rest are under Upcoming in the sidebar), each with **Record**,
 which opens Record a call for it, and **Join the call** beside the one on now or next;
@@ -291,7 +310,10 @@ Oatcake follows the Mac's accessibility settings (System Settings › Accessibil
 than slide in, and a transcript or Ask jumps to a line rather than scrolling smoothly to it. With
 **Increase contrast**, the edges of fields and cards are darker, and
 notices and times get an edge of their own. An error's symbol is an octagon, not the warning's
-triangle, so the two differ in more than colour. VoiceOver reads out each note at the bottom of
+triangle, so the two differ in more than colour. Whichever accent colour you choose (System
+Settings › Appearance), times you can jump to and links are drawn in a shade of it that's at
+least 4.5:1 against the page, and a link is underlined and a time is in a tinted box, so neither
+is told from the words around it by colour alone. VoiceOver reads out each note at the bottom of
 the window (an error's note goes when you press it) and says when an answer in Ask or a brief on
 Record a call, Home or a call's screen is ready or a
 [related meeting](#related-meetings-during-a-call) turns up during a call, and the menu bar item
@@ -692,7 +714,9 @@ Audio (`Sources/OatcakeCore/CallDetector.swift`); it doesn't listen until a reco
 ### The menu bar
 
 While a call is being recorded the menu bar shows its running time, with **Pause Recording** and
-**Stop Recording…** (which asks first) in its menu. While it's paused, the red dot gives way to a
+**Stop Recording…** (which asks first) in its menu. Before any audio has arrived, it does what
+**Cancel** does on the call's screen: it throws the recording away, asking first if the call has
+notes. While it's paused, the red dot gives way to a
 pause sign and the word **Paused**, beside the time recorded so far, and the menu has **Resume
 Recording**. Until the recorder has done what you chose, the menu says **Pausing…** or
 **Resuming…**, greyed out. While a call is counted down to (**Record unless I say no**), it shows
@@ -768,7 +792,11 @@ voice or into you (**Merge With**), say **Several People Share This Voice** ("Se
 call (people talking in the background, say): its lines then stay out of the transcript, the
 summary and the to-dos. **Put Back** undoes leaving one out, and **Undo** a merge. Unnamed voices
 are saved as "Voice 1", "Voice 2"… The transcript beside it updates as you name voices. Confirmed
-voices with 30+ seconds of speech are saved, so they're recognised next time.
+voices with 30+ seconds of speech are saved, so they're recognised next time. A name Oatcake
+already knows a voice by is that person however you type it: in other capitals or with other
+accents ("jane doe" or "Jané Doe" for Jane Doe), the fingerprint is kept with their others, and
+the meeting has the name as you typed it. With a note in brackets after it ("Jane Doe (Acme)")
+it's someone else of that name, whose voice is kept apart.
 
 A recording imported from a file has no microphone track, so the card with your name has nothing
 in it and says so: your own voice is one of the other cards, to name like the rest or to merge
@@ -856,7 +884,13 @@ to try again later. **Write summary** on a summary that was written and has been
 for the summary alone when the meeting has to-dos, and leaves those as they are. If the summary
 is written but its to-dos can't be (the model's reply for them can't be read, or the request for
 them fails), the summary is kept and the meeting says why above its to-dos: **Regenerate To-dos**
-in the **⋯** menu asks for them again.
+in the **⋯** menu asks for them again. A call too long for the model to read at once is
+[summarised in parts](models.md#language-model), and the model then joins its notes on each part
+into one summary. If it can't (the notes are too long between them for the model to read at once
+with room left for a short reply, or that last request fails or is cut off), the summary is the
+notes on each part, one after another in the order of the call, with every part's to-dos: longer,
+and a topic the call came back to is written up more than once, but nothing the model wrote is
+lost. **Regenerate Summary** asks again from the start.
 
 With a script or a Shortcut set in Settings › Storage ›
 [When a meeting is saved](settings.md#when-a-meeting-is-saved), it's run with the meeting's folder
@@ -1041,7 +1075,9 @@ to run when a meeting is saved doesn't run again. A meeting
 are the ones this transcript was saved with. Someone whose fingerprint was kept
 from the call keeps that one: it's from the call's own track, and the meeting's audio has everyone
 mixed. A voice with none from the call (yours, on a call you recorded) is remembered from this
-transcript.
+transcript. A name put right in Who's who (Jane Smith, from the old transcript, made Joe Bloggs)
+takes the fingerprint saved from the call with it, as [Rename People](#rename-people) does, when
+every voice the old transcript gave that name has the one new name.
 
 If no speech is found in the audio, the transcript is left as it is. If the meeting has gone to
 the Trash by the time the new transcript is saved, it isn't saved as a meeting of its own: put the
@@ -1085,7 +1121,8 @@ renames them in the draft too.
 
 ### To-dos
 
-Tick to-dos off in place, and ⌘Z ticks one back; a due date can be a date ("Fri, Oct 30") or a
+Tick to-dos off in place, and ⌘Z ticks one back; a due date can be a date ("Fri, Oct 30", or in
+numbers "2026-10-30" or, month first, "10/30/2026") or a
 day as it was said ("Friday", "tomorrow", "end of the week"), counted from the day of the meeting;
 a to-do's time (on the line under it, after its owner and due date) jumps to that moment in the
 transcript. **To-dos** at the top of the sidebar gathers every meeting's to-dos (open and overdue
@@ -1158,7 +1195,8 @@ folders ("renewal" calls with each client, say), or a meeting that belongs in tw
 under the meeting's title, after who it was with. Type a tag into **Add a tag** and press Return;
 the tags your other meetings have are offered as you type. Click one to put it in the field, or
 choose one with ↓ and press Return to add it. Click a tag to search for every meeting with it
-(`tag:renewal`). Its **×** takes it off.
+(`tag:renewal`). Its **×** takes it off. Every tag in use is also a row under **Tags** in the
+sidebar, which lists its meetings ([The window](#the-window)).
 
 A tag is kept as you first typed it, without a `#` in front (`#renewal` is the tag renewal), extra
 spaces or double quotes. A meeting has each tag once, whatever its capitals and accents, and a tag
@@ -1184,7 +1222,7 @@ so does **Change Summary…**. If the model's reply can't be read, there are no 
 those there stay; the summary and to-dos are written all the same.
 
 With **Tags** turned off in [Settings › Summaries](settings.md#summaries), a meeting has no Tags row
-under its title and no tags are suggested. The tags and suggestions in each `meeting.json` are left
+under its title, the sidebar has no Tags section and no tags are suggested. The tags and suggestions in each `meeting.json` are left
 as they are, so turning it on again brings them back; `tag:` typed in search still finds the
 meetings tagged, and the MCP server still gives each meeting's tags.
 
@@ -1199,7 +1237,9 @@ only you give it one: the model never sets or suggests a category, and isn't tol
 It's under the meeting's title, after its tags. Type a name into **Add a category** and press
 Return; the categories your other meetings have are offered as you type. With one set, the field
 is **Change category**, and what you type takes its place. Click the category to search for every
-meeting in it (`category:acme`). Its **×** takes the meeting out of it. A meeting with none says
+meeting in it (`category:acme`). Its **×** takes the meeting out of it. Every category in use is
+also a row under **Categories** in the sidebar, which lists its meetings
+([The window](#the-window)). A meeting with none says
 what a category is for beside the field. The row is always there: it doesn't go by the **Tags**
 switch in Settings, which is for tags and the ones the model suggests.
 
@@ -1246,7 +1286,9 @@ undone; "Several people" stays as it is. The fingerprint saved from that
 call goes with the name, so the next call isn't recognised as the wrong person too. It stays only
 when the new name is the old one spelt out ("John" → "John Smith") and the voice clearly matches
 their other calls (the People page renames a person for the calls that follow; meetings already
-saved keep the name they have). A meeting saved without checking
+saved keep the name they have). A name changed only in its capitals or accents ("José Doe" →
+"Jose Doe") is the same person: all their fingerprints go under the new spelling, which is the one
+Oatcake suggests from then on. A meeting saved without checking
 who's who has **Check who's who…** instead.
 
 ### Carry on recording
@@ -1279,9 +1321,12 @@ added to the end of the meeting, wherever it is by then and under whatever it's 
 - **Summary**: the summary that's there stays as it is. This part's is written from its own lines,
   with the summary before it to say what moved on rather than repeat it, and goes below it under
   `## Carried on at 15:10`, its own headings one level down, above **Your notes** (which gains the
-  notes from this part). A point of it that says nothing a point of the summary before it didn't
-  (every word of it but the common ones is in that point) is left out, with a heading left with
-  nothing under it: given a part with next to nothing in it, a model copies the summary it was
+  notes from this part). The summary before it is the first part's and the sections of the parts
+  carried on before this one, found by their headings, as a part that added nothing has none; a
+  section under a heading this part shares with another (they carried on in the same minute) isn't
+  given, as nothing says whose it is. A point of it that says nothing a point of the summary before
+  it didn't (every word of it but the common ones is in that point) is left out, with a heading left
+  with nothing under it: given a part with next to nothing in it, a model copies the summary it was
   given. A part that adds nothing gets no section, as one nobody spoke in doesn't, and the model is
   asked to say "Nothing new" for one; its to-dos still go in. If it can't be written (a reply with
   nothing in it included), the meeting says so with **Try again**, which writes only this part's
@@ -1339,12 +1384,17 @@ has the words still comes first when it's about the question as well. One found 
 alone is given the part of its transcript nearest the question. A conversation's first question
 from Home is then looked for by its own words, without the model choosing phrases first, so the
 answer starts a few seconds sooner; a follow-up still has the model choose them, as its own words
-often leave out what it's about. Until the model is here, and during a call, it's by the words
-alone. Search results
+often leave out what it's about. Each meeting read for that first question is given the part of
+its transcript nearest the question, and with it the lines where one of the question's words is
+said. The name a line starts with, saying who spoke, doesn't count, so naming someone who was on
+the call doesn't bring in whatever they said first. Until the model is here, and during a call,
+it's by the words alone. Search results
 include summaries, to-dos and matching transcript lines, with an equal share of the room each
 ([Language model](models.md#language-model) says how much). Where a meeting doesn't fit its
 share, its matching lines and open to-dos come first, then its done to-dos, and its summary is
-cut to what's left, after a whole line. After the meetings come your notes on the people in the
+cut to what's left, after a whole line. (For a first question from Home, the part nearest the
+question comes first, and the lines that say one of its words share what's left with the
+summary.) After the meetings come your notes on the people in the
 meetings it reads (not your own) and on anyone the question names in full, from their files in the
 `People` folder (see [People](#people)): within a fifth of the room other meetings have (1,200 to
 2,000 tokens), split equally between them and each cut after a whole line. A file with only its

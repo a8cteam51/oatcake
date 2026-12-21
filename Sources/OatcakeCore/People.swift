@@ -17,9 +17,14 @@ public func plainName(_ name: String) -> String {
 /// A name as people are told apart by it: case, accents, the space around it and a note in brackets
 /// after it don't count, so "Jane Doe (Acme)" in one meeting is the Jane Doé who owns a to-do in
 /// another. Nothing else is folded away: "John" and "John Smith" are two people until one of them is
-/// renamed. A voice is saved under its name as written; a colour you choose for someone is kept
-/// under this (Format.swift, in the app).
+/// renamed. A voice is kept under its name as first written, and found again by voiceKey; a colour
+/// you choose for someone is kept under this (Format.swift, in the app).
 public func personKey(_ name: String) -> String { foldedForSearch(plainName(name)) }
+
+/// A name as voices are told apart by it: case, accents and the space around it don't count, as for
+/// personKey, but a note in brackets does: "Jane Doe" and "Jane Doe (Acme)" can be two people of one
+/// name, each with a voice of their own (people).
+func voiceKey(_ name: String) -> String { foldedForSearch(name.trimmed) }
 
 /// A first name as personKey compares names: "jose" for "José Smith". The colour Oatcake gives
 /// someone is kept under it, so "Jose" and "José Smith" share it (a colour you choose is kept

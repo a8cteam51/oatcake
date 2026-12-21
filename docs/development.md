@@ -57,6 +57,8 @@ Environment variables that help when trying things out:
   models are kept in the data folder too (`models`), so a copy on a new folder downloads them
   again, apart from a language model it can use from Ollama's folder.
 - `OATCAKE_LLAMA_DIR` names the folder llama.cpp's server is in, for a copy that isn't a bundle.
+  Only a copy signed ad hoc reads it (what `swift build` makes); one signed with the release
+  certificate doesn't.
 - `OATCAKE_CALENDAR_URL` supplies a calendar address without saving the URL or an on-disk feed cache
   (a local `.ics` served over HTTP will do). Oatcake keeps the calendar’s local badge ID separately
   from private settings so saved meetings can still recognise it after a restart.

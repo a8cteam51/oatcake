@@ -15,8 +15,8 @@ import Testing
         #expect(toggleTodo(md, line: 1).contains("- [ ] Book room"))
         // By what it says, when the file has changed since the list on screen was read: the line it was on is someone else's now.
         let shifted = "- [ ] New first\n" + md
-        #expect(toggleTodo(shifted, line: 0, text: "Send the deck") == "- [ ] New first\n- [x] Send the deck — Jane — due Fri, Nov 6 — [12:34]\n- [x] Book room\nnot a todo\n* [X] Done — John")
-        #expect(toggleTodo(shifted, line: 1, text: "Gone since") == nil)
+        #expect(toggleTodo(shifted, todos[0]) == "- [ ] New first\n- [x] Send the deck — Jane — due Fri, Nov 6 — [12:34]\n- [x] Book room\nnot a todo\n* [X] Done — John")
+        #expect(toggleTodo(shifted, with(todos[1]) { $0.text = "Gone since" }) == nil)
         // A spaced dash in the task itself: only the last piece that isn't a field is the owner.
         let dashed = parseTodos("- [ ] Compare A — B pricing — John — due Fri, Nov 6 — [01:15]\n- [ ] Compare A — B pricing — due Fri\n")
         #expect(dashed[0] == Todo(line: 0, done: false, text: "Compare A — B pricing", owner: "John", due: "Fri, Nov 6", stamp: "01:15"))
@@ -62,12 +62,58 @@ import Testing
     /// A to-do edited from the To-dos page: found as a tick finds it, its box kept, and typed back the way it was written.
     @Test func editedTodos() {
         let md = "- [ ] New first\n- [x] Send the deck — Jane — due Fri, Nov 6 — [12:34]\n"
-        #expect(editTodo(md, line: 0, text: "Send the deck", to: " Send the slides — Jane ") == "- [ ] New first\n- [x] Send the slides — Jane\n")
-        #expect(editTodo(md, line: 1, text: "Send the deck", to: nil) == "- [ ] New first\n")
-        #expect(editTodo(md, line: 1, text: "Gone since", to: "x") == nil)
         let todo = parseTodos(md)[1]
+        // Read before "New first" was put above it.
+        #expect(editTodo(md, with(todo) { $0.line = 0 }, to: " Send the slides — Jane ") == "- [ ] New first\n- [x] Send the slides — Jane\n")
+        #expect(editTodo(md, todo, to: nil) == "- [ ] New first\n")
+        #expect(editTodo(md, with(todo) { $0.text = "Gone since" }, to: "x") == nil)
         #expect(typedForm(todo) == "Send the deck - Jane - due Fri, Nov 6 - [12:34]")
         #expect(parseTodos("- [ ] " + typedTodo(typedForm(todo))).first.map { [$0.text, $0.owner, $0.due, $0.stamp] } == ["Send the deck", "Jane", "Fri, Nov 6", "12:34"])
+    }
+
+    /// A to-do being edited on the To-dos page stays the one it was opened on when its list is read
+    /// again. A line above it taken out of the file outside Oatcake moves it up a line, and the to-do
+    /// under it takes the line it was on: that one isn't it.
+    @Test func editedTodoStaysTheOneOpened() {
+        let item = { (todo: String, line: Int) in
+            TodoItem(todo: parseTodos(todo).first { $0.line == line }!, meeting: MeetingTodos(path: "", title: "", startedAt: nil, todo: todo), dueDate: nil)
+        }
+        let opened = item("- [ ] Call the printer\n- [ ] Book the big room — Jane Smith\n- [ ] Order lunch\n", 1)
+        let moved = "- [ ] Book the big room — Jane Smith\n- [ ] Order lunch\n"
+        #expect(!item(moved, 1).isSame(as: opened))
+        #expect(item(moved, 0).isSame(as: opened))
+        #expect(editTodo(moved, opened.todo, to: "Book the small room — Jane Smith") == "- [ ] Book the small room — Jane Smith\n- [ ] Order lunch\n")
+        // Taken out itself: no row is it, and what was typed is written to none of them.
+        let gone = "- [ ] Call the printer\n- [ ] Order lunch\n"
+        #expect(!item(gone, 0).isSame(as: opened) && !item(gone, 1).isSame(as: opened))
+        #expect(editTodo(gone, opened.todo, to: "Book the small room — Jane Smith") == nil)
+    }
+
+    /// A to-do ticked or deleted from a list read before its file changed is found by all the list knew
+    /// of it: two with the same task and different owners are two to-dos. Where there's no telling
+    /// which it was, nothing is changed.
+    @Test func todoFoundByAllItSays() {
+        let shown = parseTodos("- [ ] Agenda\n- [ ] Send the deck — John Doe\n- [ ] Send the deck — Jane Smith\n")
+        let (john, jane) = (shown[1], shown[2])
+        // The agenda taken out in another editor: each moves up a line.
+        let moved = "- [ ] Send the deck — John Doe\n- [ ] Send the deck — Jane Smith\n"
+        #expect(toggleTodo(moved, jane) == "- [ ] Send the deck — John Doe\n- [x] Send the deck — Jane Smith\n")
+        #expect(toggleTodo(moved, john) == "- [x] Send the deck — John Doe\n- [ ] Send the deck — Jane Smith\n")
+        #expect(editTodo(moved, jane, to: nil) == "- [ ] Send the deck — John Doe\n")
+        // A line put above them: John Doe's is on the line Jane Smith's was on.
+        let pushed = "- [ ] Agenda\n- [ ] Budget\n- [ ] Send the deck — John Doe\n- [ ] Send the deck — Jane Smith\n"
+        #expect(toggleTodo(pushed, jane) == "- [ ] Agenda\n- [ ] Budget\n- [ ] Send the deck — John Doe\n- [x] Send the deck — Jane Smith\n")
+        // Hers taken out: John Doe's isn't taken for it.
+        #expect(toggleTodo("- [ ] Send the deck — John Doe\n", jane) == nil)
+        #expect(editTodo("- [ ] Agenda\n- [ ] Send the deck — John Doe\n", jane, to: nil) == nil)
+        // Two that say what hers did, neither on its line: either could be it, so neither is ticked.
+        #expect(toggleTodo("- [ ] Send the deck — Jane Smith\n- [ ] Send the deck — Jane Smith\n", jane) == nil)
+        // On its line, it's that one, whatever else is in the list.
+        #expect(toggleTodo("- [ ] Send the deck — Jane Smith\n- [ ] Agenda\n- [ ] Send the deck — Jane Smith\n", jane)
+            == "- [ ] Send the deck — Jane Smith\n- [ ] Agenda\n- [x] Send the deck — Jane Smith\n")
+        // Ticked since, as ⌘Z finds it: still hers, and unticked.
+        #expect(toggleTodo("- [ ] Agenda\n- [ ] Send the deck — John Doe\n- [x] Send the deck — Jane Smith\n", jane)
+            == "- [ ] Agenda\n- [ ] Send the deck — John Doe\n- [ ] Send the deck — Jane Smith\n")
     }
 
     /// The To-dos page's groups by due date. Weeks are counted in calendar days: in New York the clocks
@@ -174,6 +220,43 @@ import Testing
         #expect(day("Friday") == [12, 18] && day("next Friday") == [12, 18] && day("by Wed") == [12, 16] && day("Monday") == [12, 14])
         #expect(day("next week") == [12, 21] && day("end of the week") == [12, 18] && day("end of month") == [12, 31])
         #expect(day("soon") == nil && day("Fri, Jan 8") == [1, 8])
+    }
+
+    /// A due date is the day its own numbers say, in whichever form it's written, and text that isn't a
+    /// day is kept as words. A date in numbers was once read as month, day, year whatever its form:
+    /// "2026-12-18" came out as a day in the year 186, overdue from the start.
+    @Test func dueDatesAreReadAsWritten() throws {
+        // Counted from the day of the meeting: Friday the 18th of December 2026, at noon here.
+        let met = try #require(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 12)))
+        let day = { (said: String) in dueDate(said, meetingDate: met).map { gregorian.dateComponents([.year, .month, .day], from: $0) }.map { [$0.year!, $0.month!, $0.day!] } }
+        // Read as they always were: a month by name, month first in numbers, a day as it's said.
+        for said in ["Dec 18", "18 Dec", "December 18", "Fri, Dec 18", "Dec 18 2026", "Dec 18, 2026", "18 December 2026", "18 Dec, 2026", "18-Dec-2026",
+                     "12/18", "12/18/2026", "12-18-2026", "Friday", "next Friday", "by Friday", "end of week"] {
+            #expect(day(said) == [2026, 12, 18], "\(said)")
+        }
+        #expect(day("tomorrow") == [2026, 12, 19] && day("next Tuesday") == [2026, 12, 22] && day("Jan 8") == [2027, 1, 8])
+        // A date that could be either way round is month first.
+        #expect(day("5/6/2026") == [2026, 5, 6] && day("5/6") == [2027, 5, 6])
+        // Year first.
+        #expect(day("2026-12-18") == [2026, 12, 18] && day("2026/12/18") == [2026, 12, 18] && day("2027-01-15") == [2027, 1, 15])
+        // Not a day, more than a day, or a year nobody meant: words, as "ASAP" is.
+        for said in ["Feb 30", "2/30/2026", "13/13/2026", "2026-13-01", "Dec 18 0186", "12/18/2126", "December 18th", "Dec 18th", "18th December", "the 18th",
+                     "EOD Friday", "COB Friday", "Fri 18 Dec", "2026-12-18T17:00", "in two weeks", "next month"] {
+            #expect(day(said) == nil, "\(said)")
+        }
+        // On the To-dos page and in Reminders, a to-do due the day of the meeting is due that day.
+        let todo = "- [ ] Send the deck — John Doe — due 2026-12-18\n"
+        let items = allTodoItems([MeetingTodos(path: "Team/2026-12-18 1200 Weekly sync", title: "Weekly sync", startedAt: met, todo: todo)])
+        #expect(items.map { $0.dueGroup(today: met) } == [.today])
+        #expect(reminders(from: todo, meeting: "Weekly sync", startedAt: met, myName: "John Doe").map(\.due) == [DateComponents(year: 2026, month: 12, day: 18)])
+    }
+
+    /// A date in numbers whose first number is past 12 can only be day first, and is read so.
+    @Test func dueDatesDayFirst() throws {
+        let met = try #require(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 12)))
+        for said in ["18/12/2026", "18.12.2026", "18-12-2026", "18/12"] {
+            #expect(dueDate(said, meetingDate: met) == gregorian.date(from: DateComponents(year: 2026, month: 12, day: 18)), "\(said)")
+        }
     }
 
     @Test func clocks() {

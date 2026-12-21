@@ -11,6 +11,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 /// How a model's makers say to sample from it, for one way of asking. Every model takes min_p 0; what
 /// differs is how hot it runs, how many of the likeliest tokens it picks from, and how much it's kept
@@ -320,7 +321,8 @@ public enum LocalModels {
 public let modelNotDownloadedMessage = "The language model isn’t downloaded yet. Settings › Models shows how far it has got, and can start it again."
 
 /// One of a model's files came down whole but isn't the file expected. It has been thrown away, and
-/// it isn't fetched again by itself (ModelDownload.tryingAgain): the same gigabytes would most likely
+/// it isn't fetched again by itself (ModelDownload.tryingAgain), nor for whatever needs the model
+/// next until someone asks (ModelDownload.fetchTryingAgain): the same gigabytes would most likely
 /// come down the same way.
 public struct ModelDownloadMismatch: LocalizedError, Equatable {
     let title: String
@@ -371,9 +373,13 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     }
 
     /// Downloads the model (fetch), and tries again by itself when the connection drops part-way, a
-    /// little later each time: the file carries on from where it stopped.
-    public static func fetchTryingAgain(_ model: LocalModel, progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await tryingAgain(after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
+    /// little later each time: the file carries on from where it stopped. Once one has come down whole
+    /// but wasn't the file expected, it isn't fetched again for whatever needs the model next, which
+    /// is told why instead, until someone asks for it again (`asked`, from Settings › Models) or
+    /// Oatcake is next opened: each summary, question and brief would fetch the same gigabytes, most
+    /// likely the same way.
+    public static func fetchTryingAgain(_ model: LocalModel, asked: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await fetchTryingAgain(model, asked: asked, after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
             try await fetch(model) { fraction in
                 reached(fraction)
                 progress(fraction)
@@ -381,18 +387,38 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         }
     }
 
+    static func fetchTryingAgain(_ model: LocalModel, asked: Bool, after waits: [Duration],
+                                 _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
+        if asked {
+            mismatched.withLock { $0[model.id] = nil }
+        } else if let earlier = mismatched.withLock({ $0[model.id] }) {
+            throw earlier
+        }
+        do {
+            try await tryingAgain(after: waits, attempt)
+        } catch let mismatch as ModelDownloadMismatch {
+            mismatched.withLock { $0[model.id] = mismatch }
+            throw mismatch
+        }
+    }
+
+    /// The models whose download came down whole but wasn't the file expected, in this run of
+    /// Oatcake, by model (fetchTryingAgain).
+    private static let mismatched = Mutex<[String: ModelDownloadMismatch]>([:])
+
     /**
      * Runs `attempt` (a download), and runs it again after each of `waits` in turn while it stops
      * part-way. Not after Stop, not when the download never got going (no room on the disk, a
      * refusal from the server), and not when it failed after it was whole: above all, when what came
      * down whole wasn't the file expected (ModelDownloadMismatch). That's told by the error, as how
      * far a download says it has got stops a little short of the end. `attempt` says how far it has
-     * got through `reached`.
+     * got through `reached`. How far is the furthest any attempt got: one made while the connection
+     * is still down gets nothing, and it's the outage that the later waits are for.
      */
     static func tryingAgain(after waits: [Duration], _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
         var waits = waits
+        let reached = Furthest()
         while true {
-            let reached = Furthest()
             do {
                 return try await attempt { reached.note($0) }
             } catch {
@@ -552,7 +578,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     }
 }
 
-/// How far a download attempt got, noted from whichever thread reports it.
+/// How far a download got in any of its attempts, noted from whichever thread reports it.
 private final class Furthest: @unchecked Sendable {
     private let lock = NSLock()
     private var fraction = -1.0
@@ -632,10 +658,38 @@ public actor ModelServer {
 
     /// llama.cpp's server: inside Oatcake.app, or (for a development copy that has none) in the folder OATCAKE_LLAMA_DIR names.
     public static var binary: URL? {
-        // The one inside Oatcake.app whenever there is one: the folder named from outside is only for a copy built without.
-        let folders = [Bundle.main.resourceURL?.appendingPathComponent("llama", isDirectory: true),
-                       ProcessInfo.processInfo.environment["OATCAKE_LLAMA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }]
-        return folders.compactMap { $0?.appendingPathComponent("llama-server") }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        serverFolders(inside: Bundle.main.resourceURL, named: ProcessInfo.processInfo.environment["OATCAKE_LLAMA_DIR"], certificateSigned: certificateSigned)
+            .map { $0.appendingPathComponent("llama-server") }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /**
+     * Where llama.cpp's server is looked for, in order. The one inside this copy first, whenever
+     * there is one. A folder named from outside is only for a development copy built without, and
+     * only a copy signed ad hoc is one: a copy signed with a certificate (a release, or a local
+     * build with the release certificate) starts the server its own signature covers or none, so
+     * taking that server out of it doesn't send it to another.
+     */
+    static func serverFolders(inside resources: URL?, named: String?, certificateSigned: Bool) -> [URL] {
+        let inside = resources?.appendingPathComponent("llama", isDirectory: true)
+        let outside = certificateSigned ? nil : named.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        return [inside, outside].compactMap { $0 }
+    }
+
+    /// Whether the copy that's running is signed with a certificate. Worked out once: it can't change while running.
+    static let certificateSigned: Bool = {
+        var me: SecCode?, onDisk: SecStaticCode?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &onDisk) == errSecSuccess, let onDisk else { return true }
+        return signedWithCertificate(onDisk)
+    }()
+
+    /// Whether a program is signed with a certificate, as against ad hoc (what `swift build` and a
+    /// bundle made without the release certificate are). One whose signature can't be read counts
+    /// as signed with one, which is the stricter answer.
+    static func signedWithCertificate(_ code: SecStaticCode) -> Bool {
+        var signing: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &signing) == errSecSuccess,
+              let flags = (signing as? [String: Any])?[kSecCodeInfoFlags as String] as? UInt32 else { return true }
+        return !SecCodeSignatureFlags(rawValue: flags).contains(.adhoc)
     }
 
     /// Where the note of its process ID and its log go, and where the models' files are: Oatcake's
@@ -652,12 +706,16 @@ public actor ModelServer {
     /// left running until it's stopped, and the chat that a stand-in for the model answers.
     typealias StandIn = @Sendable (_ model: LocalModel, _ context: Int) -> (program: URL, arguments: [String], chat: LocalChat)
     private let standIn: StandIn?
+    /// In tests that start the real server, where it is: the test runner is no copy of Oatcake and
+    /// has none inside it, and is signed with a certificate, so `binary` finds it none. Nothing
+    /// outside this module can name one.
+    private let program: URL?
 
     public init(data: URL = Paths.data, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, name: String = "model-server") {
         self.init(data: data, models: models, ollama: ollama, standIn: nil, name: name)
     }
 
-    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, name: String = "model-server") {
+    init(data: URL, models: URL = LocalModels.directory, ollama: OllamaModels = .shared, standIn: StandIn?, program: URL? = nil, name: String = "model-server") {
         self.data = data
         self.name = name
         pidFile = Self.pidFile(in: data, name: name)
@@ -665,6 +723,7 @@ public actor ModelServer {
         self.models = models
         self.ollama = ollama
         self.standIn = standIn
+        self.program = program
     }
 
     private static func pidFile(in data: URL, name: String) -> URL { data.appendingPathComponent("\(name).pid") }
@@ -745,13 +804,16 @@ public actor ModelServer {
             running = (model.id, context, stand.chat)
             return stand.chat
         }
-        guard let binary = Self.binary else {
+        guard let binary = program ?? Self.binary else {
             throw OatcakeError("This copy of Oatcake was built without llama.cpp, which runs the language model. Build it with Scripts/bundle.sh.")
         }
         // Only the server inside Oatcake.app is covered by its signature: one named by
-        // OATCAKE_LLAMA_DIR is a development copy's own.
+        // OATCAKE_LLAMA_DIR is a development copy's own. A copy signed with a certificate is checked
+        // whatever its folder is called: it's the signature that makes it Oatcake, not the name.
         let app = Bundle.main.bundleURL
-        if app.pathExtension == "app", binary.path.hasPrefix(app.path + "/") { try await offTaskThreads { Result { try Self.checkSealed(app) } }.get() }
+        if program == nil, Self.certificateSigned || (app.pathExtension == "app" && binary.path.hasPrefix(app.path + "/")) {
+            try await offTaskThreads { Result { try Self.checkSealed(app) } }.get()
+        }
         let file: URL
         if LocalModels.isDownloaded(model, in: models) {
             let models = models
@@ -867,7 +929,8 @@ public actor ModelServer {
      * closes it and the read below returns: the server is asked to stop, then made to 5 seconds later,
      * as stopWithWhatItStarted would. Only the server is signalled, by the number of the shell's own
      * child, and the watch is stopped the moment the server ends, so it isn't left to signal a number
-     * the system may give to something else. When the server ends by itself, so does the shell,
+     * the system may give to something else; the note of its process ID goes too, so stopLeftover
+     * doesn't signal that number either. When the server ends by itself, so does the shell,
      * which is how Oatcake sees it end. Nothing else holds the pipe: the server, and anything it
      * starts, aren't given it. Asked to stop while it's starting the server or the watch (stop(),
      * just after a start), it notes it and passes it on once both are under way: a signal to the
@@ -891,6 +954,7 @@ public actor ModelServer {
         wait "$server"
         status=$?
         kill "$watch" 2>/dev/null
+        /bin/rm -f "$pidfile"
         exit "$status"
         """
 
@@ -936,7 +1000,9 @@ public actor ModelServer {
     /// with nothing to do, and before it's started again. It's asked to stop, with anything it
     /// started, and made to a little later (stopWithWhatItStarted); the next isn't started until it has gone.
     public func stop() {
-        if let process {
+        // Only while the watcher is running: once it has ended by itself, its number, which is its
+        // group's, may be the system's to give to another program.
+        if let process, process.isRunning {
             // The watcher, the server and anything else of theirs, which are its process group.
             stopWithWhatItStarted(process)
             stopping.append((process.processIdentifier, Date().addingTimeInterval(madeToStopAfter + 2)))

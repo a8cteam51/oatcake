@@ -594,10 +594,14 @@ public struct Config: Codable, Equatable, Sendable {
      * conflict). Oatcake then starts on its defaults, and the first change to a setting would save
      * over the file: so it's kept beside itself as config.unreadable.json, and the problem is said.
      * The same goes for a file that can be read but has settings in it that can't: those are on
-     * their defaults.
+     * their defaults. One that can't be copied (it can't be read at all, or nothing can be added to
+     * its folder) is said not to have been kept, rather than said to be where it isn't.
      */
     public static func loadWithProblem(file: URL = Paths.config) -> (config: Config, problem: String?) {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func keptWords(_ kept: URL?) -> String {
+            kept.map { "The file is kept beside it as \($0.lastPathComponent)" } ?? "It couldn’t keep a copy of the file, so changing a setting may save over it"
+        }
         if let data = try? Data(contentsOf: file) {
             let unreadable = UnreadableSettings()
             let decoder = JSONDecoder()
@@ -606,7 +610,7 @@ public struct Config: Codable, Equatable, Sendable {
                 guard !unreadable.keys.isEmpty else { return (config, nil) }
                 let kept = keepUnreadable(file)
                 let folder = unreadable.keys.contains("outputDir") ? " Your Meetings folder may need choosing again in Settings › Storage." : ""
-                return (config, "Oatcake couldn’t read some of its settings in \(file.lastPathComponent) (\(unreadable.keys.joined(separator: ", "))), so it has started without what it couldn’t read. The file is kept beside it as \(kept.lastPathComponent).\(folder)")
+                return (config, "Oatcake couldn’t read some of its settings in \(file.lastPathComponent) (\(unreadable.keys.joined(separator: ", "))), so it has started without what it couldn’t read. \(keptWords(kept)).\(folder)")
             }
         }
         let base = defaults()
@@ -615,7 +619,7 @@ public struct Config: Codable, Equatable, Sendable {
             return (base, nil)
         }
         let kept = keepUnreadable(file)
-        return (base, "Oatcake couldn’t read its settings (\(file.lastPathComponent)), so it has started with the ones it comes with. The file is kept beside it as \(kept.lastPathComponent), and your Meetings folder may need choosing again in Settings › Storage.")
+        return (base, "Oatcake couldn’t read its settings (\(file.lastPathComponent)), so it has started with the ones it comes with. \(keptWords(kept)), and your Meetings folder may need choosing again in Settings › Storage.")
     }
 
     public func save(to file: URL = Paths.config) throws {

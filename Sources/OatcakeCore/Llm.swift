@@ -32,6 +32,17 @@ public func isLocalEndpoint(_ address: String) -> Bool {
     return host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || !host.contains(".")
 }
 
+/**
+ * Settings › Models, under the choice of language model: where it runs. Only a model Oatcake runs
+ * itself can be promised to send nothing anywhere. A server of your own may be another machine on
+ * your network, and is sent everything Oatcake's own model would read.
+ */
+public func whereModelRuns(_ llm: LlmConfig) -> String {
+    LocalModels.find(llm.model) != nil
+        ? "It runs on this Mac; nothing from your calls is sent anywhere."
+        : "It runs on your server, so what it reads from your calls is sent to the endpoint below and nowhere else: transcripts, summaries, to-dos and your notes."
+}
+
 /// Requests to a model's server don't follow redirects: one would send the transcript (and the key
 /// to Oatcake's own server) to wherever it named, an address that was never checked to be local. A
 /// redirect comes back as the server's answer, and so as an error.

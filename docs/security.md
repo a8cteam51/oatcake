@@ -32,7 +32,7 @@
     plain letters (`rn` for `m`) can't be told from a real name: the address in the question is
     there to be read.
   - Only `http` and `https` addresses are ever opened. Mail, file and other apps' links in a
-    summary do nothing when clicked, as before.
+    summary, a draft or a person's notes and profile do nothing when clicked.
 
   The rule is `linkClick` in `Sources/OatcakeCore/Links.swift`. It covers a click in Oatcake: a
   summary copied into another app carries its links with it, as before.
@@ -197,8 +197,10 @@
       invited to the calls under Upcoming (today's and tomorrow's) and to those of the last day,
       you among them under your name when an invite lists you by it. Not rooms, and not anyone who
       declined. Someone Oatcake recognises by voice is asked about by their own address alone; a
-      name only invites have is asked about once for each address listed under it. An invitee's
-      address isn't kept for this: it's read from the calendar each time.
+      name only invites have is asked about once for each address listed under it. An address an
+      invite lists with no name counts under the name made from it ("jane.doe@…" is Jane Doe): the
+      name on its Gravatar profile changes what it's called, not whether it's asked about. An
+      invitee's address isn't kept for this: it's read from the calendar each time.
     - **When:** a photo is asked about again 30 days after it last was, and a profile after 7. An
       address with no photo or no profile isn't asked about again for 30 days, even if its person
       leaves the calendar and comes back sooner. A request that fails (offline, no answer) is tried
@@ -317,7 +319,10 @@
   the disk is the copy that's running: if a file in it has been changed, added or taken away (or
   the app signed again since it was opened), the server isn't started and Oatcake says so. That
   leaves a moment, between the check and the server loading its libraries, in which a file could
-  still be swapped. A development copy running llama.cpp from `OATCAKE_LLAMA_DIR` isn't checked.
+  still be swapped. A development copy running llama.cpp from `OATCAKE_LLAMA_DIR` isn't checked,
+  and only a copy signed ad hoc reads that variable: one signed with a certificate, as every
+  release is, starts the server inside itself or none, and is checked whatever its folder is
+  called.
 - Once a meeting is saved, the recording's working folder in Oatcake's own data folder is
   deleted: the audio, the analysis with its voice fingerprints, and the working copy of your
   notes. With **Keep call audio after saving** on, the audio goes into the meeting's own folder as
