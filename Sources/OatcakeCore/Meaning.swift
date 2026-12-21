@@ -261,7 +261,9 @@ public actor MeaningIndex {
      * that's new or changed is read and has its new pieces worked out (`embed`), and those that have
      * gone are left out. `progress` is told how many of those that needed it are done, of how many,
      * after each. Saved every quarter of a minute or so, and at the end, so an update that's stopped
-     * (`stopped`, or its task cancelled) keeps what it did. Throws what `embed` throws.
+     * (`stopped`, or its task cancelled) keeps what it did. A piece the model refuses is left without
+     * numbers, and not sent again until its meeting changes (numbersOrRefused). Throws what `embed`
+     * throws when the server itself isn't answering.
      */
     public func update(_ library: Meetings, meetings nodes: [TreeNode], embed: Embed,
                        progress: @Sendable (_ done: Int, _ of: Int) async -> Void = { _, _ in },
@@ -302,10 +304,11 @@ public actor MeaningIndex {
                 if Task.isCancelled { throw CancellationError() }
                 if await stopped() { return }
                 let batch = Array(missing[start..<min(start + 16, missing.count)])
-                let numbers = try await embed(batch.map(\.input), false)
-                guard numbers.count == batch.count else { throw OatcakeError("The model for search by meaning gave the wrong number of answers.") }
-                for (each, vector) in zip(batch, numbers) { vectors[each.key] = unitLength(vector) }
+                let numbers = try await numbersOrRefused(batch.map(\.input), embed)
+                for (each, vector) in zip(batch, numbers) { vectors[each.key] = vector.map(unitLength) }
             }
+            // A refused piece keeps its place among the keys, without numbers, so each piece's place
+            // still says which part of its file it is (MeaningPlace).
             let summaryCount = read.chunks.prefix { $0.file == .summary }.count
             meetings[path] = Entry(files: stamp, summary: Array(keys.prefix(summaryCount)), transcript: Array(keys.dropFirst(summaryCount)))
             unsaved = true
@@ -313,9 +316,10 @@ public actor MeaningIndex {
             await progress(done, owed.count)
             saveIfDue()
         }
-        // Every meeting is up to date: numbers no meeting uses any more go.
+        // Every meeting is up to date: numbers no meeting uses any more go. Looked for one by one,
+        // not counted: a refused piece's key is used but has none.
         let used = Set(meetings.values.flatMap { $0.summary + $0.transcript })
-        if vectors.count > used.count {
+        if vectors.keys.contains(where: { !used.contains($0) }) {
             vectors = vectors.filter { used.contains($0.key) }
             unsaved = true
         }
@@ -443,6 +447,44 @@ func meaningFilesStamp(_ root: URL, _ path: String) -> String {
         guard let file = fileInside(root, dir, name), let stamp = FileStamp(file) else { return "-" }
         return "\(stamp.size).\(stamp.seconds).\(stamp.nanoseconds).\(stamp.inode).\(stamp.mode)"
     }.joined(separator: " ")
+}
+
+/// A short text any server that's answering gives numbers for: asked after a text that failed, it
+/// tells one the model refuses from a server that has stopped or isn't answering.
+private let meaningProbe = meaningQuery("a meeting")
+
+/**
+ * `texts`' numbers, nil for each the model refuses (llama.cpp fails a whole request with one text
+ * too long for it), so the rest of an update goes on without it. A request that fails is asked again
+ * a text at a time to find which. A text is only taken as refused while the server still answers a
+ * short one after it: when that fails too, the server itself is failing, and that's thrown, so the
+ * update stops and is tried again later with nothing taken as refused.
+ */
+private func numbersOrRefused(_ texts: [String], _ embed: MeaningIndex.Embed) async throws -> [[Float]?] {
+    do {
+        return try await numbersFor(texts, embed)
+    } catch let error where !isCancellation(error) {
+        _ = try await numbersFor([meaningProbe], embed)
+        guard texts.count > 1 else { return [nil] }
+        var numbers: [[Float]?] = []
+        for text in texts {
+            do {
+                numbers.append(try await numbersFor([text], embed)[0])
+            } catch let error where !isCancellation(error) {
+                numbers.append(nil)
+            }
+        }
+        // Still answering after them: those that failed were refused, not lost to the server stopping part-way.
+        if numbers.contains(where: { $0 == nil }) { _ = try await numbersFor([meaningProbe], embed) }
+        return numbers
+    }
+}
+
+/// `embed`'s numbers for `texts`, a list for each.
+private func numbersFor(_ texts: [String], _ embed: MeaningIndex.Embed) async throws -> [[Float]] {
+    let numbers = try await embed(texts, false)
+    guard numbers.count == texts.count else { throw OatcakeError("The model for search by meaning gave the wrong number of answers.") }
+    return numbers
 }
 
 private func unitLength(_ vector: [Float]) -> [Float] {

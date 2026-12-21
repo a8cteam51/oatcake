@@ -19,15 +19,27 @@ import Testing
         return themes.map { words in words.contains(where: text.contains) ? 1 : 0 } + [0.2]
     }
 
-    /// The stand-in model, which notes every text it's given.
+    /// The stand-in model, which notes every text it's given. With `refusing`, a request with a text
+    /// that has it fails, as llama.cpp's server fails one with a text too long for it.
     final class Model: @unchecked Sendable {
         private let lock = NSLock()
         private var given: [String] = []
+        private let refusing: String?
+        private var stopped = false
+        init(refusing: String? = nil) { self.refusing = refusing }
         var texts: [String] { lock.withLock { given } }
         func forget() { lock.withLock { given = [] } }
+        /// As a server that has stopped: nothing is answered until it's started again.
+        func stop(_ stop: Bool = true) { lock.withLock { stopped = stop } }
         var embed: MeaningIndex.Embed {
             { texts, _ in
-                self.lock.withLock { self.given += texts }
+                try self.lock.withLock {
+                    if self.stopped { throw URLError(.cannotConnectToHost) }
+                    self.given += texts
+                    if let refusing = self.refusing, texts.contains(where: { $0.contains(refusing) }) {
+                        throw OatcakeError("The model at http://127.0.0.1:8080/v1 returned 500: input is too large to process")
+                    }
+                }
                 return texts.map(MeaningTests.themed)
             }
         }
@@ -163,6 +175,60 @@ import Testing
         try await meaning.update(lib, meetings: lib.tree().allMeetings)
         #expect(model.texts.isEmpty)
         #expect(await meaning.index.count == 2)
+    }
+
+    /// A piece the model refuses is left without numbers: the meetings after it are still read, one
+    /// that has gone still takes its numbers with it, and the piece isn't sent again until its meeting
+    /// changes. A server that isn't answering at all still stops the update, to be tried again later,
+    /// and nothing is taken as refused for it.
+    @Test func aPieceTheModelRefusesIsLeftOut() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        func meta(_ title: String, _ at: String) -> String { #"{"title":"\#(title)","startedAt":"\#(localISO(at))"}"# }
+        let odd = String(repeating: "👨‍👩‍👧‍👦", count: 3)
+        let trashed = "Team/2026-11-08 0900 Kick-off", review = "Team/2026-11-12 1000 Review"
+        let lunch = "Team/2026-11-10 1200 Lunch", sync = "Team/2026-11-09 1000 Sync"
+        try meetings.write(trashed, .summary, "## Hiring\n- Two interviews.\n", meta: meta("Kick-off", "2026-11-08 09:00"))
+        let lib = Meetings(root: meetings.root)
+        let model = Model(refusing: odd)
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+
+        // The newest meeting, read first, has a piece the model refuses, beside one it doesn't.
+        try FileManager.default.removeItem(at: meetings.root.appendingPathComponent(trashed))
+        try meetings.write(review, .summary, "## Budget\n- The budget is set.\n", meta: meta("Review", "2026-11-12 10:00"))
+        try meetings.write(review, .transcript, "**[00:05] Jane Doe:** \(odd)\n")
+        try meetings.write(lunch, .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: meta("Lunch", "2026-11-10 12:00"))
+        try meetings.write(sync, .summary, "## Venue\n- The offsite is at the hall.\n", meta: meta("Sync", "2026-11-09 10:00"))
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 3)
+        let close = try #require(await meaning.scores(for: "Who is on time off?", among: [review, lunch, sync]))
+        #expect(close.closeness.keys.sorted() == [lunch, review, sync].sorted())
+        // On the disk: the three meetings, and numbers for their pieces but the one refused, and none of the one that's gone.
+        let kept = try #require(MeaningIndex.decode(try Data(contentsOf: file), model: "stand-in"))
+        #expect(kept.meetings.keys.sorted() == [lunch, review, sync].sorted() && kept.vectors.count == 3)
+
+        // Not sent again while its meeting is as it was; sent again once it changes (here, still refused).
+        model.forget()
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        try meetings.write(review, .transcript, "**[00:05] Jane Doe:** \(odd) again\n")
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.contains("title: Review | text: Jane Doe: \(odd) again"))
+        model.forget()
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+
+        // A server that has stopped: the update stops, the meeting it was reading isn't taken as read,
+        // and it's read once the server is back.
+        try meetings.write(review, .transcript, "**[00:05] Jane Doe:** The hiring plan is on track.\n")
+        model.stop()
+        await #expect(throws: URLError.self) { try await meaning.update(lib, meetings: lib.tree().allMeetings) }
+        model.stop(false)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts == ["title: Review | text: Jane Doe: The hiring plan is on track."])
     }
 
     /// Ask's mix: a meeting with none of the words can be read when it's close in meaning, and one
