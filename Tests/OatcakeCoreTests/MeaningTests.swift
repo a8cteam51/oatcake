@@ -543,6 +543,25 @@ import Testing
         #expect(LocalModels.find(LocalModels.embedding.id) == nil && LocalModels.embedding.downloadSize == "0.3 GB")
     }
 
+    /// What's kept on the disk is read once, and whatever asks while it's being read (a search just
+    /// after launch) waits for it rather than finding the index empty. The file is as big as a
+    /// library of 150 meetings makes it, so reading it takes long enough for the others to ask.
+    @Test func whatAsksWhileTheIndexIsReadWaitsForIt() async throws {
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        var entries: [String: MeaningIndex.Entry] = [:], vectors: [String: [Float]] = [:]
+        let numbers = [Float](repeating: 0.5, count: 768)
+        for meeting in 0..<150 {
+            let keys = (0..<20).map { "\(meeting)-\($0)" }
+            entries["Team/Meeting \(meeting)"] = MeaningIndex.Entry(files: "1 2 3", summary: keys, transcript: [])
+            for key in keys { vectors[key] = numbers }
+        }
+        try #require(MeaningIndex.encode(meetings: entries, vectors: vectors, model: "stand-in")).write(to: file)
+        let index = MeaningIndex(file: file, model: "stand-in")
+        let asking = (0..<4).map { _ in Task { await index.count } }
+        for each in asking { #expect(await each.value == 150) }
+    }
+
     /// What's kept on the disk reads back as it was written.
     @Test func keptAsWritten() throws {
         let entry = MeaningIndex.Entry(files: "1 2 3", summary: ["k1"], transcript: ["k2", "k1"])

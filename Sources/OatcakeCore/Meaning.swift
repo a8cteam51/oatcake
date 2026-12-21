@@ -229,7 +229,7 @@ public actor MeaningIndex {
     private let file: URL
     /// What the numbers came from: they mean nothing to another model, so a file from another is thrown away.
     private let model: String
-    private var loaded = false
+    private var loaded: Task<Void, Never>?
     private var meetings: [String: Entry] = [:]
     private var vectors: [String: [Float]] = [:]
     private var lastSaved = Date.distantPast
@@ -378,11 +378,15 @@ public actor MeaningIndex {
         var keys: [String]
     }
 
-    /// Reads what was kept, once. A file that can't be read, or is another model's, is as good as
-    /// none: everything is worked out again.
+    /// Reads what was kept, once: whatever asks while it's being read (a search just after launch)
+    /// waits for that read, rather than finding the index empty. A file that can't be read, or is
+    /// another model's, is as good as none: everything is worked out again.
     private func load() async {
-        guard !loaded else { return }
-        loaded = true
+        if loaded == nil { loaded = Task { await readKept() } }
+        await loaded?.value
+    }
+
+    private func readKept() async {
         let file = file, model = model
         let kept = await offTaskThreads { () -> (meetings: [String: Entry], vectors: [String: [Float]])? in
             guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
