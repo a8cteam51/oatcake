@@ -687,6 +687,9 @@ import Testing
         // To-dos: what the model didn't know is left out, however it said so.
         let lines = todoLines(#"Here: {"todos":[{"task":"email Joe Bloggs the figures","owner":"John","due":"none","at":"1:02:03"},{"task":"","owner":"Jane","due":null,"at":null},{"task":"Review — the plan","owner":"N/A","due":"Fri, Oct 30","at":"soon"}]}"#)
         #expect(lines == ["- [ ] Email Joe Bloggs the figures — John — [1:02:03]", "- [ ] Review, the plan — due Fri, Oct 30"])
+        // A line break the model put in one stays inside it: a line of todo.md is a whole to-do.
+        let broken = todoLines(#"{"todos":[{"task":"send the deck\nto finance","owner":"Jane\nSmith","due":"Fri,\r\nOct 30","at":"12:34"}]}"#)
+        #expect(broken == ["- [ ] Send the deck to finance — Jane Smith — due Fri, Oct 30 — [12:34]"])
         // No to-dos is an answer; a reply that isn't the JSON asked for is no answer at all.
         #expect(todoLines(#"{"todos":[]}"#) == [] && todoLines("no JSON here") == nil)
         // A long call is cut between turns, and nothing is lost or repeated.

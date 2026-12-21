@@ -1007,10 +1007,11 @@ func todoLines(_ reply: String) -> [String]? {
         var todos: [Item]
     }
     guard let parsed = try? parseJsonObject(Reply.self, reply) else { return nil }
-    /// A small model sometimes writes the word instead of leaving the value empty.
+    /// A small model sometimes writes the word instead of leaving the value empty. A line break it
+    /// puts in one is a space: in todo.md it would end the to-do there, without what comes after.
     func known(_ value: String?) -> String? {
         guard let v = value?.trimmed, !v.isEmpty, !wordsForNothing.contains(v.lowercased()) else { return nil }
-        return v.replacingOccurrences(of: " — ", with: ", ")
+        return v.replacingOccurrences(of: #"\s*\R\s*"#, with: " ", options: .regularExpression).replacingOccurrences(of: " — ", with: ", ")
     }
     return parsed.todos.compactMap { item in
         guard let task = known(item.task) else { return nil }
