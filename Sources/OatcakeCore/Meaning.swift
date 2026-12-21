@@ -338,14 +338,17 @@ public actor MeaningIndex {
     }
 
     /// The meetings that have gone from `nodes`, left out. False, with nothing left out, while the
-    /// Meetings folder can't be listed.
+    /// Meetings folder can't be listed; those under a folder inside it that can't be are kept.
     private func leftOutGone(_ library: Meetings, _ nodes: [TreeNode]) async -> Bool {
         // Read while it isn't there (on a drive that isn't plugged in) or can't be listed, the
         // Meetings folder has no meetings, but they haven't gone: left out, every one would be worked
         // out again when it's back.
         guard await offTaskThreads({ library.canBeListed }) else { return false }
         let here = Set(nodes.map(\.path))
-        let gone = meetings.keys.filter { !here.contains($0) }
+        let missing = meetings.keys.filter { !here.contains($0) }
+        // The same goes for a folder inside it, at any depth: what's under one that can't be listed stays.
+        let kept = missing.isEmpty ? [] : await offTaskThreads { library.underFoldersThatCantBeListed(missing) }
+        let gone = missing.filter { !kept.contains($0) }
         for path in gone { meetings.removeValue(forKey: path) }
         if !gone.isEmpty { unsaved = true }
         return true

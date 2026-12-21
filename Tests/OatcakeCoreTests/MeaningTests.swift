@@ -177,6 +177,40 @@ import Testing
         #expect(await meaning.index.count == 2)
     }
 
+    /// A folder inside the Meetings folder that can't be listed reads as empty too: the meetings under
+    /// it stay in the index, while one that has really gone from a folder beside it still goes.
+    @Test func aSubfolderThatCantBeListedKeepsItsMeetings() async throws {
+        let meetings = TestMeetings()
+        let team = meetings.root.appendingPathComponent("Team")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: team.path)
+            meetings.remove()
+        }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        try meetings.write("Team/2026-11-09 1000 Weekly sync", .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write("Team/Launches/2026-11-10 1200 Lunch", .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write("Design/2026-11-11 1400 Review", .summary, "## Icon\n- The darker icon is kept.\n", meta: #"{"title":"Review"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 3)
+        model.forget()
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: team.path)
+        try FileManager.default.removeItem(at: meetings.root.appendingPathComponent("Design/2026-11-11 1400 Review"))
+        #expect(lib.tree().allMeetings.isEmpty)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: team.path)
+        #expect(await meaning.index.count == 2)
+
+        // Back: nothing to work out again.
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        #expect(await meaning.index.count == 2)
+    }
+
     /// While search by meaning's model isn't on this Mac nothing can be worked out, but a meeting moved
     /// to the Trash still goes from the index, on the disk too. Not while the Meetings folder isn't
     /// there, as its meetings haven't gone. A meeting moved meanwhile keeps its numbers: once the model
