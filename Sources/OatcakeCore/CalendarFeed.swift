@@ -341,7 +341,7 @@ public func fetchCalendar(_ address: String, previous: CalendarCache, timeLimit:
             throw OatcakeError("the calendar address returned \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))".trimmed)
         }
         let data = try await readCalendar(bytes, limit: calendarSizeLimit, expected: response.expectedContentLength)
-        let calendar = parseICal(String(decoding: data, as: UTF8.self))
+        let calendar = parseICal(data)
         guard calendar.name == "VCALENDAR", calendar.closed else {
             throw OatcakeError("the address didn’t return a complete iCal feed")
         }

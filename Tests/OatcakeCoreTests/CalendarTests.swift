@@ -565,6 +565,23 @@ import Testing
         }
     }
 
+    /// A long line is folded where its bytes reach 75 (RFC 5545), which can fall inside a character:
+    /// between the two bytes of "é", or after the first of the three of "–". The lines are joined
+    /// before they're read as text, so neither half reads as "�".
+    @Test func foldInsideACharacter() async throws {
+        let start = isoString(Date().addingTimeInterval(3600)).prefix(19).replacingOccurrences(of: "-", with: "").replacingOccurrences(of: ":", with: "") + "Z"
+        var feed = Data("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:cafe\r\nDTSTART:\(start)\r\nDURATION:PT30M\r\nSUMMARY:Caf".utf8)
+        feed.append(contentsOf: [0xC3, 0x0D, 0x0A, 0x20, 0xA9])
+        feed.append(contentsOf: Data(" with Jane Doe ".utf8))
+        feed.append(contentsOf: [0xE2, 0x0D, 0x0A, 0x09, 0x80, 0x93])
+        feed.append(contentsOf: Data(" John Smith\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".utf8))
+        let body = feed
+        let server = try await StandIn { _ in .init(body: body) }
+        let fetched = await fetchCalendar(server.address + "/calendar.ics", previous: CalendarCache())
+        #expect(fetched.error == nil)
+        #expect(fetched.events.map(\.title) == ["Café with Jane Doe – John Smith"])
+    }
+
     /// A feed gives a limited number of events, however few bytes make them. One that gives more is
     /// refused as a fetch that failed is, keeping the events it gave before, where it used to fill
     /// the cache file with them. (The feeds are written here: no calendar sends them.)
