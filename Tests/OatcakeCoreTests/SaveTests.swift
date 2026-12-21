@@ -131,6 +131,87 @@ import Testing
         #expect(readText(dir.appendingPathComponent("summary.md")) == "## Launch\n- March.\n- Edited elsewhere.\n")
     }
 
+    /// Naming a meeting's voices later puts the new names into its summary and to-dos as they are at
+    /// that moment, read and written back under the lock every change to a meeting's files takes: a
+    /// to-do added meanwhile (over MCP, here by another process, once the save has written
+    /// meeting.json) stays, and so does one ticked.
+    @Test func namingVoicesLaterKeepsAToDoAddedAsItSaves() async throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-save-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings")
+        let id = "2026-11-10T14-00-00-000Z"
+        let recDir = recordings.appendingPathComponent(id)
+        try fm.createDirectory(at: recDir, withIntermediateDirectories: true)
+        try #"{"title":"Planning","folder":"","startedAt":"2026-11-10T14:00:00.000Z"}"#.write(to: recDir.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
+        let analysis = Analysis(title: "Planning", startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:25:00.000Z",
+                                lines: [Line(speaker: me, start: 1, end: 2, text: "Shall we start?"), Line(speaker: "A", start: 10, end: 12, text: "Yes.")],
+                                speakers: [SpeakerInfo(id: "A", seconds: 60, embedding: nil, suggestion: nil, quotes: [])],
+                                echoLinesRemoved: 0, me: nil, warnings: [], embeddingModel: voiceprintModel)
+        try encodeJSON(analysis).write(to: recDir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+        var config = Config.defaults()
+        config.myName = "John Doe"
+        config.outputDir = root.path
+        try fm.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true)
+        let saved = try saveMeeting(config, try #require(Recordings.get(id, recordings: recordings)), decisions: ["A": .name("")],
+                                    folder: "", title: "Planning", unchecked: true, data: tmp)
+        #expect(Recordings.savedInfo(recDir)?.names == ["A": "Voice 1"])
+        let dir = root.appendingPathComponent(saved)
+        try writeAtomic(dir.appendingPathComponent("summary.md"), "## Budget\n- Voice 1 agreed it.\n")
+        try writeAtomic(dir.appendingPathComponent("todo.md"), "- [ ] Send the figures — Voice 1\n- [ ] Call the printer — John Doe\n")
+
+        let rec = try #require(Recordings.get(id, recordings: recordings))
+        try await afterItsFirstChange(dir.appendingPathComponent("meeting.json"), anotherProcessChanges: dir.appendingPathComponent("todo.md"), in: root,
+                                      { addTodo(toggleTodo($0, line: 1), "Book the room — John Doe") }) { [config] in
+            try saveMeeting(config, rec, decisions: ["A": .name("Jane Smith")], folder: "", into: saved, data: tmp)
+        }
+        #expect(readText(dir.appendingPathComponent("todo.md")) == "- [ ] Send the figures — Jane Smith\n- [x] Call the printer — John Doe\n- [ ] Book the room — John Doe\n")
+        #expect(readText(dir.appendingPathComponent("summary.md")) == "## Budget\n- Jane Smith agreed it.\n")
+    }
+
+    /**
+     * Runs `body`, and as soon as `first` (a file `body` writes under the locks every change to a
+     * meeting's files takes) has changed, changes `file` as another process would, as
+     * whileAnotherProcessChanges does: it takes the lock on the Meetings folder `root` through its own
+     * handle, reads `file`, and writes back what `change` makes of it once `body` is seen waiting for
+     * the lock, or is over, or has had a second. So it lands after `body`'s first change and before
+     * any it makes later under the locks: a later one that read `file` before it and writes it back
+     * loses it. The lock is waited on, not polled for as holdingFolderLock does, so it's had the moment
+     * `body`'s first change lets go of it.
+     * On GCD's threads: the writers block, and Swift's own threads mustn't.
+     */
+    private func afterItsFirstChange(_ first: URL, anotherProcessChanges file: URL, in root: URL, _ change: @escaping @Sendable (String) -> String,
+                                     _ body: @escaping @Sendable () throws -> Void) async throws {
+        let before = readText(first)
+        let result = await withCheckedContinuation { (done: CheckedContinuation<Result<Void, any Error>, Never>) in
+            DispatchQueue.global().async {
+                let finished = Locked(false)
+                let other = DispatchGroup()
+                DispatchQueue.global().async(group: other) {
+                    let giveUp = DispatchTime.now() + 5
+                    while readText(first) == before, !finished.value, DispatchTime.now() < giveUp { usleep(50) }
+                    let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+                    defer { close(fd) }
+                    flock(fd, LOCK_EX)
+                    let read = readText(file)
+                    let wait = DispatchTime.now() + 1
+                    var seenWaiting = 0
+                    while !finished.value, seenWaiting < 10, DispatchTime.now() < wait {
+                        usleep(2_000)
+                        // Its own handle on the folder, and one more while a change waits for the lock.
+                        seenWaiting = openHandles(on: root) > 1 ? seenWaiting + 1 : 0
+                    }
+                    try? writeAtomic(file, change(read))
+                }
+                let result = Result { try body() }
+                finished.value = true
+                other.wait()
+                done.resume(returning: result)
+            }
+        }
+        try result.get()
+    }
+
     /// A call isn't saved into a Meetings folder that isn't there: that would make it again, empty,
     /// where the meetings were. It isn't saved at all, and its recording waits as it was.
     @Test func notSavedWhileTheMeetingsFolderIsMissing() throws {

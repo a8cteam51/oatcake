@@ -398,12 +398,16 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // same name. (The summary is written again without it: see leavesOutSavedVoice.)
         let gone = Set(before.filter { savedNames[$0.key] == nil }.values).subtracting(after.keys).subtracting(elsewhere)
         if !renames.isEmpty || !gone.isEmpty {
-            let files = try meetings.read(outRel)
-            for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
-                // The summary's copy of your notes stays word for word, as notes.md does.
-                let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, renames) }
-                    : renamePeople(file == .todo ? withoutTodos(of: gone, in: text) : text, renames)
-                if renamed != text { try meetings.write(outRel, file, renamed) }
+            // Read and written back under the locks every change to a meeting's files takes, so a
+            // to-do ticked or added meanwhile (in the window, or over MCP) isn't written over.
+            try meetings.changingFiles {
+                let files = try meetings.read(outRel)
+                for (file, text) in [(MeetingFile.summary, files.summary), (.todo, files.todo), (.draft, files.draft), (.chapters, files.chapters)] where !text.isEmpty {
+                    // The summary's copy of your notes stays word for word, as notes.md does.
+                    let renamed = file == .summary ? outsideYourNotes(text) { renamePeople($0, renames) }
+                        : renamePeople(file == .todo ? withoutTodos(of: gone, in: text) : text, renames)
+                    if renamed != text { try writeAtomic(out.appendingPathComponent(file.rawValue), renamed) }
+                }
             }
         }
     }
@@ -1017,10 +1021,11 @@ func todoLines(_ reply: String) -> [String]? {
         var todos: [Item]
     }
     guard let parsed = try? parseJsonObject(Reply.self, reply) else { return nil }
-    /// A small model sometimes writes the word instead of leaving the value empty.
+    /// A small model sometimes writes the word instead of leaving the value empty. A line break it
+    /// puts in one is a space: in todo.md it would end the to-do there, without what comes after.
     func known(_ value: String?) -> String? {
         guard let v = value?.trimmed, !v.isEmpty, !wordsForNothing.contains(v.lowercased()) else { return nil }
-        return v.replacingOccurrences(of: " — ", with: ", ")
+        return v.replacingOccurrences(of: #"\s*\R\s*"#, with: " ", options: .regularExpression).replacingOccurrences(of: " — ", with: ", ")
     }
     return parsed.todos.compactMap { item in
         guard let task = known(item.task) else { return nil }

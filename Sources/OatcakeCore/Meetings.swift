@@ -522,9 +522,10 @@ public final class Meetings: @unchecked Sendable {
 
     /// Ticks or unticks a to-do in a meeting's todo.md ("" is the Meetings folder's own), read afresh:
     /// what's on screen may be older than the file, which the summary's to-dos are also added to.
+    /// False when it can't be told which to-do it is there now (findTodo): nothing was written.
     @discardableResult
-    public func toggleTodo(_ rel: String, line: Int, text: String) throws -> Bool {
-        try update(rel, .todo) { OatcakeCore.toggleTodo($0, line: line, text: text) }
+    public func toggleTodo(_ rel: String, _ todo: Todo) throws -> Bool {
+        try update(rel, .todo) { OatcakeCore.toggleTodo($0, todo) }
     }
 
     /// Adds a to-do to the end of a meeting's todo.md ("" is the Meetings folder's own), read afresh.
@@ -545,9 +546,10 @@ public final class Meetings: @unchecked Sendable {
     }
 
     /// Rewrites a to-do in a meeting's todo.md ("" is the Meetings folder's own), read afresh, or
-    /// takes it out when `body` is nil. False when it isn't in the file any more: nothing was written.
-    public func editTodo(_ rel: String, line: Int, text: String, to body: String?) throws -> Bool {
-        try update(rel, .todo) { OatcakeCore.editTodo($0, line: line, text: text, to: body) }
+    /// takes it out when `body` is nil. False when it can't be told which to-do it is there now
+    /// (findTodo): nothing was written.
+    public func editTodo(_ rel: String, _ todo: Todo, to body: String?) throws -> Bool {
+        try update(rel, .todo) { OatcakeCore.editTodo($0, todo, to: body) }
     }
 
     /// A meeting's todo.md on its own ("" is the Meetings folder's own), without the rest of the

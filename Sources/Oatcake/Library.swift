@@ -261,12 +261,13 @@ final class Library {
     }
 
     /// Ticks or unticks a to-do in todo.md as it is now, not as a view last read it: a tick never
-    /// writes back over to-dos that have arrived since (the summary's, say). `text` is the to-do's
-    /// task, which finds it if its line has moved. "" is the Meetings folder's own list.
-    /// False when the to-do isn't in the file any more (it was reworded or removed there): nothing was written.
+    /// writes back over to-dos that have arrived since (the summary's, say). `todo` is as the view
+    /// read it: what it says finds it if its line has moved. "" is the Meetings folder's own list.
+    /// False when the to-do isn't in the file any more (it was reworded or removed there), or another
+    /// says the same and there's no telling which it is: nothing was written.
     @discardableResult
-    func toggleTodo(_ path: String, line: Int, text: String) throws -> Bool {
-        let ticked = try meetings.toggleTodo(path, line: line, text: text)
+    func toggleTodo(_ path: String, _ todo: Todo) throws -> Bool {
+        let ticked = try meetings.toggleTodo(path, todo)
         refresh()
         return ticked
     }
@@ -277,10 +278,10 @@ final class Library {
         refresh()
     }
 
-    /// Rewrites a to-do in todo.md as it is now, or takes it out (`body` nil). False when it isn't
-    /// in the file any more: nothing was written.
-    func editTodo(_ path: String, line: Int, text: String, to body: String?) throws -> Bool {
-        let changed = try meetings.editTodo(path, line: line, text: text, to: body)
+    /// Rewrites a to-do in todo.md as it is now, or takes it out (`body` nil). False when it can't be
+    /// found there as toggleTodo finds it: nothing was written.
+    func editTodo(_ path: String, _ todo: Todo, to body: String?) throws -> Bool {
+        let changed = try meetings.editTodo(path, todo, to: body)
         refresh()
         return changed
     }
@@ -296,7 +297,7 @@ final class Library {
      */
     func tick(_ path: String, _ todo: Todo, undo: UndoManager?, shown: @escaping @MainActor (String?) -> Void) {
         do {
-            guard try toggleTodo(path, line: todo.line, text: todo.text) else {
+            guard try toggleTodo(path, todo) else {
                 toast(todoChangedMessage)
                 return shown(nil)
             }
