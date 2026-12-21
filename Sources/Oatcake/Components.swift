@@ -18,6 +18,24 @@ extension Color {
     })
 }
 
+extension NSColor {
+    /// The accent as text: a time chip's digits on its own faint tint, and a link. At least 4.5:1
+    /// there with whichever accent the Mac has, light or dark (accentAsText); the accent alone isn't.
+    static let accentText = NSColor(name: nil) { appearance in
+        let (dark, increased) = switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
+        case .darkAqua: (true, false)
+        case .accessibilityHighContrastDarkAqua: (true, true)
+        case .accessibilityHighContrastAqua: (false, true)
+        default: (false, false)
+        }
+        // The accent as this appearance has it: red, purple and yellow are lighter in dark.
+        var accent = NSColor.systemBlue
+        appearance.performAsCurrentDrawingAppearance { accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue }
+        let text = accentAsText(SRGB(accent.redComponent, accent.greenComponent, accent.blueComponent), dark: dark, increasedContrast: increased)
+        return NSColor(srgbRed: text.red, green: text.green, blue: text.blue, alpha: 1)
+    }
+}
+
 /// A visible hint for an existing shortcut; the menu or control still owns the key binding.
 struct ShortcutHint: View {
     let keys: String
@@ -150,18 +168,8 @@ struct Chip: View {
     @AppStorage(TextScale.key) private var textScale = 1.0
     @Environment(\.colorSchemeContrast) private var contrast
 
-    /// The accent as text on its own light tint. The accent alone is under 4.5:1 there, light and
-    /// dark, so it's taken towards black or white: far enough for each of macOS's accent colours
-    /// (yellow in light, purple in dark need the most) on a window from #ececec to #323232.
-    private static let tintText = Color(nsColor: NSColor(name: nil) { appearance in
-        let accent = NSColor.controlAccentColor
-        return switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
-        case .darkAqua: accent.blended(withFraction: 0.4, of: .white) ?? accent
-        case .accessibilityHighContrastDarkAqua: accent.blended(withFraction: 0.55, of: .white) ?? accent
-        case .accessibilityHighContrastAqua: accent.blended(withFraction: 0.65, of: .black) ?? accent
-        default: accent.blended(withFraction: 0.5, of: .black) ?? accent
-        }
-    })
+    /// The accent as text on its own light tint: 4.5:1 there with any accent (NSColor.accentText).
+    private static let tintText = Color(nsColor: .accentText)
 
     var body: some View {
         let label = Text(text)

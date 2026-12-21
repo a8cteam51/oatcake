@@ -291,6 +291,9 @@ Everything Oatcake does today, with a link to where each is described. Planned w
   [The window](how-it-works.md#the-window)
 - Fields and cards edged at 3:1 or more against the window, light and dark, and buttons at least
   24 points to click.
+- Times and links in summaries, drafts, briefs and answers at 4.5:1 or more against the page with
+  any accent colour, and links underlined, so they stand out by more than colour.
+  [The window](how-it-works.md#the-window)
 
 ## Local MCP server
 
