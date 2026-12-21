@@ -48,6 +48,18 @@ jobs:
             exit 1
           fi
 
+      # A release is what trunk holds. A tag on a commit that never reached trunk (a branch's, or
+      # one tagged before its pull request merged) stops here, before anything is built or signed.
+      # The checkout above holds the tagged commit alone, so trunk is fetched to compare with.
+      - name: Check the tag is on trunk
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch --quiet --no-tags origin trunk
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::Tag $GITHUB_REF_NAME is on a commit that isn't on trunk. Merge it, then tag the commit on trunk."
+            exit 1
+          fi
+
       # Built first, so the five minutes below are the tests' own.
       - run: swift build --build-tests
 
