@@ -11,6 +11,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 /// How a model's makers say to sample from it, for one way of asking. Every model takes min_p 0; what
 /// differs is how hot it runs, how many of the likeliest tokens it picks from, and how much it's kept
@@ -320,7 +321,8 @@ public enum LocalModels {
 public let modelNotDownloadedMessage = "The language model isn’t downloaded yet. Settings › Models shows how far it has got, and can start it again."
 
 /// One of a model's files came down whole but isn't the file expected. It has been thrown away, and
-/// it isn't fetched again by itself (ModelDownload.tryingAgain): the same gigabytes would most likely
+/// it isn't fetched again by itself (ModelDownload.tryingAgain), nor for whatever needs the model
+/// next until someone asks (ModelDownload.fetchTryingAgain): the same gigabytes would most likely
 /// come down the same way.
 public struct ModelDownloadMismatch: LocalizedError, Equatable {
     let title: String
@@ -371,15 +373,38 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     }
 
     /// Downloads the model (fetch), and tries again by itself when the connection drops part-way, a
-    /// little later each time: the file carries on from where it stopped.
-    public static func fetchTryingAgain(_ model: LocalModel, progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await tryingAgain(after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
+    /// little later each time: the file carries on from where it stopped. Once one has come down whole
+    /// but wasn't the file expected, it isn't fetched again for whatever needs the model next, which
+    /// is told why instead, until someone asks for it again (`asked`, from Settings › Models) or
+    /// Oatcake is next opened: each summary, question and brief would fetch the same gigabytes, most
+    /// likely the same way.
+    public static func fetchTryingAgain(_ model: LocalModel, asked: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await fetchTryingAgain(model, asked: asked, after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
             try await fetch(model) { fraction in
                 reached(fraction)
                 progress(fraction)
             }
         }
     }
+
+    static func fetchTryingAgain(_ model: LocalModel, asked: Bool, after waits: [Duration],
+                                 _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
+        if asked {
+            mismatched.withLock { $0[model.id] = nil }
+        } else if let earlier = mismatched.withLock({ $0[model.id] }) {
+            throw earlier
+        }
+        do {
+            try await tryingAgain(after: waits, attempt)
+        } catch let mismatch as ModelDownloadMismatch {
+            mismatched.withLock { $0[model.id] = mismatch }
+            throw mismatch
+        }
+    }
+
+    /// The models whose download came down whole but wasn't the file expected, in this run of
+    /// Oatcake, by model (fetchTryingAgain).
+    private static let mismatched = Mutex<[String: ModelDownloadMismatch]>([:])
 
     /**
      * Runs `attempt` (a download), and runs it again after each of `waits` in turn while it stops

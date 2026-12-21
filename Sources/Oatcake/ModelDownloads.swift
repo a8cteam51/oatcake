@@ -30,9 +30,11 @@ final class ModelDownloads {
         return "Downloading the language model: \(Int(fraction * 100))% of \(chosenModel.downloadSize)"
     }
 
-    /// Starts downloading a model, or joins the download already under way.
+    /// Starts downloading a model, or joins the download already under way. `asked`: someone asked
+    /// for it in Settings › Models, rather than something that needs the model; only then is one
+    /// that came down whole but didn't match fetched again (fetchTryingAgain).
     @discardableResult
-    func downloadModel(_ model: LocalModel) -> Task<Void, Error> {
+    func downloadModel(_ model: LocalModel, asked: Bool = false) -> Task<Void, Error> {
         if let task = modelDownloadTasks[model.id] { return task }
         modelDownloadErrors.removeValue(forKey: model.id)
         let task = Task {
@@ -47,7 +49,7 @@ final class ModelDownloads {
                 modelDownloads[model.id] = 0
                 // A connection that drops part-way is tried again by itself (fetchTryingAgain).
                 do {
-                    try await ModelDownload.fetchTryingAgain(model) { fraction in
+                    try await ModelDownload.fetchTryingAgain(model, asked: asked) { fraction in
                         Task { @MainActor in
                             if self.modelDownloadTasks[model.id] != nil { self.modelDownloads[model.id] = fraction }
                         }
