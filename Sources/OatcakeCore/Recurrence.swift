@@ -19,12 +19,15 @@ struct ICalEvent {
         self.component = component
         uid = eventUID(component)
         self.start = start
+        // An end before the start is read as one that can't be read: the event would otherwise be
+        // over before it began, gone from Upcoming early and never the call happening now.
         if let dtend = component.first("DTEND"),
-           let end = parseICalTime(dtend.value, tzid: dtend.params["TZID"], valueType: dtend.params["VALUE"], aliases: aliases) {
+           let end = parseICalTime(dtend.value, tzid: dtend.params["TZID"], valueType: dtend.params["VALUE"], aliases: aliases), end.date >= start.date {
             duration = end.date.timeIntervalSince(start.date)
-        } else if let d = component.first("DURATION").flatMap({ parseDuration($0.value) }) {
+        } else if let d = component.first("DURATION").flatMap({ parseDuration($0.value) }), d >= 0 {
             duration = d
         } else {
+            // No end, as RFC 5545 says: a time lasts no time, a date its one day.
             duration = start.isDate ? 86_400 : 0
         }
         days = start.isDate ? Int((duration / 86_400).rounded()) : nil
