@@ -218,7 +218,11 @@ private final class AnswerTextView: NSTextView, @preconcurrency NSAccessibilityC
         copy.removeAttribute(.backgroundColor, range: whole)
         copy.enumerateAttribute(.link, in: whole) { value, range, _ in
             let url = value as? URL ?? (value as? String).flatMap(URL.init(string:))
-            if !["http", "https"].contains(url?.scheme?.lowercased() ?? "") { copy.removeAttribute(.link, range: range) }
+            if !["http", "https"].contains(url?.scheme?.lowercased() ?? "") {
+                copy.removeAttribute(.link, range: range)
+                // Its underline only said it was a link here.
+                copy.removeAttribute(.underlineStyle, range: range)
+            }
         }
         pboard.clearContents()
         return pboard.writeObjects([copy])
@@ -417,18 +421,6 @@ private let filledChip = NSColor(name: nil) { _ in
     return colour
 }
 
-/// A time chip's digits at rest: the accent taken towards black (light) or white (dark), so they
-/// reach 4.5:1 on its own faint tint with any accent. The same amounts as Chip's.
-private let chipText = NSColor(name: nil) { appearance in
-    let accent = NSColor.controlAccentColor
-    return switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
-    case .darkAqua: accent.blended(withFraction: 0.4, of: .white) ?? accent
-    case .accessibilityHighContrastDarkAqua: accent.blended(withFraction: 0.55, of: .white) ?? accent
-    case .accessibilityHighContrastAqua: accent.blended(withFraction: 0.65, of: .black) ?? accent
-    default: accent.blended(withFraction: 0.5, of: .black) ?? accent
-    }
-}
-
 /// Find's words marked where they are, as `markingFound` marks them in a SwiftUI Text.
 private func mark(_ words: [String], in text: NSMutableAttributedString) {
     let string = text.string as NSString
@@ -461,15 +453,20 @@ private func inlineText(_ text: AttributedString, font: NSFont, color: NSColor =
         if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let link = run.link {
             attributes[.link] = link
-            attributes[.foregroundColor] = NSColor.controlAccentColor
+            // The accent itself is under 4.5:1 on the page with most of macOS's accents (every one but
+            // purple, in light).
+            attributes[.foregroundColor] = NSColor.accentText
             // Resting the pointer on a web link shows where it goes, in full.
             if let hint = linkHint(link) { attributes[.toolTip] = hint }
             // A link to a moment in a transcript looks like the time chips elsewhere: tinted behind, digits even.
-            // Only Oatcake's own links: a web page's #section isn't a moment.
-            if link.fragment?.isEmpty == false, !["http", "https"].contains(link.scheme?.lowercased() ?? "") {
+            // Only Oatcake's own links (a summary's times, an answer's): a web page's #section isn't a moment.
+            let scheme = link.scheme?.lowercased() ?? ""
+            if scheme == stampScheme || (link.fragment?.isEmpty == false && !["http", "https"].contains(scheme)) {
                 attributes[.backgroundColor] = NSColor.controlAccentColor.withAlphaComponent(0.12)
-                attributes[.foregroundColor] = chipText
                 runFont = NSFont.monospacedDigitSystemFont(ofSize: font.pointSize - 1, weight: .medium)
+            } else {
+                // In a colour that reads as text, a link is told from the words around it by its underline.
+                attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
             }
         }
         attributes[.font] = runFont

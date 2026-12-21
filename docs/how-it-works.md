@@ -310,7 +310,10 @@ Oatcake follows the Mac's accessibility settings (System Settings › Accessibil
 than slide in, and a transcript or Ask jumps to a line rather than scrolling smoothly to it. With
 **Increase contrast**, the edges of fields and cards are darker, and
 notices and times get an edge of their own. An error's symbol is an octagon, not the warning's
-triangle, so the two differ in more than colour. VoiceOver reads out each note at the bottom of
+triangle, so the two differ in more than colour. Whichever accent colour you choose (System
+Settings › Appearance), times you can jump to and links are drawn in a shade of it that's at
+least 4.5:1 against the page, and a link is underlined and a time is in a tinted box, so neither
+is told from the words around it by colour alone. VoiceOver reads out each note at the bottom of
 the window (an error's note goes when you press it) and says when an answer in Ask or a brief on
 Record a call, Home or a call's screen is ready or a
 [related meeting](#related-meetings-during-a-call) turns up during a call, and the menu bar item
