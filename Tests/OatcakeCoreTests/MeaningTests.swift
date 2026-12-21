@@ -177,6 +177,47 @@ import Testing
         #expect(await meaning.index.count == 2)
     }
 
+    /// While search by meaning's model isn't on this Mac nothing can be worked out, but a meeting moved
+    /// to the Trash still goes from the index, on the disk too. Not while the Meetings folder isn't
+    /// there, as its meetings haven't gone. A meeting moved meanwhile keeps its numbers: once the model
+    /// is back, it has nothing to work out.
+    @Test func aMeetingThatHasGoneGoesWithoutTheModel() async throws {
+        let meetings = TestMeetings()
+        let away = meetings.root.deletingLastPathComponent().appendingPathComponent(meetings.root.lastPathComponent + " away")
+        defer {
+            try? FileManager.default.removeItem(at: away)
+            meetings.remove()
+        }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        let sync = "Team/2026-11-09 1000 Weekly sync", lunch = "Team/2026-11-10 1200 Lunch", review = "Design/2026-11-11 1400 Review"
+        try meetings.write(sync, .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write(lunch, .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: #"{"title":"Lunch"}"#)
+        try meetings.write(review, .summary, "## Hiring\n- Two interviews.\n", meta: #"{"title":"Review"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        model.forget()
+
+        try FileManager.default.removeItem(at: meetings.root.appendingPathComponent(review))
+        let moved = "Archive/2026-11-10 1200 Lunch"
+        try FileManager.default.createDirectory(at: meetings.root.appendingPathComponent("Archive"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: meetings.root.appendingPathComponent(lunch), to: meetings.root.appendingPathComponent(moved))
+        await meaning.index.leaveOutGone(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 1)
+        #expect(await search(model, file: file).index.count == 1)
+
+        try FileManager.default.moveItem(at: meetings.root, to: away)
+        await meaning.index.leaveOutGone(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 1)
+        try FileManager.default.moveItem(at: away, to: meetings.root)
+
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        #expect(await meaning.index.count == 2)
+    }
+
     /// A piece the model refuses is left without numbers: the meetings after it are still read, one
     /// that has gone still takes its numbers with it, and the piece isn't sent again until its meeting
     /// changes. A server that isn't answering at all still stops the update, to be tried again later,

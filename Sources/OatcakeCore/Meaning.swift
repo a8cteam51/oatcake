@@ -269,15 +269,8 @@ public actor MeaningIndex {
                        progress: @Sendable (_ done: Int, _ of: Int) async -> Void = { _, _ in },
                        stopped: @Sendable () async -> Bool = { false }) async throws {
         await load()
-        // Read while it isn't there (on a drive that isn't plugged in) or can't be listed, the
-        // Meetings folder has no meetings, but they haven't gone: left out, every one would be worked
-        // out again when it's back.
-        guard await offTaskThreads({ library.canBeListed }) else { return }
+        guard await leftOutGone(library, nodes) else { return }
         let root = library.root
-        let here = Set(nodes.map(\.path))
-        let gone = meetings.keys.filter { !here.contains($0) }
-        for path in gone { meetings.removeValue(forKey: path) }
-        if !gone.isEmpty { unsaved = true }
         // Which have changed is told by their files alone, which is quick, before any is read.
         let paths = nodes.sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }.map(\.path)
         let stamps = await offTaskThreads { paths.map { meaningFilesStamp(root, $0) } }
@@ -330,6 +323,32 @@ public actor MeaningIndex {
             vectors = vectors.filter { used.contains($0.key) }
             unsaved = true
         }
+    }
+
+    /**
+     * Leaves out the meetings that have gone from `nodes`, as update does first, for while the model
+     * isn't on this Mac to bring the rest up to date: what was read from a meeting moved to the Trash
+     * doesn't wait for it. Their numbers stay until an update has been through every meeting, so
+     * one moved meanwhile is found again with its own.
+     */
+    public func leaveOutGone(_ library: Meetings, meetings nodes: [TreeNode]) async {
+        await load()
+        guard await leftOutGone(library, nodes) else { return }
+        saveIfDue(force: true)
+    }
+
+    /// The meetings that have gone from `nodes`, left out. False, with nothing left out, while the
+    /// Meetings folder can't be listed.
+    private func leftOutGone(_ library: Meetings, _ nodes: [TreeNode]) async -> Bool {
+        // Read while it isn't there (on a drive that isn't plugged in) or can't be listed, the
+        // Meetings folder has no meetings, but they haven't gone: left out, every one would be worked
+        // out again when it's back.
+        guard await offTaskThreads({ library.canBeListed }) else { return false }
+        let here = Set(nodes.map(\.path))
+        let gone = meetings.keys.filter { !here.contains($0) }
+        for path in gone { meetings.removeValue(forKey: path) }
+        if !gone.isEmpty { unsaved = true }
+        return true
     }
 
     /**
