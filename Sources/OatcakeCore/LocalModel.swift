@@ -387,12 +387,13 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
      * refusal from the server), and not when it failed after it was whole: above all, when what came
      * down whole wasn't the file expected (ModelDownloadMismatch). That's told by the error, as how
      * far a download says it has got stops a little short of the end. `attempt` says how far it has
-     * got through `reached`.
+     * got through `reached`. How far is the furthest any attempt got: one made while the connection
+     * is still down gets nothing, and it's the outage that the later waits are for.
      */
     static func tryingAgain(after waits: [Duration], _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
         var waits = waits
+        let reached = Furthest()
         while true {
-            let reached = Furthest()
             do {
                 return try await attempt { reached.note($0) }
             } catch {
@@ -552,7 +553,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     }
 }
 
-/// How far a download attempt got, noted from whichever thread reports it.
+/// How far a download got in any of its attempts, noted from whichever thread reports it.
 private final class Furthest: @unchecked Sendable {
     private let lock = NSLock()
     private var fraction = -1.0

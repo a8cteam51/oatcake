@@ -359,6 +359,41 @@ import Testing
         #expect(attempts.value == 3)
     }
 
+    /// A connection that drops part-way and stays down for longer than the first wait: the attempts
+    /// after it get nothing at all, and it's tried again after every wait all the same. One that
+    /// never got going (here a refusal from the server) isn't tried again.
+    @Test func anOutageIsTriedThroughEveryWait() async throws {
+        let attempts = Locked(0)
+        let offline = OatcakeError("The download of Test model stopped: The Internet connection appears to be offline. It carries on from where it got to when you try again.")
+        await #expect(throws: offline) {
+            try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { reached in
+                attempts.value += 1
+                if attempts.value == 1 { reached(0.4) }
+                throw offline
+            }
+        }
+        #expect(attempts.value == 4)
+
+        // Back before the waits run out: it carries on, and comes down whole.
+        attempts.value = 0
+        try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { reached in
+            attempts.value += 1
+            if attempts.value == 1 { reached(0.4) }
+            if attempts.value < 3 { throw offline }
+            reached(0.999)
+        }
+        #expect(attempts.value == 3)
+
+        attempts.value = 0
+        await #expect(throws: OatcakeError.self) {
+            try await ModelDownload.tryingAgain(after: [.zero, .zero, .zero]) { _ in
+                attempts.value += 1
+                throw OatcakeError("The download of Test model failed (HTTP 404).")
+            }
+        }
+        #expect(attempts.value == 1)
+    }
+
     /// A model in several files is fetched file by file, each checked against its own SHA-256, with
     /// one figure for how far the whole model has got. It counts as downloaded only once every file
     /// is here, a file that changed is the only one thrown away and fetched again, and Ollama's store,
