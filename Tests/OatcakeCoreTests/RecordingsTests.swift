@@ -233,6 +233,35 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: dir.path))
     }
 
+    /// A call thrown away before anything was recorded (Cancel, Close, the notification's Stop, a quit
+    /// after its recorder failed) asks first if it has notes. Prep notes are in its folder from the
+    /// start (Recordings.start puts them there), and only its screen reads them from there: with
+    /// Oatcake's window closed since before the call began, they're on disk and nowhere else, and
+    /// they count.
+    @Test func notesOnlyInTheCallsFolderCount() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let id = "2026-11-10T14-00-00-000Z"
+        _ = try make(id, in: recordings)
+        #expect(!Recordings.hasNotes(id, typed: nil, recordings: recordings))
+        // Its screen's lines: the empty one to type in doesn't count, nor does a line of spaces.
+        #expect(!Recordings.hasNotes(id, typed: ["", "  "], recordings: recordings))
+        #expect(Recordings.hasNotes(id, typed: ["Agreed", ""], recordings: recordings))
+
+        // Prep for the event, moved into the call as it started; its screen has never been open.
+        try Recordings.saveNotes(id, [Note(at: nil, text: "Ask about the budget")], recordings: recordings)
+        #expect(Recordings.hasNotes(id, typed: nil, recordings: recordings))
+        // On disk they count even when the screen's lines don't have them (taken out a moment ago,
+        // and not saved over yet): asking once too often loses nothing.
+        #expect(Recordings.hasNotes(id, typed: [""], recordings: recordings))
+
+        // Taken out on its screen and saved: nothing left to lose.
+        try Recordings.saveNotes(id, [], recordings: recordings)
+        #expect(!Recordings.hasNotes(id, typed: [""], recordings: recordings))
+        try Recordings.saveNotes(id, [Note(at: 3, text: " ")], recordings: recordings)
+        #expect(!Recordings.hasNotes(id, typed: nil, recordings: recordings))
+    }
+
     /// A recorder that went without finishing: what it captured is kept, and its offsets are marked as a guess.
     @Test func recorderThatNeverFinished() throws {
         let recordings = try folder()

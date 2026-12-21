@@ -624,7 +624,12 @@ final class RecordingController {
         setPaused(false)
     }
 
+    /// Stop, on the call's screen, in the Recording menu or in the menu bar item: asks first. Until
+    /// audio has arrived it's Cancel, as on the call's screen and its notification: nothing has been
+    /// recorded to keep, and stopping would send the call on to be transcribed with nothing in it.
+    /// (Only the menu bar item offers Stop then.)
     func confirmStop() {
+        if let live, recorderFailure != nil || state == .starting { return cancelRecording(hasNotes: hasNotes(live.id)) }
         // More can be recorded once it's saved, from the meeting's menu, as this may be doing already.
         let carriesOn = live?.carriesOn != nil
         ask(Confirmation(
@@ -691,7 +696,9 @@ final class RecordingController {
             // Unless a call started meanwhile has taken its place (startRecording): the screen is that call's.
             if live?.id == rec.id {
                 endLive()
-                app.showFolder()
+                // Only from its screen, if you're still on it: its screen would be empty now. Anywhere you've
+                // gone since (or were already, cancelling from the notification or the menu bar) stays.
+                if selection == .live { app.showFolder() }
             }
             refresh()
             try discarded.get()
@@ -809,6 +816,10 @@ final class RecordingController {
             return error.localizedDescription
         }
     }
+
+    /// Whether throwing the call `id` away would delete notes, whether or not its screen has read
+    /// them (Recordings.hasNotes): asked before every way of throwing it away.
+    func hasNotes(_ id: String) -> Bool { Recordings.hasNotes(id, typed: liveNotes[id]?.map(\.text)) }
 
     /// Saved 600 ms after the last keystroke.
     func liveNotesChanged(_ id: String) {
@@ -1001,7 +1012,7 @@ final class RecordingController {
     func stopFromNotification(_ id: String) {
         guard let live, live.id == id else { return }
         if recorderFailure != nil || state == .starting {
-            cancelRecording(hasNotes: (liveNotes[live.id] ?? []).contains { !$0.text.trimmed.isEmpty })
+            cancelRecording(hasNotes: hasNotes(live.id))
         } else {
             Task { await stopLive() }
         }

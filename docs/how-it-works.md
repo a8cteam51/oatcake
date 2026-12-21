@@ -706,7 +706,9 @@ Audio (`Sources/OatcakeCore/CallDetector.swift`); it doesn't listen until a reco
 ### The menu bar
 
 While a call is being recorded the menu bar shows its running time, with **Pause Recording** and
-**Stop Recording…** (which asks first) in its menu. While it's paused, the red dot gives way to a
+**Stop Recording…** (which asks first) in its menu. Before any audio has arrived, it does what
+**Cancel** does on the call's screen: it throws the recording away, asking first if the call has
+notes. While it's paused, the red dot gives way to a
 pause sign and the word **Paused**, beside the time recorded so far, and the menu has **Resume
 Recording**. Until the recorder has done what you chose, the menu says **Pausing…** or
 **Resuming…**, greyed out. While a call is counted down to (**Record unless I say no**), it shows

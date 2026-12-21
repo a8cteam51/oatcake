@@ -1,8 +1,9 @@
 // The menu bar item. While a call is being recorded it shows the running time, with Pause (or
 // Resume) and Stop in its menu (Stop asks first, in Oatcake's window, as the window's own Stop
-// does); paused, it says so in place of the red dot. While a call is counted down to (Record unless
-// I say no), it shows the seconds left, with Don't Record at the top of its menu. Otherwise, it
-// shows Oatcake's icon, with the time until your next call if enabled in Settings › Calendars.
+// does; until audio has arrived it's the window's Cancel); paused, it says so in place of the red
+// dot. While a call is counted down to (Record unless I say no), it shows the seconds left, with
+// Don't Record at the top of its menu. Otherwise, it shows Oatcake's icon, with the time until
+// your next call if enabled in Settings › Calendars.
 //
 // It's drawn by a helper: Oatcake's own program run a second time (with --menu-bar) as a
 // menu-bar-only app. macOS doesn't draw a Dock app's menu bar menu over another app's full-screen
@@ -288,7 +289,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) { menuOpen = true }
     func menuDidClose(_ menu: NSMenu) { menuOpen = false }
 
-    // Oatcake asks before it stops, in its window, so the window comes forward.
+    // Oatcake asks before it stops (or cancels a call with notes), in its window, so the window comes forward.
     @objc private func stopRecording() { bringOatcakeForward(); send(.stop) }
     // Nothing is asked first, so Oatcake stays where it is: whatever's in front stays in front.
     @objc private func pauseRecording() { send(.pause) }

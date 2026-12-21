@@ -1166,11 +1166,13 @@ final class AppModel {
     private var mainWindowIsUp: Bool { NSApp.windows.contains { $0.identifier?.rawValue == "main" && $0.isVisible } }
 
     /// Stop Recording…, in the menu bar item or the Recording menu: asks first, as the window's Stop
-    /// does, and the question is asked in the window, which comes forward. A window that was closed
-    /// has to be there before anything can be asked in it, so the question waits for it. If no window
-    /// comes, the recording is stopped: that's what was chosen, and it mustn't carry on with you
-    /// thinking it had ended. A call that ends while the window comes (it stopped by itself, say) is
-    /// asked nothing about.
+    /// does, and the question is asked in the window, which comes forward. Until audio has arrived
+    /// it's Cancel, as everywhere else, which asks only if the call has notes (confirmStop). A window
+    /// that was closed has to be there before anything can be asked in it, so the question waits for
+    /// it. If no window comes, the recording is stopped: that's what was chosen, and it mustn't carry
+    /// on with you thinking it had ended. Before any audio, it's cancelled then, and one with notes is
+    /// asked about all the same, for when a window does come: they aren't deleted unasked. A call that
+    /// ends while the window comes (it stopped by itself, say) is asked nothing about.
     func stopFromMenuBar() {
         let wasUp = mainWindowIsUp
         let call = recording.live?.id
@@ -1181,7 +1183,8 @@ final class AppModel {
             for _ in 0..<30 where !mainWindowIsUp { try? await Task.sleep(for: .milliseconds(100)) }
             guard stillRecording() else { return }
             guard mainWindowIsUp else {
-                await recording.stopLive()
+                // Not stopLive before any audio: that would send on a recording with nothing in it.
+                if recording.state == .starting { recording.confirmStop() } else { await recording.stopLive() }
                 return
             }
             // The window is there a moment before what's in it is.
@@ -1258,11 +1261,10 @@ final class AppModel {
     /// `whyUpdateWaits`, which covers the rest, just before it quits.)
     var quitQuestion: (title: String, text: String, ok: String)? { workUnderWay.quitQuestion }
 
-    /// The title of the call on the live screen that couldn't be recorded, when notes have been typed
-    /// for it: quitting deletes it, notes and all, as Close does.
+    /// The title of the call on the live screen that couldn't be recorded, when it has notes (prep
+    /// too, read by its screen or not): quitting deletes it, notes and all, as Close does.
     private var notesOfCallNotRecorded: String? {
-        guard let live = recording.live, recording.recorderFailure != nil,
-              recording.liveNotes[live.id]?.contains(where: { !$0.text.trimmed.isEmpty }) == true else { return nil }
+        guard let live = recording.live, recording.recorderFailure != nil, recording.hasNotes(live.id) else { return nil }
         return live.title
     }
 
