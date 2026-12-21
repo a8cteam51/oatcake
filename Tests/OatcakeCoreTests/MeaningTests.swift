@@ -124,6 +124,47 @@ import Testing
         #expect(await MeaningIndex(file: file, model: "another").count == 0)
     }
 
+    /// A Meetings folder that isn't there (on a drive that isn't plugged in), or that can't be listed,
+    /// reads as empty: its meetings haven't gone, so the index keeps them, on the disk too, and nothing
+    /// is worked out again when the folder is back.
+    @Test func aFolderThatIsAwayKeepsItsIndex() async throws {
+        let meetings = TestMeetings()
+        let away = meetings.root.deletingLastPathComponent().appendingPathComponent(meetings.root.lastPathComponent + " away")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: meetings.root.path)
+            try? FileManager.default.removeItem(at: away)
+            meetings.remove()
+        }
+        let file = indexFile
+        defer { try? FileManager.default.removeItem(at: file) }
+        try meetings.write("Team/2026-11-09 1000 Weekly sync", .summary, "## Budget\n- The budget is set.\n", meta: #"{"title":"Weekly sync"}"#)
+        try meetings.write("Team/2026-11-10 1200 Lunch", .summary, "## Holiday\n- Jane Smith is on holiday next week.\n", meta: #"{"title":"Lunch"}"#)
+        let lib = Meetings(root: meetings.root)
+        let model = Model()
+        let meaning = search(model, file: file)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 2)
+        model.forget()
+
+        try FileManager.default.moveItem(at: meetings.root, to: away)
+        #expect(lib.tree().allMeetings.isEmpty)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(await meaning.index.count == 2)
+        #expect(await search(model, file: file).index.count == 2)
+        try FileManager.default.moveItem(at: away, to: meetings.root)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: meetings.root.path)
+        #expect(lib.tree().allMeetings.isEmpty)
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: meetings.root.path)
+        #expect(await meaning.index.count == 2)
+
+        // Back: nothing to work out again.
+        try await meaning.update(lib, meetings: lib.tree().allMeetings)
+        #expect(model.texts.isEmpty)
+        #expect(await meaning.index.count == 2)
+    }
+
     /// Ask's mix: a meeting with none of the words can be read when it's close in meaning, and one
     /// with a rare word that's searched for stays first though another is closer in meaning.
     @Test func wordsAndMeaningTogether() throws {

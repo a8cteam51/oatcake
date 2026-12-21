@@ -267,6 +267,10 @@ public actor MeaningIndex {
                        progress: @Sendable (_ done: Int, _ of: Int) async -> Void = { _, _ in },
                        stopped: @Sendable () async -> Bool = { false }) async throws {
         await load()
+        // Read while it isn't there (on a drive that isn't plugged in) or can't be listed, the
+        // Meetings folder has no meetings, but they haven't gone: left out, every one would be worked
+        // out again when it's back.
+        guard await offTaskThreads({ library.canBeListed }) else { return }
         let root = library.root
         let here = Set(nodes.map(\.path))
         let gone = meetings.keys.filter { !here.contains($0) }

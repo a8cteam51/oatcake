@@ -223,6 +223,10 @@ public final class Meetings: @unchecked Sendable {
      */
     public var isMissing: Bool { !FileManager.default.isDirectory(root) }
 
+    /// The Meetings folder is there and what's in it can be listed. One that isn't, or can't be (its
+    /// permissions say no), reads as empty (tree), though its meetings haven't gone.
+    var canBeListed: Bool { (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil }
+
     private func preview(_ file: URL) -> String {
         guard let stamp = FileStamp(file) else { return "" }
         if let cached = lock.withLock({ previews[file.path] }), cached.0 == stamp { return cached.1 }
