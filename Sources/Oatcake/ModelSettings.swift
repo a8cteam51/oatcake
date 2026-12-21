@@ -356,7 +356,7 @@ private struct MeaningRow: View {
         } else {
             let error = model.downloads.modelDownloadErrors[embedding.id]
             LabeledContent {
-                Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(embedding) }
+                Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(embedding, asked: true) }
             } label: {
                 Text("\(embedding.title) isn’t downloaded yet")
                 Text(error ?? "\(embedding.downloadSize), from Hugging Face. It downloads by itself once the language model is here; until then Ask and search find meetings by their words.")
@@ -443,7 +443,7 @@ private struct ModelRow: View {
             LabeledContent {
                 HStack {
                     removePartial
-                    Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(chosen) }
+                    Button(error == nil ? "Download now" : "Try again") { model.downloads.downloadModel(chosen, asked: true) }
                 }
             } label: {
                 Text("\(chosen.title) isn’t downloaded yet")

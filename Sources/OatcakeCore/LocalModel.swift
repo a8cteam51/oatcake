@@ -11,6 +11,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 /// How a model's makers say to sample from it, for one way of asking. Every model takes min_p 0; what
 /// differs is how hot it runs, how many of the likeliest tokens it picks from, and how much it's kept
@@ -320,7 +321,8 @@ public enum LocalModels {
 public let modelNotDownloadedMessage = "The language model isn’t downloaded yet. Settings › Models shows how far it has got, and can start it again."
 
 /// One of a model's files came down whole but isn't the file expected. It has been thrown away, and
-/// it isn't fetched again by itself (ModelDownload.tryingAgain): the same gigabytes would most likely
+/// it isn't fetched again by itself (ModelDownload.tryingAgain), nor for whatever needs the model
+/// next until someone asks (ModelDownload.fetchTryingAgain): the same gigabytes would most likely
 /// come down the same way.
 public struct ModelDownloadMismatch: LocalizedError, Equatable {
     let title: String
@@ -371,9 +373,13 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     }
 
     /// Downloads the model (fetch), and tries again by itself when the connection drops part-way, a
-    /// little later each time: the file carries on from where it stopped.
-    public static func fetchTryingAgain(_ model: LocalModel, progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await tryingAgain(after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
+    /// little later each time: the file carries on from where it stopped. Once one has come down whole
+    /// but wasn't the file expected, it isn't fetched again for whatever needs the model next, which
+    /// is told why instead, until someone asks for it again (`asked`, from Settings › Models) or
+    /// Oatcake is next opened: each summary, question and brief would fetch the same gigabytes, most
+    /// likely the same way.
+    public static func fetchTryingAgain(_ model: LocalModel, asked: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await fetchTryingAgain(model, asked: asked, after: [.seconds(5), .seconds(15), .seconds(45)]) { reached in
             try await fetch(model) { fraction in
                 reached(fraction)
                 progress(fraction)
@@ -381,18 +387,38 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
         }
     }
 
+    static func fetchTryingAgain(_ model: LocalModel, asked: Bool, after waits: [Duration],
+                                 _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
+        if asked {
+            mismatched.withLock { $0[model.id] = nil }
+        } else if let earlier = mismatched.withLock({ $0[model.id] }) {
+            throw earlier
+        }
+        do {
+            try await tryingAgain(after: waits, attempt)
+        } catch let mismatch as ModelDownloadMismatch {
+            mismatched.withLock { $0[model.id] = mismatch }
+            throw mismatch
+        }
+    }
+
+    /// The models whose download came down whole but wasn't the file expected, in this run of
+    /// Oatcake, by model (fetchTryingAgain).
+    private static let mismatched = Mutex<[String: ModelDownloadMismatch]>([:])
+
     /**
      * Runs `attempt` (a download), and runs it again after each of `waits` in turn while it stops
      * part-way. Not after Stop, not when the download never got going (no room on the disk, a
      * refusal from the server), and not when it failed after it was whole: above all, when what came
      * down whole wasn't the file expected (ModelDownloadMismatch). That's told by the error, as how
      * far a download says it has got stops a little short of the end. `attempt` says how far it has
-     * got through `reached`.
+     * got through `reached`. How far is the furthest any attempt got: one made while the connection
+     * is still down gets nothing, and it's the outage that the later waits are for.
      */
     static func tryingAgain(after waits: [Duration], _ attempt: (_ reached: @escaping @Sendable (Double) -> Void) async throws -> Void) async throws {
         var waits = waits
+        let reached = Furthest()
         while true {
-            let reached = Furthest()
             do {
                 return try await attempt { reached.note($0) }
             } catch {
@@ -552,7 +578,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
     }
 }
 
-/// How far a download attempt got, noted from whichever thread reports it.
+/// How far a download got in any of its attempts, noted from whichever thread reports it.
 private final class Furthest: @unchecked Sendable {
     private let lock = NSLock()
     private var fraction = -1.0
@@ -903,7 +929,8 @@ public actor ModelServer {
      * closes it and the read below returns: the server is asked to stop, then made to 5 seconds later,
      * as stopWithWhatItStarted would. Only the server is signalled, by the number of the shell's own
      * child, and the watch is stopped the moment the server ends, so it isn't left to signal a number
-     * the system may give to something else. When the server ends by itself, so does the shell,
+     * the system may give to something else; the note of its process ID goes too, so stopLeftover
+     * doesn't signal that number either. When the server ends by itself, so does the shell,
      * which is how Oatcake sees it end. Nothing else holds the pipe: the server, and anything it
      * starts, aren't given it. Asked to stop while it's starting the server or the watch (stop(),
      * just after a start), it notes it and passes it on once both are under way: a signal to the
@@ -927,6 +954,7 @@ public actor ModelServer {
         wait "$server"
         status=$?
         kill "$watch" 2>/dev/null
+        /bin/rm -f "$pidfile"
         exit "$status"
         """
 
@@ -972,7 +1000,9 @@ public actor ModelServer {
     /// with nothing to do, and before it's started again. It's asked to stop, with anything it
     /// started, and made to a little later (stopWithWhatItStarted); the next isn't started until it has gone.
     public func stop() {
-        if let process {
+        // Only while the watcher is running: once it has ended by itself, its number, which is its
+        // group's, may be the system's to give to another program.
+        if let process, process.isRunning {
             // The watcher, the server and anything else of theirs, which are its process group.
             stopWithWhatItStarted(process)
             stopping.append((process.processIdentifier, Date().addingTimeInterval(madeToStopAfter + 2)))
