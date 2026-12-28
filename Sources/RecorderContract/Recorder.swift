@@ -25,7 +25,7 @@ public func isRunning(_ pid: pid_t, program name: String) -> Bool {
 // MARK: - Pausing
 
 /**
- * The recording's own clock, which stands still while the recording is paused. Times in a recording
+ * The recording's own clock, told by the recorder's own time (SteadyTime), which stands still while the recording is paused. Times in a recording
  * (where each track starts, how long it has run, where a gap is filled) are told by it, so a pause
  * takes no time in either track: what's said after it follows straight on from what was said before.
  */
@@ -43,7 +43,7 @@ public struct RecordingClock: Sendable {
 
     public mutating func resume(at now: Date) {
         guard let since = pausedSince else { return }
-        // Never less than nothing: the Mac's clock can be put back while a recording is paused.
+        // Never less than nothing, whatever the two moments were told by.
         pausedFor += max(0, now.timeIntervalSince(since))
         pausedSince = nil
     }
@@ -96,11 +96,12 @@ public final class TrackWriter: @unchecked Sendable {
 
     public init(output: TrackOutput) { self.output = output }
 
-    /// `now` is when the buffer arrived, which is when its last sample was heard. `skipped` is how much
+    /// `now` is when the buffer arrived, which is when its last sample was heard, and `wall` the same by
+    /// the Mac's clock (HostMoment), where that has been changed since. `skipped` is how much
     /// audio should have come just before it and never did (BufferTrail), and `dropped` how much came
     /// but couldn't be kept (there was no room for it, ChunkProducer, or it couldn't be converted):
     /// both are filled with silence. Only `skipped` is counted here.
-    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date = Date(), skipped: Double = 0, dropped: Double = 0) {
+    public func append(_ whole: UnsafeBufferPointer<Int16>, at now: Date, wall: Date? = nil, skipped: Double = 0, dropped: Double = 0) {
         lock.lock()
         defer { lock.unlock() }
         // A buffer that was already on its way when the recording finished, or after the disk filled.
@@ -145,7 +146,7 @@ public final class TrackWriter: @unchecked Sendable {
                 }
             } else {
                 _firstBufferAt = heard
-                _firstArrivedAt = now
+                _firstArrivedAt = wall ?? now
             }
             gapPending = false
             _lastBufferAt = now
@@ -187,9 +188,10 @@ public final class TrackWriter: @unchecked Sendable {
     /// When the first buffer that was kept arrived, by the recording's clock: time spent paused
     /// before it isn't counted.
     public var firstBufferAt: Date? { lock.withLock { _firstBufferAt } }
-    /// When that buffer arrived by the Mac's clock: later than firstBufferAt by any time spent paused before it.
+    /// When that buffer arrived by the Mac's clock, as it was set then: the start that's written to
+    /// files. firstBufferAt is earlier by any time spent paused before it.
     public var firstArrivedAt: Date? { lock.withLock { _firstArrivedAt } }
-    /// When the last buffer arrived, kept or not, by the Mac's clock.
+    /// When the last buffer arrived, kept or not, with time spent paused counted.
     public var lastBufferAt: Date? { lock.withLock { _lastBufferAt } }
     /// Seconds of audio written so far.
     public var elapsed: Double { lock.withLock { Double(samplesWritten) / Double(recorderSampleRate) } }
@@ -205,7 +207,7 @@ public final class TrackWriter: @unchecked Sendable {
 
     /// The recording is paused: buffers are thrown away until `resume`. Both tracks are given the
     /// same `now`, so the same stretch of time is left out of each.
-    public func pause(at now: Date = Date()) {
+    public func pause(at now: Date) {
         lock.withLock { _ = pauseHeld(at: now) }
     }
 
@@ -232,7 +234,7 @@ public final class TrackWriter: @unchecked Sendable {
 
     /// The recording carries on. The track is lined up afresh by the recording's clock, as after a
     /// change of source: if its audio is slow to come back, that time is filled with silence.
-    public func resume(at now: Date = Date()) {
+    public func resume(at now: Date) {
         lock.withLock {
             guard _clock.isPaused else { return }
             _clock.resume(at: now)
@@ -641,7 +643,7 @@ public struct RecorderWatch: Sendable {
         return !(0..<9.5).contains(now.timeIntervalSince(lastAsked))
     }
 
-    public mutating func look(at surroundings: RecorderSurroundings, now: Date = Date()) -> Verdict {
+    public mutating func look(at surroundings: RecorderSurroundings, now: Date) -> Verdict {
         guard surroundings.folderExists else { return .abandon }
         if let failure = surroundings.writeFailure { return .finish(.cantWrite(failure)) }
         if let free = surroundings.freeSpace, free < Self.minimumFreeSpace { return .finish(.diskAlmostFull) }

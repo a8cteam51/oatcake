@@ -231,26 +231,55 @@ public final class ChunkProducer: @unchecked Sendable {
     public var misfitCount: Int { misfits.load(ordering: .relaxed) }
 }
 
-/// A moment by both of the Mac's clocks, to tell from a chunk's host-clock stamp when it arrived by the
-/// other, and how long the Mac had slept by then (SleepClock).
+/// A moment by the clocks the recorder reads, to tell from a chunk's host-clock stamp when it arrived,
+/// and how long the Mac had slept by then (SleepClock).
 public struct HostMoment: Sendable {
     public var ticks: UInt64
+    /// By the recorder's own time (SteadyTime), which everything in a recording is timed and lined up by.
     public var date: Date
+    /// By the Mac's clock, which can be changed at any moment: only for the times written to files.
+    public var wall: Date
     public var asleep: Double
 
-    public init(ticks: UInt64, date: Date, asleep: Double = 0) {
+    public init(ticks: UInt64, date: Date, asleep: Double = 0, wall: Date? = nil) {
         self.ticks = ticks
         self.date = date
+        self.wall = wall ?? date
         self.asleep = asleep
     }
 
-    public static var now: HostMoment { HostMoment(ticks: mach_absolute_time(), date: Date(), asleep: SleepClock.asleep) }
+    public static var now: HostMoment { SteadyTime.recorder.moment(ticks: mach_absolute_time(), asleep: SleepClock.asleep, wall: Date()) }
 
-    /// When something stamped `ticks` happened, by the Mac's clock.
-    public func date(of ticks: UInt64) -> Date {
-        ticks <= self.ticks
-            ? date.addingTimeInterval(-HostClock.seconds(self.ticks - ticks))
-            : date.addingTimeInterval(HostClock.seconds(ticks - self.ticks))
+    /// When something stamped `ticks` happened, by the recorder's own time.
+    public func date(of ticks: UInt64) -> Date { date.addingTimeInterval(seconds(to: ticks)) }
+
+    /// The same by the Mac's clock, as it's set now.
+    public func wall(of ticks: UInt64) -> Date { wall.addingTimeInterval(seconds(to: ticks)) }
+
+    private func seconds(to ticks: UInt64) -> Double {
+        ticks <= self.ticks ? -HostClock.seconds(self.ticks - ticks) : HostClock.seconds(ticks - self.ticks)
+    }
+}
+
+/**
+ * The recorder's own time: the Mac's clock as it was when the recorder started, moved on from there by
+ * the host clock and the time asleep. Changing the date, by hand or by a time server, doesn't move it:
+ * by the Mac's clock, an hour's change mid-call would be an hour's silence in whichever track was next
+ * lined up. It counts the time the Mac sleeps, as the Mac's clock does, because a sleep is taken out
+ * of the recording by its length (TrackWriter.pauseForSleep).
+ */
+public struct SteadyTime: Sendable {
+    /// This process's.
+    static let recorder = SteadyTime(ticks: mach_absolute_time(), asleep: SleepClock.asleep, wall: Date())
+    private let start: (seconds: Double, wall: Date)
+
+    public init(ticks: UInt64, asleep: Double, wall: Date) {
+        start = (HostClock.seconds(ticks) + asleep, wall)
+    }
+
+    /// The moment the three clocks read.
+    public func moment(ticks: UInt64, asleep: Double, wall: Date) -> HostMoment {
+        HostMoment(ticks: ticks, date: start.wall.addingTimeInterval(HostClock.seconds(ticks) + asleep - start.seconds), asleep: asleep, wall: wall)
     }
 }
 
@@ -320,7 +349,7 @@ public final class TrackFeed<Format>: @unchecked Sendable {
      * samples (as often as it has any). Before a chunk, the track is lined up by the clock when it's
      * from a new start of the capture or comes after buffers that were left out; what a cycle the
      * Mac skipped, or what there was no room for, is filled with silence. `now` is when the drain
-     * began, by both of the Mac's clocks: it tells the chunks' host-clock stamps by the Mac's clock,
+     * began: it tells when each chunk arrived from its host-clock stamp, by the recorder's own time,
      * and only what arrived by then is taken. Says whether the format should be looked at now: the
      * stamps went back or changed rate (BufferGap.restarted), or buffers didn't fit it.
      *
@@ -358,13 +387,13 @@ public final class TrackFeed<Format>: @unchecked Sendable {
             case .none:
                 break
             }
-            let arrived = now.date(of: chunk.arrived)
+            let arrived = now.date(of: chunk.arrived), wall = now.wall(of: chunk.arrived)
             owed.skipped += skipped
             owed.dropped += dropped
             var gave = false
             convert(chunk, start.format, audio) { samples in
                 gave = true
-                writer.append(samples, at: arrived, skipped: owed.skipped, dropped: owed.dropped)
+                writer.append(samples, at: arrived, wall: wall, skipped: owed.skipped, dropped: owed.dropped)
                 // Filled once, before the first samples this chunk gives. A chunk that gives none
                 // leaves it owed to the next that does.
                 owed = (0, 0)

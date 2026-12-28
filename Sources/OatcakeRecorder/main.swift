@@ -157,7 +157,7 @@ final class SystemAudioCapture: @unchecked Sendable {
     @discardableResult func check() -> Bool {
         let changed = procID != nil && tapFormat() != format
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
-                                        lastBuffer: track.lastArrival, now: Date()) else { return false }
+                                        lastBuffer: track.lastArrival, now: HostMoment.now.date) else { return false }
         stop()
         do {
             try start()
@@ -236,7 +236,7 @@ final class SystemAudioCapture: @unchecked Sendable {
 
         try OatcakeRecorder.check(AudioDeviceStart(deviceID, procID), "start aggregate device")
         self.format = format
-        startedAt = Date()
+        startedAt = HostMoment.now.date
     }
 
     func stop() {
@@ -388,7 +388,7 @@ final class MicCapture: @unchecked Sendable {
         let target = devices.first { $0.uid == wanted } ?? devices.first { $0.id == fallback }
         let changed = procID != nil && (inputFormat(deviceID) != format || target?.uid != device?.uid)
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
-                                        lastBuffer: track.lastArrival, now: Date()) else { return false }
+                                        lastBuffer: track.lastArrival, now: HostMoment.now.date) else { return false }
         restart(on: target)
         return true
     }
@@ -432,7 +432,7 @@ final class MicCapture: @unchecked Sendable {
         procID = proc
         self.format = format
         device = target
-        startedAt = Date()
+        startedAt = HostMoment.now.date
     }
 
     func stop() {
@@ -799,7 +799,7 @@ let powerWatch = PowerWatch(queue: powerQueue) { @Sendable [micTrack, systemTrac
     pauseIfSlept()
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
     let clock = micTrack.writer.clock
-    writeJSON(RecorderStatus(state: .recording, elapsed: start.elapsed(by: clock, at: Date()),
+    writeJSON(RecorderStatus(state: .recording, elapsed: start.elapsed(by: clock, at: HostMoment.now.date),
                              micLevel: Double(micTrack.writer.takePeak()), systemLevel: Double(systemTrack.writer.takePeak()),
                              micDevice: mic.device.map { MicChoice(uid: $0.uid, name: $0.name) },
                              micOffset: start.micOffset, systemOffset: start.systemOffset, startedAt: start.startedAt.map { iso.string(from: $0) },
@@ -819,7 +819,7 @@ statusTimer.setEventHandler { MainActor.assumeIsolated {
     // Oatcake quitting stops the recorder itself; the ten minutes are for an Oatcake that crashed and wasn't opened again.
     let seen = RecorderSurroundings(folderExists: folderExists(), writeFailure: micTrack.writer.failure ?? systemTrack.writer.failure,
                                     ownerIsRunning: ownerIsRunning(), freeSpace: freeSpaceByNow())
-    switch watch.look(at: seen) {
+    switch watch.look(at: seen, now: HostMoment.now.date) {
     case .carryOn:
         break
     case .abandon:

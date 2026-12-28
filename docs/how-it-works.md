@@ -476,7 +476,9 @@ acted on the moment macOS reports it, and audio that doesn't fit the format a tr
 with is left out as silence rather than recorded garbled. When the Mac is too busy for a
 moment to take the audio (it skips a cycle of the sound hardware while the disk is hard at work,
 say), what it missed is filled with silence too, exactly as long, so neither track falls behind the
-other. The recorder takes the audio from the sound hardware without waiting on anything: it only
+other. Changing the Mac's date or time during a call moves nothing in the recording: its times are
+counted by a clock that can't be set, and only the meeting's start and end are by the Mac's own.
+The recorder takes the audio from the sound hardware without waiting on anything: it only
 copies it into memory set aside for it, and converts and saves it a moment later, so a slow disk
 holds up the saving, not the recording. That memory holds several seconds of audio; should the disk
 stall for longer than that, what there was no room for is filled with silence as well, and the

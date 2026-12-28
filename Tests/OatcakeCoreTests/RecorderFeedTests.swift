@@ -550,6 +550,127 @@ import Testing
         #expect(start.micOffset == 0 && start.systemOffset == 0)
     }
 
+    // MARK: - The Mac's date changed
+
+    /// Two tracks recorded as the recorder does it, by clocks the test moves: `awake` seconds of the
+    /// host clock, `slept` seconds asleep, and the Mac's date put `moved` seconds on or back.
+    private final class Call {
+        let you = TrackFeed<Void>(writer: TrackWriter(output: Memory())), them = TrackFeed<Void>(writer: TrackWriter(output: Memory()))
+        let zero: UInt64, start = Date(timeIntervalSince1970: 1_000_000), time: SteadyTime, ticks: (Double) -> UInt64
+        var slept = 0.0, moved = 0.0
+
+        init(ticks: @escaping (Double) -> UInt64) {
+            self.ticks = ticks
+            zero = ticks(5_000)
+            time = SteadyTime(ticks: zero, asleep: 0, wall: start)
+        }
+
+        func now(_ awake: Double) -> HostMoment {
+            time.moment(ticks: zero + ticks(awake), asleep: slept, wall: start.addingTimeInterval(awake + slept + moved))
+        }
+        func begin(_ feed: TrackFeed<Void>) -> Capture {
+            Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero, ticks: ticks)
+        }
+        /// Buffers of `value` from one tenth of a second to another, a hundredth each.
+        func hear(_ capture: Capture, _ value: Int16, _ tenths: Range<Int>) {
+            for n in tenths.lowerBound * 10..<tenths.upperBound * 10 { capture.put(value, frame: n * 160, count: 160, halfASampleLate: true) }
+        }
+        /// Both tracks are `seconds` long, give or take the one buffer that lining up by the clock can.
+        func bothAre(_ seconds: Double) -> Bool { [you, them].allSatisfy { abs($0.writer.elapsed - seconds) < 0.0101 } }
+        func drain(_ awake: Double) {
+            for feed in [you, them] { _ = feed.drain(at: now(awake)) { _, _, audio, emit in emit(audio.bindMemory(to: Int16.self)) } }
+        }
+        func setPaused(_ paused: Bool, _ awake: Double) {
+            drain(awake)
+            for feed in [you, them] { if paused { feed.writer.pause(at: now(awake).date) } else { feed.writer.resume(at: now(awake).date) } }
+        }
+        func elapsed(_ awake: Double) -> Double {
+            RecordingStart(mic: you.writer, system: them.writer).elapsed(by: you.writer.clock, at: now(awake).date)
+        }
+    }
+
+    /// The Mac's date put an hour on, or back, during a call: the time recorded doesn't jump, a track
+    /// that's then started again is filled by as long as that took and no more, and a pause takes none.
+    /// The start that's written to files is by the Mac's clock as the first audio arrived.
+    @Test(arguments: [3_600.0, -3_600]) func aDateChangeMovesNothing(by change: Double) {
+        let call = Call(ticks: ticks)
+        let you = call.begin(call.you), them = call.begin(call.them)
+        call.hear(you, 1, 0..<10)
+        call.hear(them, 1, 0..<10)
+        call.drain(1.01)
+        call.moved = change
+        #expect(abs(call.elapsed(1.1) - 1.09) < 0.001)
+
+        // The microphone is changed, which takes half a second; the call audio carries on.
+        call.hear(them, 2, 10..<20)
+        call.hear(call.begin(call.you), 2, 15..<20)
+        call.drain(2.01)
+        #expect(call.bothAre(2))
+
+        // Paused for a second, in which the date is put right again.
+        call.setPaused(true, 2.01)
+        call.moved = 0
+        call.setPaused(false, 3.01)
+        #expect(abs(call.elapsed(3.01) - 2) < 0.001)
+        let youAgain = call.begin(call.you), themAgain = call.begin(call.them)
+        call.hear(youAgain, 3, 31..<50)
+        call.hear(themAgain, 3, 31..<50)
+        call.drain(5.01)
+        #expect(call.bothAre(4))
+
+        let start = RecordingStart(mic: call.you.writer, system: call.them.writer)
+        #expect(start.micOffset == 0 && start.systemOffset == 0)
+        #expect(abs(start.startedAt!.timeIntervalSince(call.start) - 0.01) < 0.001)
+    }
+
+    /// The date changed while the recorder waited for the first audio (on macOS's questions): the
+    /// start is written by the Mac's clock as it then was, and the recording still counts from 0.
+    @Test(arguments: [3_600.0, -3_600]) func theStartIsByTheMacsClock(moved change: Double) {
+        let call = Call(ticks: ticks)
+        call.moved = change
+        call.hear(call.begin(call.them), 1, 600..<610)
+        call.drain(61.01)
+        let start = RecordingStart(mic: call.you.writer, system: call.them.writer)
+        #expect(abs(start.startedAt!.timeIntervalSince(call.start) - change - 60.01) < 0.001)
+        #expect(abs(call.elapsed(61.1) - 1.09) < 0.001)
+    }
+
+    /// The Mac sleeps and wakes during a pause, with the date changed meanwhile too: the pause is all
+    /// there is, and what's said after Resume follows on in both tracks.
+    @Test(arguments: [0, 3_600.0, -3_600]) func aSleepDuringAPauseTakesNoTime(moved change: Double) {
+        let call = Call(ticks: ticks)
+        let you = call.begin(call.you), them = call.begin(call.them)
+        call.hear(you, 1, 0..<10)
+        call.hear(them, 1, 0..<10)
+        call.setPaused(true, 1.01)
+        call.drain(2)
+        call.slept = 28_800
+        call.moved = change
+        call.drain(2.1)
+        #expect(abs(call.elapsed(2.1) - 1) < 0.001)
+        call.setPaused(false, 3.01)
+        // The microphone is a second slow to come back, which is filled; the call audio isn't.
+        call.hear(call.begin(call.them), 2, 31..<50)
+        call.hear(call.begin(call.you), 2, 41..<50)
+        call.drain(5.01)
+        #expect(call.bothAre(3))
+        #expect(call.you.writer.pauses == [1] && call.them.writer.pauses == [1])
+    }
+
+    /// Put back an hour, the date doesn't keep a capture that has stopped from being started again;
+    /// put on an hour, it doesn't use up the ten minutes the recorder gives an Oatcake that's gone.
+    @Test func aDateChangeDoesntMisleadTheChecks() {
+        let call = Call(ticks: ticks)
+        let started = call.now(1).date, gone = RecorderSurroundings(folderExists: true, ownerIsRunning: false, freeSpace: nil)
+        var watch = RecorderWatch()
+        #expect(watch.look(at: gone, now: call.now(1).date) == .carryOn)
+        call.moved = -3_600
+        #expect(CaptureCheck.needsRestart(running: true, changed: false, startedAt: started, lastBuffer: call.now(10).date(of: call.zero + ticks(5)), now: call.now(10).date))
+        call.moved = 3_600
+        #expect(watch.look(at: gone, now: call.now(10).date) == .carryOn)
+        #expect(watch.look(at: gone, now: call.now(602).date) == .finish(.oatcakeGone))
+    }
+
     /// A host-clock stamp told by the Mac's clock, before and after the moment it's told from.
     @Test func hostMomentsTellTheTime() {
         let now = HostMoment(ticks: ticks(100), date: Date(timeIntervalSince1970: 1_000))
