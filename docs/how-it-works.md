@@ -979,7 +979,9 @@ scrolls. In a window too short for them, the page scrolls. Each tab opens at its
 where you left it after that for as long as the meeting stays open. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
 formatting. A line of the transcript that isn't something someone said at a time (one you added in
-**Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s). If the file changes while you type (its summary
+**Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s).
+Click a note's time to go to that moment in the transcript; in a meeting whose transcript is missing or
+has no times, it's plain text. If the file changes while you type (its summary
 arrives, or it's edited in another app), Oatcake doesn't save over it: it shows the file as it is
 now and keeps what you typed beside it, as `summary (your version).md` and so on, and says so.
 Everything else that can be done to the meeting is in

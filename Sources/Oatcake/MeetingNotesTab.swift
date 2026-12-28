@@ -2,14 +2,24 @@ import OatcakeCore
 import SwiftUI
 
 extension MeetingView {
-    func notes(_ files: [FileKey: String]) -> some View {
+    /// `timed`: the transcript has times, so a note's goes to its moment there. With nowhere to go,
+    /// it's plain text rather than a chip that does nothing.
+    func notes(_ files: [FileKey: String], timed: Bool) -> some View {
         let rows = noteRows(files[.notes] ?? "")
         return VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 switch row {
                 case .note(let n):
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Chip(text: n.stamp ?? (n.added ? "Added" : "Prep"), style: n.stamp == nil ? .prep : .normal)
+                        if let stamp = n.stamp, timed {
+                            // No taller than the chip's own box, so the notes are as far apart as they were.
+                            // The room to click it still reaches past that, into the gaps between them.
+                            Chip(text: stamp) { jumpTo(stamp) }.padding(.vertical, -4)
+                        } else if let stamp = n.stamp {
+                            Text(stamp).font(.system(size: 11 * scale)).foregroundStyle(.secondary).monospacedDigit()
+                        } else {
+                            Chip(text: n.added ? "Added" : "Prep", style: .prep)
+                        }
                         Text(marked(n.text)).font(.system(size: 13 * scale)).textSelection(.enabled)
                     }
                 case .heading(let text):

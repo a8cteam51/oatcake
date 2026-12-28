@@ -712,7 +712,7 @@ struct MeetingView: View {
                         switch tab {
                         case .summary: summary(files)
                         case .transcript: transcript(rows, current: current)
-                        case .notes: notes(files)
+                        case .notes: notes(files, timed: rows.contains { $0.at != nil })
                         case .draft: draft(files)
                         }
                     }
