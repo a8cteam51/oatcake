@@ -63,6 +63,7 @@ func importMeetings<Row>(_ rows: [Row], into root: URL, folder: String, idKey: S
         do {
             made = try meeting(row, id, title, started)
         } catch {
+            logFailure(.files, "Reading a meeting to import", error, once: true)
             result.unreadable += 1
             continue
         }
@@ -72,6 +73,7 @@ func importMeetings<Row>(_ rows: [Row], into root: URL, folder: String, idKey: S
             try writeImported(root, base: [folder, series].filter { !$0.isEmpty }.joined(separator: "/"),
                               title: title, startedAt: started, files: made.files, moving: made.moving)
         } catch {
+            logFailure(.files, "Writing an imported meeting", error, once: true)
             if failure == nil { failure = error }
             result.unreadable += 1
             continue

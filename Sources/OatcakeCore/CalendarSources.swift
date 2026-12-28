@@ -166,7 +166,7 @@ public struct CalendarFeedCaches: Sendable {
         for id in oldActive.subtracting(active) {
             caches[id] = nil
             awaitingFetch.remove(id)
-            if let file = oldFiles[id] { try? FileManager.default.removeItem(at: file) }
+            if let file = oldFiles[id] { orLog(.calendar, "Deleting a removed calendar's events", missingIsFine: true) { try FileManager.default.removeItem(at: file) } }
         }
     }
 
@@ -180,7 +180,7 @@ public struct CalendarFeedCaches: Sendable {
         caches[id] = cache
         // Fetched or failed: after a failure (offline, say), what was saved is all there is to go on.
         awaitingFetch.remove(id)
-        if let file = files[id] { try? cache.save(to: file) }
+        if let file = files[id] { orLog(.calendar, "Saving a calendar's events", once: true) { try cache.save(to: file) } }
         return true
     }
 

@@ -411,7 +411,8 @@ public actor MeaningIndex {
     private func readKept() async {
         let file = file, model = model
         let kept = await offTaskThreads { () -> (meetings: [String: Entry], vectors: [String: [Float]])? in
-            guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+            let data = orLog(.models, "Reading search by meaning's index", missingIsFine: true) { try Data(contentsOf: file, options: .mappedIfSafe) }
+            guard let data else { return nil }
             return MeaningIndex.decode(data, model: model)
         }
         if let kept {
@@ -466,7 +467,7 @@ public actor MeaningIndex {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Only this account can read it, from the moment it's made: it's worked out from what was
         // said on your calls.
-        guard (try? writeAtomic(file, data, permissions: 0o600)) != nil else { return }
+        guard orLog(.models, "Saving search by meaning's index", once: true, { try writeAtomic(file, data, permissions: 0o600) }) != nil else { return }
         unsaved = false
         lastSaved = Date()
     }
@@ -564,7 +565,12 @@ public final class MeaningSearch: Sendable {
      */
     public func scores(for text: String, among paths: [String]) async -> MeaningScores? {
         guard !text.trimmed.isEmpty, !paths.isEmpty, await available(), await index.count > 0 else { return nil }
-        guard let query = try? await embed([meaningQuery(text)], true).first else { return nil }
+        let query: [Float]?
+        do { query = try await embed([meaningQuery(text)], true).first } catch {
+            logFailure(.models, "Searching by meaning", error, once: true)
+            return nil
+        }
+        guard let query else { return nil }
         let scores = await index.scores(query, among: paths)
         return scores.closeness.isEmpty ? nil : scores
     }

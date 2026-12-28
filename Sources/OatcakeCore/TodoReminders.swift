@@ -52,6 +52,14 @@ let todoRemindersWait: TimeInterval = 30 * 24 * 60 * 60
 /// A record that's there and can't be read throws, and is left as it is: written back, it would lose
 /// every other meeting that was waiting.
 func changeWaiting<T>(_ file: URL, now: Date, _ change: (inout WaitingMeetings) -> T) throws -> T {
+    // Logged here for all that keep such a record: most of them go on without a word.
+    do { return try changeRecord(file, now: now, change) } catch {
+        logFailure(.calls, "Noting what a meeting waits for (its summary, Reminders or a script)", error)
+        throw error
+    }
+}
+
+private func changeRecord<T>(_ file: URL, now: Date, _ change: (inout WaitingMeetings) -> T) throws -> T {
     let folder = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return try holdingFolderLock(folder) {
@@ -122,6 +130,7 @@ public func sendTodosToReminders(_ todo: String, meeting rel: String, part: Stri
         try store.add(yours, toList: list)
         return nil
     } catch {
+        logFailure(.calls, "Adding to-dos to Reminders", error)
         return failed(error.localizedDescription)
     }
 }

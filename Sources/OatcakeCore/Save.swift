@@ -933,6 +933,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
                     // The summary that has just come back, and those of the parts before it, are kept:
                     // to-dos the model couldn't give are to-dos that couldn't be read, and the meeting
                     // says why. Regenerate to-dos has no summary to keep, so it fails as it did.
+                    logFailure(.calls, "Asking for a meeting's to-dos", error)
                     items = nil
                     todosFailed = todosFailed ?? error.localizedDescription
                 }
@@ -970,7 +971,9 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
                 summary = try await withModel(config.llm, tokens: join.tokens) { model, _ in
                     summaryBody(try await model.complete(join.messages, think: reasoning.summary, maxTokens: room))
                 }
-            } catch where !isCancellation(error) && !Task.isCancelled {}
+            } catch where !isCancellation(error) && !Task.isCancelled {
+                logFailure(.calls, "Joining the parts of a long call's summary", error)
+            }
         }
     }
     // Everyone is they/them: a he or she from the model is a guess from a name (theyThem). A time

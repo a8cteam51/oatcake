@@ -595,7 +595,7 @@ public struct Config: Codable, Equatable, Sendable {
         let unreadable = UnreadableSettings()
         let decoder = JSONDecoder()
         decoder.userInfo[UnreadableSettings.key] = unreadable
-        return (try? decoder.decode(Config.self, from: data)).map { ($0, unreadable.keys) }
+        return orLog(.files, "Reading the settings", once: true) { try decoder.decode(Config.self, from: data) }.map { ($0, unreadable.keys) }
     }
 
     /**
@@ -612,7 +612,8 @@ public struct Config: Codable, Equatable, Sendable {
         func keptWords(_ kept: URL?) -> String {
             kept.map { "The file is kept beside it as \($0.lastPathComponent)" } ?? "It couldn’t keep a copy of the file, so it has left it as it is and won’t save changes to settings over it"
         }
-        if let (config, unreadable) = (try? Data(contentsOf: file)).flatMap(reading) {
+        let data = orLog(.files, "Opening the settings", once: true, missingIsFine: true) { try Data(contentsOf: file) }
+        if let (config, unreadable) = data.flatMap(reading) {
             guard !unreadable.isEmpty else { return (config, nil) }
             let kept = keepUnreadable(file)
             let folder = unreadable.contains("outputDir") ? " Your Meetings folder may need choosing again in Settings › Storage." : ""
@@ -620,7 +621,7 @@ public struct Config: Codable, Equatable, Sendable {
         }
         let base = defaults()
         guard FileManager.default.exists(file) else {
-            try? base.save(to: file)
+            orLog(.files, "Saving the first settings") { try base.save(to: file) }
             return (base, nil)
         }
         let kept = keepUnreadable(file)

@@ -268,8 +268,8 @@ public final class Meetings: @unchecked Sendable {
         if let cached = lock.withLock({ metas[file.path] }), cached.0 == stamp { return cached.1 }
         // A hand-edited meeting.json shouldn't hide the meeting. One that can't be read at all isn't
         // kept, as being let read again needn't change its modified time.
-        let data = try? Data(contentsOf: file)
-        let meta = data.flatMap { try? JSONDecoder().decode(MeetingMeta.self, from: $0) }
+        let data = orLog(.files, "Opening a meeting's details", once: true, missingIsFine: true) { try Data(contentsOf: file) }
+        let meta = data.flatMap { data in orLog(.files, "Reading a meeting's details", once: true) { try JSONDecoder().decode(MeetingMeta.self, from: data) } }
         let node = TreeNode(name: "", path: "", kind: .meeting, title: meta?.title, summaryTemplate: meta?.template,
                             calendarIDs: meta?.calendarIDs, series: meta?.series, startedAt: parseISO(meta?.startedAt),
                             endedAt: parseISO(meta?.endedAt), granola: meta?.source == "granola",
@@ -296,7 +296,9 @@ public final class Meetings: @unchecked Sendable {
                 node.preview = fileInside(root, full, "summary.md").map { preview($0) } ?? ""
                 return node
             }
-            let entries = (try? fm.contentsOfDirectory(at: full, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+            let entries = orLog(.files, "Listing the Meetings folder", once: true, missingIsFine: true) {
+                try fm.contentsOfDirectory(at: full, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])
+            } ?? []
             var children = entries.filter { fm.isDirectory($0) }.compactMap { walk(rel.isEmpty ? $0.lastPathComponent : rel + "/" + $0.lastPathComponent) }
             // The People folder, where people's notes are kept (PeopleNotes), isn't one of meetings: it's
             // left out, unless it holds meetings already, which keeps it a folder of them.

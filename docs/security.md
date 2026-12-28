@@ -251,6 +251,12 @@
   are written to a new temporary file and renamed into place, never through an existing file or
   link. The new file is handed to the disk before it's renamed, so a crash just after can't leave
   it empty. (A power cut can still lose what the drive itself hasn't written yet.)
+- When something fails, Oatcake says so in the Mac's own log as well (see
+  [When something fails](development.md#when-something-fails)): what it was doing, in words fixed in
+  its code, and the kind of error, such as `NSPOSIXErrorDomain 28`. Never a meeting's title, a
+  person's name, a file's or folder's name or path, an address, or anything said, written or
+  answered: an error's own message can hold those, so it's left out. The log stays on the Mac, macOS
+  clears it out in time, and Oatcake sends it nowhere.
 - Oatcake notices a call from what Core Audio says about which apps have a microphone open
   (`Sources/OatcakeCore/CallDetector.swift`), without listening to it. With **Record unless I say
   no** (Settings › General › When a call starts; **Offer to record** to start with), it records a

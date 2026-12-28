@@ -86,7 +86,12 @@ public enum PrepNotes {
         }
     }
 
-    private static func all(_ file: URL) throws -> [String: Entry] { try readJSONIfThere([String: Entry].self, file) ?? [:] }
+    private static func all(_ file: URL) throws -> [String: Entry] {
+        do { return try readJSONIfThere([String: Entry].self, file) ?? [:] } catch {
+            logFailure(.files, "Reading prep notes", error, once: true)
+            throw error
+        }
+    }
 }
 
 /**

@@ -199,7 +199,7 @@ extension Recordings {
     /// when no import can be under way.
     public static func clearUnfinishedImports(recordings: URL = Paths.recordings) {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: recordings.path)) ?? [] where isUnfinishedImport(name) {
-            try? FileManager.default.removeItem(at: recordings.appendingPathComponent(name, isDirectory: true))
+            orLog(.files, "Deleting an unfinished import") { try FileManager.default.removeItem(at: recordings.appendingPathComponent(name, isDirectory: true)) }
         }
     }
 }

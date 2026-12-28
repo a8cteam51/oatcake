@@ -706,6 +706,7 @@ struct ReviewView: View {
                 model.showFolder(parentOf(path))
                 model.selection = .meeting(path, jump: Jump(tab: rechecking ? .transcript : .summary))
             } catch {
+                logFailure(.calls, "Saving a call from Who's who", error)
                 self.error = error.localizedDescription
             }
         }

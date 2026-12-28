@@ -610,11 +610,12 @@ public func suggestNames(_ dir: URL, config: Config) async {
     } catch let error as URLError where error.code == .cancelled {
         return
     } catch {
+        logFailure(.calls, "Suggesting names for a call's voices", error)
         analysis.nameSuggestionError = error.localizedDescription
     }
     // The recording may have been discarded meanwhile.
-    guard FileManager.default.exists(file), let text = try? encodeJSON(analysis) else { return }
-    try? writeAtomic(file, text)
+    guard FileManager.default.exists(file) else { return }
+    orLog(.calls, "Saving the names suggested for a call's voices") { try writeAtomic(file, try encodeJSON(analysis)) }
 }
 
 private let namesSystem = "You work out who is speaking in a meeting transcript."

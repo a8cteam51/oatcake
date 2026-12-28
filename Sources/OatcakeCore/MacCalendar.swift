@@ -96,6 +96,7 @@ public func macCalendarCache(_ read: Result<[MacEvent], OatcakeError>, previous:
         var cache = previous
         cache.checkedAt = checkedAt
         cache.error = error.message
+        if cache.error != previous.error { logFailure(.calendar, "Reading one of this Mac's calendars", error) }
         cache.failures = (previous.error == nil ? 0 : previous.failures ?? 1) + 1
         return cache
     }

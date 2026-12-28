@@ -98,7 +98,9 @@ public struct CalendarCache: Codable, Equatable, Sendable {
     public var failure: String? { error.map { Self.failurePrefix + $0 } }
     static let failurePrefix = "Couldn't update the calendar: "
 
-    public static func load(_ file: URL) -> CalendarCache { tryJSON(CalendarCache.self, file) ?? CalendarCache() }
+    public static func load(_ file: URL) -> CalendarCache {
+        orLog(.calendar, "Reading a calendar's saved events", missingIsFine: true) { try readJSON(CalendarCache.self, file) } ?? CalendarCache()
+    }
 
     public func save(to file: URL) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -338,7 +340,7 @@ public func fetchCalendar(_ address: String, previous: CalendarCache, timeLimit:
         let (bytes, response) = try await session.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
-            throw OatcakeError("the calendar address returned \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))".trimmed)
+            throw OatcakeError("the calendar address returned \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))".trimmed, cause: httpStatus(status))
         }
         let data = try await readCalendar(bytes, limit: calendarSizeLimit, expected: response.expectedContentLength)
         let calendar = parseICal(data)
@@ -353,6 +355,8 @@ public func fetchCalendar(_ address: String, previous: CalendarCache, timeLimit:
         var cache = previous
         cache.checkedAt = checkedAt
         cache.error = (error as? OatcakeError)?.message ?? fetchFailure((error as? URLError)?.code)
+        // As it starts to fail, or fails for another reason: it's tried again and again.
+        if cache.error != previous.error { logFailure(.calendar, "Fetching a calendar", error) }
         cache.failures = (previous.error == nil ? 0 : previous.failures ?? 1) + 1
         return cache
     }

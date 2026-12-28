@@ -112,8 +112,12 @@ func chapters(_ topics: [ChapterTopic], in transcript: String) -> [Chapter] {
 /// or a reply that isn't the JSON asked for, is no topics: the summary this is asked alongside is
 /// never held up or lost for its chapters' sake.
 func askForChapters(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, room: Int) async -> [ChapterTopic] {
-    guard let reply = try? await model.complete(messages, schema: chaptersSchema, think: think, maxTokens: room) else { return [] }
-    return chapterTopics(reply) ?? []
+    do {
+        return chapterTopics(try await model.complete(messages, schema: chaptersSchema, think: think, maxTokens: room)) ?? []
+    } catch {
+        logFailure(.calls, "Asking for a summary's chapters", error)
+        return []
+    }
 }
 
 /// Puts a summary's chapters in the meeting's chapters.md, in place of any there. With none (a
@@ -121,5 +125,5 @@ func askForChapters(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, 
 /// by now, and a chapters.md that can't be written doesn't make that a failure.
 func writeChapters(_ chapters: [Chapter], meetings: Meetings, meeting rel: String) {
     guard !chapters.isEmpty else { return }
-    try? meetings.write(rel, .chapters, chaptersMarkdown(chapters))
+    orLog(.calls, "Writing a meeting's chapters") { try meetings.write(rel, .chapters, chaptersMarkdown(chapters)) }
 }

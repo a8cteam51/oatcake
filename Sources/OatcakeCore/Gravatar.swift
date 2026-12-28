@@ -480,7 +480,9 @@ public struct AvatarCache: Sendable {
     }
 
     /// Turning the switch off: every photo and profile fetched, and the record of what was asked, is deleted.
-    public func clear() { try? FileManager.default.removeItem(at: folder) }
+    public func clear() {
+        orLog(.files, "Deleting the photos and profiles", once: true, missingIsFine: true) { try FileManager.default.removeItem(at: folder) }
+    }
 
     /**
      * One pass, for the app to run in the background at launch, when the switch, the people or the

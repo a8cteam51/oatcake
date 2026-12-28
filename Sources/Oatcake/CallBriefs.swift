@@ -78,6 +78,7 @@ final class CallBriefs {
                     $0.sources = sources.map { since.reduce($0) { $1($0) } }
                 }
             } catch {
+                logFailure(.models, "Writing a call's brief", error)
                 let message = error.localizedDescription
                 finish(key, id) { $0.error = message }
             }

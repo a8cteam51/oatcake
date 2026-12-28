@@ -35,9 +35,18 @@ public enum Paths {
 
 public struct OatcakeError: LocalizedError, Equatable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// The error behind it, for the Mac's log (logFailure), which is never given the message.
+    let cause: (any Error)?
+    public init(_ message: String, cause: (any Error)? = nil) {
+        self.message = message
+        self.cause = cause
+    }
     public var errorDescription: String? { message }
+    public static func == (a: Self, b: Self) -> Bool { a.message == b.message }
 }
+
+/// What a system call that has just failed says went wrong (errno).
+func posixError(_ code: Int32) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
 
 extension FileManager {
     func exists(_ url: URL) -> Bool { fileExists(atPath: url.path) }
@@ -61,13 +70,17 @@ public func writeAtomic(_ url: URL, _ data: Data, permissions: Int? = nil) throw
     let tmp = url.deletingLastPathComponent()
         .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString.prefix(12)).tmp")
     let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(permissions ?? 0o644))
-    guard fd >= 0 else { throw OatcakeError("Couldn't write \(url.lastPathComponent): \(String(cString: strerror(errno)))") }
+    let why = errno
+    guard fd >= 0 else { throw OatcakeError("Couldn't write \(url.lastPathComponent): \(String(cString: strerror(why)))", cause: posixError(why)) }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     do {
         try handle.write(contentsOf: data)
         try handle.synchronize()
         try handle.close()
-        guard rename(tmp.path, url.path) == 0 else { throw OatcakeError("Couldn't save \(url.lastPathComponent): \(String(cString: strerror(errno)))") }
+        guard rename(tmp.path, url.path) == 0 else {
+            let why = errno
+            throw OatcakeError("Couldn't save \(url.lastPathComponent): \(String(cString: strerror(why)))", cause: posixError(why))
+        }
     } catch {
         try? FileManager.default.removeItem(at: tmp)
         throw error
@@ -191,17 +204,17 @@ func readJSONIfThere<T: Decodable>(_ type: T.Type, _ url: URL) throws -> T? {
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
         return nil
     } catch {
-        throw unreadableDataFile(url)
+        throw unreadableDataFile(url, error)
     }
     do {
         return try JSONDecoder().decode(T.self, from: data)
     } catch {
-        throw unreadableDataFile(url)
+        throw unreadableDataFile(url, error)
     }
 }
 
-func unreadableDataFile(_ url: URL) -> OatcakeError {
-    OatcakeError("Oatcake couldn’t read \(url.lastPathComponent), in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh.")
+func unreadableDataFile(_ url: URL, _ cause: (any Error)? = nil) -> OatcakeError {
+    OatcakeError("Oatcake couldn’t read \(url.lastPathComponent), in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh.", cause: cause)
 }
 
 public func encodeJSON<T: Encodable>(_ value: T) throws -> String {
@@ -211,7 +224,7 @@ public func encodeJSON<T: Encodable>(_ value: T) throws -> String {
 /// A file's text for showing: "" when it isn't there, and when it can't be read. Anything that writes
 /// the file, or another, from what it read uses readTextIfThere.
 public func readText(_ url: URL) -> String {
-    (try? readTextIfThere(url)) ?? ""
+    orLog(.files, "Reading a file to show", once: true) { try readTextIfThere(url) } ?? ""
 }
 
 /**
@@ -226,7 +239,7 @@ public func readTextIfThere(_ url: URL) throws -> String {
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
         return ""
     } catch {
-        throw OatcakeError("Couldn’t read \(url.lastPathComponent), so Oatcake stopped rather than write without it. \(error.localizedDescription)")
+        throw OatcakeError("Couldn’t read \(url.lastPathComponent), so Oatcake stopped rather than write without it. \(error.localizedDescription)", cause: error)
     }
     // A stray byte from another editor doesn't make the whole file read as empty (and then get saved over).
     return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
@@ -267,7 +280,7 @@ func keepUnreadable(_ file: URL) -> URL? {
     // Copied beside it and then renamed over the earlier kept copy, so a copy that fails loses neither.
     let arriving = kept.appendingPathExtension("arriving")
     try? FileManager.default.removeItem(at: arriving)
-    guard (try? FileManager.default.copyItem(at: file, to: arriving)) != nil else { return nil }
+    guard orLog(.files, "Keeping a copy of a file that can't be read", once: true, { try FileManager.default.copyItem(at: file, to: arriving) }) != nil else { return nil }
     guard rename(arriving.path, kept.path) == 0 else {
         try? FileManager.default.removeItem(at: arriving)
         return nil

@@ -87,7 +87,9 @@ enum Reminders {
         if content.sound != nil { lastSound = Date() }
         Task {
             guard await allowed() else { return }
-            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) } catch {
+                logFailure(.app, "Showing a notification", error)
+            }
         }
     }
 
@@ -219,7 +221,9 @@ enum Reminders {
             content.categoryIdentifier = category
             // The request ID identifies the occurrence; Notification Center doesn’t need the invite.
             content.sound = .default
-            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: event.id, content: content, trigger: nil))
+            do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: event.id, content: content, trigger: nil)) } catch {
+                logFailure(.app, "Showing a call's reminder", error)
+            }
         }
     }
 

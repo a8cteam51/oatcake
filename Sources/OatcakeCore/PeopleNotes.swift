@@ -432,6 +432,7 @@ public struct PeopleNoteEdits: Equatable, Sendable {
                 }
                 waiting.removeValue(forKey: key)
             } catch {
+                if waiting[key]?.failed != true { logFailure(.files, "Saving what was typed in a person's notes", error) }
                 waiting[key]?.failed = true
                 outcomes.append(.failed(key.file, error.localizedDescription))
             }

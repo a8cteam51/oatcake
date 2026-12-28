@@ -119,6 +119,7 @@ final class Updater {
                 (blocked, command) = (nil, nil)
             }
         } catch {
+            logFailure(.app, "Checking for an update", error, once: true)
             self.error = error.localizedDescription
         }
         checking = false
@@ -166,6 +167,7 @@ final class Updater {
             installing = "Relaunching…"
             NSApp.terminate(nil)
         } catch {
+            logFailure(.app, "Installing an update", error)
             installing = nil
             self.error = error.localizedDescription
         }

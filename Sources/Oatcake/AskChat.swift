@@ -135,6 +135,7 @@ final class AskChat {
                     }
                 }
             } catch {
+                if !Task.isCancelled { logFailure(.models, "Answering a question", error) }
                 let message = error.localizedDescription
                 update(id) { if Task.isCancelled || isCancellation(error) { $0.stopped = true } else { $0.error = message } }
             }

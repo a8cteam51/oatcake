@@ -288,7 +288,7 @@ public enum LocalModels {
     }
 
     public static func removePartialDownload(_ model: LocalModel, in directory: URL = directory) {
-        for each in model.files { try? FileManager.default.removeItem(at: partialFile(each, in: directory)) }
+        for each in model.files { delete(partialFile(each, in: directory)) }
     }
 
     private static func partialFile(_ file: ModelFile, in directory: URL) -> URL {
@@ -302,8 +302,12 @@ public enum LocalModels {
     }
 
     private static func remove(_ file: URL) {
-        try? FileManager.default.removeItem(at: file)
-        try? FileManager.default.removeItem(at: checkedNote(file))
+        delete(file)
+        delete(checkedNote(file))
+    }
+
+    private static func delete(_ file: URL) {
+        orLog(.models, "Deleting a model's file", missingIsFine: true) { try FileManager.default.removeItem(at: file) }
     }
 
     /**
@@ -327,7 +331,8 @@ public enum LocalModels {
 
     /// Notes the size and modification date of one of a model's files that has just passed its check.
     static func noteChecked(_ file: URL) {
-        if let stamp = stamp(of: file) { try? stamp.write(to: checkedNote(file), atomically: true, encoding: .utf8) }
+        guard let stamp = stamp(of: file) else { return }
+        orLog(.models, "Noting that a model's file passed its check") { try stamp.write(to: checkedNote(file), atomically: true, encoding: .utf8) }
     }
 
     private static func checkedNote(_ file: URL) -> URL { file.appendingPathExtension("checked") }
@@ -543,7 +548,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
                 handle = try FileHandle(forWritingTo: part)
                 received = 0
             } else {
-                throw OatcakeError("The download of \(title) failed (HTTP \(status)).")
+                throw OatcakeError("The download of \(title) failed (HTTP \(status)).", cause: httpStatus(status))
             }
             completionHandler(.allow)
         } catch {
@@ -760,9 +765,14 @@ public actor ModelServer {
             if let running, running.model == model.id, model.serves(running: running.context, needed: context), process?.isRunning == true {
                 return running.chat
             }
+            if let process, !process.isRunning {
+                logFailure(.models, "Running a model's server: it had stopped by itself", exitStatus(process.terminationStatus), once: name == Self.embeddingName)
+            }
             loading()
             return try await start(model, context: context)
         } catch {
+            // Search by meaning's is asked for again every few seconds of a call, or minutes.
+            logFailure(.models, "Starting a model's server", error, once: name == Self.embeddingName)
             // It couldn't be started: the next job has its turn, and may be luckier.
             release()
             throw error
@@ -865,7 +875,7 @@ public actor ModelServer {
             guard server.isRunning else {
                 let tail = said().trimmed.suffix(400)
                 process = nil
-                throw OatcakeError("The language model couldn’t start. \(tail.isEmpty ? "" : "llama.cpp said: …\(tail)")")
+                throw OatcakeError("The language model couldn’t start. \(tail.isEmpty ? "" : "llama.cpp said: …\(tail)")", cause: exitStatus(server.terminationStatus))
             }
             // Another program that took the port in the moment after freePort() gave it up answers
             // too, even before llama.cpp has tried for it. So the answer counts only once llama.cpp

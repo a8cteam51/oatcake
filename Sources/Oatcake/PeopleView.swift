@@ -340,6 +340,7 @@ struct PeopleView: View {
     private func change(_ work: () throws -> Void) -> Bool {
         var made = true
         do { try work() } catch {
+            logFailure(.files, "Changing the voices", error)
             model.toast(error.localizedDescription, isError: true)
             made = false
         }
