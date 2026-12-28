@@ -135,11 +135,13 @@ public func leavesOutSavedVoice(_ rec: Recording, _ decisions: [String: Decision
  * it; what was written from the transcript before (the summary, the to-dos, the draft for sharing) is
  * emptied, for the app to have written again. One whose meeting can't be found isn't saved at all: it
  * was never a meeting of its own.
+ *
+ * The three files it keeps besides the meeting have no defaults, so a test that forgets to name its
+ * own doesn't build, rather than writing in the Mac's own data folder.
  */
 @discardableResult
 public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: Decision], folder: String, title: String? = nil,
-                        unchecked: Bool = false, into existing: String? = nil, voiceprints: URL = Paths.voiceprints,
-                        todoReminders: URL = Paths.todoReminders, afterSave: URL = Paths.afterSave) throws -> String {
+                        unchecked: Bool = false, into existing: String? = nil, voiceprints: URL, todoReminders: URL, afterSave: URL) throws -> String {
     // Not into a Meetings folder that has gone missing: writing the meeting would make it again, empty.
     try requireMeetingsFolder(config.meetingsRoot)
     let analysis = try loadAnalysis(rec)

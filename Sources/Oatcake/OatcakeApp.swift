@@ -363,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // "Oatcake is recording", for a call recorded when its countdown ran out: its button stops that
         // recording; clicking it shows the call's notes.
         if category == Reminders.recordingCategory {
-            if action == Reminders.stopAction, let recording = Reminders.recording(started: id) {
+            if action == Reminders.stopAction, let recording = RecordingNotification.started.recording(in: id) {
                 model.stopFromNotification(recording)
             } else if action == UNNotificationDefaultActionIdentifier {
                 model.showWindow()
@@ -373,7 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // "Recording paused", after the Mac slept: its button carries on recording; clicking it shows the call's notes.
         if category == Reminders.sleptCategory {
-            if action == Reminders.resumeAction, let recording = Reminders.recording(pausedBySleep: id) {
+            if action == Reminders.resumeAction, let recording = RecordingNotification.pausedBySleep.recording(in: id) {
                 model.recording.resumeFromNotification(recording)
             } else if action == UNNotificationDefaultActionIdentifier {
                 model.showWindow()
@@ -394,7 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // "Ready to check who's who": clicking it opens that recording's Who's who, if it's still waiting.
         // A calendar reminder is told apart by the category Oatcake gives it, not by its identifier,
         // which is the event's own and can start with anything, "review-" too.
-        if category != Reminders.category, let recording = Reminders.recording(readyToCheck: id) {
+        if category != Reminders.category, let recording = RecordingNotification.readyToCheck.recording(in: id) {
             guard action == UNNotificationDefaultActionIdentifier else { return }
             model.showWindow()
             if model.jobs.pending.contains(where: { $0.id == recording }) { model.selection = .job(recording) }

@@ -34,4 +34,18 @@ import Testing
         #expect(folderTaken(suggested: "Team", brief: (topLevel, "Team"), tree: nil) == topLevel)
         #expect(folderTaken(suggested: "Team", brief: (newFolder, "Team"), tree: nil) == newFolder)
     }
+
+    /// A calendar call's earlier meetings are its series', whichever folder is chosen for it; a call
+    /// with no event has those of the folder chosen, and none for the picker's Top level or New folder.
+    @Test func earlierMeetingsByEventOrFolder() {
+        let sync = "Team/2026-11-09 1000 Weekly sync"
+        func event(_ title: String) -> CalendarEvent {
+            CalendarEvent(id: "event-1", title: title, start: "2026-11-16T10:00:00.000Z", end: "2026-11-16T10:30:00.000Z", allDay: false, attendees: [])
+        }
+        #expect(earlierMeetingPaths(in: tree, folder: "Design", event: event("Weekly sync")) == [sync])
+        #expect(earlierMeetingPaths(in: tree, folder: newFolder, event: event("Weekly sync")) == [sync])
+        #expect(earlierMeetingPaths(in: tree, folder: "Team", event: event("Budget review")).isEmpty)
+        #expect(earlierMeetingPaths(in: tree, folder: "Team", event: nil) == [sync])
+        for folder in ["Design", topLevel, newFolder, ""] { #expect(earlierMeetingPaths(in: tree, folder: folder, event: nil).isEmpty) }
+    }
 }

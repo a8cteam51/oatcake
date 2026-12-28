@@ -108,4 +108,23 @@ import Testing
         #expect([undated, sameTime, named, saved].sorted(by: newestFirst).map(\.name)
             == ["2026-10-02 1400 Leads sync", "2026-10-02 1400 Leads sync", "2026-10-02 1400 Budget", "Notes from John Doe"])
     }
+
+    /// The newest few are the first few of the whole list in its order, without sorting it: of every
+    /// folder's meetings at the top level, and of a folder's own anywhere else.
+    @Test func findsTheNewestFew() {
+        func meeting(_ path: String) -> TreeNode { TreeNode(name: (path as NSString).lastPathComponent, path: path, kind: .meeting) }
+        let team = TreeNode(name: "Team", path: "Team", kind: .folder, children: [
+            meeting("Team/2026-11-02 1000 Weekly sync"), meeting("Team/2026-11-16 1000 Weekly sync"), meeting("Team/Undated"),
+            TreeNode(name: "Hiring", path: "Team/Hiring", kind: .folder, children: [meeting("Team/Hiring/2026-11-17 1000 Interviews")]),
+            meeting("Team/2026-11-09 1000 Weekly sync"), meeting("Team/2026-11-09 1000 Budget"),
+        ])
+        let top = TreeNode(name: "", path: "", kind: .folder, children: [team, meeting("2026-11-12 1400 Planning")])
+        for count in 0...8 {
+            #expect(newestIn(top, count) == Array(top.allMeetings.sorted(by: newestFirst).prefix(count)))
+            #expect(newestIn(team, count) == Array(team.meetings.sorted(by: newestFirst).prefix(count)))
+        }
+        #expect(newestIn(top, 3).map(\.path) == ["Team/Hiring/2026-11-17 1000 Interviews", "Team/2026-11-16 1000 Weekly sync", "2026-11-12 1400 Planning"])
+        #expect(newestIn(team, 1).map(\.path) == ["Team/2026-11-16 1000 Weekly sync"])
+        #expect(newestIn(nil, 3).isEmpty && newestIn(top, -1).isEmpty)
+    }
 }

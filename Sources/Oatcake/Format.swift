@@ -47,18 +47,6 @@ extension MeetingGroup {
     }
 }
 
-/// The first `count` of what `listedIn` gives, found without sorting the whole library for them.
-func newestIn(_ folder: TreeNode?, _ count: Int) -> [TreeNode] {
-    guard let folder, count > 0 else { return [] }
-    var newest: [TreeNode] = []
-    for m in folder.path.isEmpty ? folder.allMeetings : folder.meetings {
-        guard newest.count < count || newestFirst(m, newest[newest.count - 1]) else { continue }
-        newest.insert(m, at: newest.firstIndex { newestFirst(m, $0) } ?? newest.count)
-        if newest.count > count { newest.removeLast() }
-    }
-    return newest
-}
-
 // MARK: - People
 
 private let hues = SwatchColour.allCases.map(\.hue)
@@ -213,20 +201,4 @@ func person(_ name: String, remember: Bool = true) -> Person {
 func oklch(_ l: Double, _ c: Double, _ h: Double) -> Color {
     let (r, g, b) = oklchRGB(l, c, h)
     return Color(.sRGB, red: r, green: g, blue: b)
-}
-
-private func oklchRGB(_ l: Double, _ c: Double, _ h: Double) -> (Double, Double, Double) {
-    let a = c * cos(h * .pi / 180), b = c * sin(h * .pi / 180)
-    let l_ = l + 0.3963377774 * a + 0.2158037573 * b
-    let m_ = l - 0.1055613458 * a - 0.0638541728 * b
-    let s_ = l - 0.0894841775 * a - 1.2914855480 * b
-    let (L, M, S) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_)
-    let r = 4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S
-    let g = -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S
-    let bl = -0.0041960863 * L - 0.7034186147 * M + 1.7076147010 * S
-    func gamma(_ x: Double) -> Double {
-        let v = max(0, min(1, x))
-        return v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055
-    }
-    return (gamma(r), gamma(g), gamma(bl))
 }

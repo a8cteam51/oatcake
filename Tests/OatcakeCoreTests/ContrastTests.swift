@@ -69,4 +69,28 @@ import Testing
         #expect(contrastRatio(text, tint) >= 4.5)
         #expect(text != .black && text.red > 0.3)
     }
+
+    /// oklch's own reference points: black, white, and sRGB's red, green and blue as CSS Color 4 gives
+    /// them. A colour sRGB can't show is brought to its edge.
+    @Test func oklchIsSRGBs() {
+        func close(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Bool {
+            abs(a.0 - b.0) < 0.002 && abs(a.1 - b.1) < 0.002 && abs(a.2 - b.2) < 0.002
+        }
+        #expect(close(oklchRGB(0, 0, 0), (0, 0, 0)) && close(oklchRGB(1, 0, 0), (1, 1, 1)))
+        #expect(close(oklchRGB(0.62796, 0.25768, 29.234), (1, 0, 0)))
+        #expect(close(oklchRGB(0.86644, 0.29483, 142.495), (0, 1, 0)))
+        #expect(close(oklchRGB(0.45201, 0.31321, 264.052), (0, 0, 1)))
+        let beyond = oklchRGB(0.7, 0.4, 145)
+        #expect([beyond.0, beyond.1, beyond.2].allSatisfy { (0...1).contains($0) })
+    }
+
+    /// A name written in its person's colour, in each of the palette's hues, at the lightness and
+    /// chroma the app draws one with (nameColor, Format.swift): 4.5:1 against every window.
+    @Test func everyHueReachesAAAsAName() {
+        for swatch in SwatchColour.allCases {
+            let light = oklchRGB(0.47, 0.15, swatch.hue), dark = oklchRGB(0.78, 0.12, swatch.hue)
+            for window in Self.lightWindows { #expect(contrastRatio(SRGB(light.0, light.1, light.2), window) >= 4.5, "\(swatch) in light") }
+            for window in Self.darkWindows { #expect(contrastRatio(SRGB(dark.0, dark.1, dark.2), window) >= 4.5, "\(swatch) in dark") }
+        }
+    }
 }

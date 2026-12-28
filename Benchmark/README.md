@@ -26,7 +26,8 @@ python3 -I Benchmark/score.py .build/benchmark/results .build/benchmark/call/key
 leaves each task as the model starts in Oatcake. A missing model file is downloaded the way Oatcake
 downloads it. Everything goes in `OATCAKE_BENCH_DIR` (default `.build/benchmark`), so your own
 Oatcake folder and Ollama's aren't touched. The model files are large: remove that folder when
-you're done. The script waits while Oatcake is recording or running its own model, because they share
+you're done. `OatcakeBench` started by hand, without the data folder the script gives it, stops before
+it does anything. The script waits while Oatcake is recording or running its own model, because they share
 the Mac's memory and GPU. Quit Oatcake for the most even timings.
 
 To try a model Oatcake doesn't offer yet, add its `LocalModel` on a branch, with the sampling its

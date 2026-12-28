@@ -17,11 +17,3 @@ func pickerValue(_ folder: CallFolder) -> String {
 func folderTaken(suggested: String, brief: CallBrief?, tree: TreeNode?) -> String {
     folderTaken(suggested: suggested, brief: brief.map { (folder: $0.folder, suggested: $0.suggested) }, tree: tree)
 }
-
-/// A call's earlier meetings (their paths, newest first). A calendar call's are its series',
-/// whichever folder it goes in. A call with no event has only the folder chosen for it, as the
-/// picker has it, to go by (see earlierMeetings).
-func earlierMeetingPaths(in tree: TreeNode, folder: String, event: CalendarEvent?) -> [String] {
-    guard let event else { return earlierMeetings(in: tree, folder: folder == newFolder || folder == topLevel ? "" : folder).map(\.path) }
-    return earlierMeetings(in: tree, title: event.title, series: event.seriesId).map(\.path)
-}

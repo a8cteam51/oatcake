@@ -3,8 +3,9 @@ import Foundation
 /// Where Oatcake keeps its own data. Meetings live wherever Settings › Meetings folder says.
 public enum Paths {
     /// OATCAKE_DATA_DIR points a development copy at another folder, so it leaves your own data alone.
-    public static let data = ProcessInfo.processInfo.environment["OATCAKE_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Oatcake", isDirectory: true)
+    public static let data = ProcessInfo.processInfo.environment["OATCAKE_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? usual
+    /// Where that is without it: the installed app's own data.
+    public static let usual = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Oatcake", isDirectory: true)
     public static let models = data.appendingPathComponent("models", isDirectory: true)
     public static let recordings = data.appendingPathComponent("recordings", isDirectory: true)
     public static let voiceprints = data.appendingPathComponent("voiceprints.json")
@@ -82,19 +83,21 @@ public func writeAtomic(_ url: URL, _ text: String, permissions: Int? = nil) thr
  * (`Oatcake --mcp`, another process) can't interleave reading a file there and writing it back. The
  * folder is locked rather than a lock file, so none is left in it, and a test copy with a data folder
  * of its own still meets the installed server at the Meetings folder they share. A lock that can't be
- * had (a volume without locks, or a process that's stuck holding it for two seconds) lets the change
- * go ahead without it, as before there was one: a save isn't failed for want of it.
+ * had (a volume without locks, or a process that's stuck holding it for two or three seconds) lets the
+ * change go ahead without it, as before there was one: a save isn't failed for want of it. `tries` is
+ * how many times it's tried for, a little over a millisecond apart.
  */
-func holdingFolderLock<T>(_ folder: URL, _ body: () throws -> T) rethrows -> T {
+func holdingFolderLock<T>(_ folder: URL, tries: Int = 2_000, _ body: () throws -> T) rethrows -> T {
     let fd = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard fd >= 0 else { return try body() }
     // Closing lets go of the lock.
     defer { close(fd) }
     var waited = 0
-    // Polled rather than waited on, so a stuck holder costs two seconds and no more. Changes hold it
-    // for a millisecond or so.
+    // Polled rather than waited on, so a stuck holder costs two or three seconds and no more (2,000
+    // sleeps of a millisecond, each of which takes a little longer: 2.5 seconds in all on an idle
+    // Mac). Changes hold it for a millisecond or so.
     while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-        guard errno == EWOULDBLOCK || errno == EINTR, waited < 2_000 else { break }
+        guard errno == EWOULDBLOCK || errno == EINTR, waited < tries else { break }
         usleep(1_000)
         waited += 1
     }

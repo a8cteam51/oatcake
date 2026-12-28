@@ -403,13 +403,6 @@ struct TodosView: View {
         .padding(.vertical, 7)
     }
 
-    private func dueLabel(_ item: TodoItem, today: Date) -> String {
-        guard let due = item.dueDate else { return "No date" }
-        // Days on the calendar: a day the clocks change on is still one day.
-        let d = gregorian.dateComponents([.day], from: gregorian.startOfDay(for: today), to: due).day ?? 0
-        return d == 0 ? "Today" : d == 1 ? "Tomorrow" : shortDay(due, now: today)
-    }
-
     private var addField: some View {
         HStack(spacing: 10) {
             // A plus, not a lighter circle, to tell it from a to-do's own; as wide as its checkbox.
