@@ -85,6 +85,10 @@ public final class TrackWriter: @unchecked Sendable {
     private var _firstArrivedAt: Date?
     private var _lastBufferAt: Date?
     private var gapPending = false
+    private var gapSuspected = false
+    /// How far behind the clock a track has to be for a suspected gap to be one, in samples: a tenth of
+    /// a second, which is longer than buffers waver in arriving, and too short to put the tracks out of step.
+    private static let slack = recorderSampleRate / 10
     private var peak: Float = 0
     private var closed = false
     private var _failure: String?
@@ -135,7 +139,7 @@ public final class TrackWriter: @unchecked Sendable {
         do {
             if let first = _firstBufferAt {
                 let expected = Int(heard.timeIntervalSince(first) * Double(recorderSampleRate)) - count
-                if gapPending {
+                if gapPending || (gapSuspected && expected - samplesWritten >= Self.slack) {
                     // Lined up afresh by the clock, which covers whatever was skipped as well.
                     if expected > samplesWritten {
                         try output.write(Data(count: (expected - samplesWritten) * 2))
@@ -149,6 +153,7 @@ public final class TrackWriter: @unchecked Sendable {
                 _firstArrivedAt = wall ?? now
             }
             gapPending = false
+            gapSuspected = false
             _lastBufferAt = now
             try output.write(Data(buffer: samples))
             samplesWritten += count
@@ -204,6 +209,11 @@ public final class TrackWriter: @unchecked Sendable {
 
     /// The source is changing: pad with silence before the next buffer.
     public func markGap() { lock.withLock { gapPending = true } }
+
+    /// The next buffer may not follow straight on from the last (BufferGap.restarted): it's lined up by
+    /// the clock too, but only if the track has fallen behind it by more than `slack`. The stamps that
+    /// say so can be wrong, and then all of the audio is there and nothing belongs in it.
+    public func suspectGap() { lock.withLock { gapSuspected = true } }
 
     /// The recording is paused: buffers are thrown away until `resume`. Both tracks are given the
     /// same `now`, so the same stretch of time is left out of each.
@@ -361,8 +371,9 @@ public enum BufferGap: Equatable, Sendable {
     /// This many seconds of audio never arrived: cycles the Mac skipped, busy with something else.
     case missing(Double)
     /// The two can't be put end to end: the device's count went back or started again, or the rate
-    /// changed. Nothing is filled: a capture that's started again is lined up by the clock instead
-    /// (TrackWriter.markGap). It may be the device's format changing, so that's looked at straight away.
+    /// changed. How long was missed can't be told from the stamps, so if the track has fallen behind it's
+    /// lined up by the clock instead (TrackWriter.suspectGap). It may be the device's format changing,
+    /// so that's looked at straight away.
     case restarted
 }
 

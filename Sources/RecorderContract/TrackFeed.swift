@@ -347,7 +347,8 @@ public final class TrackFeed<Format>: @unchecked Sendable {
      * The writer: takes every chunk in the ring, oldest first, and writes it to the track through
      * `convert`, which is given the chunk, its format and its audio and hands back 16 kHz mono
      * samples (as often as it has any). Before a chunk, the track is lined up by the clock when it's
-     * from a new start of the capture or comes after buffers that were left out; what a cycle the
+     * from a new start of the capture or comes after buffers that were left out, and if it has fallen
+     * behind when the stamps start again (TrackWriter.suspectGap); what a cycle the
      * Mac skipped, or what there was no room for, is filled with silence. `now` is when the drain
      * began: it tells when each chunk arrived from its host-clock stamp, by the recorder's own time,
      * and only what arrived by then is taken. Says whether the format should be looked at now: the
@@ -383,6 +384,7 @@ public final class TrackFeed<Format>: @unchecked Sendable {
                 // What there was no room for shows in the stamps too: only the rest was skipped.
                 skipped = max(0, missing - dropped)
             case .restarted:
+                writer.suspectGap()
                 doubt = true
             case .none:
                 break

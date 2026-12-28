@@ -671,6 +671,77 @@ import Testing
         #expect(watch.look(at: gone, now: call.now(602).date) == .finish(.oatcakeGone))
     }
 
+    // MARK: - Counting that starts again
+
+    /// A capture whose device starts its count again without being started again itself: when that
+    /// took a while, the track is lined up by the clock, not left short by as long.
+    @Test func aRestartedCountIsLinedUpByTheClock() {
+        let (feed, file, zero) = self.feed()
+        let capture = Capture(producer: feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2), zero: zero.0, ticks: ticks)
+        for n in 0..<5 { capture.put(1, frame: n * 1_600, halfASampleLate: true) }
+        #expect(!drain(feed, zero, at: 0.51))
+        // A second and a half later it's back, counting from 0. Its first buffer ends two seconds after
+        // the track's first did, which is how the clock lines a track up.
+        let again = Capture(producer: capture.producer, zero: zero.0 + ticks(2), ticks: ticks)
+        for n in 0..<5 { again.put(2, frame: n * 1_600, halfASampleLate: true) }
+        #expect(drain(feed, zero, at: 2.51))
+        #expect(file.samples.count == 38_400 && file.samples[8_000..<30_400].allSatisfy { $0 == 0 } && file.samples[30_400...].allSatisfy { $0 == 2 })
+        // Filled by the clock, which isn't counted as skipped, as for any other start.
+        #expect(feed.writer.skipped == 0)
+    }
+
+    /// Restarts too short to matter one by one are made up for once they come to a tenth of a second.
+    @Test func shortRestartsDontAddUp() {
+        let (feed, file, zero) = self.feed()
+        let producer = feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2)
+        for n in 0..<50 {
+            // A tenth of a second of audio, then 40 ms of none, and the count from 0 again.
+            Capture(producer: producer, zero: zero.0 + ticks(0.14 * Double(n)), ticks: ticks).put(1, frame: 0, halfASampleLate: true)
+        }
+        _ = drain(feed, zero, at: 8)
+        // The last buffer ended this long after the first did.
+        let behind = 49 * 0.14 - feed.writer.elapsed
+        #expect(behind > -0.001 && behind < 0.1 && file.samples.count > 80_000, "\(behind) s behind")
+    }
+
+    /// Stamps that say the count started again, from a device whose audio is all there: nothing is
+    /// put into it, however its host-clock stamps and its buffers' arrivals waver.
+    @Test func waveringStampsAreNotAGap() {
+        let (feed, file, zero) = self.feed()
+        let producer = feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2)
+        let samples = [Int16](repeating: 1, count: 160)
+        var doubts = 0
+        for n in 0..<500 {
+            // Up to 60 ms late, and stamped as if by another clock.
+            let wavers = Double([0, 13, 60, 2, 31, 7][n % 6]) / 1_000, end = Double(n + 1) / 100
+            samples.withUnsafeBytes {
+                producer.put($0, channels: 1, sampleTime: Double(n * 160), hostTime: zero.0 + ticks(end + wavers), arrived: zero.0 + ticks(end + wavers))
+            }
+            if drain(feed, zero, at: end + wavers) { doubts += 1 }
+        }
+        #expect(doubts > 100 && file.samples.count == 80_000 && !file.samples.contains(0))
+    }
+
+    /// A device that runs a little slow, for long enough to end up 0.3 s behind the clock (as 50 parts
+    /// in a million does in an hour and forty minutes): nothing is put into the track on the way, and
+    /// when the device's count does start again the track is lined up by the clock, drift and all.
+    @Test func driftIsNotAGap() {
+        let (feed, file, zero) = self.feed(capacity: 1 << 20)
+        let producer = feed.begin((), sampleRate: 16_000, channels: 1, bytesPerFrame: 2)
+        let second = [Int16](repeating: 1, count: 16_000), slow = 1.000_5
+        func put(_ sampleTime: Double, endingAt end: Double) {
+            second.withUnsafeBytes {
+                producer.put($0, channels: 1, sampleTime: sampleTime, hostTime: zero.0 + ticks(end - slow), arrived: zero.0 + ticks(end + 0.5 / 16_000))
+            }
+            _ = drain(feed, zero, at: end + 0.01)
+        }
+        for n in 0..<600 { put(Double(n * 16_000), endingAt: Double(n + 1) * slow) }
+        #expect(file.samples.count == 600 * 16_000 && !file.samples.contains(0))
+        // Two seconds without any audio, and it counts from 0.
+        put(0, endingAt: 600 * slow + 3)
+        #expect(abs(feed.writer.elapsed - (599 * slow + 3)) < 0.001 && feed.writer.skipped == 0)
+    }
+
     /// A host-clock stamp told by the Mac's clock, before and after the moment it's told from.
     @Test func hostMomentsTellTheTime() {
         let now = HostMoment(ticks: ticks(100), date: Date(timeIntervalSince1970: 1_000))
