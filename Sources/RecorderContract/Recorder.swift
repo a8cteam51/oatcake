@@ -321,11 +321,12 @@ public enum CaptureCheck {
         return changed || now.timeIntervalSince(lastSign) > 2
     }
 
-    /// Whether the call audio, about to be started again, still leaves out what Oatcake plays. Not once a
-    /// start that did has given no buffers at all, not even silent ones: leaving it out is worth less than
-    /// the call, so in case that's why, the next start takes everything the Mac plays.
+    /// Whether the call audio, about to be started again, still leaves out what Oatcake plays. After a start
+    /// that gave no buffers at all, not even silent ones, the next is made the other way: leaving it out is
+    /// worth less than the call, in case that's why; but if taking everything gives nothing either, it
+    /// wasn't, and it's left out again.
     public static func leavesOutOatcake(_ leavingOut: Bool, running: Bool, changed: Bool, heard: Bool) -> Bool {
-        leavingOut && (!running || changed || heard)
+        running && !changed && !heard ? !leavingOut : leavingOut
     }
 
     /**

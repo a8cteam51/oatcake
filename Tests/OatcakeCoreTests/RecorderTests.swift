@@ -328,15 +328,17 @@ import Testing
     }
 
     /// What Oatcake plays is left out of the call audio for as long as that gives any audio: a start
-    /// that gave none is followed by one that takes everything, for the rest of the recording. A change
-    /// of format before the first audio, or a start that failed, isn't a sign of anything.
+    /// that gave none is followed by one that takes everything, and one of those that gives none either (the
+    /// devices are closed for a sleep, say) by one that leaves it out again. A change of format before the
+    /// first audio, or a start that failed, isn't a sign of anything.
     @Test func oatcakesOwnSoundIsLeftOutUnlessThatsSilent() {
         func still(_ leavingOut: Bool = true, running: Bool = true, changed: Bool = false, heard: Bool) -> Bool {
             CaptureCheck.leavesOutOatcake(leavingOut, running: running, changed: changed, heard: heard)
         }
         #expect(still(heard: true) && still(changed: true, heard: false) && still(running: false, heard: false))
         #expect(!still(heard: false))
-        #expect(!still(false, heard: true) && !still(false, running: false, heard: false))
+        #expect(!still(false, heard: true) && !still(false, running: false, heard: false) && !still(false, changed: true, heard: false))
+        #expect(still(false, heard: false))
     }
 
     /// The name the recorder leaves Oatcake's sound out by is the one Oatcake is built with.
