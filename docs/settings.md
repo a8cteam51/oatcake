@@ -9,8 +9,12 @@ on its defaults, says so when it opens, and keeps the file beside it as `config.
 The same goes for a setting in it that can't be read (a value of the wrong kind, or `null` where
 there has to be one): that one is on its default, the others are as they were, and Oatcake says
 which. A list keeps the items that can be read. A setting that isn't in the file is on its default
-and says nothing. A `config.json` that can't be read at all (its permissions, say) can't be copied either:
-Oatcake says so, and that changing a setting may save over it. A `voiceprints.json` that can't be
+and says nothing. A `config.json` that can't be read at all (its permissions, say) can't be copied either.
+Oatcake says so and leaves it as it is: a setting you change is used until you quit but isn't
+saved, and a note says why each time. Put the file right, then quit Oatcake and open it again to
+have your settings back; or move the file out of that folder, and the next change you make starts a new
+one. If the file only becomes unreadable while Oatcake is open, changes are saved again as soon as
+it can be read. A `voiceprints.json` that can't be
 read at all is left as it is: saving a call whose voices are named stops and says so, and the call
 waits under Who's who until it can be read. A
 setting that works by notification says so when notifications are turned off for Oatcake in System

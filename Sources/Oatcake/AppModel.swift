@@ -325,6 +325,9 @@ final class AppModel {
     private(set) var mcpAddingOffNotSaved = false
     /// Why the settings couldn't be read at launch, until it has been shown.
     private var configProblem: String?
+    /// config.json was there and couldn't be read at all as Oatcake opened, so these aren't your settings:
+    /// they aren't saved over yours, even once they can be read (Config.save).
+    private var openedWithoutSettings: Bool
     private var timers: [Timer] = []
     private var toastTask: Task<Void, Never>?
     /// A read of the Meetings folder is under way, and another has been asked for since it began.
@@ -343,6 +346,7 @@ final class AppModel {
         // nothing to set up. After this it's made only when it's chosen in Settings: one that has gone
         // missing is said, not made again empty (Meetings.isMissing).
         let firstRun = !FileManager.default.fileExists(atPath: Paths.config.path)
+        openedWithoutSettings = Config.isUnreadable()
         let (config, problem) = Config.loadWithProblem()
         if firstRun { try? FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true) }
         self.config = config
@@ -1099,7 +1103,8 @@ final class AppModel {
 
     private func persistSettings(disablingMCP: Bool = false, disablingAdding: Bool = false, movingLibrary: Bool = false) {
         do {
-            try config.save()
+            try config.save(openedWithout: openedWithoutSettings)
+            openedWithoutSettings = false
             mcpOffNotSaved = false
             mcpAddingOffNotSaved = false
         } catch {
