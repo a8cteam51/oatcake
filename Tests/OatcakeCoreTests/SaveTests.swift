@@ -286,12 +286,12 @@ import Testing
             return Recording(id: id, dir: dir, title: "Planning", folder: "", startedAt: Date(), state: .processed)
         }
         let meetings = Meetings(root: config.meetingsRoot)
-        let unsplit = try saveMeeting(config, try recording("2026-11-10T14-00-00-000Z", []), decisions: [:], folder: "", voiceprints: tmp.appendingPathComponent("v.json"))
+        let unsplit = try saveMeeting(config, try recording("2026-11-10T14-00-00-000Z", []), decisions: [:], folder: "", data: tmp)
         let files = try meetings.read(unsplit)
         #expect(files.transcript.contains("**[00:04] Call audio:** Hello."))
         #expect(files.meta.participants == ["Jane Doe"])
         let unnamed = try saveMeeting(config, try recording("2026-11-11T14-00-00-000Z", [SpeakerInfo(id: "A", seconds: 2, embedding: nil, suggestion: nil, quotes: [])]),
-                                      decisions: ["A": .name("")], folder: "", voiceprints: tmp.appendingPathComponent("v.json"))
+                                      decisions: ["A": .name("")], folder: "", data: tmp)
         #expect(try meetings.read(unnamed).meta.participants == ["Jane Doe", "Voice 1"])
     }
 
@@ -521,20 +521,20 @@ import Testing
         let fm = FileManager.default
         // Saved under the name before (as that version would have), then saved again.
         let rec = try recording("2026-11-10T14-00-10-000Z", at: "2026-11-10T14:00:10.000Z")
-        let first = try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title)
+        let first = try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title, data: tmp)
         try fm.moveItem(at: config.meetingsRoot.appendingPathComponent(first), to: config.meetingsRoot.appendingPathComponent("Team/" + then))
-        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title) == "Team/" + then)
+        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Team", title: title, data: tmp) == "Team/" + then)
         #expect(try fm.contentsOfDirectory(atPath: config.meetingsRoot.appendingPathComponent("Team").path) == [then])
         // Another call with the same title in the same minute has a meeting of its own.
         let other = try recording("2026-11-10T14-00-50-000Z", at: "2026-11-10T14:00:50.000Z")
-        #expect(try saveMeeting(config, other, decisions: [:], folder: "Team", title: title) == "Team/" + now)
+        #expect(try saveMeeting(config, other, decisions: [:], folder: "Team", title: title, data: tmp) == "Team/" + now)
         // A first try that failed before it wrote meeting.json left only the transcript under the name
         // before: the save tried again goes into that folder, not into a second one beside it.
         try fm.createDirectory(at: config.meetingsRoot.appendingPathComponent("Clients"), withIntermediateDirectories: true)
         let partWritten = config.meetingsRoot.appendingPathComponent("Clients/" + then)
         try fm.createDirectory(at: partWritten, withIntermediateDirectories: true)
         try "**[00:01] John Doe:** Morning all.\n".write(to: partWritten.appendingPathComponent("transcript.md"), atomically: true, encoding: .utf8)
-        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Clients", title: title) == "Clients/" + then)
+        #expect(try saveMeeting(config, rec, decisions: [:], folder: "Clients", title: title, data: tmp) == "Clients/" + then)
         #expect(try fm.contentsOfDirectory(atPath: config.meetingsRoot.appendingPathComponent("Clients").path) == [then])
     }
 
@@ -1136,8 +1136,7 @@ import Testing
             return try #require(Recordings.get(id, recordings: recordings))
         }
         func save(_ rec: Recording, _ name: String) throws -> String {
-            try saveMeeting(config, rec, decisions: ["A": .name(name)], folder: "Team", title: rec.title, voiceprints: tmp.appendingPathComponent("voiceprints.json"),
-                            todoReminders: tmp.appendingPathComponent("todo-reminders.json"), afterSave: tmp.appendingPathComponent("after-save.json"))
+            try saveMeeting(config, rec, decisions: ["A": .name(name)], folder: "Team", title: rec.title, data: tmp)
         }
         func written(_ rel: String) throws -> String {
             let file = config.meetingsRoot.appendingPathComponent(rel).appendingPathComponent("meeting.json")

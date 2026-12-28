@@ -331,7 +331,8 @@ final class Jobs {
             if let question = discardQuestions.removeValue(forKey: id) { app.withdraw(question) }
             let (path, into) = try await offTaskThreads {
                 Result {
-                    let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
+                    let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true,
+                                               voiceprints: Paths.voiceprints, todoReminders: Paths.todoReminders, afterSave: Paths.afterSave)
                     let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
                     // A part whose summary is to come: noted, so it's written even if Oatcake quits first.
                     if into != nil, withSummary { try? expectCarriedOnSummary(part: rec.id) }
@@ -373,7 +374,8 @@ final class Jobs {
             Result {
                 // Asked before saving: after it, what the voices were saved as is no longer on record.
                 let leftOut = leavesOutSavedVoice(rec, decisions)
-                let saved = try saveMeeting(config, rec, decisions: decisions, folder: "", into: path)
+                let saved = try saveMeeting(config, rec, decisions: decisions, folder: "", into: path,
+                                            voiceprints: Paths.voiceprints, todoReminders: Paths.todoReminders, afterSave: Paths.afterSave)
                 let files = try? Meetings(root: config.meetingsRoot).read(saved)
                 // A meeting carried on whose summary is in parts: only this part's is written again. A
                 // part that added nothing has no section, but the other parts' say it's in parts.
@@ -550,7 +552,8 @@ final class Jobs {
                 // Asked before the save, which empties it.
                 let hadDraft = meetingRegenerated(by: rec, meetingsRoot: config.meetingsRoot)
                     .flatMap { try? Meetings(root: config.meetingsRoot).read($0) }.map { !$0.draft.trimmed.isEmpty } ?? false
-                let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title)
+                let path = try saveMeeting(config, rec, decisions: decisions, folder: folder, title: title,
+                                           voiceprints: Paths.voiceprints, todoReminders: Paths.todoReminders, afterSave: Paths.afterSave)
                 let into = rec.regenerates == nil ? carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot) : nil
                 // Its summary is to come: noted, so it's written even if Oatcake quits first.
                 if into != nil { try? expectCarriedOnSummary(part: rec.id) }
