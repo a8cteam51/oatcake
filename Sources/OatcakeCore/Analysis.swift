@@ -582,7 +582,7 @@ let namesSchema = #"{"type":"object","properties":{"speakers":{"type":"array","i
 private func namesFromTranscript(_ config: Config, title: String, lines: [Line], speakers: [SpeakerInfo]) async throws -> [String: Suggestion] {
     let unknown = speakers.filter { $0.suggestion == nil }.map(\.id)
     func label(_ id: String) -> String {
-        id == me ? "\(config.myName) (recorder)" : speakers.first { $0.id == id }?.suggestion?.name ?? "Speaker \(id)"
+        id == me ? "\(config.myName) (recorder)" : speakers.first { $0.id == id }?.suggestion.flatMap { $0.startingName.isEmpty ? nil : $0.startingName } ?? "Speaker \(id)"
     }
     let head = ["Meeting title: \(title)", config.jargonLine].filter { !$0.isEmpty }.joined(separator: "\n")
     let task = """

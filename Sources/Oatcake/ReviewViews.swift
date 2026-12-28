@@ -512,7 +512,7 @@ struct ReviewView: View {
         // Left out, it goes by its number whatever name it had: nobody of that name is in the meeting.
         let shown = v.leftOut ? label(analysis, s.id) : v.mixed ? "Several people" : v.name.trimmed.isEmpty ? label(analysis, s.id) : v.name.trimmed
         let absorbed = analysis.speakers.filter { voices[$0.id]?.into == s.id }
-        let fromSuggestion = s.suggestion.map { v.name == $0.name && !v.mixed } ?? false
+        let fromSuggestion = s.suggestion.map { ([$0.name] + ($0.alsoNamed ?? [])).contains(v.name) && !v.mixed } ?? false
         let targets = visible.filter { $0.id != s.id && voices[$0.id]?.mixed != true && voices[$0.id]?.leftOut != true }
         return card {
             HStack(spacing: 10) {

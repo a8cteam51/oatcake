@@ -353,8 +353,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // A call that was paused ran longer by the clock than was recorded: how long it is, under its
         // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
         // length it was saved with stays.
-        let length = pauses.isEmpty ? nil
-            : recordedLength(rec.dir) ?? (try? readMeetingJSON(out, in: config.meetingsRoot))?.meta.length
+        let length = (pauses.isEmpty ? nil : recordedLength(rec.dir)) ?? kept?.length
         var meta = MeetingMeta()
         meta.title = title
         meta.startedAt = analysis.startedAt

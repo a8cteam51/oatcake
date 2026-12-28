@@ -385,11 +385,13 @@ import Testing
                                                           micPauses: [2.0004, 1.5])))
         let rel = try place.save(place.config, rec, unchecked: true)
         let library = Meetings(root: place.meetings)
-        #expect(try library.read(rel).meta.pauses == [1.5, 2])
+        let first = try library.read(rel).meta
+        #expect(first.pauses == [1.5, 2] && first.length != nil)
         try FileManager.default.removeItem(at: meta)
         try place.save(place.config, rec, ["A": .name("Jane Smith")], into: rel)
         let files = try library.read(rel)
         #expect(files.meta.pauses == [1.5, 2] && files.meta.participants == ["John Doe", "Jane Smith"])
+        #expect(files.meta.length == first.length)
     }
 
     /// Until it's saved the meeting is as it was, to the byte: when the analysis never finishes, when
