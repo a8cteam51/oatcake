@@ -17,7 +17,8 @@ Applications) and opens it. The installer comes from the release itself. Files t
 downloads don't get macOS's quarantine flag, so there's no warning to get past. Run it again to
 update to the latest release; it quits Oatcake first if it's open, or, while a call is being
 recorded or transcribed, stops and asks you to stop the recording, or let it finish transcribing,
-first. An app reading your meetings ([MCP server](settings.md#other-apps-local-mcp-server)) doesn't
+first. It stops, too, while someone else signed in to the Mac is using the copy it would replace; a
+copy of their own doesn't hold it up. An app reading your meetings ([MCP server](settings.md#other-apps-local-mcp-server)) doesn't
 hold it up, and goes on using the copy of Oatcake it started until you restart that app. When that
 version is installed already, it just opens it; when a newer one is (because a release was
 withdrawn, say), it says so and installs nothing. Two settings go before `sh`: `OATCAKE_REINSTALL=1` installs the same version

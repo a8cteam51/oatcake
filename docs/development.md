@@ -10,10 +10,15 @@ isn't needed.
 
 ```sh
 swift build                  # debug build of everything
-swift test                   # the core's tests (Tests/OatcakeCoreTests, a file for each area)
+Scripts/test.sh              # the core's tests (Tests/OatcakeCoreTests, a file for each area)
 Scripts/bundle.sh            # build/Oatcake.app, release build, recorder and llama.cpp inside
 Scripts/bundle.sh debug      # the same, debug build
 ```
+
+`Scripts/test.sh` is how the Test and Release workflows run the tests too: one at a time, in a data
+folder of their own that's deleted afterwards, and stopped after five minutes with a note of where
+they're stuck. `Scripts/test.sh --filter ParseTests` runs one file's. Run by itself, `swift test` lets
+a test that forgets to name its own files reach the folder your own Oatcake keeps its data in.
 
 `Scripts/bundle.sh` signs with the "Oatcake Release" certificate when that's in your keychain,
 and ad-hoc otherwise. macOS ties the recorder's microphone and system-audio permission to the
@@ -126,4 +131,4 @@ Open a build on it with `OATCAKE_DATA_DIR=<folder>/data`, as above.
   ical.js's output
 - `Sources/OatcakeBench/`, `Benchmark/` — the language-model benchmark: Oatcake's own summary,
   names and Ask on a made-up call with an answer key ([Benchmark/README.md](../Benchmark/README.md))
-- `Scripts/` — bundling, versioning, signing `latest.json`, screenshots and their made-up library
+- `Scripts/` — running the tests, bundling, versioning, signing `latest.json`, screenshots and their made-up library
