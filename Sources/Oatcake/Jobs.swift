@@ -587,12 +587,13 @@ final class Jobs {
 
     /// A saved recording's working folder has done its job: it goes, in the background, with any
     /// audio that was kept moved into the meeting first. Also run at launch, for folders left by
-    /// earlier versions (which kept them) or by a copy of Oatcake that quit before it got to this.
-    func tidySavedRecordings() {
+    /// earlier versions (which kept them) or by a copy of Oatcake that quit before it got to this. Only
+    /// then (`atLaunch`) do those whose meetings have gone go as well: Undo can bring a meeting back.
+    func tidySavedRecordings(atLaunch: Bool = false) {
         let root = config.meetingsRoot
         tidyingRuns += 1
         tidying.async {
-            let problems = Recordings.tidySaved(meetingsRoot: root)
+            let problems = Recordings.tidySaved(meetingsRoot: root, clearGone: atLaunch)
             Task { @MainActor in
                 self.tidyingRuns -= 1
                 // Said, rather than left to happen again unseen: the folder is kept and tried again next time.

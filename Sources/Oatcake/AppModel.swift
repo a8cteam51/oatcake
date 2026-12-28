@@ -394,12 +394,11 @@ final class AppModel {
         // What Ask answered during the call now links to the meeting it was saved as.
         jobs.callSaved = { [unowned self] recording, meeting, start in self.ask.callSaved(recording, as: meeting, after: start) }
         jobs.isLive = { [unowned self] in self.recording.activeIDs.contains($0) }
-        // A meeting saved without checking who's who keeps voice clips in Oatcake's own folder: they go with it.
-        // Edits still waiting for them have nowhere to go.
-        library.whenTrashed = { [unowned self] paths in
-            self.jobs.tidySavedRecordings()
-            self.edits.discard(paths)
-        }
+        // Edits still waiting for them have nowhere to go. What's kept of a call saved without checking
+        // who's who (its voice clips) stays until the next launch, for Undo (Recordings.tidySaved).
+        library.whenTrashed = { [unowned self] in self.edits.discard($0) }
+        // A call's kept audio that hadn't been put into its meeting when that went to the Trash goes in now.
+        library.whenPutBack = { [unowned self] in self.jobs.tidySavedRecordings() }
         // Ask opening or closing beside a meeting can fold the meeting list away or bring it back.
         ask.openChanged = { [unowned self] was in
             self.listMayHaveChanged(was: self.listShown(self.selection, askOpen: was, crowded: self.askCrowdsList))
@@ -473,7 +472,7 @@ final class AppModel {
         ModelServer.stopLeftover(name: ModelServer.embeddingName)
         // Search by meaning's model comes with the language model: one already here brings it now.
         Task { await downloads.fetchMeaningModelIfDue() }
-        jobs.tidySavedRecordings()
+        jobs.tidySavedRecordings(atLaunch: true)
         // After the clear-up above, which a script queued here waits for.
         jobs.takeUpWhatWasLeft()
         // What's left of a file that was being imported when Oatcake last quit.

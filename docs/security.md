@@ -329,7 +329,8 @@
   `audio.m4a` first, so it's in one place and goes to the Trash with the meeting. A meeting saved
   without checking who's who (After a call) keeps its analysis and voice clips there, but not the
   call's full tracks, until its voices are named, you choose Keep these names, or the meeting itself
-  goes (to the Trash, or deleted in Finder; that's noticed at launch and after the next save).
+  goes (to the Trash, or deleted in Finder): then they're deleted the next time Oatcake opens, not
+  before, so that **Undo** can put the meeting back with its voices still to be named.
 - Recording one call at a time is enforced by the app. If Oatcake crashes mid-call, the recorder
   carries on for up to ten minutes; opening Oatcake again in that time picks the recording up,
   and after it the recorder finishes by itself. A recorder that has gone is noticed within a

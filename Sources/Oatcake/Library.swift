@@ -15,6 +15,8 @@ final class Library {
     var whenMoved: @MainActor (_ from: String, _ to: String) -> Void = { _, _ in }
     /// Meetings (or folders) have gone to the Trash, by their paths: what was kept for them elsewhere can go too.
     var whenTrashed: @MainActor (_ paths: [String]) -> Void = { _ in }
+    /// Undo has put some of them back.
+    var whenPutBack: @MainActor () -> Void = {}
     private var config: Config { app.config() }
     private func toast(_ text: String, isError: Bool = false) { app.toast(text, isError) }
     private func refresh() { app.refresh() }
@@ -224,7 +226,10 @@ final class Library {
 
     /// Undo for Move to Trash: back from the Trash to where they were, the last to go first.
     private func putBack(_ items: [(node: TreeNode, url: URL)], into meetings: Meetings) {
-        defer { refresh() }
+        defer {
+            whenPutBack()
+            refresh()
+        }
         var back = 0
         do {
             for item in items.reversed() {

@@ -1169,7 +1169,8 @@ the same commands as its **⋯** menu, among them **Rename…**, **Move To**, **
 **Move to Trash**; right-click several for **Move 3 Meetings To**, **Show in Finder** or **Move 3
 Meetings to Trash…** (with however many are selected), which asks first.
 ⌘⌫ (File › Move to Trash) moves the meetings selected in the list to the Trash (asking first for
-several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved. Renaming a meeting changes its title (in
+several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved, with **Check
+who's who…** still there for one saved without checking. Renaming a meeting changes its title (in
 `meeting.json`) and its folder's name, which keeps its date. A title too long for a folder's name
 is cut short there and kept whole in `meeting.json`. If another folder there has the new name
 already, only the title changes. Dragged out of Oatcake, a meeting is
