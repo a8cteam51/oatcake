@@ -205,9 +205,25 @@ public enum Update {
 
     // Waits for Oatcake to quit, swaps the bundles, and opens whichever is in place: the new one, or
     // the old one put back if the swap failed. Runs detached, so it outlives the app.
-    private static let swapScript = #"""
-    pid=$1 dest=$2 staged=$3
-    old="$(dirname "$dest")/.Oatcake-old-$pid.app"
+    //
+    // Two things can go wrong between the two moves, should the folder change in that moment. Neither
+    // copy can be moved into place: the old one is then kept beside it under a name that can be seen
+    // (its own begins with a dot), or failing that where it is, and it's what's opened. Or something
+    // else is there by the time the new one is moved, and mv puts what it moves inside a folder that's
+    // there: that's taken out again, and counts as a move that failed. What's there is left alone.
+    static let swapScript = #"""
+    pid=$1 dest=$2 staged=$3 open=$4
+    folder="$(dirname "$dest")"
+    old="$folder/.Oatcake-old-$pid.app"
+    kept="$folder/Oatcake (old copy).app"
+    # Moves $1 to $2, where nothing may be yet.
+    place() {
+      [ ! -e "$2" ] && [ ! -L "$2" ] && mv "$1" "$2" || return 1
+      inside="$2/$(basename "$1")"
+      [ -e "$inside" ] || return 0
+      mv "$inside" "$1"
+      return 1
+    }
     echo "$(date): updating $dest"
     i=0
     while kill -0 "$pid" 2>/dev/null; do
@@ -215,21 +231,27 @@ public enum Update {
       if [ "$i" -gt 600 ]; then echo "Oatcake didn't quit; update abandoned"; rm -rf "$staged"; exit 1; fi
       sleep 0.2
     done
-    if mv "$dest" "$old"; then
-      if mv "$staged" "$dest"; then
+    if place "$dest" "$old"; then
+      if place "$staged" "$dest"; then
         rm -rf "$old"
         echo "updated"
       else
-        mv "$old" "$dest"
+        if place "$old" "$dest"; then
+          echo "couldn't move the update into place; kept the old copy"
+        else
+          dest=$old
+          if place "$old" "$kept"; then dest=$kept; fi
+          echo "couldn't move the update into place, or put the old copy back; the old copy is now $dest"
+        fi
         rm -rf "$staged"
-        echo "couldn't move the update into place; kept the old copy"
       fi
     else
       rm -rf "$staged"
       echo "couldn't move the old copy aside; kept it"
     fi
-    touch "$dest"
-    /usr/bin/open "$dest"
+    # Not when it isn't there: touch would make an empty file of that name.
+    if [ -d "$dest" ]; then touch "$dest"; fi
+    "$open" "$dest"
     """#
 
     /// Starts the swap; the caller quits straight after. Its output goes to update.log in Oatcake's
@@ -243,7 +265,7 @@ public enum Update {
             let process = Process()
             // A child process outlives Oatcake: it's handed to launchd when Oatcake exits.
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = ["-c", swapScript, "oatcake-update", String(getpid()), installed.path, staged.path]
+            process.arguments = ["-c", swapScript, "oatcake-update", String(getpid()), installed.path, staged.path, "/usr/bin/open"]
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = log
             process.standardError = log

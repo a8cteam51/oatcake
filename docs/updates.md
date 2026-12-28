@@ -31,7 +31,9 @@ macOS is running from a quarantined download (move it to Applications), one buil
 release certificate, or one in a folder you can't write to.
 For the last two it offers the install line instead. An update that can't finish leaves the copy
 you had: if Oatcake hasn't quit two minutes after you chose to install, the update is given up,
-and if the new copy can't be moved into place, the old one is put back and opened. Either way
-`update.log` in Oatcake's data folder says which. Oatcake also remembers the newest release it
+and if the new copy can't be moved into place, the old one is put back and opened. Should that fail
+too (something else has just taken its place, say), it's kept beside it as **Oatcake (old copy)** and
+opened from there; install Oatcake again to put it right. `update.log` in Oatcake's data folder says
+which happened. Oatcake also remembers the newest release it
 has been offered, and treats a feed that later names an older one as an error rather than as
 "up to date".
