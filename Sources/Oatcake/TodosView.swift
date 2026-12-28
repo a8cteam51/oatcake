@@ -58,9 +58,13 @@ struct TodosView: View {
     @ViewState private var editing: TodoItem?
     @ViewState private var edited = ""
     @FocusState private var editFocused: Bool
-    /// A list's text straight after a tick or an add here, until the app has read it back from disk,
-    /// so two quick ticks in one meeting don't undo each other.
-    @ViewState private var local: [String: String] = [:]
+    /// A list's text straight after a tick or an add here, until the app has read it back from disk
+    /// (show), so two quick ticks in one meeting don't undo each other.
+    @ViewState private var local: [String: Shown] = [:]
+    private struct Shown {
+        let text: String
+        let id = UUID()
+    }
     /// To-dos just ticked here: item ID → that tick. Where only open ones are listed (Open, and
     /// Home), each stays a moment so its tick and line can be seen before it leaves; on a person's
     /// page, before it joins the done ones. Ticked, unticked and ticked again, it's the last tick
@@ -80,7 +84,7 @@ struct TodosView: View {
         // here is read afresh, from its text as it is now.
         let items = local.isEmpty ? model.library.todoItems
             : model.library.todoItems.filter { local[$0.meeting.path] == nil } + allTodoItems(model.library.todoMeetings.compactMap { m in
-                local[m.path].map { text in with(m) { $0.todo = text } }
+                local[m.path].map { shown in with(m) { $0.todo = shown.text } }
             })
         SwiftUI.Group {
             if homePreview {
@@ -93,9 +97,6 @@ struct TodosView: View {
                 fullPage(items, today: today, myName: myName)
                     .focusedSceneValue(\.todoStatus, $status)
             }
-        }
-        .onChange(of: model.library.todoMeetings) {
-            local = local.filter { path, text in model.library.todoMeetings.first { $0.path == path }?.todo != text }
         }
         .onChange(of: status) { Remembered.status = status }
         .onChange(of: grouping) { Remembered.grouping = grouping }
@@ -165,37 +166,29 @@ struct TodosView: View {
 
     private func fullPage(_ items: [TodoItem], today: Date, myName: String) -> some View {
         let open = items.filter { !$0.todo.done }
-        let overdue = items.filter { $0.isOverdue(today: today) }
         // One ticked in Open leaves the list once its tick has been seen. It's under Done, where a
         // mis-tick can be undone.
         var list = items.filter { status == .open ? !$0.todo.done || justTicked.contains($0.id) : status == .done ? $0.todo.done : true }
-        switch owner {
-        case .everyone: break
-        case .mine: list = list.filter { isMe($0.todo.owner, myName) }
-        case .named(let name): list = list.filter { $0.todo.owner == name }
-        }
-        list.sort(by: dueFirst)
-        let groups = grouped(list, today: today, myName: myName)
-        var owners = Set(items.map(\.todo.owner).filter { !$0.isEmpty && !isMe($0, myName) })
-        // The person chosen when you were last here stays a choice, even with none of their to-dos left.
-        if case .named(let name) = owner { owners.insert(name) }
-        // Your own list (the Meetings folder's todo.md) isn't a meeting.
-        let fromMeetings = Set(open.filter { !$0.meeting.path.isEmpty }.map(\.meeting.path)).count
-        let fromYourList = open.contains { $0.meeting.path.isEmpty }
-        let sources = [fromMeetings > 0 ? "\(fromMeetings) meeting\(fromMeetings == 1 ? "" : "s")" : nil, fromYourList ? "your list" : nil]
-            .compactMap { $0 }.joined(separator: " and ")
+        list = list.filter { lists($0.todo.owner, myName: myName) }.sorted(by: dueFirst)
+        var owners = todoOwners(items, besides: myName)
+        // The person chosen when you were last here stays a choice, spelt as it was chosen, even with
+        // none of their to-dos left.
+        if case .named(let name) = owner { owners[personKey(name)] = name }
+        let groups = grouped(list, today: today, myName: myName, owners: owners)
 
         return ScrollView {
             // Lazy: only the rows in sight are made. Done and All list every to-do there has ever
             // been, and a stack that made them all took seconds to open on a long history.
             LazyVStack(alignment: .leading, spacing: 0) {
                 // No "To-dos" above it: the toolbar says that, directly above.
-                Text("\(open.count) open\(overdue.isEmpty ? "" : " · \(overdue.count) overdue")\(sources.isEmpty ? "" : " · from \(sources)"). Ticking one ticks it in its meeting too.")
-                    .foregroundStyle(.secondary)
-                addField.padding(.top, 22)
-                // How adding works, shown whether or not the field has the keyboard.
-                Text("Goes on your own list, as yours unless you name someone: Send the deck - Jane - due Fri, Nov 6. To add one to a meeting, use the to-dos at the top of its summary.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                Text(about(items, today: today)).foregroundStyle(.secondary)
+                // Not over Done: one added is open, so it wouldn't be in the list under the field.
+                if status != .done {
+                    addField.padding(.top, 22)
+                    // How adding works, shown whether or not the field has the keyboard.
+                    Text("Goes on your own list, as yours unless you name someone: Send the deck - Jane - due \(exampleDue()). To add one to a meeting, use the to-dos at the top of its summary.")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                }
                 ForEach(groups, id: \.key) { group in
                     HStack(spacing: 6) {
                         if grouping == .owner, let o = group.items.first?.todo.owner, !o.isEmpty {
@@ -222,7 +215,7 @@ struct TodosView: View {
                     let none = status == .done ? "Nothing ticked off yet." : "No \(status == .all ? "" : "open ")to-dos\(owner == .everyone ? "" : " for this person")."
                     if items.isEmpty {
                         // None anywhere yet, rather than none that the choices above show.
-                        EmptyState(title: "No to-dos yet", symbol: "checkmark.square", description: "To-dos from your meetings are gathered here, and you can add your own above.")
+                        EmptyState(title: "No to-dos yet", symbol: "checkmark.square", description: "To-dos from your meetings are gathered here, and you can add your own \(status == .done ? "under Open" : "above").")
                             .frame(maxWidth: .infinity).padding(.top, 24)
                     } else {
                         Text(none).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 40)
@@ -256,12 +249,40 @@ struct TodosView: View {
                 Picker("Owner", selection: $owner) {
                     Text("Everyone’s").tag(Owner.everyone)
                     Text("Mine").tag(Owner.mine)
-                    ForEach(owners.sorted(), id: \.self) { Text("\($0)’s").tag(Owner.named($0)) }
+                    ForEach(owners.sorted { $0.key < $1.key }, id: \.key) { Text("\($0.value)’s").tag(Owner.named($0.value)) }
                 }
                 .fixedSize()
                 .accessibilityLabel("Owner")
             }
         }
+    }
+
+    /// Whether the owner chosen lists a to-do of `todoOwner`'s.
+    private func lists(_ todoOwner: String, myName: String) -> Bool {
+        switch owner {
+        case .everyone: true
+        case .mine: isMe(todoOwner, myName)
+        case .named(let name): owns(name, todoOwnedBy: todoOwner, myName: myName)
+        }
+    }
+
+    /// The line over the list: how many to-dos are under Open, Done or All, whichever is chosen, and
+    /// where those are from.
+    private func about(_ items: [TodoItem], today: Date) -> String {
+        let listed = items.filter { status == .all || $0.todo.done == (status == .done) }
+        let open = items.filter { !$0.todo.done }.count, overdue = items.filter { $0.isOverdue(today: today) }.count
+        let late = overdue == 0 ? "" : " · \(overdue) overdue"
+        let count = switch status {
+        case .open: "\(open) open\(late)"
+        case .done: "\(listed.count) done"
+        case .all: "\(listed.count) to-do\(listed.count == 1 ? "" : "s") · \(open) open\(late)"
+        }
+        // Your own list (the Meetings folder's todo.md) isn't a meeting.
+        let meetings = Set(listed.map(\.meeting.path).filter { !$0.isEmpty }).count
+        let sources = [meetings > 0 ? "\(meetings) meeting\(meetings == 1 ? "" : "s")" : nil,
+                       listed.contains { $0.meeting.path.isEmpty } ? "your list" : nil].compactMap { $0 }.joined(separator: " and ")
+        return "\(count)\(sources.isEmpty ? "" : " · from \(sources)"). "
+            + (status == .done ? "Unticking one unticks it in its meeting too." : "Ticking one ticks it in its meeting too.")
     }
 
     private struct Group {
@@ -270,15 +291,19 @@ struct TodosView: View {
         var items: [TodoItem]
     }
 
-    private func grouped(_ list: [TodoItem], today: Date, myName: String) -> [Group] {
+    /// `owners`: how each owner is written, whichever way each of their to-dos spells them (todoOwners).
+    private func grouped(_ list: [TodoItem], today: Date, myName: String, owners: [String: String]) -> [Group] {
         func key(_ t: TodoItem) -> (String, String) {
             switch grouping {
             case .folder:
                 let f = t.meeting.path.isEmpty ? "" : parentOf(t.meeting.path)
-                return (folderPath(f), folderPath(f))
+                // As the folder menus name it, and apart from a folder of your own called Meetings.
+                let label = f.isEmpty ? "Meetings (top level)" : folderPath(f)
+                return (label, label)
             case .owner:
                 if isMe(t.todo.owner, myName) { return ("0", "You") }
-                return t.todo.owner.isEmpty ? ("2", "No owner") : ("1" + t.todo.owner, t.todo.owner)
+                let person = personKey(t.todo.owner)
+                return person.isEmpty ? ("2", "No owner") : ("1" + person, owners[person] ?? t.todo.owner)
             case .due:
                 // One just ticked in Open stays in its group (Overdue, say) until it leaves.
                 let group = (justTicked.contains(t.id) && status == .open ? with(t) { $0.todo.done = false } : t).dueGroup(today: today)
@@ -429,9 +454,12 @@ struct TodosView: View {
         let text = draft.trimmed
         guard !text.isEmpty else { return }
         do {
-            try model.library.addTodo("", typedTodo(text, owner: model.config.myName))
-            local[""] = onDisk("")
+            let typed = typedTodo(text, owner: model.config.myName)
+            try model.library.addTodo("", typed)
+            show("", onDisk(""))
             draft = ""
+            // Added while someone else's are listed, it'd be nowhere to be seen: everyone's are listed then.
+            if !homePreview, !lists(parseTodos("- [ ] " + typed).first?.owner ?? "", myName: model.config.myName) { owner = .everyone }
             model.toast("Added to your list")
         } catch {
             model.toast(error.localizedDescription, isError: true)
@@ -441,6 +469,20 @@ struct TodosView: View {
     /// A list as its file is now. The file is changed as it stands, never written over with what
     /// this page last read, so this is what's shown until the app has read it back too.
     private func onDisk(_ path: String) -> String? { model.library.readTodo(path) }
+
+    /// Shows a list just changed here as `text`, its file as it is now, until the app has read the
+    /// Meetings folder since: what it read then is shown, whatever it says. Another program may have
+    /// written the file again before that read, so it needn't be `text`. nil shows the list as last read.
+    private func show(_ path: String, _ text: String?) {
+        let shown = text.map { Shown(text: $0) }
+        local[path] = shown
+        guard let shown else { return }
+        Task {
+            await model.refreshed()
+            // Not once it's been changed here again: that change's own read is on its way.
+            if local[path]?.id == shown.id { local[path] = nil }
+        }
+    }
 
     private func tick(_ item: TodoItem) {
         let path = item.meeting.path
@@ -452,10 +494,13 @@ struct TodosView: View {
                 if ticks[item.id] == tick { _ = withAnimation { ticks[item.id] = nil } }
             }
         }
-        model.library.tick(path, item.todo, undo: undoManager) { [local = $local] text in
+        model.library.tick(path, item.todo, undo: undoManager) { text in
             // nil: nothing was ticked, and the list is read again.
-            withAnimation { local.wrappedValue[path] = text }
-            if text != nil { model.toast("\(item.todo.done ? "Unticked" : "Ticked") in \(path.isEmpty ? "your list" : "“\(item.meeting.title)”")") }
+            withAnimation { show(path, text) }
+            // As the file has it now: `item` is as it was before the tick, and this runs for ⌘Z too.
+            if let ticked = text.flatMap({ isTicked($0, item.todo) }) {
+                model.toast("\(ticked ? "Ticked" : "Unticked") in \(path.isEmpty ? "your list" : "“\(item.meeting.title)”")")
+            }
         }
     }
 
@@ -465,10 +510,10 @@ struct TodosView: View {
         do {
             guard try model.library.editTodo(path, item.todo, to: body) else {
                 // It isn't in the file as it's shown here: nothing was changed, and the list is read again.
-                withAnimation { local[path] = nil }
+                withAnimation { show(path, nil) }
                 return model.toast("That to-do has changed in your list since this page was read, so it wasn’t changed. The list has been read again.")
             }
-            withAnimation { local[path] = onDisk(path) }
+            withAnimation { show(path, onDisk(path)) }
             model.toast(body == nil ? "Deleted from your list" : "Changed in your list")
         } catch {
             model.toast(error.localizedDescription, isError: true)

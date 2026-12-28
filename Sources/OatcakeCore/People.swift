@@ -90,6 +90,18 @@ public func owns(_ person: String, todoOwnedBy owner: String, myName: String) ->
     return personKey(owner) == key || (key == personKey(myName) && isMe(owner, myName))
 }
 
+/// Whose to-dos there are, for choosing one person's on the To-dos page: each person once however
+/// their to-dos spell them, by personKey, written as the newest meeting with a to-do of theirs writes
+/// them, without what's in brackets after it. Not you: yours are under Mine.
+public func todoOwners(_ items: [TodoItem], besides myName: String) -> [String: String] {
+    var owners: [String: (name: String, met: Date)] = [:]
+    for item in items where !isMe(item.todo.owner, myName) {
+        let key = personKey(item.todo.owner), met = item.meeting.startedAt ?? .distantPast
+        if !key.isEmpty, owners[key].map({ $0.met < met }) ?? true { owners[key] = (plainName(item.todo.owner), met) }
+    }
+    return owners.mapValues(\.name)
+}
+
 /// What a person's page shows.
 public struct PersonPage: Equatable, Sendable {
     /// Their name as the newest meeting they were in writes it, or else as it was asked for, in

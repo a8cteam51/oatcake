@@ -90,6 +90,16 @@ import Testing
         #expect(try #require(problem(again.replacingOccurrences(of: "[x]", with: "[ ]"))).contains("in Oatcake"))
     }
 
+    /// Whether a to-do is ticked in its file now, for saying what a tick did: ⌘Z is given the to-do as
+    /// it was before the tick.
+    @Test func tickedNow() throws {
+        let md = "- [ ] Book room\n- [ ] Send the deck — Jane\n", todo = parseTodos(md)[1]
+        let ticked = try #require(toggleTodo(md, todo))
+        #expect(isTicked(ticked, todo) == true)
+        #expect(isTicked(try #require(toggleTodo(ticked, todo)), todo) == false)
+        #expect(isTicked("- [ ] Book room\n", todo) == nil)
+    }
+
     /// The due date in the examples of a to-do to type: always one that's read as a date, a week away,
     /// on any day of the year, on your own list and in a meeting that day.
     @Test func exampleDueDates() throws {

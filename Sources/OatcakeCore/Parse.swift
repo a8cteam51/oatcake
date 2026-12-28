@@ -234,6 +234,10 @@ private func sameTodo(_ a: Todo, _ b: Todo) -> Bool {
     a.text == b.text && a.owner == b.owner && a.due == b.due && a.stamp == b.stamp
 }
 
+/// Whether `todo` (found as toggleTodo finds it) is ticked in todo.md. nil when it can't be told which
+/// to-do that is any more.
+public func isTicked(_ markdown: String, _ todo: Todo) -> Bool? { findTodo(markdown, todo)?.done }
+
 /// todo.md with `todo` (found as toggleTodo finds it) written as `body` instead, its tick kept, or
 /// taken out when `body` is nil. nil when it can't be told which to-do that is any more.
 public func editTodo(_ markdown: String, _ todo: Todo, to body: String?) -> String? {
