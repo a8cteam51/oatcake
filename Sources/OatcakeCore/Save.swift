@@ -763,6 +763,16 @@ let replyTokens = 8_192
 /// a server of your own.
 func replyRoom(_ llm: LlmConfig) -> Int { LocalModels.find(llm.model)?.replyTokens ?? replyTokens }
 
+/**
+ * How much of the model's window a request takes: every text it sends, the system message's too, with
+ * room for the reply (replyRoom) and some to spare, for the chat's own markup and the few words of
+ * Oatcake's that aren't counted (which part of a call it is, say). For a request that's still to be
+ * filled, what's left of the window after its fixed texts is the room for the rest.
+ */
+func windowTokens(for texts: String..., reply room: Int, spare: Int = 200) -> Int {
+    texts.reduce(room + spare) { $0 + LocalModels.tokens(in: $1) }
+}
+
 /// The least room for a reply that makes joining a long call's notes worth asking for: about 750
 /// words, a summary of middling length in the tests (docs/models.md has them at 415 to 1,134). With
 /// less left of the window than that, the reply would be cut off before it was done.
@@ -822,14 +832,13 @@ private let mergeTask = """
 /**
  * The request that joins a long call's notes on each part into one summary: the system message, and
  * the meeting's head, the notes and the summary's task (`task`, with what it says about times). And
- * the window it needs, sized as each part's requests are: the system message and the prompt, with
- * room for the reply (`room`) and 200 to spare for the chat's own markup.
+ * the window it needs, sized as each part's requests are (windowTokens), with `room` for the reply.
  */
 func joinRequest(head: String, notes: [String], task: String, room: Int) -> (messages: [ChatMessage], tokens: Int) {
     let joined = notes.enumerated().map { "Notes on part \($0 + 1) of \(notes.count):\n\($1)" }.joined(separator: "\n\n")
     let prompt = "\(head)\n\nThe meeting was long, so notes were written on each part of it in turn. Here they are, in order.\n\n\(joined)\n\n\(mergeTask)\n\(task)"
     return ([ChatMessage("system", notesSystem), ChatMessage("user", prompt)],
-            LocalModels.tokens(in: notesSystem) + LocalModels.tokens(in: prompt) + room + 200)
+            windowTokens(for: notesSystem, prompt, reply: room))
 }
 
 /// The shape the to-dos come back in. The model's server holds the reply to it.
@@ -875,12 +884,11 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
     let lead = "\(head)\n\n\(transcriptOf) ([mm:ss] is the time into the call)"
     // Each request sends the system message, the prompt (`lead`, then the transcript or a part of it)
     // and one task: the summary's, the to-dos', the chapters' or the tags'. So the room a request needs
-    // is its prompt's, the system message's and the longest task's, with room for the reply and 200 to
-    // spare (for the chat's own markup, and the words that say which part it is); and a part of the
-    // transcript has what's left of the window after the rest of that.
+    // is its prompt's and, as `overhead`, the rest of it with the longest task (windowTokens); and a
+    // part of the transcript has what's left of the window after the rest of that.
     let tasks = [only == .todos ? nil : timedTask, only == .summary ? nil : todosTask, asksChapters ? chaptersTask(atMost: maxChapters) : nil,
                  tagsAsked].compactMap { $0 }
-    let overhead = LocalModels.tokens(in: notesSystem) + (tasks.map { LocalModels.tokens(in: $0) }.max() ?? 0) + room + 200
+    let overhead = tasks.map { windowTokens(for: notesSystem, $0, reply: room) }.max() ?? windowTokens(for: notesSystem, reply: room)
     let parts = splitTranscript(transcript, tokens: max(2_000, largestContext(config.llm) - LocalModels.tokens(in: lead + ":\n\n\n") - overhead))
 
     var summaries: [String] = []

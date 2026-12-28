@@ -631,6 +631,21 @@ import Testing
         #expect(join.tokens == sent + replyTokens + 200)
     }
 
+    /// One sum for every request's share of the window, coming to what each one's own did: a summary's
+    /// and the joining of its parts' (the system message and the prompt, 200 to spare), and Ask's, a
+    /// question's during a call and a brief's (their fixed texts as one, 300). A draft for sharing, a
+    /// change to a summary and the names for voices left out their system message, and come to that
+    /// much more.
+    @Test func windowsShareIsWhatItWas() {
+        let tokens = LocalModels.tokens(in:)
+        let system = "You write meeting notes from a call's transcript.", prompt = String(repeating: "We went through the plan. ", count: 41)
+        for room in [replyTokens, 16_384, 32_768] {
+            #expect(windowTokens(for: system, prompt, reply: room) == tokens(system) + tokens(prompt) + room + 200)
+            #expect(windowTokens(for: system + prompt, reply: room, spare: 300) == tokens(system + prompt) + room + 300)
+            #expect(windowTokens(for: system, prompt, reply: room) - (tokens(prompt) + room + 200) == tokens(system))
+        }
+    }
+
     /// To-dos turned off: only the summary is asked for, and the meeting's todo.md is left as it was.
     @Test func noTodosWhenTurnedOff() async throws {
         let meetings = TestMeetings()

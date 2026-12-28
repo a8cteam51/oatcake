@@ -569,7 +569,7 @@ private func namesFromTranscript(_ config: Config, title: String, lines: [Line],
         """
     // People say who they are early on: a call too long for the model keeps its start.
     let reply = replyRoom(config.llm)
-    let room = largestContext(config.llm) - LocalModels.tokens(in: head + task) - reply - 200
+    let room = largestContext(config.llm) - windowTokens(for: namesSystem, head + task, reply: reply)
     var said: [String] = []
     var spoken: [String] = []
     var used = 0
@@ -582,7 +582,7 @@ private func namesFromTranscript(_ config: Config, title: String, lines: [Line],
     }
     let transcript = said.joined(separator: "\n")
     let prompt = "\(head)\n\nTranscript:\n\(transcript)\n\n\(task)"
-    let answer = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + reply + 200) { model, _ in
+    let answer = try await withModel(config.llm, tokens: windowTokens(for: namesSystem, prompt, reply: reply)) { model, _ in
         try await model.complete([ChatMessage("system", namesSystem), ChatMessage("user", prompt)], schema: namesSchema, think: config.llm.reasoning.names, maxTokens: reply)
     }
     // Checked against the words alone: a name that's only there as someone else's label wasn't said.
