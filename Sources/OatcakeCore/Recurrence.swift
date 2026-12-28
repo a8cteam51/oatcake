@@ -138,14 +138,10 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
             }
         }
         let rdates = extraDates(event.component, "RDATE", aliases: aliases)
-        guard let rule = event.component.first("RRULE").flatMap({ RecurrenceRule($0.value, aliases: aliases) }) else {
-            if rdates.isEmpty {
-                // An event that doesn't recur can still come with a changed copy of itself.
-                emit(event.start.date, seriesId: nil)
-            } else {
-                // RDATE without RRULE: DTSTART plus the listed dates.
-                ([event.start.date] + rdates).forEach { emit($0) }
-            }
+        let rule = event.component.first("RRULE").flatMap { RecurrenceRule($0.value, aliases: aliases) }
+        if rule == nil, rdates.isEmpty {
+            // An event that doesn't recur can still come with a changed copy of itself.
+            emit(event.start.date, seriesId: nil)
             continue
         }
         var excluded = Set(extraDates(event.component, "EXDATE", aliases: aliases))
@@ -166,6 +162,12 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
             let c = eventCalendar.dateComponents([.year, .month, .day], from: instant)
             return String(format: "%04d%02d%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
         }
+        let kept = { (instant: Date) in !excluded.contains(instant) && (excludedDays.isEmpty || !excludedDays.contains(day(instant))) }
+        guard let rule else {
+            // RDATE without RRULE: DTSTART plus the listed dates.
+            for instant in Set([event.start.date] + rdates).sorted() where kept(instant) { emit(instant) }
+            continue
+        }
         // From early enough that one still going at the window's start is included, and so is one that
         // a change made from an occurrence onwards moved into the window. Not from further back than
         // an hourly or finer rule can be walked and still reach the window (occurrences' cap, counted
@@ -178,7 +180,6 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
         }
         let walked = rule.occurrences(start: event.start, from: fromFirstDate ? .distantPast : earliest, until: to)
         let instants = Set(walked + rdates.filter { $0 < to })
-        let kept = { (instant: Date) in !excluded.contains(instant) && (excludedDays.isEmpty || !excludedDays.contains(day(instant))) }
         for instant in instants.sorted() where kept(instant) {
             emit(instant)
         }
@@ -190,7 +191,7 @@ func parseCalendar(_ calendar: ICalComponent, from: Date, to: Date, fromFirstDat
             }
         }
         // An occurrence from beyond the window that was moved into it: its own time wasn't reached above.
-        for (instant, change) in replaced[uid] ?? [:] where instant >= to {
+        for (instant, change) in replaced[uid] ?? [:] where instant >= to && kept(instant) {
             if let changed = ICalEvent(change, aliases: aliases) {
                 add(changed, start: changed.start.date, end: changed.end(from: changed.start.date), isDate: changed.start.isDate, seriesId: uid)
             }
@@ -213,7 +214,34 @@ private func extraDates(_ component: ICalComponent, _ name: String, aliases: [St
     }
 }
 
+/// A day as a count from 1 January 1970, and back. A rule by the year goes through every day of each
+/// of its years, which takes many times longer asking Calendar about each.
+private func dayNumber(_ year: Int, _ month: Int, _ day: Int) -> Int {
+    // Years are counted from 1 March, so a leap day is the last of its year.
+    let y = month > 2 ? year : year - 1
+    let era = (y >= 0 ? y : y - 399) / 400
+    let inYear = (153 * ((month + 9) % 12) + 2) / 5 + day - 1
+    let ofEra = y - era * 400
+    return era * 146_097 + ofEra * 365 + ofEra / 4 - ofEra / 100 + inYear - 719_468
+}
+
+private func civil(_ dayNumber: Int) -> (year: Int, month: Int, day: Int) {
+    let z = dayNumber + 719_468
+    let era = (z >= 0 ? z : z - 146_096) / 146_097
+    let inEra = z - era * 146_097
+    let ofEra = (inEra - inEra / 1460 + inEra / 36_524 - inEra / 146_096) / 365
+    let inYear = inEra - (365 * ofEra + ofEra / 4 - ofEra / 100)
+    let march = (5 * inYear + 2) / 153
+    let month = march < 10 ? march + 3 : march - 9
+    return (ofEra + era * 400 + (month <= 2 ? 1 : 0), month, inYear - (153 * march + 2) / 5 + 1)
+}
+
+/// 1 = Sunday … 7 = Saturday, as Calendar has it. 1 January 1970 was a Thursday.
+private func weekday(_ dayNumber: Int) -> Int { ((dayNumber + 4) % 7 + 7) % 7 + 1 }
+
 /// An RRULE, expanded period by period in the event's time zone, so a 10:00 meeting stays at 10:00 across a clock change.
+/// What each BY part does to each frequency (adds to a period's occurrences, or limits them) is the
+/// table in RFC 5545, section 3.3.10. A part the table doesn't allow for a frequency is left out.
 struct RecurrenceRule {
     enum Frequency: String { case SECONDLY, MINUTELY, HOURLY, DAILY, WEEKLY, MONTHLY, YEARLY }
     var frequency: Frequency
@@ -226,6 +254,11 @@ struct RecurrenceRule {
     var byDay: [(Int, Int)] = []
     var byMonthDay: [Int] = []
     var byMonth: [Int] = []
+    var byYearDay: [Int] = []
+    var byWeekNo: [Int] = []
+    var byHour: [Int] = []
+    var byMinute: [Int] = []
+    var bySecond: [Int] = []
     var bySetPos: [Int] = []
     var weekStart = 2
 
@@ -258,6 +291,16 @@ struct RecurrenceRule {
         byMonthDay = Array((parts["BYMONTHDAY"] ?? "").split(separator: ",").compactMap { Int($0) }.prefix(longest))
         byMonth = Array((parts["BYMONTH"] ?? "").split(separator: ",").compactMap { Int($0) }.prefix(longest))
         bySetPos = Array((parts["BYSETPOS"] ?? "").split(separator: ",").compactMap { Int($0) }.prefix(longest))
+        // These have few enough values to keep each once, in order.
+        let numbers = { (part: String, valid: ClosedRange<Int>) in
+            Set((parts[part] ?? "").split(separator: ",").compactMap { Int($0) }.filter(valid.contains)).sorted()
+        }
+        byYearDay = numbers("BYYEARDAY", -366...366)
+        byWeekNo = numbers("BYWEEKNO", -53...53)
+        byHour = numbers("BYHOUR", 0...23)
+        byMinute = numbers("BYMINUTE", 0...59)
+        // A leap second is read as the second before it, as the RFC says to (section 3.3.12).
+        bySecond = Set(numbers("BYSECOND", 0...60).map { min($0, 59) }).sorted()
         weekStart = parts["WKST"].flatMap { Self.weekdays[$0.uppercased()] } ?? 2
     }
 
@@ -281,62 +324,105 @@ struct RecurrenceRule {
      * starts at the last of its steps at or before `from`; a daily or longer one two periods before
      * the one `from` falls in, so a day or week counted differently across a clock change or a
      * month's end can't start it late. COUNT counts from DTSTART, so a rule with one is walked from
-     * there. The cap, counted from where the walk starts, guards against odd rules.
+     * there. The caps, counted from where the walk starts, guard against odd rules: so many periods,
+     * and so many times, of which a rule that gives every second of a day has 86,400 in one period.
      */
     func occurrences(start: ICalTime, from: Date = .distantPast, until limit: Date) -> [Date] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = start.zone
         let until = until ?? untilDay.flatMap { calendar.date(from: $0) }
         if let until, until < from { return [] }
-        calendar.firstWeekday = weekStart
-        let wall = calendar.dateComponents([.hour, .minute, .second], from: start.date)
-        let startDay = calendar.dateComponents([.year, .month, .day, .weekday], from: start.date)
+        // Whole days have no times: parts that give one are ignored, as the RFC says.
+        let (byHour, byMinute, bySecond) = start.isDate ? ([], [], []) : (byHour, byMinute, bySecond)
+        let first = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: start.date)
+        let startDay = dayNumber(first.year!, first.month!, first.day!)
+        let monthDays = Set(byMonthDay), weekdays = Set(byDay.map(\.1))
+        let yearDays: Set<Int> = [.DAILY, .WEEKLY, .MONTHLY].contains(frequency) ? [] : Set(byYearDay)
+        // Each BYDAY value once: a year goes through its weeks for each.
+        let namedDays = Set(byDay.map { [$0.0, $0.1] })
         var out: [Date] = []
         var emitted = 0
+        var made = 0
 
-        func at(_ y: Int, _ m: Int, _ d: Int) -> Date? {
-            var c = DateComponents(year: y, month: m, day: d, hour: wall.hour, minute: wall.minute, second: wall.second)
+        func inMonths(_ n: Int) -> Bool { byMonth.isEmpty || byMonth.contains(civil(n).month) }
+        func inMonthDays(_ n: Int) -> Bool {
+            if monthDays.isEmpty { return true }
+            let (y, m, d) = civil(n)
+            return monthDays.contains(d) || monthDays.contains(d - 1 - month(y, m).count)
+        }
+        func inYearDays(_ n: Int) -> Bool {
+            if yearDays.isEmpty { return true }
+            let y = civil(n).year
+            return yearDays.contains(n - dayNumber(y, 1, 1) + 1) || yearDays.contains(n - dayNumber(y + 1, 1, 1))
+        }
+        func inWeekdays(_ n: Int) -> Bool { weekdays.isEmpty || weekdays.contains(weekday(n)) }
+        func month(_ y: Int, _ m: Int) -> Range<Int> { dayNumber(y, m, 1)..<(m == 12 ? dayNumber(y + 1, 1, 1) : dayNumber(y, m + 1, 1)) }
+        /// The days of a month or a year that BYDAY names, its ordinals counted within it (2: the
+        /// second; -1: the last; 0: all of them).
+        func named(in span: Range<Int>) -> Set<Int> {
+            var days = Set<Int>()
+            for value in namedDays {
+                let (ordinal, day) = (value[0], value[1])
+                let firstOne = span.lowerBound + (day - weekday(span.lowerBound) + 7) % 7
+                let count = (span.upperBound - firstOne + 6) / 7
+                if ordinal == 0 { days.formUnion((0..<count).map { firstOne + $0 * 7 }) }
+                let index = ordinal > 0 ? ordinal - 1 : count + ordinal
+                if ordinal != 0, index >= 0, index < count { days.insert(firstOne + index * 7) }
+            }
+            return days
+        }
+        /// Of a month's or a year's days, those BYYEARDAY, BYMONTHDAY and BYDAY all allow.
+        func allowed(in span: Range<Int>) -> [Int] {
+            let named = byDay.isEmpty ? nil : named(in: span)
+            return span.filter { inYearDays($0) && inMonthDays($0) && named?.contains($0) != false }
+        }
+        /// The first day of the first week with four or more days in the year.
+        func firstWeek(_ y: Int) -> Int {
+            let new = dayNumber(y, 1, 1), into = (weekday(new) - weekStart + 7) % 7
+            return new - into + (into > 3 ? 7 : 0)
+        }
+
+        // The times each day of a daily or longer rule has.
+        let hours = byHour.isEmpty ? [first.hour!] : byHour
+        let minutes = byMinute.isEmpty ? [first.minute!] : byMinute
+        let seconds = bySecond.isEmpty ? [first.second!] : bySecond
+        func at(_ n: Int, _ hour: Int, _ minute: Int) -> Date? {
+            let (y, m, d) = civil(n)
+            var c = DateComponents(year: y, month: m, day: d, hour: hour, minute: minute)
             c.timeZone = start.zone
             guard let date = calendar.date(from: c), calendar.component(.day, from: date) == d else { return nil }
             return date
         }
-        func daysIn(_ y: Int, _ m: Int) -> Int {
-            calendar.date(from: DateComponents(year: y, month: m, day: 1)).flatMap { calendar.range(of: .day, in: .month, for: $0) }?.count ?? 0
-        }
-        func weekday(_ y: Int, _ m: Int, _ d: Int) -> Int? {
-            calendar.date(from: DateComponents(year: y, month: m, day: d, hour: 12)).map { calendar.component(.weekday, from: $0) }
-        }
-        /// Of the days that are `ordinal`'s weekday, the one it counts to (2: the second; -1: the last), or all of them for 0.
-        func picked<Day>(_ matching: [Day], _ ordinal: Int) -> [Day] {
-            if ordinal == 0 { return matching }
-            if ordinal > 0, ordinal <= matching.count { return [matching[ordinal - 1]] }
-            if ordinal < 0, -ordinal <= matching.count { return [matching[matching.count + ordinal]] }
-            return []
-        }
-        /// Days of a month matching BYDAY (with ordinals counted within the month) or BYMONTHDAY.
-        func daysOfMonth(_ y: Int, _ m: Int) -> [Int] {
-            let count = daysIn(y, m)
-            guard count > 0 else { return [] }
-            if !byMonthDay.isEmpty {
-                return byMonthDay.map { $0 > 0 ? $0 : count + 1 + $0 }.filter { (1...count).contains($0) }
+        func times(on n: Int) -> [Date] {
+            hours.flatMap { hour in
+                minutes.flatMap { minute in at(n, hour, minute).map { date in seconds.map { date.addingTimeInterval(Double($0)) } } ?? [] }
             }
-            if !byDay.isEmpty {
-                // Each day's weekday found once, not once for each BYDAY value.
-                let weekdays = (1...count).map { weekday(y, m, $0) }
-                return byDay.flatMap { ordinal, day in picked((1...count).filter { weekdays[$0 - 1] == day }, ordinal) }
-            }
-            return [startDay.day!]
         }
-        /// For a yearly rule with BYDAY and no months: the days of the year it names, its ordinals
-        /// counted within the year (BYDAY=20MO is the twentieth Monday).
-        func daysOfYear(_ y: Int) -> [Date] {
-            let all = (1...12).flatMap { m in (1...max(1, daysIn(y, m))).map { (m, $0) } }
-            let weekdays = all.map { weekday(y, $0.0, $0.1) }
-            return byDay.flatMap { ordinal, day in picked(all.indices.filter { weekdays[$0] == day }.map { all[$0] }, ordinal) }.compactMap { at(y, $0.0, $0.1) }
+        /// Where BYSETPOS points among `count` occurrences.
+        func positions(of count: Int) -> [Int] {
+            Set(bySetPos.map { $0 > 0 ? $0 - 1 : count + $0 }.filter { $0 >= 0 && $0 < count }).sorted()
+        }
+        /// Adds occurrences, in order; true once there are no more to come.
+        func add(_ candidates: [Date]) -> Bool {
+            made += candidates.count
+            for candidate in candidates where candidate >= start.date {
+                if let until, candidate > until { return true }
+                if let count, emitted >= count { return true }
+                if candidate >= limit { return true }
+                emitted += 1
+                out.append(candidate)
+            }
+            return made >= 100_000
         }
 
+        let end = calendar.dateComponents([.year, .month, .day], from: limit)
+        let lastDay = dayNumber(end.year!, end.month!, end.day!)
         var period = 0
+        // With no COUNT, the days before this one needn't be gone through.
+        var earliest = startDay
         if count == nil, from > start.date {
+            let c = calendar.dateComponents([.year, .month, .day], from: from)
+            earliest = max(startDay, dayNumber(c.year!, c.month!, c.day!) - 1)
             if let step {
                 // Each step is a whole number of hours, minutes or seconds from DTSTART, so the one to
                 // start at is a division; the BY filters are applied to each step as before.
@@ -352,68 +438,93 @@ struct RecurrenceRule {
                 period = max(0, whole / interval - 2)
             }
         }
-        let firstPeriod = period
-        while period - firstPeriod < 20_000 {
-            var candidates: [Date] = []
+        // Weeks are counted in the year they're numbered in, which 30 December may not be in.
+        var firstYear = first.year!
+        if !byWeekNo.isEmpty { firstYear += startDay < firstWeek(firstYear) ? -1 : startDay >= firstWeek(firstYear + 1) ? 1 : 0 }
+
+        for _ in 0..<20_000 {
+            // The period's days, and the first day it could have had.
+            let days: [Int], opens: Int
             switch frequency {
             case .HOURLY, .MINUTELY, .SECONDLY:
-                let unit: Calendar.Component = frequency == .HOURLY ? .hour : frequency == .MINUTELY ? .minute : .second
-                guard let time = calendar.date(byAdding: unit, value: period * interval, to: start.date) else { break }
-                if time >= limit { return out }
-                let c = calendar.dateComponents([.month, .day, .weekday], from: time)
-                let dayOK = byDay.isEmpty || byDay.contains { $0.1 == c.weekday }
-                let monthOK = byMonth.isEmpty || byMonth.contains(c.month!)
-                let monthDayOK = byMonthDay.isEmpty || byMonthDay.contains(c.day!)
-                if dayOK && monthOK && monthDayOK { candidates = [time] }
+                let time = start.date.addingTimeInterval(step! * Double(period * interval))
+                let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: time)
+                let n = dayNumber(c.year!, c.month!, c.day!), h = c.hour!, m = c.minute!, s = c.second!
+                let hour = time.addingTimeInterval(-Double(m * 60 + s))
+                if hour >= limit { return out }
+                // A step the rule rules out is followed by the first that a later day, hour, minute or
+                // second could allow: a rule by the minute for one hour a day has 1,380 others to pass.
+                let addsMinutes = frequency == .HOURLY && !byMinute.isEmpty, addsSeconds = frequency != .SECONDLY && !bySecond.isEmpty
+                var next: Date?
+                if !(inMonths(n) && inYearDays(n) && inMonthDays(n) && inWeekdays(n)) {
+                    next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: time))
+                } else if !byHour.isEmpty, !byHour.contains(h) {
+                    next = hour.addingTimeInterval(3600)
+                } else if !addsMinutes, !byMinute.isEmpty, !byMinute.contains(m) {
+                    next = hour.addingTimeInterval(Double((byMinute.first { $0 > m } ?? 60) * 60))
+                } else if !addsSeconds, !bySecond.isEmpty, !bySecond.contains(s) {
+                    next = time.addingTimeInterval(Double((bySecond.first { $0 > s } ?? 60) - s))
+                }
+                if let next {
+                    period = max(period + 1, Int((next.timeIntervalSince(start.date) / (step! * Double(interval))).rounded(.up)))
+                    continue
+                }
+                let times = (addsMinutes ? byMinute : [m]).flatMap { m in (addsSeconds ? bySecond : [s]).map { hour.addingTimeInterval(Double(m * 60 + $0)) } }
+                if add(bySetPos.isEmpty ? times : positions(of: times.count).map { times[$0] }) { return out }
+                period += 1
+                continue
             case .DAILY:
-                guard let day = calendar.date(byAdding: .day, value: period * interval, to: start.date) else { break }
-                let c = calendar.dateComponents([.year, .month, .day, .weekday], from: day)
-                let dayOK = byDay.isEmpty || byDay.contains { $0.1 == c.weekday }
-                let monthOK = byMonth.isEmpty || byMonth.contains(c.month!)
-                let monthDayOK = byMonthDay.isEmpty || byMonthDay.contains(c.day!)
-                if dayOK && monthOK && monthDayOK, let d = at(c.year!, c.month!, c.day!) { candidates = [d] }
+                opens = startDay + period * interval
+                days = inMonths(opens) && inMonthDays(opens) && inWeekdays(opens) ? [opens] : []
             case .WEEKLY:
-                guard let anchor = calendar.date(byAdding: .weekOfYear, value: period * interval, to: start.date),
-                      let week = calendar.dateInterval(of: .weekOfYear, for: anchor) else { break }
-                let weekdays = byDay.isEmpty ? [startDay.weekday!] : byDay.map(\.1)
-                for offset in 0..<7 {
-                    guard let day = calendar.date(byAdding: .day, value: offset, to: week.start) else { continue }
-                    let c = calendar.dateComponents([.year, .month, .day, .weekday], from: day)
-                    if weekdays.contains(c.weekday!), byMonth.isEmpty || byMonth.contains(c.month!), let d = at(c.year!, c.month!, c.day!) {
-                        candidates.append(d)
+                opens = startDay - (weekday(startDay) - weekStart + 7) % 7 + period * interval * 7
+                days = (opens..<opens + 7).filter { inMonths($0) && (byDay.isEmpty ? weekday($0) == weekday(startDay) : inWeekdays($0)) }
+            case .MONTHLY:
+                let total = (first.year! * 12 + first.month! - 1) + period * interval
+                let span = month(total / 12, total % 12 + 1)
+                opens = span.lowerBound
+                if !inMonths(opens) {
+                    days = []
+                } else if byMonthDay.isEmpty && byDay.isEmpty {
+                    days = first.day! <= span.count ? [opens + first.day! - 1] : []
+                } else {
+                    days = allowed(in: span)
+                }
+            case .YEARLY:
+                let y = firstYear + period * interval
+                let months = Set(byMonth).sorted().filter { (1...12).contains($0) }
+                let daySaid = !(byYearDay.isEmpty && byMonthDay.isEmpty && byDay.isEmpty)
+                if !byWeekNo.isEmpty {
+                    let week = firstWeek(y), weeks = (firstWeek(y + 1) - week) / 7
+                    opens = week
+                    days = Set(byWeekNo.map { $0 > 0 ? $0 : weeks + 1 + $0 }).filter { $0 >= 1 && $0 <= weeks }.sorted()
+                        .flatMap { number in (0..<7).map { week + (number - 1) * 7 + $0 } }
+                        .filter { inMonths($0) && (daySaid ? inYearDays($0) && inMonthDays($0) && inWeekdays($0) : weekday($0) == weekday(startDay)) }
+                } else {
+                    opens = dayNumber(y, 1, 1)
+                    if daySaid {
+                        days = byMonth.isEmpty ? allowed(in: opens..<dayNumber(y + 1, 1, 1)) : months.flatMap { allowed(in: month(y, $0)) }
+                    } else {
+                        days = (byMonth.isEmpty ? [first.month!] : months).map { month(y, $0) }.filter { $0.count >= first.day! }.map { $0.lowerBound + first.day! - 1 }
                     }
                 }
-            case .MONTHLY:
-                let total = (startDay.year! * 12 + startDay.month! - 1) + period * interval
-                let (y, m) = (total / 12, total % 12 + 1)
-                // A rule that matches no day (BYDAY=6MO) has nothing left once its months are past the window.
-                if let first = calendar.date(from: DateComponents(year: y, month: m, day: 1)), first >= limit { return out }
-                if byMonth.isEmpty || byMonth.contains(m) { candidates = daysOfMonth(y, m).compactMap { at(y, m, $0) } }
-            case .YEARLY:
-                let y = startDay.year! + period * interval
-                if let first = calendar.date(from: DateComponents(year: y, month: 1, day: 1)), first >= limit { return out }
-                if byMonth.isEmpty && byMonthDay.isEmpty && !byDay.isEmpty {
-                    candidates = daysOfYear(y)
-                } else {
-                    for m in byMonth.isEmpty ? [startDay.month!] : byMonth { candidates += daysOfMonth(y, m).compactMap { at(y, m, $0) } }
+            }
+            // Past the window: nothing in this period or after it can be in it, even for a rule that
+            // matches no day (BYDAY=6MO).
+            if opens > lastDay { return out }
+            if bySetPos.isEmpty {
+                for day in days where day >= earliest {
+                    // In order: across a clock change, two of a day's times can be the same moment.
+                    if add(Set(times(on: day)).sorted()) { return out }
                 }
+            } else {
+                // Found by where they are in the period, rather than by working out all of it.
+                let aMinute = seconds.count, anHour = aMinute * minutes.count, aDay = anHour * hours.count
+                let picked = positions(of: days.count * aDay).compactMap { i in
+                    at(days[i / aDay], hours[i % aDay / anHour], minutes[i % anHour / aMinute])?.addingTimeInterval(Double(seconds[i % aMinute]))
+                }
+                if add(Set(picked).sorted()) { return out }
             }
-            candidates = Array(Set(candidates)).sorted()
-            if !bySetPos.isEmpty {
-                candidates = bySetPos.compactMap { pos in
-                    let i = pos > 0 ? pos - 1 : candidates.count + pos
-                    return candidates.indices.contains(i) ? candidates[i] : nil
-                }.sorted()
-            }
-            for candidate in candidates where candidate >= start.date {
-                if let until, candidate > until { return out }
-                if let count, emitted >= count { return out }
-                if candidate >= limit { return out }
-                emitted += 1
-                out.append(candidate)
-            }
-            // Past the window with nothing left to emit in it.
-            if let first = candidates.first, first >= limit { return out }
             period += 1
         }
         return out
