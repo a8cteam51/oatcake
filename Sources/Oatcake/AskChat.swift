@@ -2,17 +2,6 @@ import Foundation
 import OatcakeCore
 import SwiftUI
 
-struct AskTurn: Identifiable {
-    let id = UUID()
-    var question: String
-    var answer: String?
-    var error: String?
-    var stopped = false
-    var step: String?
-    var startedAt = Date()
-    var running: Bool { answer == nil && error == nil && !stopped }
-}
-
 /// A time in an answer that was clicked: the meeting it's in and the moment in its transcript.
 struct AskCitation: Equatable {
     var path: String
@@ -63,31 +52,39 @@ final class AskChat {
     func send(_ question: String, meeting: String?, config: Config, downloads: ModelDownloads, meetings: Meetings, meaning: MeaningSearch? = nil) {
         // Shown first, so a question asked from the menu with the column closed starts on its scope.
         show(meetingOpen: meeting != nil)
-        // As it is now: the menu may be changed while the model is still on its way.
-        let scope = scope
-        run(question, downloads: downloads) { history, step, _ in
-            try await OatcakeCore.ask(config, meeting: meeting, question: question, history: history, meetings: meetings, scope: scope,
-                                      meaning: meaning, onStep: step)
-        }
+        // With the scope as it is now: the menu may be changed while the model is still on its way.
+        let turn = AskTurn(question: question, about: .meetings(beside: meeting, scope: scope))
+        turns.append(turn)
+        run(turn, config: config, downloads: downloads, meetings: meetings, meaning: meaning)
     }
 
     /// What a question waits for while the model loads, which the first question during a call
     /// usually does: it isn't loaded when the call starts, so a call nobody asks about costs nothing.
-    static let loadingStep = "Loading the language model"
+    nonisolated static let loadingStep = "Loading the language model"
 
     /// A question asked on the call's screen, about `call`: the call as far as it had got when it
     /// was asked. It carries on if the call ends meanwhile, and its answer joins the conversation.
-    func sendDuringCall(_ question: String, call: CallSoFar, config: Config, downloads: ModelDownloads) {
+    func sendDuringCall(_ question: String, call: CallSoFar, config: Config, downloads: ModelDownloads, meetings: Meetings) {
         show(meetingOpen: false)
-        run(question, downloads: downloads) { history, step, loading in
-            try await askDuringCall(config, call: call, question: question, history: history, onStep: step, loading: loading)
-        }
+        let turn = AskTurn(question: question, about: .call(call))
+        turns.append(turn)
+        run(turn, config: config, downloads: downloads, meetings: meetings)
     }
 
-    /// A folder or meeting has been renamed or moved: an answer still being written about a call saved
-    /// since gets links to where that meeting is now.
-    func moved(_ remap: (String) -> String) {
+    /// Try again, for a question that couldn't be answered: the same question about the same thing,
+    /// answered where it is in the conversation, with the settings as they are now. `call`: the call it
+    /// was about, as far as it has got since.
+    func askAgain(_ id: UUID, call: CallSoFar? = nil, config: Config, downloads: ModelDownloads, meetings: Meetings, meaning: MeaningSearch? = nil) {
+        guard let turn = turns.askAgain(id, call: call) else { return }
+        run(turn, config: config, downloads: downloads, meetings: meetings, meaning: meaning)
+    }
+
+    /// A folder or meeting has been renamed or moved: the answers' links go to where it is now, and so
+    /// do those of an answer still being written, one about a call saved since included.
+    func moved(_ remap: @escaping (String) -> String) {
         savedCalls = savedCalls.mapValues { (remap($0.meeting), $0.start) }
+        turns.moved(remap)
+        if let cited = activeCitation { activeCitation = AskCitation(path: remap(cited.path), stamp: cited.stamp) }
     }
 
     /// The call a conversation asked about has been saved as `meeting`: the times in its answers go
@@ -103,37 +100,43 @@ final class AskChat {
         }
     }
 
-    /// Adds a question and has `answer` answer it, with the conversation so far, a way to say what it's
-    /// doing, and one to say the model is being loaded first.
-    private func run(_ question: String, downloads: ModelDownloads,
-                     answer: @escaping @MainActor ([AskExchange], @escaping @Sendable (String) -> Void, @escaping @Sendable () -> Void) async throws -> String) {
-        let history = turns.compactMap { turn in turn.answer.map { AskExchange(question: turn.question, answer: $0) } }
-        let turn = AskTurn(question: question)
-        turns.append(turn)
-        tasks[turn.id] = Task {
+    /// Has `turn`, a question in the conversation, answered from what it's about and the conversation
+    /// before it, saying meanwhile what it's doing.
+    private func run(_ turn: AskTurn, config: Config, downloads: ModelDownloads, meetings: Meetings, meaning: MeaningSearch? = nil) {
+        let id = turn.id, history = turns.history(before: id)
+        tasks[id] = Task {
             do {
                 // The first question may find the model still on its way.
                 let waiting = Task {
                     while !Task.isCancelled {
-                        if let status = downloads.modelDownloadStatus { update(turn.id) { $0.step = status } }
+                        if let status = downloads.modelDownloadStatus { update(id) { $0.step = status } }
                         try? await Task.sleep(for: .seconds(1))
                     }
                 }
                 defer { waiting.cancel() }
                 try await downloads.ensureModel()
                 waiting.cancel()
-                let said = try await answer(history, { step in
-                    Task { @MainActor in self.update(turn.id) { $0.step = step } }
-                }, {
-                    Task { @MainActor in self.update(turn.id) { $0.step = Self.loadingStep } }
-                })
-                let pointed = savedCalls.reduce(said) { answer, saved in pointCallLinks(answer, from: saved.key, to: saved.value.meeting, after: saved.value.start) }
-                update(turn.id) { $0.answer = pointed }
+                let step: @Sendable (String) -> Void = { step in
+                    Task { @MainActor in self.update(id) { $0.step = step } }
+                }
+                let said = switch turn.about {
+                case .meetings(let meeting, let scope):
+                    try await OatcakeCore.ask(config, meeting: meeting, question: turn.question, history: history, meetings: meetings, scope: scope,
+                                              meaning: meaning, onStep: step)
+                case .call(let call):
+                    try await askDuringCall(config, call: call, question: turn.question, history: history, onStep: step, loading: { step(Self.loadingStep) })
+                }
+                update(id) { turn in
+                    // First what has moved since it was asked, then a call saved since: that's kept as where its meeting is now.
+                    turn.answer = savedCalls.reduce(turn.answerNow(said)) { answer, saved in
+                        pointCallLinks(answer, from: saved.key, to: saved.value.meeting, after: saved.value.start)
+                    }
+                }
             } catch {
                 let message = error.localizedDescription
-                update(turn.id) { if Task.isCancelled || isCancellation(error) { $0.stopped = true } else { $0.error = message } }
+                update(id) { if Task.isCancelled || isCancellation(error) { $0.stopped = true } else { $0.error = message } }
             }
-            tasks.removeValue(forKey: turn.id)
+            tasks.removeValue(forKey: id)
         }
     }
 

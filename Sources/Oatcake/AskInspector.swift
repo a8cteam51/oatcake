@@ -71,7 +71,10 @@ struct AskInspector: View {
                 if model.selection != .live { model.selection = .live }
                 return .handled
             }
-            guard model.library.tree?.find(rel)?.kind == .meeting else { return .discarded }
+            guard model.library.tree?.find(rel)?.kind == .meeting else {
+                model.toast("That meeting isn’t in your Meetings folder any more, so it can’t be opened.", isError: true)
+                return .handled
+            }
             let stamp = meetingStamp(from: url)
             // The time clicked is marked: its chip here, and the line it opens in the transcript. A
             // link to a whole meeting has no line to mark.
@@ -88,9 +91,10 @@ struct AskInspector: View {
         .onChange(of: chat.open) { takeKeyboard() }
         .onChange(of: focused) { if focused { model.ask.wantsKeyboard = false } }
         // VoiceOver hears nothing of an answer arriving unless it's told.
-        .onChange(of: chat.turns.last.map { !$0.running } ?? false) { _, finished in
-            guard finished, let last = chat.turns.last, !last.stopped else { return }
-            announce(last.answer != nil ? "Answer ready" : "Couldn’t answer. \(explainModelError(last.error ?? ""))")
+        // The question that was running needn't be the last: an earlier one can be tried again.
+        .onChange(of: chat.running?.id) { asked, _ in
+            guard let done = chat.turns.first(where: { $0.id == asked }), !done.running, !done.stopped else { return }
+            announce(done.answer != nil ? "Answer ready" : "Couldn’t answer. \(explainModelError(done.error ?? ""))")
         }
     }
 
@@ -306,6 +310,10 @@ struct AskInspector: View {
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             } else if let error = turn.error {
                 ModelError(raw: error).foregroundStyle(.red).textSelection(.enabled)
+                HStack(spacing: 10) {
+                    Button("Try again") { model.askAgain(turn) }.disabled(model.ask.running != nil)
+                    SettingsPaneLink(pane: .models, title: "Open Settings").buttonStyle(.link)
+                }
             } else if turn.stopped {
                 Text("Stopped.").foregroundStyle(.secondary)
             } else {
@@ -333,7 +341,7 @@ struct AskInspector: View {
     // MARK: Field
 
     private var placeholder: String {
-        if !model.ask.turns.isEmpty { return "Ask a follow-up…" }
+        if model.ask.turns.canFollowUp { return "Ask a follow-up…" }
         if onCall { return "Ask about this call…" }
         if path == nil { return "Ask about your meetings…" }
         return model.ask.scope == .thisMeeting ? "Ask about this meeting…" : "Ask about this meeting, or any other…"
