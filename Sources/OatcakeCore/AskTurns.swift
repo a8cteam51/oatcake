@@ -77,9 +77,9 @@ extension AskScope {
     }
 }
 
-/// An answer with each link to a meeting going to its new place, as `remap` gives it, at the time it
+/// An answer, or a brief, with each link to a meeting going to its new place, as `remap` gives it, at the time it
 /// has. What a link says stays as it was written, and so does every other link.
-func movedLinks(_ answer: String, _ remap: (String) -> String) -> String {
+public func movedLinks(_ answer: String, _ remap: (String) -> String) -> String {
     let link = try! NSRegularExpression(pattern: #"\]\(([^()#\s]+)(#[^()\s]*)?\)"#)
     var out = answer
     // From the end, so the places of those before it stay where they were.
