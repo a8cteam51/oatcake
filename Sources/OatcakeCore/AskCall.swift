@@ -57,7 +57,8 @@ public func pointCallLinks(_ answer: String, from recording: String, to meeting:
     let call = "](\(meetingHref(callPath(recording)))"
     var answer = answer
     if start > 0 {
-        let link = try! NSRegularExpression(pattern: #"\[([^\]\n]*)\]\("# + NSRegularExpression.escapedPattern(for: meetingHref(callPath(recording)))
+        // Its text is from the nearest "[": in "\[[02:05](…), notes\]" the one before it is only a bracket.
+        let link = try! NSRegularExpression(pattern: #"\[([^\[\]\n]*)\]\("# + NSRegularExpression.escapedPattern(for: meetingHref(callPath(recording)))
                                             + "#(\(stampForm))\\)")
         let text = answer as NSString
         // From the end, so the places of those before it stay where they were.

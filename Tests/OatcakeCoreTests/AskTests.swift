@@ -709,6 +709,10 @@ import Testing
         let later = "Friday [12:30](\(call)#12:30), as [said then](\(call)#02:00), the call [Supplier call](\(call))."
         #expect(pointCallLinks(later, from: "2026-12-03T14-00-00-000Z", to: "Team/x", after: 2100)
             == "Friday [47:30](Team/x#47:30), as [said then](Team/x#37:00), the call [Supplier call](Team/x).")
+        // A time with words in the same brackets, as citationLinks writes it, says the later time as well.
+        let noted = citationLinks("Friday [02:05, notes] and [02:10 and 03:00, from the notes].", sources: [call])
+        #expect(pointCallLinks(noted, from: "2026-12-03T14-00-00-000Z", to: "Team/x", after: 2100)
+            == "Friday \\[[37:05](Team/x#37:05), notes\\] and \\[[37:10](Team/x#37:10) and [38:00](Team/x#38:00), from the notes\\].")
     }
 
     /// The model is loaded at the first question that needs it, and whatever is waiting is told so.
