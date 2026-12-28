@@ -119,7 +119,9 @@ final class AskChat {
                 let step: @Sendable (String) -> Void = { step in
                     Task { @MainActor in self.update(id) { $0.step = step } }
                 }
-                let said = switch turn.about {
+                // Where it is by now: a meeting or folder may have been renamed while the model was on its way.
+                let about = turns.first { $0.id == id }?.about ?? turn.about
+                let said = switch about {
                 case .meetings(let meeting, let scope):
                     try await OatcakeCore.ask(config, meeting: meeting, question: turn.question, history: history, meetings: meetings, scope: scope,
                                               meaning: meaning, onStep: step)
