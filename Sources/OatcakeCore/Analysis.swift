@@ -37,6 +37,13 @@ public struct Suggestion: Codable, Equatable, Sendable {
     public var detail: String
     /// How close a voice match is (0–1). nil for a name from the conversation, and in analyses made before this was kept.
     public var score: Double? = nil
+    /// Who else you said this voice was during the call, when you gave it more than one person's name
+    /// on two lines or more each (liveNameSuggestions): which of them it is, only you can say. `name`
+    /// is the one it had for the most of its time. nil for every other suggestion.
+    public var alsoNamed: [String]? = nil
+    /// The name the voice's card in Who's who starts with: none when you gave it several, so saving
+    /// without choosing one remembers it as nobody.
+    public var startingName: String { alsoNamed == nil ? name : "" }
 }
 
 public struct SpeakerInfo: Codable, Equatable, Sendable {
@@ -357,9 +364,17 @@ func warnings(_ meta: RecorderMeta, jargonMissed: Bool = false) -> [String] {
  * The voices you named in the live transcript. A line counts towards the voice that said most of it
  * (when one did: a line two people shared says nothing about either), and a voice takes the name it
  * was given for the most of its time. Times are in the call audio, as the turns are.
+ *
+ * A voice given more than one person's name on two lines or more each (whichever spelling: voiceKey)
+ * may be either, or both run together, so the others are said too (alsoNamed), and nobody's name is
+ * put to it unasked. One line is a slip, and doesn't stop a call saving by itself. What's counted is
+ * the lines you named, each once: not the lines Oatcake put the same name on because they sounded like
+ * one of them, which one slip would bring along too, nor how many lines the live transcript has cut a
+ * line you named into since.
  */
 func liveNameSuggestions(_ given: [LiveName], turns: [Turn], letters: [String: String]) -> [String: Suggestion] {
     var votes: [String: [String: Double]] = [:]
+    var lines: [String: [String: Int]] = [:]
     for line in given {
         var heard: [String: Double] = [:]
         // No turns: the call audio is all one voice, "A".
@@ -371,10 +386,18 @@ func liveNameSuggestions(_ given: [LiveName], turns: [Turn], letters: [String: S
         guard let voice = heard.max(by: { $0.value < $1.value }), voice.value > 0,
               voice.value >= 0.6 * heard.values.reduce(0, +) else { continue }
         votes[voice.key, default: [:]][line.name, default: 0] += voice.value
+        lines[voice.key, default: [:]][voiceKey(line.name), default: 0] += 1
     }
-    return votes.compactMapValues { names in
-        names.max { $0.value < $1.value }.map { Suggestion(name: $0.key, how: .live, detail: "") }
+    var suggestions: [String: Suggestion] = [:]
+    for (voice, names) in votes {
+        let byTime = names.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
+        suggestions[voice] = Suggestion(name: byTime[0], how: .live, detail: "")
+        let people = Set((lines[voice] ?? [:]).filter { $0.value >= 2 }.keys)
+        guard people.count > 1 else { continue }
+        var said: Set = [voiceKey(byTime[0])]
+        suggestions[voice]?.alsoNamed = byTime.filter { people.contains(voiceKey($0)) && said.insert(voiceKey($0)).inserted }
     }
+    return suggestions
 }
 
 /// The three longest lines of at least 1.5 s, in time order, each with a clip of up to 10 s.

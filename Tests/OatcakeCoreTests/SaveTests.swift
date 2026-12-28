@@ -404,6 +404,28 @@ import Testing
         #expect(everyoneAccountedFor(call([], mine: false), myName: "John Doe") == nil)
     }
 
+    /// A voice you named as two people during the call isn't saved as either with nobody checking: a
+    /// call left to wait for Who's who waits, and one that's saved without it has "Voice 1", with no
+    /// fingerprint under either name until one is chosen.
+    @Test func aVoiceNamedAsTwoPeopleWaits() throws {
+        let place = CarryOnTests.Place()
+        defer { place.remove() }
+        var both = Suggestion(name: "Jane Doe", how: .live, detail: "")
+        both.alsoNamed = ["John Smith"]
+        let rec = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:30:00.000Z",
+                                      lines: [Line(speaker: "A", start: 5, end: 8, text: "Hello.")],
+                                      speakers: [SpeakerInfo(id: "A", seconds: 60, embedding: [1, 0], suggestion: both, quotes: [])])
+        let analysis = try loadAnalysis(rec)
+        #expect(analysis.speakers.first?.suggestion == both && both.startingName == "")
+        #expect(everyoneAccountedFor(analysis, myName: "John Doe") == nil && suggestedDecisions(analysis) == ["A": .name("")])
+        // Who's who saved as it opens, with neither name chosen.
+        let rel = try place.save(place.config, rec, ["A": .name(both.startingName)])
+        #expect(try Meetings(root: place.meetings).read(rel).transcript == "**[00:05] Voice 1:** Hello.\n")
+        #expect(knownPeople(place.voiceprints).isEmpty)
+        try place.save(place.config, rec, ["A": .name("John Smith")])
+        #expect(knownPeople(place.voiceprints) == ["John Smith"])
+    }
+
     /// A file that was imported has no microphone, so nobody in it is taken to be you: it's saved without
     /// stopping at Who's who only when each of its voices is someone Oatcake knows for sure, yours
     /// included. Saved as Who's who saves it, the voices are remembered and nothing waits to be named.

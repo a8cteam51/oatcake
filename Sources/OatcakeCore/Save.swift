@@ -39,11 +39,13 @@ public func suggestedDecisions(_ analysis: Analysis) -> [String: Decision] {
 }
 
 /// A name Oatcake is sure enough of to save a voice under with nobody checking: one you gave during
-/// the call, a voice match of unattendedMatch or closer, or the name the meeting's transcript had for
-/// whoever was talking then, when it's regenerated (namesFromBefore, which is as strict).
+/// the call (not when you gave the voice two people's: Suggestion.alsoNamed), a voice match of
+/// unattendedMatch or closer, or the name the meeting's transcript had for whoever was talking then,
+/// when it's regenerated (namesFromBefore, which is as strict).
 private func isSure(_ suggestion: Suggestion) -> Bool {
     switch suggestion.how {
-    case .live, .earlier: true
+    case .live: suggestion.alsoNamed == nil
+    case .earlier: true
     case .voice: (suggestion.score ?? 0) >= unattendedMatch
     case .transcript: false
     }
@@ -77,8 +79,9 @@ extension Analysis {
  * as surely, which Who's who starts merged into you (it does that at any match, but nobody checks
  * this). With After a call left to wait for Who's who, such a call is saved without stopping there.
  * nil when any voice would be saved as "Voice N" (named only by the model's guess, by a match that
- * isn't sure enough, or not at all), when it's you by a match that isn't sure enough, when nobody but
- * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. So does
+ * isn't sure enough, as two people during the call, or not at all), when it's you by a match that
+ * isn't sure enough, when nobody but you was heard (noOtherVoicesHeard), and when no speech was
+ * found: that call waits as usual. So does
  * one with several people on your microphone and no call audio, in which the only voice told apart is
  * you, however sure: the voices in the room may not have been told apart. A file that was imported
  * is held to the same rule: nobody in it is you but a voice recognised as you.

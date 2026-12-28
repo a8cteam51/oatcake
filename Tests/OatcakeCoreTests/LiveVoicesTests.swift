@@ -64,6 +64,34 @@ import Testing
         #expect(liveNameSuggestions([named(0, 5, "Jane Doe")], turns: [], letters: [:]) == ["A": live("Jane Doe")])
     }
 
+    /// A voice you named as two people, on two lines or more each, has neither name for sure: Who's who
+    /// says both and starts with neither. One line of someone else's, however long, is a slip, and the
+    /// voice has the name it was given for most of its time, as before. A line counts once however
+    /// many lines the live transcript has cut it into since, and lines that only sounded like one you
+    /// named don't count, as they aren't kept: only what you said is here.
+    @Test func aVoiceNamedAsTwoPeople() {
+        let turns = [Turn(start: 0, end: 100, speaker: "S1"), Turn(start: 100, end: 200, speaker: "S2")]
+        func named(_ lines: [(Double, Double, String)]) -> Suggestion? {
+            liveNameSuggestions(lines.map { LiveName(line: LiveTranscriptLine(track: .system, start: $0.0, end: $0.1, text: "…"), name: $0.2) },
+                                turns: turns, letters: ["S1": "A", "S2": "B"])["A"]
+        }
+        let both = named([(0, 5, "Jane Doe"), (10, 18, "John Smith"), (20, 25, "Jane Doe"), (30, 38, "John Smith")])
+        #expect(both?.name == "John Smith" && both?.how == .live && both?.alsoNamed == ["Jane Doe"] && both?.startingName == "")
+        // One stray line, short or long.
+        let stray = named([(0, 5, "Jane Doe"), (10, 12, "John Smith"), (20, 25, "Jane Doe"), (30, 38, "Jane Doe")])
+        #expect(stray == Suggestion(name: "Jane Doe", how: .live, detail: "") && stray?.startingName == "Jane Doe")
+        #expect(named([(0, 5, "Jane Doe"), (10, 12, "John Smith")])?.alsoNamed == nil)
+        // The other name's second line was another voice's, or one two voices shared.
+        #expect(named([(0, 5, "Jane Doe"), (10, 18, "John Smith"), (20, 25, "Jane Doe"), (130, 138, "John Smith")])?.alsoNamed == nil)
+        #expect(named([(0, 5, "Jane Doe"), (10, 18, "John Smith"), (20, 25, "Jane Doe"), (95, 105, "John Smith")])?.alsoNamed == nil)
+        // One person spelt two ways isn't two people.
+        #expect(named([(0, 5, "José Smith"), (10, 18, "Jose Smith"), (20, 25, "José Smith"), (30, 38, "Jose Smith")])?.alsoNamed == nil)
+        // Three people, and a stray fourth.
+        let three = named([(0, 5, "Jane Doe"), (10, 18, "John Smith"), (20, 25, "Jane Doe"), (30, 38, "John Smith"),
+                           (40, 43, "Joe Bloggs"), (50, 53, "Joe Bloggs"), (60, 62, "Richard Roe")])
+        #expect(three?.name == "John Smith" && three?.alsoNamed == ["Jane Doe", "Joe Bloggs"])
+    }
+
     /// A name you gave still finds its line when the live transcript has started again and cut the call
     /// into slightly different lines; a neighbouring line it barely touches isn't it.
     @Test func namesFindTheirLineAgain() {

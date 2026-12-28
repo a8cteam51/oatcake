@@ -798,6 +798,13 @@ accents ("jane doe" or "Jané Doe" for Jane Doe), the fingerprint is kept with t
 the meeting has the name as you typed it. With a note in brackets after it ("Jane Doe (Acme)")
 it's someone else of that name, whose voice is kept apart.
 
+A voice you named as two people during the call, each on at least two lines it said, starts with no
+name: its card says you named it as different people and offers each name to pick. It may be one of
+them, or both run together, which is what **Several People Share This Voice** is for. Saved without
+picking, it's "Voice 1" and so on, and no fingerprint is kept for either. Each line you put a
+name to counts once; the lines Oatcake then named by itself because they sounded the same don't count. A single line
+given another name is taken as a slip: the voice has the name most of its time was given.
+
 A recording imported from a file has no microphone track, so the card with your name has nothing
 in it and says so: your own voice is one of the other cards, to name like the rest or to merge
 into you. So is a meeting with [several people on the microphone](#several-people-on-the-microphone).
@@ -829,8 +836,9 @@ call saved by itself, and no notification says it's ready to check. A file you
 [imported](importing.md#an-audio-or-video-file) goes by the same rule, with nobody in it taken to be
 you but a voice recognised as you. A meeting's audio
 [transcribed again](#regenerate-the-transcript) goes by it too, with a voice named from the
-transcript it replaces counted as known. A name guessed from the conversation, or a match that isn't sure
-enough (to you as well), means the call waits here as usual. So does a call in which no voice was
+transcript it replaces counted as known. A name guessed from the conversation, a match that isn't sure
+enough (to you as well), or a voice you [named as two people](#3-review-whos-who) during the call,
+means the call waits here as usual. So does a call in which no voice was
 heard but yours, so that this screen's note that no other voices were heard is seen, and one in
 which no speech was found. So does one with **Several people are on this microphone** on and no
 call audio, when the only voice told apart is you, however sure the match: the voices in the room
@@ -843,7 +851,8 @@ saying why.
 Settings › General › **After a call** can save each call as soon as it's transcribed, instead of
 waiting here: **Save with a summary**, or **Save the transcript only** (no summary or to-dos).
 Voices you named during the call, and voices Oatcake is sure it recognises from before, keep their
-names (a closer match than this screen asks for, since nobody is looking), and every other voice is "Voice 1", "Voice 2"…, whatever the
+names (a closer match than this screen asks for, since nobody is looking), and every other voice, one
+you named as two people included, is "Voice 1", "Voice 2"…, whatever the
 model guessed from the conversation: a guess, or a match that wasn't sure enough, waits on the
 voice's card as a suggestion. **Save the transcript only** doesn't ask the model for names at all, so
 the call is saved as soon as it's transcribed and only a match that wasn't sure enough waits as a
