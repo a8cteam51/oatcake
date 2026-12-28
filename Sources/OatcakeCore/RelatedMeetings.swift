@@ -195,11 +195,12 @@ public final class RelatedWordCounts: @unchecked Sendable {
 
     public init() {}
 
-    /// As `meetings.matches(of: [], counting: words, in: listed).counts`. Reads files: off Swift's task threads.
-    func counts(of words: [String], in meetings: Meetings, _ listed: [(path: String, label: String)]) -> [String: (counts: [Int], length: Int)] {
+    /// As `meetings.matches(of: [], counting: words, in: listed, todos: todos).counts`. Reads files: off
+    /// Swift's task threads. When `todos` changes, each meeting is read again: its stamps are of other files.
+    func counts(of words: [String], in meetings: Meetings, _ listed: [(path: String, label: String)], todos: Bool = true) -> [String: (counts: [Int], length: Int)] {
         let folded = words.map(foldedForSearch), keys = folded.map(WordStarts.Word.init)
-        // The files matches counts in, to-dos included.
-        let order: [MeetingFile] = [.summary, .todo, .notes, .transcript]
+        // The files matches counts in.
+        let order: [MeetingFile] = todos ? [.summary, .todo, .notes, .transcript] : [.summary, .notes, .transcript]
         let root = meetings.root
         return lock.withLock {
             var counts: [String: (counts: [Int], length: Int)] = [:]
@@ -230,7 +231,7 @@ public final class RelatedWordCounts: @unchecked Sendable {
             kept = keep
             let others = keys.indices.filter { keys[$0] == nil }
             guard !others.isEmpty else { return counts }
-            let more = meetings.matches(of: [], counting: others.map { words[$0] }, in: listed).counts
+            let more = meetings.matches(of: [], counting: others.map { words[$0] }, in: listed, todos: todos).counts
             for path in Array(counts.keys) {
                 guard let found = more[path] else { counts[path] = nil; continue }
                 for (at, word) in others.enumerated() { counts[path]?.counts[word] = found.counts[at] }
@@ -252,13 +253,16 @@ public struct RelatedFinder: Sendable {
     let meetings: Meetings
     let index: MeaningIndex
     let counted: RelatedWordCounts
+    let todos: Bool
     let embed: Embed
 
-    /// `counted`: the call's (RelatedLookout's), kept from one look to the next.
-    public init(meetings: Meetings, index: MeaningIndex, counted: RelatedWordCounts, embed: @escaping Embed) {
+    /// `counted`: the call's (RelatedLookout's), kept from one look to the next. `todos`: whether the
+    /// words in a meeting's to-dos count (Collect to-dos is on).
+    public init(meetings: Meetings, index: MeaningIndex, counted: RelatedWordCounts, todos: Bool, embed: @escaping Embed) {
         self.meetings = meetings
         self.index = index
         self.counted = counted
+        self.todos = todos
         self.embed = embed
     }
 
@@ -267,8 +271,8 @@ public struct RelatedFinder: Sendable {
         let words = questionWords(window).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         guard !words.isEmpty, !nodes.isEmpty else { return nil }
         let listed = nodes.map { (path: $0.path, label: "\(meetingTitle($0)) \(($0.path as NSString).deletingLastPathComponent)") }
-        let (meetings, counted) = (meetings, counted)
-        let counts = await offTaskThreads { counted.counts(of: words, in: meetings, listed) }
+        let (meetings, counted, todos) = (meetings, counted, todos)
+        let counts = await offTaskThreads { counted.counts(of: words, in: meetings, listed, todos: todos) }
         guard let pick = relatedByWords(matchScores(counts), excluding: excluding),
               let node = nodes.first(where: { $0.path == pick }),
               let query = try await embed([meaningQuery(window)]).first else { return nil }

@@ -403,6 +403,14 @@ public func dueFirst(_ a: TodoItem, _ b: TodoItem) -> Bool {
     return da != db ? da < db : (a.meeting.startedAt ?? .distantPast) > (b.meeting.startedAt ?? .distantPast)
 }
 
+/// When a to-do is due, as the To-dos page says it: "Today", "Tomorrow", "Fri 6 Nov", or "No date".
+public func dueLabel(_ item: TodoItem, today: Date) -> String {
+    guard let due = item.dueDate else { return "No date" }
+    // Days on the calendar: a day the clocks change on is still one day.
+    let d = gregorian.dateComponents([.day], from: gregorian.startOfDay(for: today), to: due).day ?? 0
+    return d == 0 ? "Today" : d == 1 ? "Tomorrow" : shortDay(due, now: today)
+}
+
 /// The To-dos page's groups by due date, in the order they're listed.
 public enum DueGroup: Int, CaseIterable, Comparable, Sendable {
     case overdue, dueEarlier, today, thisWeek, nextWeek, later, noDate

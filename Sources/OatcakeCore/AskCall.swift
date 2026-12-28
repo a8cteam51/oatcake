@@ -57,7 +57,8 @@ public func pointCallLinks(_ answer: String, from recording: String, to meeting:
     let call = "](\(meetingHref(callPath(recording)))"
     var answer = answer
     if start > 0 {
-        let link = try! NSRegularExpression(pattern: #"\[([^\]\n]*)\]\("# + NSRegularExpression.escapedPattern(for: meetingHref(callPath(recording)))
+        // Its text is from the nearest "[": in "\[[02:05](…), notes\]" the one before it is only a bracket.
+        let link = try! NSRegularExpression(pattern: #"\[([^\[\]\n]*)\]\("# + NSRegularExpression.escapedPattern(for: meetingHref(callPath(recording)))
                                             + "#(\(stampForm))\\)")
         let text = answer as NSString
         // From the end, so the places of those before it stay where they were.
@@ -149,7 +150,7 @@ public func askDuringCall(_ config: Config, call: CallSoFar, question: String, h
     // Last, after the call: the model keeps its reading of that for the next question.
     let tail = "\(historyBlock(history))Today is \(longDate(now)), and the call is \(clock(call.elapsed)) in.\nQuestion: \(question)"
     let room = replyRoom(config.llm)
-    let fixed = LocalModels.tokens(in: system.content + tail) + room + 300
+    let fixed = windowTokens(for: system.content + tail, reply: room, spare: 300)
     let text = callText(config, call, question: question, tokens: max(1_000, largestContext(config.llm) - fixed))
     return try await withModel(config.llm, tokens: max(callWindow, LocalModels.tokens(in: text) + fixed), job: askJob(onStep), loading: loading) { model, _ in
         onStep("Writing the answer")

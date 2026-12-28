@@ -718,6 +718,8 @@ import Testing
             "FREQ=YEARLY", "FREQ=YEARLY;INTERVAL=3;BYMONTH=3,10", "FREQ=YEARLY;BYMONTH=3,10;BYDAY=-1SU", "FREQ=YEARLY;BYDAY=43TH",
             "FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=25,26,27", "FREQ=YEARLY;BYMONTH=3;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", "FREQ=YEARLY;COUNT=20",
             "FREQ=YEARLY;UNTIL=20201231",
+            "FREQ=YEARLY;INTERVAL=2;BYWEEKNO=1,13,43,53;BYDAY=MO,TH", "FREQ=YEARLY;BYWEEKNO=44", "FREQ=YEARLY;BYYEARDAY=65,-70", "FREQ=DAILY;BYHOUR=1,2,16;BYMINUTE=0,30",
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;BYHOUR=2,3", "FREQ=MONTHLY;BYDAY=FR,SA,SU;BYMONTHDAY=25,26,27,28;BYHOUR=9,17;BYSETPOS=-1", "FREQ=YEARLY;BYMONTHDAY=28;BYDAY=SA,WE",
         ]
         // (zone parameter, suffix): New York, London and Sydney change their clocks in these windows; then UTC, and no zone.
         let zones = [(";TZID=America/New_York", ""), (";TZID=Europe/London", ""), (";TZID=Australia/Sydney", ""), ("", "Z"), ("", "")]

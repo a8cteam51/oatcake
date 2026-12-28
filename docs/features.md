@@ -267,7 +267,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Ask in a column beside Home, a folder's page or the meeting you have open (the **Ask** button or ⌘L), with the
   meeting still in view. Answers link to the meetings and times they draw on, and the transcript
   line a time goes to is marked. [Ask](how-it-works.md#5-ask)
-- Follow-ups in the same conversation as you move between Home and meetings. [Ask](how-it-works.md#5-ask)
+- Follow-ups in the same conversation as you move between Home and meetings, and **Try again** under
+  a question that couldn't be answered. [Ask](how-it-works.md#5-ask)
 - Ask finds the meetings a question is about, not only those with its words: a second, small model
   on your Mac, downloaded with Oatcake's own language model, reads each meeting's summary and
   transcript for what they mean. [Search by meaning](models.md#search-by-meaning)

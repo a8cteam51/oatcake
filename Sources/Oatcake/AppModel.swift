@@ -257,7 +257,23 @@ final class AppModel {
     /// A question asked on the call's screen: about the call as far as it has got now.
     func askAboutCall(_ question: String) {
         guard let call = recording.callSoFar() else { return }
-        ask.sendDuringCall(question, call: call, config: config, downloads: downloads)
+        ask.sendDuringCall(question, call: call, config: config, downloads: downloads, meetings: library.meetings)
+    }
+
+    /// Try again, under a question Ask couldn't answer. One about a call that's still going is about the
+    /// call as far as it has got now, as any question asked now is.
+    func askAgain(_ turn: AskTurn) {
+        guard ask.running == nil else { return }
+        var call: CallSoFar?
+        switch turn.about {
+        case .meetings(let meeting?, _) where library.tree?.find(meeting)?.kind != .meeting:
+            // Read as it is, a meeting that isn't there is one with nothing in it.
+            return toast("The meeting you asked beside isn’t in your Meetings folder any more, so the question can’t be asked again.", isError: true)
+        case .meetings: break
+        case .call(let asked):
+            if let now = recording.callSoFar(), now.recording == asked.recording { call = now }
+        }
+        ask.askAgain(turn.id, call: call, config: config, downloads: downloads, meetings: library.meetings, meaning: meaningSearch)
     }
 
     /// The folder the middle column lists.

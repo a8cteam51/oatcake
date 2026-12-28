@@ -435,7 +435,8 @@ import Testing
         let notes = String(given[try #require(given.range(of: "Notes John Doe keeps on people")).lowerBound...])
         let share = peopleNotesTokens(largestContext(config.llm))
         #expect(share >= 1_200 && share <= 2_000)
-        #expect(LocalModels.tokens(in: notes) <= share + 100)
+        // Cut by their bytes (fitted), so that's what they're held to.
+        #expect(notes.utf8.count <= LocalModels.bytes(forTokens: share + 100))
         #expect(notes.contains("- Jane Smith, line 0,") && notes.contains("- Joe Bloggs, line 0,") && !notes.contains("line 1999"))
     }
 
@@ -467,7 +468,7 @@ import Testing
         _ = try await callBrief(config, from: [latest], invitees: ["Joe Bloggs"])
         let long = try #require(server.requests.last).messages.user
         let notes = String(long[try #require(long.range(of: "Notes John Doe keeps on the people")).lowerBound...])
-        #expect(LocalModels.tokens(in: notes) <= peopleNotesTokens(largestContext(config.llm)) + 100 && !notes.contains("Line 1999"))
+        #expect(notes.utf8.count <= LocalModels.bytes(forTokens: peopleNotesTokens(largestContext(config.llm)) + 100) && !notes.contains("Line 1999"))
 
         // A People folder of meetings: notes are off, and none are given.
         try folder.write("People/2026-11-01 1000 Intro", .transcript, "", meta: meta("Intro", "11-01", #""John Doe""#))

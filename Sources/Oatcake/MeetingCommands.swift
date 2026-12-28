@@ -131,7 +131,8 @@ struct MeetingMenuItems: View {
             .disabled(open == nil)
             .help("Transcribe this meeting’s audio again, with the speech-to-text model you pick")
         Button { perform(.renameSpeakers) } label: { Label("Rename People…", systemImage: "person.2") }
-            .disabled(!(open?.canRenameSpeakers ?? false) || summarising)
+            // Not while its draft for sharing is written either: that's of the names it had when it began.
+            .disabled(!(open?.canRenameSpeakers ?? false) || summarising || model.jobs.drafting.contains(path))
             .help(todos ? "Change who’s who in this meeting: the names in its transcript, summary and to-dos"
                   : "Change who’s who in this meeting: the names in its transcript and summary")
         Divider()

@@ -104,6 +104,9 @@ public struct NoticedCall: Sendable {
     public static let gap: TimeInterval = 15
     /// Record unless I say no: how long the notification gives you to say Don't record.
     public static let countdown: TimeInterval = 10
+    /// How long after a call could first be answered its calendar event waits for a calendar that's
+    /// being fetched. Shorter than the countdown, so a call is recorded no later for it.
+    public static let calendarWait: TimeInterval = 4
     /// Since when a calling app has had the microphone, without letting go.
     private var since: Date?
     /// When a calling app last had the microphone.
@@ -123,6 +126,16 @@ public struct NoticedCall: Sendable {
 
     /// Don't record, or a change to When a call starts: the countdown stops, and the call stays answered.
     public mutating func callOff() { startsAt = nil }
+
+    /// Whether the call's event is still to be waited for. `due`: a calendar's saved events are too old
+    /// to go by until its fetch comes in or fails (CalendarFeedCaches.isAwaitingFetch). Once the wait
+    /// is over, what's saved is used.
+    public func waits(forCalendar due: Bool, at now: Date) -> Bool {
+        due && since.map { now.timeIntervalSince($0) < Self.settle + Self.calendarWait } ?? false
+    }
+
+    /// The call isn't answered after all, for now: the next look says to again.
+    public mutating func answerLater() { answered = false }
 
     /// No calling app has had the microphone for a quarter of a minute, or none has since Oatcake
     /// opened: the call that was answered is over (the next one would be a new call), and an offer to
@@ -185,5 +198,16 @@ extension Config {
         guard callStart == .record, let event = eventHappening(events, at: now) else { return callStart }
         let ignored = ignoredEvent(event.title, ignoredEvents) || isIgnored(event, ignoredCalendarEvents)
         return ignored || recorded.contains(event.id) ? .offer : .record
+    }
+
+    /**
+     * The same while the call's event may be `waiting` for a calendar (NoticedCall.waits): nil to look
+     * again before answering. An offer can wait. A call to be recorded can't, or its start would be
+     * lost: it's counted down to at once, and its event looked up before the countdown is over. But
+     * one the saved calendar says only to offer waits too: the fetch may say it can be recorded.
+     */
+    public func answer(toCallAt now: Date, events: [CalendarEvent], recorded: Set<String>, waiting: Bool) -> CallStart? {
+        let answer = answer(toCallAt: now, events: events, recorded: recorded)
+        return waiting && answer == .offer ? nil : answer
     }
 }

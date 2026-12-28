@@ -780,6 +780,44 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.meetings.appendingPathComponent("Team").path).count == 1)
     }
 
+    /// While meeting.json can't say which of its parts a recording is, the recording's audio stays where
+    /// it is, the only copy, and that's said: taken for the first part's, which the meeting has already,
+    /// it would be deleted. Once the file is put right, it goes on the end of the meeting's.
+    @Test func audioWaitsForAMeetingThatCantSayItsParts() throws {
+        let place = Place()
+        defer { place.remove() }
+        var config = place.config
+        config.keepAudio = true
+        let first = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:00:02.000Z",
+                                        lines: [Line(speaker: me, start: 0, end: 1, text: "One.")], tone: (2, 440, 0.25))
+        let rel = try place.save(config, first)
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        let second = try place.recording("2026-11-10T14-10-00-000Z", from: "2026-11-10T14:10:00.000Z", to: "2026-11-10T14:10:01.000Z",
+                                         lines: [Line(speaker: me, start: 0, end: 1, text: "Two.")],
+                                         carriesOn: CarryOn(meeting: rel, recording: first.id), tone: (1, 880, 0.5))
+        try place.save(config, second)
+        let file = place.meetings.appendingPathComponent(rel).appendingPathComponent("meeting.json")
+        let audio = place.meetings.appendingPathComponent(rel).appendingPathComponent("audio.m4a")
+        let track = second.dir.appendingPathComponent(RecorderFile.micTrack)
+        let (asSaved, kept, recorded) = (try Data(contentsOf: file), try Data(contentsOf: audio), try Data(contentsOf: track))
+
+        // Its list of parts changed by hand to something that isn't one, and a file that isn't JSON at all.
+        var json = try #require(try JSONSerialization.jsonObject(with: asSaved) as? [String: Any])
+        json["carriedOn"] = "yes"
+        for broken in [try JSONSerialization.data(withJSONObject: json), Data("{".utf8)] {
+            try broken.write(to: file)
+            #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings)
+                == ["The call audio of “Weekly sync” couldn’t be kept with its meeting: its meeting.json can’t be read."])
+            #expect(try Data(contentsOf: track) == recorded)
+            #expect(try Data(contentsOf: audio) == kept)
+        }
+
+        try asSaved.write(to: file)
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        #expect(abs(try duration(audio) - 4) < 0.2)
+        #expect(!FileManager.default.fileExists(atPath: second.dir.path))
+    }
+
     /// Only a call Oatcake recorded can be carried on: an import (from a file, or from Granola) has no
     /// call to record more of, and from now on a file's meeting says it was imported.
     @Test func onlyACallRecordedCanBeCarriedOn() throws {

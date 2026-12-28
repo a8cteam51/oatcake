@@ -327,7 +327,8 @@ import Testing
         _ = try await callBrief(config, from: days.map(sync))
         let asked = try #require(server.requests.first).messages.user
         #expect(days.allSatisfy { asked.contains("- Point 0 of \($0) was agreed.") } && asked.contains("[M3] Weekly sync"))
-        #expect(LocalModels.tokens(in: asked) <= 6_100)
+        // Shared out by its bytes (fitted), so that's what it's held to.
+        #expect(asked.utf8.count <= LocalModels.bytes(forTokens: 6_100))
     }
 
     /// Three earlier meetings with summaries as long as Qwen4's for a 35-minute call (longSummary),
@@ -361,7 +362,7 @@ import Testing
             for todo in todos(day) { #expect(asked.contains(todo)) }
             #expect(asked.contains("Summary:\n## Budget\n- Jane Smith said the budget work from \(day) needs step 1 settled"))
         }
-        #expect(LocalModels.tokens(in: asked) <= 6_100)
+        #expect(asked.utf8.count <= LocalModels.bytes(forTokens: 6_100))
 
         config.llm.own.context = 131_072
         _ = try await callBrief(config, from: days.map(sync))

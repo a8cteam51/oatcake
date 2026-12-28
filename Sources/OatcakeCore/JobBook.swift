@@ -124,6 +124,18 @@ public final class JobBook {
         }
     }
 
+    /**
+     * How many of a meeting's `parts` (its recordings, in order) a summary of the whole of it is of
+     * (draftSummary's `parts`), or its to-dos alone (`only`): all but those at the end that wait to
+     * have their own written after it, which would be written up twice. A part waiting before one that
+     * isn't is taken in all the same, or the later one would be in no summary. So is one waiting only
+     * for its summary to be written again, when it's to-dos that are asked for: it adds none itself.
+     */
+    public func partsToSummarise(of parts: [String], at path: String, only: SummaryPart?) -> Int {
+        let waiting = Set(carriedOnWaiting.filter { $0.path == path && ($0.job.only == nil || only == .summary) }.map(\.job.part))
+        return max(1, (parts.lastIndex { !waiting.contains($0) } ?? 0) + 1)
+    }
+
     /// Where the meeting a summary or draft being written (`job`) lives now, as it may have been
     /// renamed or moved since the job began at `path`; `path` once the job is over.
     public func meetingNow(_ job: UUID, else path: String) -> String {

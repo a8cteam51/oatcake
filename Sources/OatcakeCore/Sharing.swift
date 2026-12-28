@@ -44,7 +44,7 @@ public func draftForSharing(_ config: Config, meeting rel: String, request: Stri
     let prompt = sharingPrompt(config, title: titleOfMeeting(rel, files.meta), participants: files.meta.participants ?? [config.myName],
                                summary: summary, todo: files.todo, request: request)
     let room = replyRoom(config.llm)
-    let reply = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + room + 200) { model, _ in
+    let reply = try await withModel(config.llm, tokens: windowTokens(for: sharingSystem, prompt, reply: room)) { model, _ in
         try await model.complete([ChatMessage("system", sharingSystem), ChatMessage("user", prompt)],
                                  think: config.llm.reasoning.sharing, maxTokens: room)
     }

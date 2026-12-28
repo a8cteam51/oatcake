@@ -63,14 +63,14 @@ public func changeSummary(_ config: Config, meeting rel: String, request: String
     let task = parseTranscript(files.transcript).isEmpty ? changeTask : changeTask + "\n" + changeTimesFormat
     let tail = "The summary as it stands:\n\(summary)\n\n\(task)\n\nThe change asked for: \(request)"
     let room = replyRoom(config.llm)
-    let fixed = LocalModels.tokens(in: head + notes + tail) + room + 200
+    let fixed = windowTokens(for: changeSystem, head + notes + tail, reply: room)
     // A call too long to give whole can't be done in parts, as a summary is: a change to each part's
     // notes wouldn't add up to this change. So it's given as Ask gives one, by the request's words.
     let (transcript, whole) = transcriptFor(files.transcript, question: request, tokens: max(500, largestContext(config.llm) - fixed))
     let said = transcript.isEmpty ? "" : (whole ? "Transcript ([mm:ss] is the time into the call):\n"
         : "Transcript ([mm:ss] is the time into the call; the call is too long to give whole, so these are the parts nearest the request):\n") + transcript
     let prompt = [head, notes, said, tail].filter { !$0.isEmpty }.joined(separator: "\n\n")
-    let reply = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + room + 200) { model, _ in
+    let reply = try await withModel(config.llm, tokens: windowTokens(for: changeSystem, prompt, reply: room)) { model, _ in
         try await model.complete([ChatMessage("system", changeSystem), ChatMessage("user", prompt)],
                                  think: config.llm.reasoning.summary, maxTokens: room)
     }

@@ -1,7 +1,8 @@
 // The language-model benchmark: Oatcake's own summary (with its to-dos and chapters), name
 // suggestions and Ask, run against one of its models on the made-up test call in Benchmark/, with
 // every reply kept for scoring. Benchmark/run.sh starts it with OATCAKE_DATA_DIR and
-// OATCAKE_LLAMA_DIR set, so it leaves your own Oatcake folder alone. See Benchmark/README.md.
+// OATCAKE_LLAMA_DIR set, so it leaves your own Oatcake folder alone; without a data folder of its
+// own it doesn't run. See Benchmark/README.md.
 //
 //   OatcakeBench <model id> --call <dir> --out <dir> [--runs 3] [--tasks summary,names,ask]
 //                [--reasoning on|off] [--tag <name>]
@@ -14,6 +15,13 @@ import OatcakeCore
 func usage() -> Never {
     print("usage: OatcakeBench <model id> --call <dir> --out <dir> [--runs 3] [--tasks summary,names,ask] [--reasoning on|off] [--tag <name>]")
     print("models: " + LocalModels.all.map(\.id).joined(separator: ", "))
+    exit(2)
+}
+
+// First of all: in the app's own data folder it would stop the model server the app has running, and
+// download models there.
+guard Paths.data.resolvingSymlinksInPath().path != Paths.usual.resolvingSymlinksInPath().path else {
+    print("OatcakeBench needs a data folder of its own, so that it leaves your Oatcake’s alone. Start it with Benchmark/run.sh, which gives it one, or set OATCAKE_DATA_DIR to another folder.")
     exit(2)
 }
 

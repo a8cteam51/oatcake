@@ -612,8 +612,8 @@ It needs the live transcript, which is what it matches, and
 [search by meaning](models.md#search-by-meaning)'s model, and it's on to start with
 ([Settings › General](settings.md#general)). Every ten seconds Oatcake reads what was said in the
 last minute (its newest 1,500 characters) and finds the earlier meeting whose words match it best,
-as Ask ranks meetings by their words. That meeting is shown only if it's close in meaning to what
-was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
+as Ask ranks meetings by their words (its to-dos' words too, unless **Collect to-dos** is off).
+That meeting is shown only if it's close in meaning to what was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
 name with the call, or one only on the same sort of subject, isn't. One the index hasn't read yet
 can't be shown. At most one comes every two minutes and two are shown at once, a third taking the
 place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. The
@@ -665,7 +665,11 @@ When a calling app or a browser has been using your microphone for a few seconds
 being recorded (a call whose recorder never started isn't), Oatcake does what **When a call
 starts** in Settings › General says. To start with, a notification offers **Start recording**
 (under the calendar event happening now, or starting in the next ten minutes, if there is one: of
-two that overlap, the one that started last, so a call inside a day-long block is the call). The
+two that overlap, the one that started last, so a call inside a day-long block is the call). Just
+after Oatcake opens, a calendar that's due to be fetched again (one last fetched more than an hour
+ago, say) may still have a moved or cancelled call at its old time, so the offer waits up to about
+four seconds for that fetch, then goes by the last fetched events; starting a recording yourself
+never waits. The
 offer is taken back once a recording starts, or once the calling app has let go of the microphone
 for 15 seconds; **Start recording** pressed after its call is over (from Notification Centre, or
 after Oatcake was quit) opens Record a call instead of recording whatever is on then. With
@@ -674,7 +678,9 @@ notification says **Oatcake will start recording in 10 seconds**, with **Don't r
 it, and nothing is recorded or written. The menu bar item counts the seconds down too, with
 **Don't Record** at the top of its menu, which does the same ([The menu bar](#the-menu-bar)):
 Oatcake draws it, so it's there when a Focus, or a screen being shared, holds the notification
-back. Otherwise, once the 10 seconds are up, at Oatcake's next
+back. The countdown doesn't wait for a calendar that's still being fetched, so nothing is recorded
+later for it: until the fetch is in, or has been waited for, the countdown doesn't name the event;
+the menu bar's menu and the recording do once it's known. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
 would record it, without Oatcake coming in front of it. The calling app letting go of the
 microphone first, or a recording started another way (Record a call, a reminder), calls the
@@ -698,7 +704,8 @@ for full screen. If that's how you take calls, **Offer to record** is the settin
 records unasked ([Security](security.md)). A call during a calendar event you've
 ignored, or left out as not a call ([Calendars](settings.md#calendars)), is never counted down
 to: it's offered instead, and so is one during an event that has been recorded already, which may
-be the call you've just stopped, joined again. Each call is offered or counted down to once:
+be the call you've just stopped, joined again. (A countdown started before a calendar's fetch was in
+isn't taken back if the fetch says so.) Each call is offered or counted down to once:
 stopping a recording part-way through a call, or pressing **Don't record**, doesn't bring the
 offer or the countdown back, and nor does the calling app letting go of the microphone for less
 than 15 seconds (a change of microphone, say). After a countdown called off by the app letting
@@ -760,7 +767,10 @@ voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerpr
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the
 speech models), the others waiting their turn; the helper stops when Oatcake
-quits, and the analysis starts again from the beginning next time. A track that can't be read
+quits, and the analysis starts again from the beginning next time. Loading the models takes
+seconds, or minutes the first time on an older Mac; if they still aren't loaded after an hour with
+nothing more of them arriving, the analysis stops and says so, with **Try again**, and the call's
+audio is kept. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
 dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is
 split into voices too. Voices you named in the live transcript get those names (a voice takes the name given to
@@ -1299,7 +1309,8 @@ when the new name is the old one spelt out ("John" → "John Smith") and the voi
 their other calls (the People page renames a person for the calls that follow; meetings already
 saved keep the name they have). A name changed only in its capitals or accents ("José Doe" →
 "Jose Doe") is the same person: all their fingerprints go under the new spelling, which is the one
-Oatcake suggests from then on. A meeting saved without checking
+Oatcake suggests from then on. It's greyed out while the meeting's summary, to-dos or draft for
+sharing is being written, which would come back with the old names. A meeting saved without checking
 who's who has **Check who's who…** instead.
 
 ### Carry on recording
@@ -1414,9 +1425,13 @@ isn't given them. The model never opens a file or runs
 anything itself. Answers link to the meetings they
 draw on, and a time in an answer opens the transcript at that moment, on another meeting if that's
 where it is. The line it goes to is marked with a tint, and the time's chip in the answer is filled
-in, until you click another or start a new chat. An answer is one piece of
+in, until you click another or start a new chat. The links in the conversation follow a meeting
+that's renamed or moved, or whose folder is; one to a meeting that isn't in your Meetings folder any
+more (it went to the Trash, say) says so. An answer is one piece of
 text: select any stretch of it, or all of it, and copy. Web links in an answer are shown as text,
 not made clickable. Follow-ups continue the same conversation as you move between Home and meetings.
+A question that couldn't be answered says why, with **Try again**, which asks it again where it is,
+about the same meetings or call and with your settings as they are now, and **Open Settings**.
 Choose **New chat** to start over. **Stop** ends an answer early. The toggle at the top right of
 the column, ⌘L or Escape closes it; the conversation is still there when you open it again. It
 shows on Home, beside a meeting or a folder's page and on [a call's screen](#ask-during-a-call); drag its edge to

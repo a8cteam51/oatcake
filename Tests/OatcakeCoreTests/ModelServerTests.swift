@@ -251,6 +251,38 @@ import Testing
         await server.stop()
     }
 
+    /// A copy with no llama.cpp to start (one straight from `swift build`, or the benchmark started by
+    /// hand) says so and leaves the server another copy has running, and its note, alone. The test
+    /// runner is such a copy (ModelServer.binary finds it none).
+    @Test func aCopyWithNoServerLeavesAnothersAlone() async throws {
+        let desk = try await Desk()
+        // Another copy's server: known by its program's name, which this copy of /bin/sleep has.
+        let program = desk.data.appendingPathComponent("llama-server"), note = desk.data.appendingPathComponent("model-server.pid")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: program)
+        // Signed again, ad hoc: macOS won't run a copy of its own program under Apple's signature.
+        try runCapturing("/usr/bin/codesign", ["--force", "--sign", "-", program.path])
+        let anothers = Process()
+        anothers.executableURL = program
+        anothers.arguments = ["120"]
+        try anothers.run()
+        defer {
+            if anothers.isRunning { anothers.terminate() }
+            desk.tidy()
+        }
+        try writeAtomic(note, "\(anothers.processIdentifier)\n")
+        let server = ModelServer(data: desk.data, models: desk.data, standIn: nil)
+        try #require(ModelServer.binary == nil && runningPid(in: note, program: "llama-server") == anothers.processIdentifier)
+        await #expect { _ = try await server.lease(standInModel, context: 8_192) } throws: { error in
+            error.localizedDescription.hasPrefix("This copy of Oatcake was built without llama.cpp")
+        }
+        // Asked to stop, it goes within moments.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(anothers.isRunning && FileManager.default.fileExists(atPath: note.path))
+        // This is what stops it: the clean-up at launch, or by a copy that has a server to start.
+        ModelServer.stopLeftover(in: desk.data)
+        #expect(await hasGone(anothers.processIdentifier))
+    }
+
     /// However Oatcake ends, the server goes with it: here a stand-in for Oatcake starts the watcher
     /// as ModelServer does, holding the only other end of its pipe, and is stopped outright (as by
     /// Force Quit or a crash, with no chance to tidy up).

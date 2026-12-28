@@ -162,6 +162,8 @@ final class RecordingController {
     }
     /// What the menu bar shows during the countdown: when it ends, and the call it's for.
     private var countdownShown: MenuBarContent?
+    /// The countdown started while a calendar was still being fetched: the event it names can still change.
+    private var countdownAwaitsCalendar = false
     /// "On a call?" is up, to be taken back once the call is over or a recording starts.
     private var offerUp = false
     /// Whether the recording in progress has had a calling app on the microphone, and since when it
@@ -875,6 +877,7 @@ final class RecordingController {
         checkingCall = false
         callOnMic = !apps.isEmpty
         let now = Date()
+        nameCountdown(at: now)
         var check = CallCheck(noticed: noticedCall, callSeen: callSeen, overSince: callOverSince, stoppingAt: stoppingAt)
         let effects = check.look(CallCheck.Seen(apps: apps, recording: live != nil, recorder: status.state, recorderFailed: recorderFailure != nil,
                                                 paused: pausedOrPausing, callAudioQuiet: callAudioQuiet, autoStop: config.autoStop,
@@ -896,10 +899,12 @@ final class RecordingController {
             case .stop: callEnded()
             case .record(let app): recordNoticedCall(app: app)
             case .answer(let app):
-                switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs) {
-                case .record: await countDown(app: app)
+                let waiting = noticedCall.waits(forCalendar: calendar.isAwaitingFetch, at: now)
+                switch config.answer(toCallAt: now, events: calendar.rawEvents, recorded: recordedEventIDs, waiting: waiting) {
+                case .record: await countDown(app: app, waiting: waiting)
                 case .offer: offer(app: app)
                 case .off: break
+                case nil: noticedCall.answerLater()
                 }
             }
         }
@@ -911,17 +916,31 @@ final class RecordingController {
      * down with Don't Record in its menu, and the looks every couple of seconds record it once that
      * time is up (NoticedCall). Only if the notification would be seen (Reminders.canBeSeen): without
      * it nobody could say no, so the call is offered instead, which shows nothing either unless
-     * notifications are allowed (the offer asks for them the first time, as it always has).
+     * notifications are allowed (the offer asks for them the first time, as it always has). `waiting`
+     * for a calendar still being fetched, it doesn't name the call's event yet: the saved one may have moved.
      */
-    private func countDown(app: String) async {
-        guard await Reminders.canBeSeen() else { return offer(app: app) }
+    private func countDown(app: String, waiting: Bool) async {
+        guard await Reminders.canBeSeen() else { return waiting ? noticedCall.answerLater() : offer(app: app) }
         // A recording may have been started while that was being found out.
         guard !isRecording else { return }
         let now = Date()
-        let event = noticedCallEvent?.title
+        let event = waiting ? nil : noticedCallEvent?.title
+        countdownAwaitsCalendar = calendar.isAwaitingFetch
         countdownShown = .countdown(endsAt: now.addingTimeInterval(NoticedCall.countdown), app: app, event: event)
         noticedCall.countDown(at: now)
         Reminders.countdown(app: app, event: event)
+    }
+
+    /// A countdown that started before a calendar's fetch was in: once it is, or has been waited for
+    /// long enough, the menu bar names the call's event. The notification stays as it was: shown
+    /// again, it would sound again and say ten seconds. The countdown isn't taken back, whatever the
+    /// calendar now says: it has said the call will be recorded, and somebody may be counting on it.
+    private func nameCountdown(at now: Date) {
+        guard countdownAwaitsCalendar, noticedCall.countingDown, !noticedCall.waits(forCalendar: calendar.isAwaitingFetch, at: now),
+              case .countdown(let endsAt, let app, _) = countdownShown else { return }
+        countdownAwaitsCalendar = calendar.isAwaitingFetch
+        countdownShown = .countdown(endsAt: endsAt, app: app, event: noticedCallEvent?.title)
+        updateMenuBar()
     }
 
     /// Don't record, from the countdown's notification or the menu bar, or When a call starts changed
@@ -1157,7 +1176,8 @@ final class RecordingController {
         let meaning = MeaningSearch.shared
         guard let (meetings, nodes) = relatedLibrary(), await meaning.isAvailable, await meaning.index.count > 0 else { return }
         let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, recording: live.id, among: nodes).union(related.offered)
-        let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, embed: { try await lookout.embed($0) })
+        let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, todos: config.todosEnabled,
+                                   embed: { try await lookout.embed($0) })
         guard let card = try? await finder.find(window, among: nodes, excluding: leftOut, at: now),
               self.live?.id == id, relatedLookout === lookout else { return }
         related.show(card)

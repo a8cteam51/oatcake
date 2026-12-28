@@ -16,10 +16,13 @@ public final class RecorderDoor: @unchecked Sendable {
     static let patience: TimeInterval = 60
     private var listening: (fd: Int32, path: String)?
     private let directory: URL
+    private let now: @Sendable () -> Date
 
-    /// `directory` is where the socket goes: the temporary folder, which only you can read.
-    public init(directory: URL = FileManager.default.temporaryDirectory) {
+    /// `directory` is where the socket goes: the temporary folder, which only you can read. `now` is
+    /// the time, which tests move on rather than wait a minute.
+    public init(directory: URL = FileManager.default.temporaryDirectory, now: @escaping @Sendable () -> Date = { Date() }) {
         self.directory = directory
+        self.now = now
     }
 
     deinit {
@@ -32,7 +35,7 @@ public final class RecorderDoor: @unchecked Sendable {
     /// The next recorder to ask about this folder is told yes. Returns the socket to ask at.
     public func expect(_ dir: URL) throws -> String {
         try lock.withLock {
-            wanted[dir.standardizedFileURL.path] = Date()
+            wanted[dir.standardizedFileURL.path] = now()
             if let listening { return listening.path }
             Self.removeLeftovers(in: directory)
             let path = directory.appendingPathComponent("oatcake-\(getpid())-\(UUID().uuidString.prefix(8)).sock").path
@@ -103,7 +106,7 @@ public final class RecorderDoor: @unchecked Sendable {
         // One yes for each recording: a second recorder asking about the same folder is told no.
         let yes = !asked.isEmpty && lock.withLock {
             let since = wanted.removeValue(forKey: URL(fileURLWithPath: asked).standardizedFileURL.path)
-            return since.map { Date().timeIntervalSince($0) <= Self.patience } ?? false
+            return since.map { now().timeIntervalSince($0) <= Self.patience } ?? false
         }
         let reply = Array(((yes ? RecorderGate.yes : RecorderGate.no) + "\n").utf8)
         _ = reply.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }

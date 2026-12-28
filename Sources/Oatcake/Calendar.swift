@@ -36,6 +36,7 @@ final class CalendarController {
     var hasCalendars: Bool { sources.contains(where: \.isConnected) }
     var hasMacCalendars: Bool { sources.contains { $0.macCalendarID != nil } }
     var fetching: Bool { !fetches.isEmpty }
+    var isAwaitingFetch: Bool { caches.isAwaitingFetch }
     var hasUpdated: Bool { caches.values.contains { $0.updatedAt != nil } }
     var hasFailures: Bool { caches.values.contains { $0.error != nil } }
     var nextColour: SwatchColour { CalendarSource.nextColour(sources) }

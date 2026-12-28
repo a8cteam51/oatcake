@@ -418,7 +418,7 @@ import Testing
         defer { meetings.remove() }
         try meetings.write("Team/2026-11-05 1400 Planning", .todo, "- [ ] Book the room — Jane Doe\n")
         try meetings.write("2026-11-06 0900 Retro", .todo, "- [ ] Send the notes — John Smith\n",
-                           meta: #"{"title":" ","startedAt":"2026-11-06T09:00:00.000Z"}"#)
+                           meta: #"{"title":" ","startedAt":"\#(localISO("2026-11-06 09:00"))"}"#)
         try meetings.write("2026-11-07 1000 Launch", .todo, "- [ ] Ship it\n", meta: #"{"title":"Launch plan"}"#)
         let library = Meetings(root: meetings.root)
         let tree = library.tree()

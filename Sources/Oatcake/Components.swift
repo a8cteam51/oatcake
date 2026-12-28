@@ -682,19 +682,6 @@ private struct DismissOnEscape: ViewModifier {
     }
 }
 
-/// How big the reading text is: summaries, answers, transcripts (the meeting's, the live one and Who's
-/// who's), your notes, the Markdown editors, the meeting list, to-dos, times and section labels. View ›
-/// Bigger Text and Smaller Text move it a step; everything else stays the size it is.
-enum TextScale {
-    static let key = "textScale"
-    static let steps: [Double] = [0.85, 1, 1.15, 1.3, 1.45, 1.6]
-
-    static func bigger(_ scale: Double) -> Double { steps.first { $0 > scale + 0.001 } ?? steps.last! }
-    static func smaller(_ scale: Double) -> Double { steps.last { $0 < scale - 0.001 } ?? steps.first! }
-    /// A stored value that isn't one of the steps (edited by hand) is kept within them.
-    static func clamped(_ scale: Double) -> Double { min(steps.last!, max(steps.first!, scale)) }
-}
-
 /// Settings' panes, as Settings is opened on them and remembers the last one shown.
 enum SettingsPane: String {
     case general, calendar, people, models, summaries, todos, storage, updates
