@@ -169,6 +169,15 @@ enum Reminders {
         center.removePendingNotificationRequests(withIdentifiers: [sleptPrefix + id])
     }
 
+    /// At quit: withdrawing is only asked of macOS, and an app that has gone by the time it's done may
+    /// never have asked. What's still showing is asked for after it, so an answer means it was heard.
+    /// A second at most, so nothing macOS is slow at holds up quitting.
+    static func waitUntilWithdrawn() {
+        let answered = DispatchSemaphore(value: 0)
+        UNUserNotificationCenter.current().getDeliveredNotifications { _ in answered.signal() }
+        _ = answered.wait(timeout: .now() + 1)
+    }
+
     /// The recording a "Recording paused" notification is about, from the notification's identifier.
     static func recording(pausedBySleep notification: String) -> String? {
         notification.hasPrefix(sleptPrefix) ? String(notification.dropFirst(sleptPrefix.count)) : nil

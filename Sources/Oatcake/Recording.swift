@@ -810,6 +810,8 @@ final class RecordingController {
         if let live { saveLiveNotes(live.id) }
         stopLiveTranscript()
         for rec in active.values {
+            Reminders.withdrawRecordingStarted(rec.id)
+            Reminders.withdrawPausedBySleep(rec.id)
             // One that hasn't got going yet is told no when it asks, rather than left to start after Oatcake has gone.
             if !Recordings.isRunning(rec) { Recordings.cancelStart(rec) }
             Recordings.stop(rec)
@@ -820,8 +822,10 @@ final class RecordingController {
             let couldntBeRecorded = rec.id == live?.id ? recorderFailure != nil : true
             if couldntBeRecorded, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
         }
+        if stoppingAt != nil { Reminders.withdrawStopWarning() }
         ModelServer.stopLeftover()
         ModelServer.stopLeftover(name: ModelServer.embeddingName)
+        if !active.isEmpty { Reminders.waitUntilWithdrawn() }
     }
 
     /// A call that couldn't be recorded isn't one that's being recorded: it holds up nothing.
@@ -1110,6 +1114,9 @@ final class RecordingController {
             liveHelper = nil
             liveTranscriptFor = nil
             liveRun = nil
+            // With nothing more to read there's nothing more to look for, and search by meaning's server
+            // would be kept running for it until the call ends.
+            stopRelated()
             guard live?.id == rec.id, result?.status != 0 else { return }
             let why = (result?.stdout ?? "").split(separator: "\n").reversed()
                 .compactMap { try? JSONDecoder().decode(LiveEvent.self, from: Data($0.utf8)) }.first { $0.error != nil }?.error
