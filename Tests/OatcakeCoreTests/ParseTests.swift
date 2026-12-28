@@ -116,6 +116,26 @@ import Testing
             == "- [ ] Agenda\n- [ ] Send the deck — John Doe\n- [ ] Send the deck — Jane Smith\n")
     }
 
+    /// When a to-do is due, in words for today and tomorrow, a day already gone included. Counted in
+    /// days on the calendar, so the day the clocks change on is one day like any other.
+    @Test func dueDayInWords() {
+        func label(_ due: Date?, _ today: Date) -> String {
+            dueLabel(TodoItem(todo: Todo(line: 0, done: false, text: "Send the deck", owner: "", due: "", stamp: ""),
+                              meeting: MeetingTodos(path: "", title: "", startedAt: nil, todo: ""), dueDate: due), today: today)
+        }
+        func day(_ month: Int, _ day: Int, hour: Int = 0) -> Date { gregorian.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))! }
+        #expect(label(nil, day(11, 5)) == "No date")
+        // Every day of the year, so whichever two the clocks change on where the tests run, asked early and late.
+        for n in 0..<365 {
+            let today = gregorian.date(byAdding: .day, value: n, to: day(1, 1))!
+            let tomorrow = gregorian.date(byAdding: .day, value: 1, to: today)!, after = gregorian.date(byAdding: .day, value: 2, to: today)!
+            for now in [today, gregorian.date(bySettingHour: 23, minute: 30, second: 0, of: today)!] {
+                #expect(label(today, now) == "Today" && label(tomorrow, now) == "Tomorrow" && label(after, now) == shortDay(after, now: now))
+            }
+        }
+        #expect(label(day(11, 4), day(11, 5, hour: 9)) == shortDay(day(11, 4), now: day(11, 5)))
+    }
+
     /// The To-dos page's groups by due date. Weeks are counted in calendar days: in New York the clocks
     /// go back on Sunday 1 November 2026, and next week's Sunday (the 8th) is still next week from Monday the 26th.
     @Test func dueGroups() {

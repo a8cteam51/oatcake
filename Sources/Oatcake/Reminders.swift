@@ -135,20 +135,13 @@ enum Reminders {
         content.body = "\(app) is using your microphone\(event.map { " (\($0))" } ?? ""), so Oatcake started recording. Let everyone know you’re recording."
         content.categoryIdentifier = recordingCategory
         content.sound = .default
-        post(content, id: startedPrefix + id)
+        post(content, id: RecordingNotification.started.id(id))
     }
 
     /// The recording has ended: its "Oatcake is recording" notification, and its Stop, have nothing left to do.
     static func withdrawRecordingStarted(_ id: String) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [startedPrefix + id])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [RecordingNotification.started.id(id)])
     }
-
-    /// The recording an "Oatcake is recording" notification is about, from the notification's identifier.
-    static func recording(started notification: String) -> String? {
-        notification.hasPrefix(startedPrefix) ? String(notification.dropFirst(startedPrefix.count)) : nil
-    }
-
-    private static let startedPrefix = "recording-"
 
     /// The Mac slept during a recording, which paused it, and it's still paused now the Mac is awake
     /// (the recorder says so in its status). Said, with Resume, because nothing else speaks up: someone
@@ -159,22 +152,15 @@ enum Reminders {
         content.body = "Your Mac went to sleep, so Oatcake paused “\(title)”. Nothing is recorded until you resume."
         content.categoryIdentifier = sleptCategory
         content.sound = .default
-        post(content, id: sleptPrefix + id)
+        post(content, id: RecordingNotification.pausedBySleep.id(id))
     }
 
     /// The recording has carried on, or ended: there's nothing left to resume.
     static func withdrawPausedBySleep(_ id: String) {
         let center = UNUserNotificationCenter.current()
-        center.removeDeliveredNotifications(withIdentifiers: [sleptPrefix + id])
-        center.removePendingNotificationRequests(withIdentifiers: [sleptPrefix + id])
+        center.removeDeliveredNotifications(withIdentifiers: [RecordingNotification.pausedBySleep.id(id)])
+        center.removePendingNotificationRequests(withIdentifiers: [RecordingNotification.pausedBySleep.id(id)])
     }
-
-    /// The recording a "Recording paused" notification is about, from the notification's identifier.
-    static func recording(pausedBySleep notification: String) -> String? {
-        notification.hasPrefix(sleptPrefix) ? String(notification.dropFirst(sleptPrefix.count)) : nil
-    }
-
-    private static let sleptPrefix = "slept-"
 
     /// A recording stopped by itself because its call ended.
     @MainActor static func stopped(_ title: String) {
@@ -189,20 +175,13 @@ enum Reminders {
         let content = UNMutableNotificationContent()
         content.title = "Ready to check who’s who"
         content.body = "“\(title)” is waiting under Who’s who."
-        post(content, id: readyPrefix + id)
+        post(content, id: RecordingNotification.readyToCheck.id(id))
     }
 
     /// The recording has been saved or discarded: its notification has nothing left to say.
     static func withdrawReadyToCheck(_ id: String) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [readyPrefix + id])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [RecordingNotification.readyToCheck.id(id)])
     }
-
-    /// The recording a "ready to check who's who" notification is about, from the notification's identifier.
-    static func recording(readyToCheck notification: String) -> String? {
-        notification.hasPrefix(readyPrefix) ? String(notification.dropFirst(readyPrefix.count)) : nil
-    }
-
-    private static let readyPrefix = "review-"
 
     @MainActor static func show(_ event: CalendarEvent) {
         lastSound = Date()

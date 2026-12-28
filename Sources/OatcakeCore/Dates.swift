@@ -117,3 +117,16 @@ public func newestFirst(_ a: TreeNode, _ b: TreeNode) -> Bool {
     let da = meetingDate(a) ?? .distantPast, db = meetingDate(b) ?? .distantPast
     return da != db ? da > db : a.name > b.name
 }
+
+/// The newest `count` of a folder's own meetings, or of every meeting for the top level (what the
+/// middle column lists), found without sorting the whole library for them.
+public func newestIn(_ folder: TreeNode?, _ count: Int) -> [TreeNode] {
+    guard let folder, count > 0 else { return [] }
+    var newest: [TreeNode] = []
+    for m in folder.path.isEmpty ? folder.allMeetings : folder.meetings {
+        guard newest.count < count || newestFirst(m, newest[newest.count - 1]) else { continue }
+        newest.insert(m, at: newest.firstIndex { newestFirst(m, $0) } ?? newest.count)
+        if newest.count > count { newest.removeLast() }
+    }
+    return newest
+}
