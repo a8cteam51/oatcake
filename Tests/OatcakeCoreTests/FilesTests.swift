@@ -29,6 +29,30 @@ import Testing
         #expect(throws: OatcakeError.self) { try writeAtomic(tmp.appendingPathComponent("no/such/file.md"), "x") }
     }
 
+    /// Another process stuck holding the lock on a folder costs a change there a wait, not the change:
+    /// it goes ahead without the lock. The wait is cut to a few tries here; it's 2,000 in Oatcake.
+    @Test func aLockHeldForEverIsntWaitedForForEver() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-lock-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        // Held through a handle of its own, as another process would.
+        let other = open(tmp.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        defer { close(other) }
+        try #require(flock(other, LOCK_EX | LOCK_NB) == 0)
+        let file = tmp.appendingPathComponent("todo.md")
+        let started = Date()
+        try holdingFolderLock(tmp, tries: 20) { try writeAtomic(file, "- [ ] Mine\n") }
+        #expect(readText(file) == "- [ ] Mine\n")
+        // It did wait: 20 sleeps of a millisecond at least.
+        #expect(Date().timeIntervalSince(started) >= 0.02)
+        // The other one still has the lock, and once it lets go it can be had again.
+        let again = open(tmp.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        defer { close(again) }
+        #expect(flock(again, LOCK_EX | LOCK_NB) != 0)
+        flock(other, LOCK_UN)
+        #expect(flock(again, LOCK_EX | LOCK_NB) == 0)
+    }
+
     @Test func pathsStayInside() throws {
         let root = URL(fileURLWithPath: "/tmp/Meetings")
         #expect(try resolveInside(root, "Team/2026-11-05 1400 Weekly sync").path == "/tmp/Meetings/Team/2026-11-05 1400 Weekly sync")

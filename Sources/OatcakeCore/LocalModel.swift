@@ -793,12 +793,17 @@ public actor ModelServer {
         gone.turn.resume(throwing: CancellationError())
     }
 
-    private func start(_ model: LocalModel, context: Int) async throws -> LocalChat {
+    /// Stops the server there is, this copy's or one left behind, and returns once this copy's has gone.
+    private func makeWay() async throws {
         stop()
         Self.stopLeftover(in: data, name: name)
         await untilStoppedHaveGone()
         try Task.checkCancellation()
+    }
+
+    private func start(_ model: LocalModel, context: Int) async throws -> LocalChat {
         if let standIn {
+            try await makeWay()
             let stand = standIn(model, context)
             try launch(stand.program, stand.arguments, environment: ShellEnvironment.childEnvironment())
             running = (model.id, context, stand.chat)
@@ -807,6 +812,9 @@ public actor ModelServer {
         guard let binary = program ?? Self.binary else {
             throw OatcakeError("This copy of Oatcake was built without llama.cpp, which runs the language model. Build it with Scripts/bundle.sh.")
         }
+        // Only now: a copy with no server to start (one straight from `swift build`) would otherwise
+        // stop the one another copy has running, which it finds by the note in the data folder.
+        try await makeWay()
         // Only the server inside Oatcake.app is covered by its signature: one named by
         // OATCAKE_LLAMA_DIR is a development copy's own. A copy signed with a certificate is checked
         // whatever its folder is called: it's the signature that makes it Oatcake, not the name.
