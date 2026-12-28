@@ -557,6 +557,8 @@ struct TodoRow<Caption: View, Trailing: View>: View {
                     // Ticked, the line is drawn through it from the start of the task to the end,
                     // line by line, as the text greys. With Reduce motion it's there at once.
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: todo.done)
+                    // Said once, as the checkbox's name.
+                    .accessibilityHidden(true)
                 caption.font(.caption)
             }
             Spacer(minLength: 8)
