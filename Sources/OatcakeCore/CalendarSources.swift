@@ -170,6 +170,10 @@ public struct CalendarFeedCaches: Sendable {
         }
     }
 
+    /// A feed's saved events were due to be fetched again when Oatcake opened, and that fetch hasn't
+    /// come in or failed yet: an event may have moved, gone or been added since.
+    public var isAwaitingFetch: Bool { !awaitingFetch.isEmpty }
+
     @discardableResult
     public mutating func receive(_ cache: CalendarCache, from id: UUID) -> Bool {
         guard active.contains(id) else { return false }

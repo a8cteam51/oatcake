@@ -149,6 +149,54 @@ import Testing
         }
     }
 
+    /// Just after Oatcake opens, a call is noticed while a calendar saved too long ago is still being
+    /// fetched: what's saved may name an event that has moved. An offer waits for the fetch, for four
+    /// seconds at most. A call to be recorded is counted down to at once, so it's recorded no later;
+    /// but not from a saved calendar that says it's one to offer, which waits as an offer does.
+    @Test func aNoticedCallWaitsForTheCalendar() {
+        let start = parseISO("2026-11-18T14:05:00Z")!
+        func event(_ title: String) -> CalendarEvent {
+            CalendarEvent(id: title, title: title, start: "2026-11-18T14:00:00Z", end: "2026-11-18T14:30:00Z", allDay: false, attendees: [])
+        }
+        /// A call from the first second, looked at every two, whose calendar's fetch is in at `fetched`
+        /// (nil: not until long after): when it was answered, how, and whether the event was known by then.
+        func answered(_ choice: CallStart, saved: [CalendarEvent], fetchedAt fetched: Double?, fresh: [CalendarEvent] = []) -> (at: Double, CallStart, waiting: Bool)? {
+            let config = with(Config.defaults()) { $0.callStart = choice }
+            var call = NoticedCall()
+            for second in stride(from: 0.0, through: 60, by: 2) {
+                let now = start.addingTimeInterval(second), due = second < fetched ?? .infinity
+                guard call.look(onMic: true, recording: false, at: now) == .answer else { continue }
+                let waiting = call.waits(forCalendar: due, at: now)
+                if let answer = config.answer(toCallAt: now, events: due ? saved : fresh, recorded: [], waiting: waiting) { return (second, answer, waiting) }
+                call.answerLater()
+            }
+            return nil
+        }
+        let sync = event("Weekly sync"), focus = event("Focus time")
+
+        // Offered: at four seconds when no calendar is due a fetch, or its fetch is in; as soon as it is
+        // in after that; and at eight from what's saved, if it still isn't.
+        #expect(answered(.offer, saved: [sync], fetchedAt: 0)! == (4, .offer, false))
+        #expect(answered(.offer, saved: [sync], fetchedAt: 5)! == (6, .offer, false))
+        #expect(answered(.offer, saved: [sync], fetchedAt: nil)! == (8, .offer, false))
+        // Counted down to: at four seconds, fetched or not, though its event isn't known yet.
+        #expect(answered(.record, saved: [sync], fetchedAt: 0, fresh: [sync])! == (4, .record, false))
+        #expect(answered(.record, saved: [sync], fetchedAt: nil)! == (4, .record, true))
+        #expect(answered(.record, saved: [], fetchedAt: nil)! == (4, .record, true))
+        // An event left out, as saved: offered if the fetch says so too or doesn't come, counted down to if it has gone.
+        #expect(answered(.record, saved: [focus], fetchedAt: 5, fresh: [focus])! == (6, .offer, false))
+        #expect(answered(.record, saved: [focus], fetchedAt: nil)! == (8, .offer, false))
+        #expect(answered(.record, saved: [focus], fetchedAt: 5, fresh: [])! == (6, .record, false))
+
+        // The app letting go, or a recording started by hand, during the wait: there's nothing left to answer.
+        var call = NoticedCall()
+        for second in [0.0, 2, 4] { _ = call.look(onMic: true, recording: false, at: start.addingTimeInterval(second)) }
+        call.answerLater()
+        #expect(call.look(onMic: true, recording: true, at: start.addingTimeInterval(6)) == nil)
+        #expect(call.look(onMic: true, recording: false, at: start.addingTimeInterval(8)) == nil)
+        #expect(!NoticedCall().waits(forCalendar: true, at: start))
+    }
+
     /// The silent-microphone notification: once a recording, and once more for each change of microphone.
     @Test func micSilenceIsSaidOnce() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
