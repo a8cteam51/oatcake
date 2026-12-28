@@ -46,6 +46,20 @@ struct MeetingPlace {
     /// On the transcript, the top line showing once the meeting's heading and first line have gone
     /// by: its lines are laid out as they come into view, so a distance down it isn't a place in it.
     var topRow: Int?
+    /// Where the meeting's other tabs were left, for each to open there again while it stays open.
+    var left: [MeetingTab: Left] = [:]
+
+    /// A tab as it was left. Read and Edit are different heights, so a place in one isn't a place in the other.
+    struct Left {
+        var scroll: ScrollSpot
+        var topRow: Int?
+        var markdown: Bool
+    }
+
+    /// The tab showing is about to give way to another.
+    mutating func leaveTab() {
+        left[reading.tab] = Left(scroll: scroll, topRow: topRow, markdown: reading.markdown)
+    }
 
     /// The tab, Read or Edit, and Find's words with the line it's on while it's open.
     struct Reading: Equatable {
@@ -222,7 +236,14 @@ struct MeetingView: View {
                 // unless it's this one's now.
                 DispatchQueue.main.async { if model.foldedPlace?.view == place.view { model.foldedPlace = nil } }
             }
-            model.meetingPlace = MeetingPlace(path: path, view: viewID, playback: player, reading: reading)
+            var place = MeetingPlace(path: path, view: viewID, playback: player, reading: reading)
+            // The same meeting's view made again (the list folding, a time in an answer clicked): it
+            // hasn't been closed, so its tabs are where they were left.
+            if var before = restoring ?? model.meetingPlace, before.path == path {
+                if before.reading.tab != tab { before.leaveTab() }
+                place.left = before.left
+            }
+            model.meetingPlace = place
             load()
         }
         .onChange(of: reading) { keepPlace { $0.reading = reading } }
@@ -240,6 +261,8 @@ struct MeetingView: View {
         .onChange(of: shareSource, initial: true) { shareBox.source = shareSource }
         .onDisappear {
             if model.meetingShowing?.view == viewID { model.meetingShowing = nil }
+            // Closed, unless another view of it has taken over: opened again, its tabs start at the top.
+            if model.meetingPlace?.view == viewID { model.meetingPlace = nil }
             flush()
             // Said while you're here; it isn't kept.
             model.jobs.todoProblems.removeValue(forKey: path)
@@ -279,7 +302,30 @@ struct MeetingView: View {
         let scale = was.height <= 0 ? 1 : (measured ?? was).height / was.height
         // Counted from where the tab rests under the toolbar, as scrollTo(y:) counts it (seen in a
         // test: with the toolbar's height taken off, it landed that much short).
-        scrollPosition.scrollTo(y: down * scale)
+        scroll(down: down * scale)
+    }
+
+    /// Goes that far down the page, then lets go of the place. One still held was gone back to as a
+    /// jump laid out the transcript's lines, and the jump stopped short of its own (seen in a test).
+    private func scroll(down: CGFloat) {
+        scrollPosition.scrollTo(y: down)
+        DispatchQueue.main.async { scrollPosition = ScrollPosition() }
+    }
+
+    /// Back to where the tab just switched to was left, or to its top the first time it's opened. The
+    /// tabs share one scroll view, so without this each opened as far down as the one before it was.
+    private func goBack(to tab: MeetingTab) {
+        let place = model.meetingPlace.flatMap { $0.view == viewID ? $0.left[tab] : nil }
+        let left = place?.markdown == markdown ? place : nil
+        let down = max(0, left.map { $0.scroll.offset + $0.scroll.inset } ?? 0)
+        guard tab == .transcript && !markdown else { return scroll(down: down) }
+        // With Find open the transcript goes to the line Find is on.
+        if finding, matches(in: rows).indices.contains(match) { return }
+        // Its lines are laid out as they come into view: once the first are, or a distance down them
+        // lands lower (seen in a test), and by the line that was at the top, as restore does.
+        DispatchQueue.main.async {
+            if let row = left?.topRow, rows.indices.contains(row) { restoreRow = row } else { scroll(down: down) }
+        }
     }
 
     // MARK: Loading and saving
@@ -435,10 +481,14 @@ struct MeetingView: View {
 
     var tabs: [MeetingTab] { showsDraftTab ? MeetingTab.allCases : MeetingTab.allCases.filter { $0 != .draft } }
 
-    func switchTab(_ t: MeetingTab) {
+    /// Another tab, where it was left; `jumping`: something else says where to go on it.
+    func switchTab(_ t: MeetingTab, jumping: Bool = false) {
         flush()
+        let changed = t != tab
+        if changed { keepPlace { $0.leaveTab() } }
         tab = t
         Remembered.tab = t
+        if changed, !jumping { goBack(to: t) }
     }
 
     func jumpTo(_ stamp: String) {
@@ -449,7 +499,7 @@ struct MeetingView: View {
         flush()
         markdown = false
         Remembered.markdown = false
-        switchTab(.transcript)
+        switchTab(.transcript, jumping: true)
         flash = index
     }
 

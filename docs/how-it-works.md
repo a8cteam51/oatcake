@@ -975,7 +975,8 @@ and My notes (⌘1–⌘3), and Draft (⌘4) in a meeting that has a [draft for 
 laid out (**Read**) or as editable Markdown (**Edit**) from the switch at the top right of the tab (saved as you type;
 Summary shows `todo.md` and `summary.md`). In **Edit**, the file's box fills the window below the title, and
 a long file scrolls inside it; on Summary, the to-dos' box grows with its to-dos up to eight lines, then
-scrolls. In a window too short for them, the page scrolls. In **Read**, a summary or draft is one piece of text: a
+scrolls. In a window too short for them, the page scrolls. Each tab opens at its top the first time, and
+where you left it after that for as long as the meeting stays open. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
 formatting. A line of the transcript that isn't something someone said at a time (one you added in
 **Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s). If the file changes while you type (its summary
