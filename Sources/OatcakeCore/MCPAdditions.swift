@@ -29,8 +29,10 @@ struct MCPAdditions {
             case "tick_todo":
                 let text = args["text"] as? String ?? "", done = (args["done"] as? NSNumber)?.boolValue ?? false
                 guard path.isEmpty || library.isMeeting(path) else { return .failure(noMeeting) }
-                guard try meetings.markTodo(path, text: text, done: done) else {
-                    return .failure(OatcakeError("There’s no to-do “\(text)” in that list. list_todos gives each to-do’s path and text."))
+                let owner = args["owner"] as? String
+                guard try meetings.markTodo(path, text: text, owner: owner, done: done) else {
+                    let whose = owner.map { $0.isEmpty ? " with no owner" : " owned by “\($0)”" } ?? ""
+                    return .failure(OatcakeError("There’s no to-do “\(text)”\(whose) in that list. list_todos gives each to-do’s path, text and owner."))
                 }
                 return .success(["path": path, "text": text, "done": done])
             case "add_todo":

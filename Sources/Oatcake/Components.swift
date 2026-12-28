@@ -363,8 +363,8 @@ struct RecDot: View {
 
 struct TodoCheckbox: View {
     let checked: Bool
-    /// The to-do's text, so the button can be told apart from the next one without seeing it.
-    var what = ""
+    /// The to-do's text, which is the checkbox's name: the text beside it isn't read out again.
+    let what: String
     /// The circle's size: bigger where the to-do's text grows with View › Bigger Text.
     var size: CGFloat = 15
     let action: () -> Void
@@ -390,8 +390,9 @@ struct TodoCheckbox: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Read as a checkbox, ticked or not, as the system's own are.
+        .accessibilityRepresentation { Toggle(what, isOn: Binding(get: { checked }, set: { _ in action() })) }
         .help(checked ? "Mark as not done" : "Mark as done")
-        .accessibilityLabel((checked ? "Mark as not done" : "Mark as done") + (what.isEmpty ? "" : ": \(what)"))
     }
 }
 

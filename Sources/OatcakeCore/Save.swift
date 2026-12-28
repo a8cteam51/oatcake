@@ -963,7 +963,7 @@ func summarise(_ config: Config, title: String, participants: [String], notes: [
         summary = withoutRepeats(written, of: earlier.summary)
         nothingNew = !written.trimmed.isEmpty && summary.trimmed.isEmpty
     }
-    let neutral = todos.isEmpty ? [] : theyThem(todos.joined(separator: "\n"), names: participants).components(separatedBy: "\n")
+    let neutral = todos.isEmpty ? [] : theyThem(todosWithinCall(todos, transcript).joined(separator: "\n"), names: participants).components(separatedBy: "\n")
     // A later part's to-dos are new ones: a task the meeting has already, word for word, isn't listed again.
     let had = Set((earlier?.todos ?? []).map { $0.text.lowercased() })
     var seen = Set<String>()
