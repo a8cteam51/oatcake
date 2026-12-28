@@ -748,7 +748,7 @@ struct DetailView: View {
             if let folder, newestIn(folder, 1).isEmpty {
                 // The sidebar's symbol for it.
                 EmptyState(title: everything ? "All meetings" : baseName(folder.path), symbol: everything ? "tray.full" : "folder") {
-                    Button { model.newRecording() } label: { Label(everything ? "Record a call" : "Record here", systemImage: "circle.fill") }
+                    Button { model.newRecording() } label: { Label(everything ? "Record a call" : "Record here", systemImage: "circle.fill").labelStyle(NewRecordingLabelStyle()) }
                 }
             } else if folder != nil {
                 EmptyState(title: "No meeting open", symbol: "doc.text", description: "Select a meeting")

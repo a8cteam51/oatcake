@@ -331,6 +331,8 @@ final class AppModel {
     /// The renames and moves followed since launch (`follow`), in order, for a screen that keeps a path
     /// of its own: Record a call follows each that comes while it's open.
     private(set) var renames: [Renamed] = []
+    /// Counts the times Record Here has been chosen, for a Record a call that's open already to take the folder.
+    private(set) var recordHereAsked = 0
     /// Photos and profiles from Gravatar for the people with an email address, for Avatar and a person's page:
     /// empty while Settings › People has Gravatar off.
     let photos = PersonPhotos()
@@ -1256,6 +1258,16 @@ final class AppModel {
     func newRecording(_ event: CalendarEvent? = nil) {
         showWindow()
         leave(for: recording.live != nil ? .live : .new(event))
+    }
+
+    /// Record Here, in a folder's menu in the sidebar: Record a call with that folder chosen, as from
+    /// an empty folder's page. Already on Record a call, only its folder changes.
+    func recordHere(_ path: String) {
+        let screen = Selection.new(nil)
+        if selection != screen, let here { history.leave(here) }
+        showFolder(path)
+        recordHereAsked += 1
+        selection = screen
     }
 
     /// Follows a person's name or avatar (in a meeting, on a to-do, on the People page) to their

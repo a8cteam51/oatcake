@@ -1210,7 +1210,7 @@ is cut short there and kept whole in `meeting.json`. If another folder there has
 already, only the title changes. Dragged out of Oatcake, a meeting is
 its folder (into Finder or a mail, say), or its summary where only text goes.
 Folders can hold folders. Click the arrow next to a folder's name, or press → and ←, to show or hide
-its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
+its subfolders. Right-click a folder for **Record Here** (Record a call, with that folder chosen), **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder**, **Apply Category to All Meetings** ([Categories](#categories)) or **Move to
 Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 that can't be created or renamed (another already has the name, say), or a meeting that can't be
