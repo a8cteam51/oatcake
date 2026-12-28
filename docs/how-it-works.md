@@ -607,8 +607,8 @@ It needs the live transcript, which is what it matches, and
 [search by meaning](models.md#search-by-meaning)'s model, and it's on to start with
 ([Settings › General](settings.md#general)). Every ten seconds Oatcake reads what was said in the
 last minute (its newest 1,500 characters) and finds the earlier meeting whose words match it best,
-as Ask ranks meetings by their words. That meeting is shown only if it's close in meaning to what
-was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
+as Ask ranks meetings by their words (its to-dos' words too, unless **Collect to-dos** is off).
+That meeting is shown only if it's close in meaning to what was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
 name with the call, or one only on the same sort of subject, isn't. One the index hasn't read yet
 can't be shown. At most one comes every two minutes and two are shown at once, a third taking the
 place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. The
