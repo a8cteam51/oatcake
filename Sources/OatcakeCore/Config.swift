@@ -589,29 +589,34 @@ public struct Config: Codable, Equatable, Sendable {
 
     public static func load() -> Config { loadWithProblem().config }
 
+    /// The settings in config.json's contents, and the keys that were there and couldn't be read. nil
+    /// when it isn't settings at all.
+    private static func reading(_ data: Data) -> (config: Config, unreadable: [String])? {
+        let unreadable = UnreadableSettings()
+        let decoder = JSONDecoder()
+        decoder.userInfo[UnreadableSettings.key] = unreadable
+        return (try? decoder.decode(Config.self, from: data)).map { ($0, unreadable.keys) }
+    }
+
     /**
      * The settings, and what went wrong when the file is there and can't be read (a hand edit, a sync
      * conflict). Oatcake then starts on its defaults, and the first change to a setting would save
      * over the file: so it's kept beside itself as config.unreadable.json, and the problem is said.
      * The same goes for a file that can be read but has settings in it that can't: those are on
      * their defaults. One that can't be copied (it can't be read at all, or nothing can be added to
-     * its folder) is said not to have been kept, rather than said to be where it isn't.
+     * its folder) is said not to have been kept, rather than said to be where it isn't, and isn't
+     * saved over (save).
      */
     public static func loadWithProblem(file: URL = Paths.config) -> (config: Config, problem: String?) {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         func keptWords(_ kept: URL?) -> String {
-            kept.map { "The file is kept beside it as \($0.lastPathComponent)" } ?? "It couldn’t keep a copy of the file, so changing a setting may save over it"
+            kept.map { "The file is kept beside it as \($0.lastPathComponent)" } ?? "It couldn’t keep a copy of the file, so it has left it as it is and won’t save changes to settings over it"
         }
-        if let data = try? Data(contentsOf: file) {
-            let unreadable = UnreadableSettings()
-            let decoder = JSONDecoder()
-            decoder.userInfo[UnreadableSettings.key] = unreadable
-            if let config = try? decoder.decode(Config.self, from: data) {
-                guard !unreadable.keys.isEmpty else { return (config, nil) }
-                let kept = keepUnreadable(file)
-                let folder = unreadable.keys.contains("outputDir") ? " Your Meetings folder may need choosing again in Settings › Storage." : ""
-                return (config, "Oatcake couldn’t read some of its settings in \(file.lastPathComponent) (\(unreadable.keys.joined(separator: ", "))), so it has started without what it couldn’t read. \(keptWords(kept)).\(folder)")
-            }
+        if let (config, unreadable) = (try? Data(contentsOf: file)).flatMap(reading) {
+            guard !unreadable.isEmpty else { return (config, nil) }
+            let kept = keepUnreadable(file)
+            let folder = unreadable.contains("outputDir") ? " Your Meetings folder may need choosing again in Settings › Storage." : ""
+            return (config, "Oatcake couldn’t read some of its settings in \(file.lastPathComponent) (\(unreadable.joined(separator: ", "))), so it has started without what it couldn’t read. \(keptWords(kept)).\(folder)")
         }
         let base = defaults()
         guard FileManager.default.exists(file) else {
@@ -622,8 +627,28 @@ public struct Config: Codable, Equatable, Sendable {
         return (base, "Oatcake couldn’t read its settings (\(file.lastPathComponent)), so it has started with the ones it comes with. \(keptWords(kept)), and your Meetings folder may need choosing again in Settings › Storage.")
     }
 
-    public func save(to file: URL = Paths.config) throws {
+    /// The file is there and can't be read at all (its permissions, a disk fault), rather than having
+    /// something in it that isn't settings: whatever it holds isn't known, and can't be copied.
+    public static func isUnreadable(_ file: URL = Paths.config) -> Bool {
+        FileManager.default.exists(file) && (try? Data(contentsOf: file)) == nil
+    }
+
+    /**
+     * Never over settings that couldn't be read and aren't kept beside the file: it's left as it is,
+     * and this throws, saying so. `openedWithout`: this copy of Oatcake opened while the file couldn't
+     * be read at all (isUnreadable), so what it would write is the settings it comes with. It doesn't
+     * write over the file once it can be read either; only where it has been moved away.
+     */
+    public func save(to file: URL = Paths.config, openedWithout: Bool = false) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.exists(file) {
+            let data = try? Data(contentsOf: file)
+            if openedWithout, data != nil {
+                throw OatcakeError("Oatcake can read \(file.lastPathComponent) now, but opened without the settings in it, so it has left it as it is. Quit Oatcake and open it again to use them.")
+            }
+            let whole = data.flatMap(Config.reading).map { $0.unreadable.isEmpty } ?? false
+            if !whole, keepUnreadable(file) == nil { throw unreadableDataFile(file) }
+        }
         try writeAtomic(file, try encodeJSON(self) + "\n")
     }
 }

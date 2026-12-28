@@ -115,6 +115,7 @@ extension Recording {
  * carried on, as it was. `heard` are the lines of the whole of it and `named` gives each the name it's
  * saved under, or nil for a voice that's left out. A part nothing was heard in keeps the paragraphs
  * it had in `old`: its audio may never have reached the meeting's (Keep call audio was off for it).
+ * Paragraphs stay apart where the call was paused, by meeting.json's `pauses`.
  */
 func regeneratedParts(_ heard: [Line], named: (Line) -> Line?, of meta: MeetingMeta, from old: [(line: String?, text: String)]) -> [(line: String?, text: String)] {
     (0...(meta.carriedOn ?? []).count).map { index in
@@ -123,7 +124,7 @@ func regeneratedParts(_ heard: [Line], named: (Line) -> Line?, of meta: MeetingM
         let before = old.indices.contains(index) ? old[index] : (line: nil, text: "")
         let line = index == 0 ? nil : before.line ?? carriedOnWords(meta, part: index).map(carriedOnLine)
         // Each part by itself: a paragraph never runs from the end of one into the start of the next.
-        return (line, said.isEmpty ? before.text : transcriptText(mergeRuns(said.compactMap(named))))
+        return (line, said.isEmpty ? before.text : transcriptText(mergeRuns(said.compactMap(named), pauses: meta.pauses ?? [])))
     }
 }
 

@@ -39,11 +39,13 @@ public func suggestedDecisions(_ analysis: Analysis) -> [String: Decision] {
 }
 
 /// A name Oatcake is sure enough of to save a voice under with nobody checking: one you gave during
-/// the call, a voice match of unattendedMatch or closer, or the name the meeting's transcript had for
-/// whoever was talking then, when it's regenerated (namesFromBefore, which is as strict).
+/// the call (not when you gave the voice two people's: Suggestion.alsoNamed), a voice match of
+/// unattendedMatch or closer, or the name the meeting's transcript had for whoever was talking then,
+/// when it's regenerated (namesFromBefore, which is as strict).
 private func isSure(_ suggestion: Suggestion) -> Bool {
     switch suggestion.how {
-    case .live, .earlier: true
+    case .live: suggestion.alsoNamed == nil
+    case .earlier: true
     case .voice: (suggestion.score ?? 0) >= unattendedMatch
     case .transcript: false
     }
@@ -77,8 +79,9 @@ extension Analysis {
  * as surely, which Who's who starts merged into you (it does that at any match, but nobody checks
  * this). With After a call left to wait for Who's who, such a call is saved without stopping there.
  * nil when any voice would be saved as "Voice N" (named only by the model's guess, by a match that
- * isn't sure enough, or not at all), when it's you by a match that isn't sure enough, when nobody but
- * you was heard (noOtherVoicesHeard), and when no speech was found: that call waits as usual. So does
+ * isn't sure enough, as two people during the call, or not at all), when it's you by a match that
+ * isn't sure enough, when nobody but you was heard (noOtherVoicesHeard), and when no speech was
+ * found: that call waits as usual. So does
  * one with several people on your microphone and no call audio, in which the only voice told apart is
  * you, however sure: the voices in the room may not have been told apart. A file that was imported
  * is held to the same rule: nobody in it is you but a voice recognised as you.
@@ -267,7 +270,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     let named = analysis.lines.compactMap { line -> Line? in
         nameOf(line.speaker).map { Line(speaker: $0, start: line.start, end: line.end, text: line.text) }
     }
-    let paragraphs = mergeRuns(named, pauses: recordingPauses(rec.dir))
+    let pauses = recordingPauses(rec.dir)
+    let paragraphs = mergeRuns(named, pauses: pauses)
     let text = transcriptText(paragraphs, from: at)
     let startedAt = keptPart?.startedAt ?? analysis.startedAt
     if regenerating {
@@ -312,6 +316,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
                 meta["endedAt"] = analysis.endedAt
                 meta["length"] = ((at + (length ?? paragraphs.last?.end ?? 0)) * 1000).rounded() / 1000
                 meta["participants"] = participants
+                // On the meeting's clock, after those of the parts before it.
+                if !pauses.isEmpty { meta["pauses"] = (meta["pauses"] as? [Any] ?? []) + pauses.map { (($0 + at) * 1000).rounded() / 1000 } }
             }
         } else {
             // Naming a part's voices later, or a transcript regenerated: only its people change. Where
@@ -349,8 +355,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // A call that was paused ran longer by the clock than was recorded: how long it is, under its
         // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
         // length it was saved with stays.
-        let length = recordingPauses(rec.dir).isEmpty ? nil
-            : recordedLength(rec.dir) ?? (try? readMeetingJSON(out, in: config.meetingsRoot))?.meta.length
+        let length = (pauses.isEmpty ? nil : recordedLength(rec.dir)) ?? kept?.length
         var meta = MeetingMeta()
         meta.title = title
         meta.startedAt = analysis.startedAt
@@ -361,6 +366,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         meta.calendarIDs = rec.calendarIDs
         meta.series = rec.series
         meta.length = length
+        meta.pauses = pauses.isEmpty ? kept?.pauses : pauses
         // Naming its voices later: the meeting keeps the tags it was given meanwhile, and those suggested.
         meta.tags = kept?.tags
         meta.suggestedTags = kept?.suggestedTags
@@ -449,16 +455,20 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     }
     // A voice confirmed under the name the invite has for someone gives that person the invite's
     // address for them. Only a name that was checked (as for fingerprints), never you, and compared
-    // as Who's who's quick picks are: whatever the case and the space around it.
+    // as attendeeEmails compares them (personKey). None for a name with two addresses, or one that two
+    // people on the call were given ("Jane Doe" and "Jane Doe (Acme)"): whose it is can't be told.
     if !unchecked, let invited = rec.attendeeEmails, !invited.isEmpty {
-        var byName: [String: String] = [:]
-        for (name, address) in invited.sorted(by: { $0.key < $1.key }) {
-            if let email = inviteEmail(address), byName[name.trimmed.lowercased()] == nil { byName[name.trimmed.lowercased()] = email }
+        var byName: [String: Set<String>] = [:]
+        for (name, address) in invited {
+            if let email = inviteEmail(address), byName[personKey(name)]?.contains(where: { $0.lowercased() == email.lowercased() }) != true {
+                byName[personKey(name), default: []].insert(email)
+            }
         }
+        let confirmed = Dictionary(grouping: Set(analysis.speakers.compactMap { rememberedName($0.id) }), by: personKey)
         var emails: [String: String] = [:]
-        for s in analysis.speakers {
-            guard let name = rememberedName(s.id), name.lowercased() != myName.lowercased() else { continue }
-            emails[name] = byName[name.lowercased()]
+        for (person, names) in confirmed where person != personKey(myName) && Set(names.map(voiceKey)).count == 1 {
+            guard let addresses = byName[person], addresses.count == 1 else { continue }
+            for name in names { emails[name] = addresses.first }
         }
         try addVoiceEmails(emails, file: voiceprints)
     }
@@ -745,10 +755,12 @@ func mergeRuns(_ lines: [Line], pauses: [Double] = []) -> [Line] {
 }
 
 /// Where a recording was paused, in seconds from its start (each track's pauses moved by where that
-/// track starts). None for one that never was, or whose meta.json can't be read.
+/// track starts), in order, to the millisecond, as meeting.json keeps them. None for one that never
+/// was, or whose meta.json can't be read.
 func recordingPauses(_ dir: URL) -> [Double] {
     guard let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)) else { return [] }
-    return (meta.micPauses ?? []).map { $0 + meta.micOffset } + (meta.systemPauses ?? []).map { $0 + meta.systemOffset }
+    let pauses = (meta.micPauses ?? []).map { $0 + meta.micOffset } + (meta.systemPauses ?? []).map { $0 + meta.systemOffset }
+    return Set(pauses.map { ($0 * 1000).rounded() / 1000 }).sorted()
 }
 
 /// "- [12:34] point", "- point" for a prep note written before the call, or "- [added] point" for one

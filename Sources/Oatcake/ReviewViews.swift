@@ -285,7 +285,7 @@ struct ReviewView: View {
                 // A call with nobody to name is saved as this starts (everyoneAccountedFor): keep the two alike.
                 let myName = model.config.myName
                 model.jobs.reviewDrafts[rec.id] = ReviewDraft(title: rec.title, folder: rec.folder ?? "", voices: Dictionary(uniqueKeysWithValues: a.speakers.map {
-                    ($0.id, recognisedAsYou($0, myName: myName) ? Voice(name: "", into: me) : Voice(name: $0.suggestion?.name ?? ""))
+                    ($0.id, recognisedAsYou($0, myName: myName) ? Voice(name: "", into: me) : Voice(name: $0.suggestion?.startingName ?? ""))
                 }))
             }
         } catch {
@@ -513,7 +513,7 @@ struct ReviewView: View {
         // Left out, it goes by its number whatever name it had: nobody of that name is in the meeting.
         let shown = v.leftOut ? label(analysis, s.id) : v.mixed ? "Several people" : v.name.trimmed.isEmpty ? label(analysis, s.id) : v.name.trimmed
         let absorbed = analysis.speakers.filter { voices[$0.id]?.into == s.id }
-        let fromSuggestion = s.suggestion.map { v.name == $0.name && !v.mixed } ?? false
+        let fromSuggestion = s.suggestion.map { ([$0.name] + ($0.alsoNamed ?? [])).contains(v.name) && !v.mixed } ?? false
         let targets = visible.filter { $0.id != s.id && voices[$0.id]?.mixed != true && voices[$0.id]?.leftOut != true }
         return card {
             HStack(spacing: 10) {
@@ -569,6 +569,17 @@ struct ReviewView: View {
                                 Text($0).textInputCompletion($0)
                             }
                         }
+                    // Named as more than one person during the call: neither is put in, and one click says which.
+                    if v.name.trimmed.isEmpty, let suggestion = s.suggestion, let others = suggestion.alsoNamed {
+                        FlowLayout(spacing: 6) {
+                            Text("During the call you named this voice as different people. Who is it?").font(.callout).foregroundStyle(.secondary)
+                            ForEach([suggestion.name] + others, id: \.self) { name in
+                                Button(name) { voices[s.id] = Voice(name: name) }
+                                    .buttonStyle(.bordered).controlSize(.small)
+                                    .help("Name this voice \(name)")
+                            }
+                        }
+                    }
                     // The people on the calendar invite not yet given a voice: one click names this one.
                     if !invited.isEmpty {
                         FlowLayout(spacing: 6) {

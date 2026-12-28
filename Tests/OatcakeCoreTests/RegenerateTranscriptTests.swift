@@ -317,6 +317,83 @@ import Testing
         #expect(try #require(files.meta.carriedOn?.last?.at) > 3)
     }
 
+    /// Where a call was paused, a regenerated transcript starts a new paragraph, as its first did: the
+    /// pauses are kept in meeting.json, each part's on the meeting's clock, and stay there through
+    /// carrying on, naming a part's voices later, Rename People and regenerating itself. A meeting
+    /// without them is regenerated as it always was.
+    @Test func paragraphsStayApartAtPauses() async throws {
+        let place = Place()
+        defer { place.remove() }
+        var config = place.config
+        config.keepAudio = true
+        /// Three seconds of a call paused half way (its microphone's track; the call's, which starts
+        /// 0.1 s later, says the same), with what was said either side of it.
+        func paused(_ id: String, at time: String, _ first: String, _ second: String, carriesOn: CarryOn? = nil) throws -> Recording {
+            let start = "2026-11-10T\(time):00.000Z"
+            let rec = try place.recording(id, from: start, to: "2026-11-10T\(time):03.000Z",
+                                          lines: [Line(speaker: "A", start: 0.2, end: 1.4, text: first), Line(speaker: "A", start: 1.6, end: 2.8, text: second)],
+                                          speakers: [speaker("A", 60)], carriesOn: carriesOn, tone: (3, 440, 0.25))
+            try writeAtomic(rec.dir.appendingPathComponent(RecorderFile.meta),
+                            try encodeJSON(RecorderMeta(startedAt: start, endedAt: "2026-11-10T\(time):03.000Z", micOffset: 0, systemOffset: 0.1,
+                                                        micPauses: [1.5], systemPauses: [1.4])))
+            return rec
+        }
+        let library = Meetings(root: place.meetings)
+        func said(_ rel: String) throws -> [String] { parseTranscript(try library.read(rel).transcript).map(\.text) }
+        func regenerated(_ rel: String, _ lines: [Line]) async throws {
+            let rec = try await regenerateTranscript(of: rel, asrModel: "parakeet-en", asrLanguage: "ar", meetingsRoot: place.meetings, recordings: place.recordings)
+            try place.save(config, try analysed(rec, place, lines: lines, speakers: [speaker("A", 60)]), ["A": .name("Jane Smith")])
+            #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        }
+
+        let first = try paused("2026-11-10T14-00-00-000Z", at: "14:00", "One.", "Two.")
+        let rel = try place.save(config, first, ["A": .name("Jane Smith")])
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        #expect(try said(rel) == ["One.", "Two."] && library.read(rel).meta.pauses == [1.5])
+        let again = [Line(speaker: "A", start: 0.2, end: 1.4, text: "One again."), Line(speaker: "A", start: 1.6, end: 2.8, text: "Two again.")]
+        try await regenerated(rel, again)
+        #expect(try said(rel) == ["One again.", "Two again."] && library.read(rel).meta.pauses == [1.5])
+
+        // Carried on, and that part paused too: its pause is as far into the meeting as the part is.
+        // Saved without checking who's who, then named: the pauses aren't added a second time.
+        let second = try paused("2026-11-10T14-10-00-000Z", at: "14:10", "Three.", "Four.", carriesOn: CarryOn(meeting: rel, recording: first.id))
+        try place.save(config, second, ["A": .name("")], unchecked: true)
+        let at = try #require(library.read(rel).meta.carriedOn?.first?.at)
+        #expect(at >= 3)
+        try place.save(config, second, ["A": .name("Jane Smith")], into: rel)
+        #expect(Recordings.tidySaved(meetingsRoot: place.meetings, recordings: place.recordings).isEmpty)
+        try library.renameSpeakers(rel, ["Jane Smith": "Joe Bloggs"], me: "John Doe", voiceprints: place.voiceprints)
+        #expect(try library.read(rel).meta.pauses == [1.5, at + 1.5])
+        try await regenerated(rel, again + [Line(speaker: "A", start: at + 0.2, end: at + 1.4, text: "Three again."), Line(speaker: "A", start: at + 1.6, end: at + 2.8, text: "Four again.")])
+        #expect(try said(rel) == ["One again.", "Two again.", "Three again.", "Four again."] && library.read(rel).meta.pauses == [1.5, at + 1.5])
+
+        // Saved before pauses were kept: nothing says where they were.
+        try library.changeMeetingJSON(rel) { $0["pauses"] = nil }
+        try await regenerated(rel, again)
+        #expect(try Array(said(rel).prefix(1)) == ["One again. Two again."] && library.read(rel).meta.pauses == nil)
+    }
+
+    /// Naming the voices of a meeting saved without checking writes its meeting.json again, whole:
+    /// the pauses stay, from the recording or, when that has lost its times, as the meeting has them.
+    @Test func namingVoicesLaterKeepsThePauses() throws {
+        let place = Place()
+        defer { place.remove() }
+        let rec = try place.recording("2026-11-10T14-00-00-000Z", from: "2026-11-10T14:00:00.000Z", to: "2026-11-10T14:00:03.000Z",
+                                      lines: [Line(speaker: "A", start: 0.2, end: 1.4, text: "One.")], speakers: [speaker("A", 60)], tone: (3, 440, 0.25))
+        let meta = rec.dir.appendingPathComponent(RecorderFile.meta)
+        try writeAtomic(meta, try encodeJSON(RecorderMeta(startedAt: "2026-11-10T14:00:00.000Z", endedAt: "2026-11-10T14:00:03.000Z", micOffset: 0, systemOffset: 0,
+                                                          micPauses: [2.0004, 1.5])))
+        let rel = try place.save(place.config, rec, unchecked: true)
+        let library = Meetings(root: place.meetings)
+        let first = try library.read(rel).meta
+        #expect(first.pauses == [1.5, 2] && first.length != nil)
+        try FileManager.default.removeItem(at: meta)
+        try place.save(place.config, rec, ["A": .name("Jane Smith")], into: rel)
+        let files = try library.read(rel)
+        #expect(files.meta.pauses == [1.5, 2] && files.meta.participants == ["John Doe", "Jane Smith"])
+        #expect(files.meta.length == first.length)
+    }
+
     /// Until it's saved the meeting is as it was, to the byte: when the analysis never finishes, when
     /// it finds no speech, when the recording is discarded from Who's who. And one whose meeting has
     /// gone isn't saved as a meeting of its own.

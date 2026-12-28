@@ -152,6 +152,7 @@ a summary template and has been tagged:
 | `participants` | array of strings | Who was in it, by the names its transcript uses: on a call, you first, then the others in the order they first spoke, with a voice nobody named as `Voice 2` and so on, and never `Several people` or `Call audio`. The People page and Ask go by it. | The save; **Check who's who…**; **Rename People…**; **Carry On Recording**; **Regenerate Transcript…**; the Quill importer | Yes |
 | `recording` | string | The recording it was saved from, named for the time it started: `2026-11-05T14-00-02-682Z`. | The save | No |
 | `length` | number | Seconds recorded, for a call that was paused or carried on: its end less its start would count the time between. | The save, of a call that was paused; **Carry On Recording** | No |
+| `pauses` | array of numbers | Where the recording was paused, in seconds into the meeting, in order: the transcript starts a new paragraph there, when it's regenerated too. Each track's own, so one pause can be here twice, a moment apart. Not there when it was never paused, or for a meeting saved before Oatcake kept them. | The save, of a call that was paused; **Carry On Recording**, of a part that was | No |
 | `template` | string | The summary template its summaries are written with, by name. When it isn't there, they're written with the summary instructions in Settings › Summaries. | The save (the call's template); **Regenerate Summary** with a template | No |
 | `calendarIDs` | array of strings (UUIDs) | Which of the calendars in Settings › Calendars the call's event came from, for its label in the meeting list. Oatcake's own identifiers for them, never a calendar's address or name. | The save, of a call from a calendar event | No |
 | `series` | string | The recurring calendar event's own identifier, which every occurrence shares: how the series' later calls find this meeting, for their folder and summary template. | The save, of a call from a recurring event | No |
@@ -182,14 +183,14 @@ other parts of Oatcake depend on them:
   keeps its voices' fingerprints by `quillMeeting` once its transcript is regenerated, and
   **Rename People…** finds them by it.
 - `startedAt`, `endedAt`, `length` and `carriedOn` place a meeting's parts on its clock: a part
-  carried on later starts where they say the meeting ended.
+  carried on later starts where they say the meeting ended. `pauses` are on the same clock.
 
 Keys Oatcake doesn't know are kept when a meeting is renamed, given a template, has its people
 renamed, is tagged, has a tag taken off or suggested, is given a category or taken out of one, is
 carried on, or has its transcript regenerated. They're lost when **Check who's who…** › **Update
 meeting** names the voices of a meeting that was saved without checking and hasn't been carried
-on: that writes its `meeting.json` again, whole, from what Oatcake knows, its tags, suggested tags
-and category included. Keep your own data in a file of your own (see
+on: that writes its `meeting.json` again, whole, from what Oatcake knows, its pauses, tags,
+suggested tags and category included. Keep your own data in a file of your own (see
 [What may change](#what-may-change)).
 
 ### Parts carried on
