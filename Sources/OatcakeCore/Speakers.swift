@@ -103,7 +103,8 @@ struct Voiceprints: Codable {
     /// A file from another fingerprint model (the Electron version's CAM++) keeps its names, so
     /// they're still suggested in review, but not its fingerprints.
     static func load(_ file: URL = Paths.voiceprints) -> Voiceprints {
-        guard let prints = tryJSON(Voiceprints.self, file) else { return Voiceprints(model: voiceprintModel, people: [:]) }
+        let read = orLog(.files, "Reading the voices", once: true, missingIsFine: true) { try readJSON(Voiceprints.self, file) }
+        guard let prints = read else { return Voiceprints(model: voiceprintModel, people: [:]) }
         if prints.model == voiceprintModel { return prints }
         return Voiceprints(model: voiceprintModel, people: prints.people.mapValues { Person(samples: [], email: $0.email) })
     }

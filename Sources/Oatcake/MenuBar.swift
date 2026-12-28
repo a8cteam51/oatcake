@@ -83,10 +83,12 @@ final class MenuBarItem {
             output.fileHandleForReading.readabilityHandler = nil
             Task { @MainActor in
                 // Unless it was stopped on purpose and another has started since.
-                if self?.helper === ended { self?.stopHelper() }
+                guard let self, self.helper === ended else { return }
+                logFailure(.app, "Showing the menu bar item: its helper stopped", exitStatus(of: ended), once: true)
+                self.stopHelper()
             }
         }
-        do { try process.run() } catch { return }
+        do { try process.run() } catch { return logFailure(.app, "Starting the menu bar's helper", error, once: true) }
         helper = process
         toHelper = input.fileHandleForWriting
         lastSent = nil

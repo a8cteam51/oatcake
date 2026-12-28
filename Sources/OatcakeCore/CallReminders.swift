@@ -9,7 +9,9 @@ public struct SentReminders: Codable, Equatable, Sendable {
 
     public init() {}
 
-    public static func load(_ file: URL = Paths.reminders) -> SentReminders { tryJSON(SentReminders.self, file) ?? SentReminders() }
+    public static func load(_ file: URL = Paths.reminders) -> SentReminders {
+        orLog(.calendar, "Reading which call reminders have gone out", missingIsFine: true) { try readJSON(SentReminders.self, file) } ?? SentReminders()
+    }
 
     public func save(to file: URL = Paths.reminders) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

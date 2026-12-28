@@ -73,6 +73,7 @@ public struct MeetingEdits: Equatable, Sendable {
                 }
                 waiting.removeValue(forKey: key)
             } catch {
+                if waiting[key]?.failed != true { logFailure(.files, "Saving what was typed in a meeting", error) }
                 waiting[key]?.failed = true
                 outcomes.append(.failed(key, error.localizedDescription))
             }

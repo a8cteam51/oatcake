@@ -87,6 +87,23 @@ been cleared away (`electronCleanUpDone`), the newest release the updater has be
 test copy on a Mac where Oatcake has never run 0.5.0 or later withdraws the installed copy's
 microphone and system-audio permissions too.
 
+## When something fails
+
+Oatcake and its helpers (not the recorder) put what fails in the Mac's own log, whether or not it was
+said on screen: what was being done, and the kind of error, never what it was done to (see
+[Security](security.md)). To see the last day's:
+
+```sh
+/usr/bin/log show --last 1d --predicate 'subsystem == "local.oatcake"'
+```
+
+(With its full path, as `log` alone is another command in zsh.) The categories are `files`,
+`calendar`, `calls`, `models` and `app`. What's tried again and again is logged the first time in
+each run, or when the reason changes. Only a bundled `Oatcake.app` with its own bundle ID writes
+there: a copy straight from `swift build`, the tests and the copies `Scripts/screenshots.sh` makes
+don't. In code, use `logFailure`, or `orLog` in place of a `try?` that someone would later ask about
+(`Sources/OatcakeCore/FailureLog.swift`).
+
 ## Screenshots
 
 `Scripts/screenshots.sh` takes the before and after screenshots for a pull request. It builds

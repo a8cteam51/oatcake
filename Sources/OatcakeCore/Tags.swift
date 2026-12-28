@@ -153,8 +153,12 @@ func suggestedTags(_ reply: String, known: [String], leaving had: [String]) -> [
 /// reply that isn't the JSON asked for, is nil, no answer: the summary this is asked alongside is
 /// never held up or lost for them.
 func askForTags(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, room: Int, known: [String], leaving had: [String]) async -> [String]? {
-    guard let reply = try? await model.complete(messages, schema: tagsSchema, think: think, maxTokens: room) else { return nil }
-    return suggestedTags(reply, known: known, leaving: had)
+    do {
+        return suggestedTags(try await model.complete(messages, schema: tagsSchema, think: think, maxTokens: room), known: known, leaving: had)
+    } catch {
+        logFailure(.calls, "Asking for a meeting's tags", error)
+        return nil
+    }
 }
 
 /// Keeps a summary's suggested tags in the meeting, in place of those still waiting (none, if it
@@ -163,7 +167,7 @@ func askForTags(_ model: LocalChat, _ messages: [ChatMessage], think: Bool, room
 /// means the suggestions aren't changed.
 func writeSuggestedTags(_ tags: [String]?, meetings: Meetings, meeting rel: String) {
     guard let tags else { return }
-    try? meetings.suggestTags(rel, tags)
+    orLog(.calls, "Keeping a meeting's suggested tags") { try meetings.suggestTags(rel, tags) }
 }
 
 extension Meetings {

@@ -55,6 +55,7 @@ final class ModelDownloads {
                         }
                     }
                 } catch {
+                    logFailure(.models, "Downloading a model", error)
                     if !isCancellation(error) { modelDownloadErrors[model.id] = error.localizedDescription }
                     throw error
                 }
@@ -176,6 +177,8 @@ final class ModelDownloads {
                 .compactMap { try? JSONDecoder().decode(AnalysisProgress.self, from: Data($0.utf8)) }
                 .first { $0.done == true || $0.error != nil }
             if !speechStopped, outcome?.done != true {
+                // A helper that said why has logged it.
+                if outcome == nil, let result { logFailure(.models, "Downloading the speech models: the helper stopped", exitStatus(result.status)) }
                 speechDownloadFailure = SpeechDownloadFailure(
                     key: key,
                     message: outcome?.error ?? "The download stopped unexpectedly (code \(result?.status ?? -1)).",

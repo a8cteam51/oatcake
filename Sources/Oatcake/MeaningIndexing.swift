@@ -79,6 +79,7 @@ final class MeaningIndexing {
             } catch {
                 indexed = await meaning.index.count
                 if isCancellation(error) || isRecording() { return owe(now: true, waiting: true) }
+                logFailure(.models, "Bringing search by meaning up to date", error, once: true)
                 // A server that couldn't be started or answered wrongly: tried again in ten minutes,
                 // or at the folder's next change, rather than every half minute.
                 status = .failed(explainModelError(error.localizedDescription))

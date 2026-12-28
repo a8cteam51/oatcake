@@ -162,9 +162,15 @@ public enum Recordings {
     /// The Mac's input devices, read by the recorder (listing them needs no permission).
     public static func listInputs() async throws -> [InputDevice] {
         let binary = recorderBinary.path
-        return try await offTaskThreads {
-            Result { try JSONDecoder().decode([InputDevice].self, from: Data(runCapturing(binary, ["--list-inputs"]).utf8)) }
-        }.get()
+        do {
+            return try await offTaskThreads {
+                Result { try JSONDecoder().decode([InputDevice].self, from: Data(runCapturing(binary, ["--list-inputs"]).utf8)) }
+            }.get()
+        } catch {
+            // Both that ask show no microphones instead, and one of them asks again and again.
+            logFailure(.calls, "Listing the microphones", error, once: true)
+            throw error
+        }
     }
 
     /// The recorder re-reads mic.json every second, so this switches input mid-call.
@@ -248,6 +254,7 @@ public enum Recordings {
                                 carriesOn: options.carriesOn)
             return (rec, socket)
         } catch {
+            logFailure(.calls, "Making a new recording's folder", error)
             try? FileManager.default.removeItem(at: dir)
             throw error
         }
@@ -265,6 +272,7 @@ public enum Recordings {
                 Result { try runCapturing("/usr/bin/open", ["-n", "-g", app, "--args", "--out", rec.dir.path, RecorderGate.argument, socket]) }
             }.get()
         } catch {
+            logFailure(.calls, "Starting the recorder", error)
             door.forget(rec.dir)
             throw error
         }
@@ -284,7 +292,7 @@ public enum Recordings {
     /// Says that this copy of Oatcake is looking after a recording (a new one, or one picked up again
     /// at launch). The recorder stops by itself once the process named here has been gone ten minutes.
     public static func adopt(_ rec: Recording) {
-        try? writeAtomic(rec.dir.appendingPathComponent(RecorderFile.owner), String(getpid()))
+        orLog(.calls, "Noting that this Oatcake looks after a recording") { try writeAtomic(rec.dir.appendingPathComponent(RecorderFile.owner), String(getpid())) }
     }
 
     /// The recorder's process ID, while that process is still running and is our recorder.
@@ -342,7 +350,7 @@ public enum Recordings {
                                 micPauses: status?.micPauses, systemPauses: status?.systemPauses,
                                 micSkipped: status?.micSkipped, systemSkipped: status?.systemSkipped,
                                 micDropped: status?.micDropped, systemDropped: status?.systemDropped)
-        if let text = try? encodeJSON(meta) { try? writeAtomic(rec.dir.appendingPathComponent(RecorderFile.meta), text) }
+        orLog(.calls, "Finishing a recording that was cut short") { try writeAtomic(rec.dir.appendingPathComponent(RecorderFile.meta), try encodeJSON(meta)) }
         try? fm.removeItem(at: rec.dir.appendingPathComponent(RecorderFile.pid))
     }
 
@@ -372,7 +380,12 @@ public enum Recordings {
 
     public static func lastStepPending(_ rec: Recording) -> Bool { FileManager.default.exists(rec.dir.appendingPathComponent(lastStepFile)) }
 
-    public static func lastStepDone(_ rec: Recording) { try? FileManager.default.removeItem(at: rec.dir.appendingPathComponent(lastStepFile)) }
+    public static func lastStepDone(_ rec: Recording) { delete(lastStepFile, in: rec.dir) }
+
+    /// Deletes one of a recording's files, if it's there.
+    private static func delete(_ name: String, in dir: URL) {
+        orLog(.calls, "Deleting one of a recording's files", missingIsFine: true) { try FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+    }
 
     public static func list(recordings: URL = Paths.recordings) -> [Recording] {
         guard let ids = try? FileManager.default.contentsOfDirectory(atPath: recordings.path) else { return [] }
@@ -463,7 +476,7 @@ public enum Recordings {
                 guard var call = tryJSON(CallInfo.self, file) else { return }
                 call.folder = folder
                 if let meeting { call.regenerates?.meeting = meeting }
-                if let text = try? encodeJSON(call) { try? writeAtomic(file, text) }
+                orLog(.calls, "Following a folder that moved, in a recording") { try writeAtomic(file, try encodeJSON(call)) }
             }
         }
     }
@@ -472,7 +485,7 @@ public enum Recordings {
     /// analysis, the clips cut for Who's who, and the mark that the app's part of it was due. The
     /// tracks, notes and names given during the call stay.
     public static func clearAnalysis(_ dir: URL) {
-        for name in ["analysis.json", "clips", lastStepFile] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+        for name in ["analysis.json", "clips", lastStepFile] { delete(name, in: dir) }
     }
 
     public static func discard(_ id: String, recordings: URL = Paths.recordings) throws {
@@ -480,12 +493,12 @@ public enum Recordings {
     }
 
     static func deleteAudio(_ rec: Recording) {
-        for name in audioTracks + ["clips"] { try? FileManager.default.removeItem(at: rec.dir.appendingPathComponent(name)) }
+        for name in audioTracks + ["clips"] { delete(name, in: rec.dir) }
     }
 
     /// The call's tracks, but not the short clips who's who plays.
     static func deleteTracks(_ dir: URL) {
-        for name in audioTracks { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+        for name in audioTracks { delete(name, in: dir) }
     }
 
     public static func savedInfo(_ dir: URL) -> SavedInfo? { tryJSON(SavedInfo.self, dir.appendingPathComponent("saved.json")) }
@@ -534,7 +547,9 @@ public enum Recordings {
      */
     @discardableResult
     public static func tidySaved(meetingsRoot: URL, recordings: URL = Paths.recordings, clearGone: Bool = true,
-                                 trash: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [String] {
+                                 trash: (URL) -> Void = { url in
+                                     orLog(.calls, "Moving a recording to the Trash") { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+                                 }) -> [String] {
         let fm = FileManager.default
         guard fm.isDirectory(meetingsRoot) else { return [] }
         var info = stat()
@@ -548,6 +563,7 @@ public enum Recordings {
             if holdsMeetings == nil { holdsMeetings = anyMeeting(under: meetingsRoot) }
             return holdsMeetings == true
         }
+        func delete(_ dir: URL) { orLog(.calls, "Deleting a saved call's recording") { try fm.removeItem(at: dir) } }
         var problems: [String] = []
         // Oldest first (a recording's id is when it started): a meeting's parts in order.
         for id in ((try? fm.contentsOfDirectory(atPath: recordings.path)) ?? []).sorted() {
@@ -555,14 +571,14 @@ public enum Recordings {
             guard let saved = savedInfo(dir) else { continue }
             let hasTracks = audioTracks.contains { size(dir.appendingPathComponent($0)) > 0 }
             guard hasTracks || saved.isUnchecked else {
-                try? fm.removeItem(at: dir)
+                delete(dir)
                 continue
             }
             guard let meeting = savedMeeting(id, saved.meeting, under: meetingsRoot) else {
                 // Audio that never reached its meeting is the only copy, so it goes to the Trash, where
                 // it can still be got back, rather than being deleted.
                 if clearGone, hasGone(savedIn: dir) {
-                    if hasTracks { trash(dir) } else { try? fm.removeItem(at: dir) }
+                    if hasTracks { trash(dir) } else { delete(dir) }
                 }
                 continue
             }
@@ -588,6 +604,7 @@ public enum Recordings {
                         try appendAudio(recording: dir, to: audio, at: part.at)
                     } catch {
                         if !fm.exists(meeting) { continue }
+                        logFailure(.calls, "Adding a part's audio to its meeting's", error)
                         let title = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json"))?.title ?? id
                         problems.append("The call audio of “\(title)” after it carried on couldn’t be added to its meeting’s: \(error.localizedDescription)")
                         continue
@@ -599,6 +616,7 @@ public enum Recordings {
                         // Moved, or put in the Trash, while it was written: not a fault to say. The tracks
                         // stay here, for wherever the meeting is next time.
                         if !fm.exists(meeting) { continue }
+                        logFailure(.calls, "Keeping a call's audio with its meeting", error)
                         let title = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json"))?.title ?? id
                         problems.append("The call audio of “\(title)” couldn’t be kept with its meeting: \(error.localizedDescription)")
                         continue
@@ -609,7 +627,7 @@ public enum Recordings {
             if saved.isUnchecked {
                 deleteTracks(dir)
             } else {
-                try? fm.removeItem(at: dir)
+                delete(dir)
             }
         }
         return problems

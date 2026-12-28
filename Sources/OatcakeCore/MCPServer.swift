@@ -113,8 +113,7 @@ public final class MCPServer {
      * the defaults when there's none, and a server only reads.
      */
     static func savedConfig(_ file: URL = Paths.config) -> Config? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(Config.self, from: data)
+        orLog(.files, "Reading the settings for another app", once: true, missingIsFine: true) { try readJSON(Config.self, file) }
     }
 
     /// Reads messages a line at a time and answers each that asks for an answer, until end of input.

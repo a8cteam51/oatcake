@@ -230,6 +230,8 @@ final class Jobs {
         if result?.status == 0, FileManager.default.fileExists(atPath: rec.dir.appendingPathComponent("analysis.json").path) {
             return AnalysisProgress(done: true)
         }
+        // Not one stopped because its recording was discarded. A helper that said why has logged it.
+        if let result, analysing.contains(id) { logFailure(.calls, "Analysing a recording: the helper stopped", exitStatus(result.status)) }
         let detail = result.map { $0.stderr.trimmed.isEmpty ? "" : ": " + String($0.stderr.trimmed.suffix(300)) } ?? ""
         return AnalysisProgress(error: "Analysis stopped (code \(result?.status ?? -1))\(detail)", failure: .helperStopped)
     }
@@ -298,7 +300,7 @@ final class Jobs {
     /// so its voices are remembered and its summary is written. It's said as a call saved by itself is.
     /// One that can't be saved waits under Who's who as usual, and says why.
     private func saveIfEveryoneKnown(_ id: String) async -> SaveByItself {
-        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec),
+        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = orLog(.calls, "Reading a recording's analysis", { try loadAnalysis(rec) }),
               let decisions = everyoneAccountedFor(analysis, myName: config.myName) else { return .none }
         let folder = rec.folder ?? ""
         do {
@@ -310,6 +312,7 @@ final class Jobs {
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: .summary))) }
             return .saved
         } catch {
+            logFailure(.calls, "Saving a call by itself", error)
             toast(rec.regenerates != nil ? "Couldn’t put the new transcript into “\(rec.title)”: \(error.localizedDescription) It’s waiting under Who’s who."
                   : "Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
             return .failed
@@ -320,7 +323,7 @@ final class Jobs {
     /// recognised under that person's name, the rest as "Voice 1"… They can be named later from the
     /// meeting. If it can't be saved, it waits under Needs review as usual.
     private func autoSave(_ id: String) async -> SaveByItself {
-        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec) else { return .none }
+        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = orLog(.calls, "Reading a recording's analysis", { try loadAnalysis(rec) }) else { return .none }
         // Nothing heard in a call that has audio (a very quiet microphone, a track that couldn't be
         // transcribed): saved, it would have an empty transcript, and with Keep call audio off its
         // tracks would go and it couldn't be analysed again.
@@ -364,6 +367,7 @@ final class Jobs {
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: withSummary ? .summary : .transcript))) }
             return .saved
         } catch {
+            logFailure(.calls, "Saving a call by itself", error)
             toast("Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
             return .failed
         }
@@ -838,6 +842,7 @@ final class Jobs {
                     runAfterSave(meeting, later: waitingParts)
                 }
             } catch {
+                logFailure(.calls, "Writing a summary or to-dos", error)
                 summaryErrors[book.meetingNow(job, else: path)] = error.localizedDescription
             }
             // Cleared once the folder has been read again with what was written. The meeting's view then
@@ -948,6 +953,7 @@ final class Jobs {
                 try OatcakeCore.writeDraftForSharing(draft, config: config, meeting: book.meetingNow(job, else: path), previous: previous)
                 draftRequests.removeValue(forKey: book.meetingNow(job, else: path))
             } catch {
+                logFailure(.calls, "Writing a draft for sharing", error)
                 draftErrors[book.meetingNow(job, else: path)] = error.localizedDescription
             }
             drafting.remove(book.meetingNow(job, else: path))

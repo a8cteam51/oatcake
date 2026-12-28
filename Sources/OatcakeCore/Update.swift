@@ -79,11 +79,11 @@ public enum Update {
         do {
             (data, response) = try await URLSession.shared.data(for: URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         } catch {
-            throw OatcakeError("Couldn't reach GitHub to check for updates.")
+            throw OatcakeError("Couldn't reach GitHub to check for updates.", cause: error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { throw OatcakeError("No release of Oatcake is published yet.") }
-        guard status == 200 else { throw OatcakeError("Couldn't check for updates (HTTP \(status)).") }
+        guard status == 200 else { throw OatcakeError("Couldn't check for updates (HTTP \(status)).", cause: httpStatus(status)) }
         var manifest = try readManifest(data)
         if feed != feedURL { manifest.zip.url = feed.deletingLastPathComponent().appendingPathComponent(manifest.zip.name).absoluteString }
         return manifest
@@ -131,7 +131,7 @@ public enum Update {
             answered = true
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
-                more.finish(throwing: OatcakeError("The download failed (HTTP \(status))."))
+                more.finish(throwing: OatcakeError("The download failed (HTTP \(status)).", cause: httpStatus(status)))
                 return completionHandler(.cancel)
             }
             completionHandler(.allow)
@@ -140,8 +140,8 @@ public enum Update {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) { more.yield(data) }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            if error != nil, !answered {
-                more.finish(throwing: OatcakeError("Couldn't download the update. Check your connection and try again."))
+            if let error, !answered {
+                more.finish(throwing: OatcakeError("Couldn't download the update. Check your connection and try again.", cause: error))
             } else {
                 more.finish(throwing: error)
             }
@@ -188,7 +188,9 @@ public enum Update {
 
     /// Whether a bundle is validly signed, unmodified, and meets the requirement (the same identity as this copy).
     public static func satisfies(_ bundle: URL, _ requirement: String) -> Bool {
-        (try? runCapturing("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=\(requirement)", bundle.path])) != nil
+        orLog(.app, "Checking an update's signature") {
+            try runCapturing("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=\(requirement)", bundle.path])
+        } != nil
     }
 
     /// Copies the new app beside the installed one (same volume, so the swap is a rename) and checks the copy.

@@ -369,7 +369,9 @@ final class AppModel {
         let firstRun = !FileManager.default.fileExists(atPath: Paths.config.path)
         openedWithoutSettings = Config.isUnreadable()
         let (config, problem) = Config.loadWithProblem()
-        if firstRun { try? FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true) }
+        if firstRun {
+            orLog(.files, "Making the Meetings folder") { try FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true) }
+        }
         self.config = config
         configProblem = problem
         library = Library(root: config.meetingsRoot)
@@ -1143,6 +1145,7 @@ final class AppModel {
             mcpAddingOffNotSaved = false
             return true
         } catch {
+            logFailure(.files, "Saving the settings", error)
             if disablingMCP { mcpOffNotSaved = true }
             if disablingAdding { mcpAddingOffNotSaved = true }
             let detail = movingLibrary ? ", so Oatcake will be back on the old folder next time" : ""

@@ -211,7 +211,7 @@ final class RecordingController {
 
     /// The settings have changed: a recording in progress follows them straight away.
     func settingsChanged(_ saved: Config) {
-        for rec in active.values { try? Recordings.setMic(rec.dir, uid: saved.mic?.uid) }
+        for rec in active.values { orLog(.calls, "Telling the recorder which microphone to use") { try Recordings.setMic(rec.dir, uid: saved.mic?.uid) } }
         // The live transcript follows its switch straight away, mid-call too.
         // (Not for a call that couldn't be recorded: there's nothing for it to transcribe.)
         if let live, recorderFailure == nil {
@@ -315,7 +315,7 @@ final class RecordingController {
         active[rec.id] = rec
         if let eventId = options.eventId { recordedEvents[rec.id] = eventId }
         // The prep is in the call's notes now.
-        if !options.prep.isEmpty { try? PrepNotes.save(options.eventId, []) }
+        if !options.prep.isEmpty { orLog(.files, "Clearing prep notes that are in the call now") { try PrepNotes.save(options.eventId, []) } }
         goLive(rec)
         launch(rec, socket: socket)
     }
@@ -409,6 +409,7 @@ final class RecordingController {
             try? await Task.sleep(for: .milliseconds(100))
         }
         if Recordings.isRunning(rec) {
+            logFailure(.calls, "Stopping the recorder: it didn't when it was asked to, so it was made to")
             Recordings.kill(rec)
             for _ in 0..<10 where Recordings.isRunning(rec) {
                 try? await Task.sleep(for: .milliseconds(100))
@@ -478,9 +479,11 @@ final class RecordingController {
             // In place of the notification that said it couldn't.
             Reminders.say("Oatcake is recording after all", "Recording took a while to start. “\(rec.title)” is being recorded.", id: "recorder-failed")
         case .failedAfterAll(let reason):
+            logFailure(.calls, "Recording: the recorder didn't start")
             recorderFailure = reason ?? couldntStart
             failureIsFinal = true
         case .stoppedByItself, .stoppedPartWay:
+            logFailure(.calls, "Recording: the recorder stopped by itself")
             let watching = selection == .live
             let notesError = saveLiveNotes(rec.id)
             // One taken for not having started was late, and has been and gone: this takes the place of
@@ -503,6 +506,7 @@ final class RecordingController {
                 break
             }
         case .didNotStart(let reason, let final):
+            logFailure(.calls, "Recording: the recorder didn't start")
             let why = reason ?? couldntStart
             recorderFailure = why
             failureIsFinal = final
@@ -601,6 +605,7 @@ final class RecordingController {
             pauseAsk = nil
         case .ignored:
             pauseAsk = nil
+            logFailure(.calls, "Pausing or resuming: the recorder didn't when it was asked to")
             try? Recordings.setPaused(live.dir, paused)
             toast(ask.paused ? "Oatcake couldn’t pause the recording. It’s still recording." : "Oatcake couldn’t resume the recording. It’s still paused.", isError: true)
         }
@@ -761,7 +766,7 @@ final class RecordingController {
                 return
             }
             liveNotes.removeValue(forKey: rec.id)
-            try? Recordings.discard(rec.id)
+            orLog(.calls, "Deleting a call that wasn't recorded") { try Recordings.discard(rec.id) }
             recordedEvents.removeValue(forKey: rec.id)
             refresh()
         }
@@ -822,7 +827,7 @@ final class RecordingController {
             // that isn't on the screen). Left behind, its empty folder would come back at the next launch
             // as a recording to process. Not one with audio after all: the next launch processes that.
             let couldntBeRecorded = rec.id == live?.id ? recorderFailure != nil : true
-            if couldntBeRecorded, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
+            if couldntBeRecorded, !Recordings.hasAudio(rec) { orLog(.calls, "Deleting a call that wasn't recorded") { try Recordings.discard(rec.id) } }
         }
         if stoppingAt != nil { Reminders.withdrawStopWarning() }
         ModelServer.stopLeftover()
@@ -846,6 +851,8 @@ final class RecordingController {
             return nil
         } catch {
             // Said on the live screen until a save works: notes that aren't on disk are lost if Oatcake goes.
+            // Not for each keystroke that couldn't be.
+            if liveNotesError == nil { logFailure(.calls, "Saving the notes typed during a call", error) }
             if live?.id == id { liveNotesError = error.localizedDescription }
             return error.localizedDescription
         }
@@ -1139,6 +1146,8 @@ final class RecordingController {
             guard live?.id == rec.id, result?.status != 0 else { return }
             let why = (result?.stdout ?? "").split(separator: "\n").reversed()
                 .compactMap { try? JSONDecoder().decode(LiveEvent.self, from: Data($0.utf8)) }.first { $0.error != nil }?.error
+            // A helper that said why has logged it.
+            if why == nil, let result { logFailure(.calls, "Transcribing a call as it's recorded: the helper stopped", exitStatus(result.status)) }
             liveState = .stopped(why ?? "it quit unexpectedly. To start it again, turn it off and on in Settings › General.")
         }
     }

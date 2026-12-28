@@ -75,6 +75,7 @@ final class CalendarController {
             caches.setSources(sources)
             merge()
         } catch {
+            logFailure(.calendar, "Reading the calendar settings", error)
             settingsProblem = "Oatcake couldn’t read the saved calendar settings. Your private addresses haven’t been changed."
         }
         refresh()
@@ -164,7 +165,10 @@ final class CalendarController {
     private func apply(_ updated: [CalendarSource]) throws {
         if let settingsProblem { throw OatcakeError(settingsProblem) }
         do { try CalendarSource.save(updated) }
-        catch { throw OatcakeError("Oatcake couldn’t save the calendar settings. Nothing was changed.") }
+        catch {
+            logFailure(.calendar, "Saving the calendar settings", error)
+            throw OatcakeError("Oatcake couldn’t save the calendar settings. Nothing was changed.")
+        }
         let active = Set(updated.map(\.fetchID))
         for source in sources where !active.contains(source.fetchID) {
             fetches.removeValue(forKey: source.fetchID)?.cancel()
@@ -187,7 +191,7 @@ final class CalendarController {
         guard config.callReminders else { return }
         let due = reminded.due(caches.remindable(events, from: sources, merged: merged), minutes: config.reminderMinutes, at: Date(), recording: recordingEvent())
         guard !due.isEmpty else { return }
-        try? reminded.save()
+        orLog(.calendar, "Noting which call reminders have gone out") { try reminded.save() }
         due.forEach(Reminders.show)
     }
 

@@ -175,7 +175,7 @@ public struct LocalChat: Sendable {
         do {
             (data, response) = try await modelSession.data(for: request)
         } catch let error as URLError where unreachableCodes.contains(error.code) {
-            throw OatcakeError("The model at \(baseUrl) couldn’t be reached: \(error.localizedDescription)")
+            throw OatcakeError("The model at \(baseUrl) couldn’t be reached: \(error.localizedDescription)", cause: error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
@@ -187,7 +187,7 @@ public struct LocalChat: Sendable {
                 plain.reasoningControl = nil
                 return try await plain.complete(messages, schema: schema, think: think, maxTokens: maxTokens)
             }
-            throw OatcakeError("The model at \(baseUrl) returned \(status): \(said.prefix(300))")
+            throw OatcakeError("The model at \(baseUrl) returned \(status): \(said.prefix(300))", cause: httpStatus(status))
         }
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let choice = (json?["choices"] as? [[String: Any]])?.first
@@ -213,7 +213,7 @@ extension LocalChat {
         let (data, response) = try await modelSession.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            throw OatcakeError("The model at \(baseUrl) returned \(status): \(String(decoding: data, as: UTF8.self).prefix(300))")
+            throw OatcakeError("The model at \(baseUrl) returned \(status): \(String(decoding: data, as: UTF8.self).prefix(300))", cause: httpStatus(status))
         }
         let items = ((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]]) ?? []
         let numbers = items.sorted { ($0["index"] as? Int ?? 0) < ($1["index"] as? Int ?? 0) }

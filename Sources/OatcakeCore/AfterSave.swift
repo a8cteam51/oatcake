@@ -162,6 +162,7 @@ public func afterSaveCommand(recordings: [String], near rel: String?, config: Co
     }
     guard wasWaiting, let command else { return nil }
     if config.afterSave == .script, let problem = scriptProblem(command.executable.path) {
+        logFailure(.calls, "Running a script: it isn't there, or isn't one that can be run")
         throw OatcakeError("“\(command.meeting)” is saved, but your \(command.name) didn’t run. \(problem)")
     }
     return command
@@ -202,12 +203,14 @@ public func runAfterSave(_ command: AfterSaveCommand, runner: AfterSaveRunner, l
     do {
         started = try beginLog(log, "Running \(line) for “\(command.meeting)”")
     } catch {
+        logFailure(.calls, "Writing the log of a script or Shortcut", error)
         return failed("didn’t run: its log couldn’t be written. \(error.localizedDescription)")
     }
     let exit: AfterSaveExit
     do {
         exit = try await runner.run(command, log: log, timeout: timeout)
     } catch {
+        logFailure(.calls, "Starting a script or Shortcut", error)
         // A script without its #! line is one that can't be started, and Process's word for it is "Exec format error".
         let why = (error as NSError).domain == NSPOSIXErrorDomain && (error as NSError).code == Int(ENOEXEC)
             ? "Its first line has to say what runs it, such as #!/bin/zsh." : error.localizedDescription
@@ -218,13 +221,16 @@ public func runAfterSave(_ command: AfterSaveCommand, runner: AfterSaveRunner, l
     switch exit {
     case .status(let status):
         addToLog(log, "Exited with status \(status).")
+        if status != 0 { logFailure(.calls, "Running a script or Shortcut", exitStatus(status)) }
         return status == 0 ? nil : failed("stopped with status \(status)\(printed). What it printed is in \(shown).")
     case .signal(let signal):
         addToLog(log, "Stopped by signal \(signal).")
+        logFailure(.calls, "Running a script or Shortcut", exitStatus(-signal))
         return failed("was stopped by signal \(signal)\(printed). What it printed is in \(shown).")
     case .timedOut:
         let minutes = Int((timeout / 60).rounded()), seconds = Int(timeout.rounded())
         let after = minutes >= 1 ? "\(minutes) minute\(minutes == 1 ? "" : "s")" : "\(seconds) second\(seconds == 1 ? "" : "s")"
+        logFailure(.calls, "Running a script or Shortcut: it took too long and was stopped")
         addToLog(log, "Still going after \(after), so it was stopped.")
         return failed("was still going after \(after), so it was stopped. What it printed is in \(shown).")
     }

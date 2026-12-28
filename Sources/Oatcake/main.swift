@@ -25,6 +25,7 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
             post(AnalysisProgress(done: true))
             exit(0)
         } catch {
+            logFailure(.calls, "Analysing a recording", error)
             let failure = analysisFailure(error)
             post(AnalysisProgress(error: error.localizedDescription, failure: failure))
             // The load it gave up on is still stuck in this process, and what exit() runs on the way out
@@ -49,6 +50,7 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
             try await transcribeLive(dir, report: post)
             exit(0)
         } catch {
+            logFailure(.calls, "Transcribing a call as it's recorded", error)
             // Shown after "The live transcript stopped: ".
             post(LiveEvent(error: isProxyFailure(error)
                 ? "a proxy on this Mac stopped the speech models downloading. Download them in Settings › Models, then turn the live transcript off and on in Settings › General."
@@ -75,6 +77,7 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
             post(AnalysisProgress(done: true))
             exit(0)
         } catch {
+            logFailure(.models, "Downloading the speech models", error)
             post(AnalysisProgress(error: error.localizedDescription, failure: isProxyFailure(error) ? .proxy : .speechModels))
             exit(1)
         }

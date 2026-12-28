@@ -76,7 +76,7 @@ final class Library {
     /// The Meetings folder is somewhere else from now on, chosen in Settings: made if it isn't there,
     /// as on a first run. Otherwise it's never made by Oatcake (Meetings.isMissing).
     func open(_ root: URL) {
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        orLog(.files, "Making the Meetings folder") { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
         meetings = Meetings(root: root)
         // Its tree can't be held up against the other folder's to say what changed.
         told = nil
@@ -460,6 +460,7 @@ final class Library {
             importOutcomes[source] = (text, false)
             refresh()
         } catch {
+            logFailure(.files, "Importing meetings", error)
             importOutcomes[source] = (error.localizedDescription, true)
         }
     }
@@ -507,6 +508,7 @@ final class Library {
             await app.refreshed()
             toast("Imported “\(title)”. It’s being transcribed under Who’s who.")
         } catch {
+            logFailure(.files, "Importing a recording", error)
             importOutcomes[Self.recordingImport] = (error.localizedDescription, true)
             // Said in the window too: from the File menu, Settings may not be open to say it.
             toast(error.localizedDescription, isError: true)
@@ -534,6 +536,7 @@ final class Library {
             await app.refreshed()
             toast("“\(title)” is being transcribed again under Who’s who. The meeting stays as it is until that’s done.")
         } catch {
+            logFailure(.calls, "Regenerating a transcript", error)
             toast("Couldn’t regenerate the transcript of “\(title)”: \(error.localizedDescription)", isError: true)
         }
     }
