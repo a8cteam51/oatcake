@@ -153,7 +153,7 @@ import Testing
         let (folder, meetings, index, file) = try await library()
         defer { folder.remove(); try? FileManager.default.removeItem(at: file) }
         let model = MeaningTests.Model()
-        let finder = RelatedFinder(meetings: meetings, index: index, counted: RelatedWordCounts(), embed: { try await model.embed($0, true) })
+        let finder = RelatedFinder(meetings: meetings, index: index, counted: RelatedWordCounts(), todos: true, embed: { try await model.embed($0, true) })
         let nodes = meetings.tree().allMeetings
         let said = "We still need rooms at the venue for the offsite hall."
 
@@ -180,13 +180,35 @@ import Testing
         #expect(model.texts.isEmpty)
     }
 
+    /// With Collect to-dos off, words found only in a meeting's to-dos don't choose it, as Ask and
+    /// search leave to-dos out. Turned on or off during a call, the next look goes by the switch as it is.
+    @Test func todosTurnedOff() async throws {
+        let (folder, meetings, index, file) = try await library()
+        defer { folder.remove(); try? FileManager.default.removeItem(at: file) }
+        try folder.write(visit, .todo, "- [ ] Marquee: ask the marquee people for a marquee quote — Jane Doe\n- [ ] Marquee deposit\n")
+        let nodes = meetings.tree().allMeetings, said = "The marquee for the offsite."
+        let counted = RelatedWordCounts()
+        func found(todos: Bool) async throws -> RelatedCard? {
+            try await RelatedFinder(meetings: meetings, index: index, counted: counted, todos: todos, embed: { try await MeaningTests.Model().embed($0, true) })
+                .find(said, among: nodes, excluding: [], at: 300)
+        }
+        #expect(try await found(todos: true)?.path == visit)
+        #expect(try await found(todos: false)?.path == offsite)
+        #expect(try await found(todos: true)?.path == visit)
+        let listed = nodes.map { (path: $0.path, label: "") }
+        // A word that isn't ASCII letters alone is counted by Meetings.matches, which leaves them out too.
+        try folder.write(visit, .todo, "- [ ] Order the crêpes and 会議室\n")
+        #expect(counted.counts(of: ["crepes", "会議室"], in: meetings, listed)[visit]?.counts == [1, 1])
+        #expect(counted.counts(of: ["crepes", "会議室"], in: meetings, listed, todos: false)[visit]?.counts == [0, 0])
+    }
+
     /// A meeting the index hasn't read yet (it waits while a call is recorded) can't be close enough:
     /// matching the words best, it gets no card until it has been read.
     @Test func notYetRead() async throws {
         let (folder, meetings, index, file) = try await library()
         defer { folder.remove(); try? FileManager.default.removeItem(at: file) }
         try folder.write("Team/2026-11-20 1000 Hire", .summary, "## Venue\n- The hall rooms for the offsite.\n", meta: #"{"title":"Hall hire"}"#)
-        let finder = RelatedFinder(meetings: meetings, index: index, counted: RelatedWordCounts(), embed: { try await MeaningTests.Model().embed($0, true) })
+        let finder = RelatedFinder(meetings: meetings, index: index, counted: RelatedWordCounts(), todos: true, embed: { try await MeaningTests.Model().embed($0, true) })
         let said = "The hall rooms for the offsite."
         #expect(try await finder.find(said, among: meetings.tree().allMeetings, excluding: [offsite, visit], at: 300) == nil)
         try await index.update(meetings, meetings: meetings.tree().allMeetings, embed: MeaningTests.Model().embed)

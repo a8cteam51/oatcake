@@ -607,8 +607,8 @@ It needs the live transcript, which is what it matches, and
 [search by meaning](models.md#search-by-meaning)'s model, and it's on to start with
 ([Settings › General](settings.md#general)). Every ten seconds Oatcake reads what was said in the
 last minute (its newest 1,500 characters) and finds the earlier meeting whose words match it best,
-as Ask ranks meetings by their words. That meeting is shown only if it's close in meaning to what
-was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
+as Ask ranks meetings by their words (its to-dos' words too, unless **Collect to-dos** is off).
+That meeting is shown only if it's close in meaning to what was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
 name with the call, or one only on the same sort of subject, isn't. One the index hasn't read yet
 can't be shown. At most one comes every two minutes and two are shown at once, a third taking the
 place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. The
@@ -1409,9 +1409,13 @@ isn't given them. The model never opens a file or runs
 anything itself. Answers link to the meetings they
 draw on, and a time in an answer opens the transcript at that moment, on another meeting if that's
 where it is. The line it goes to is marked with a tint, and the time's chip in the answer is filled
-in, until you click another or start a new chat. An answer is one piece of
+in, until you click another or start a new chat. The links in the conversation follow a meeting
+that's renamed or moved, or whose folder is; one to a meeting that isn't in your Meetings folder any
+more (it went to the Trash, say) says so. An answer is one piece of
 text: select any stretch of it, or all of it, and copy. Web links in an answer are shown as text,
 not made clickable. Follow-ups continue the same conversation as you move between Home and meetings.
+A question that couldn't be answered says why, with **Try again**, which asks it again where it is,
+about the same meetings or call and with your settings as they are now, and **Open Settings**.
 Choose **New chat** to start over. **Stop** ends an answer early. The toggle at the top right of
 the column, ⌘L or Escape closes it; the conversation is still there when you open it again. It
 shows on Home, beside a meeting or a folder's page and on [a call's screen](#ask-during-a-call); drag its edge to
