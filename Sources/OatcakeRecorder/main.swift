@@ -1,5 +1,5 @@
 // Records a meeting as two tracks: the microphone (you) and everything the Mac
-// plays (everyone else), captured with a Core Audio process tap.
+// plays but Oatcake itself (everyone else), captured with a Core Audio process tap.
 //
 // Usage: oatcake-recorder --out <dir> --ask <socket>   record until SIGINT or SIGTERM
 //        oatcake-recorder --list-inputs               print the input devices as JSON
@@ -135,7 +135,8 @@ extension ChunkProducer {
     }
 }
 
-/// Everything the Mac plays, via a global process tap on an aggregate device.
+/// Everything the Mac plays, via a global process tap on an aggregate device. On macOS 26 and later
+/// what Oatcake plays (a past meeting, listened to during a call) is left out.
 /// Checked once a second, as the microphone is: it's started again when its audio stops arriving
 /// or its format changes (headphones connected), with the time that took filled with silence, so the
 /// call stays lined up with your track. (A sleep pauses the recording, so nothing is filled for it:
@@ -149,6 +150,7 @@ final class SystemAudioCapture: @unchecked Sendable {
     private var startedAt = Date.distantPast
     private var watches: [PropertyWatch] = []
     private var lastNoticed = Date.distantPast
+    private var leavingOutOatcake = true
 
     init(track: Track) { self.track = track }
 
@@ -157,7 +159,8 @@ final class SystemAudioCapture: @unchecked Sendable {
     @discardableResult func check() -> Bool {
         let changed = procID != nil && tapFormat() != format
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
-                                        lastBuffer: track.lastArrival, now: Date()) else { return false }
+                                        lastBuffer: track.lastArrival, now: HostMoment.now.date) else { return false }
+        leavingOutOatcake = CaptureCheck.leavesOutOatcake(leavingOutOatcake, running: procID != nil, changed: changed, heard: track.lastArrival != nil)
         stop()
         do {
             try start()
@@ -183,11 +186,35 @@ final class SystemAudioCapture: @unchecked Sendable {
     }
 
     func start() throws {
+        do {
+            try startTap()
+        } catch where leavingOutOatcake {
+            // Whatever went wrong, it's tried without leaving anything out, and stays so if that's what helps.
+            leavingOutOatcake = false
+            stop()
+            do {
+                try startTap()
+            } catch {
+                leavingOutOatcake = true
+                throw error
+            }
+        }
+    }
+
+    private func startTap() throws {
         let description = CATapDescription()
         description.name = "oatcake-recorder"
         description.uuid = UUID()
-        description.processes = []  // exclusive + empty = every process
+        description.processes = []  // exclusive + empty = every process, but those named below
         description.isExclusive = true
+        // By name rather than by its process: Oatcake can quit and be opened again during a call, has no
+        // audio process until it plays something, and gives its number up to the next app when it goes,
+        // which would then be left out in its place. macOS follows the name through all of that. Before
+        // macOS 26 there's no naming it, and what it plays is recorded.
+        if leavingOutOatcake, #available(macOS 26.0, *) {
+            description.bundleIDs = [ProgramName.appBundle]
+            description.isProcessRestoreEnabled = true
+        }
         description.isMono = true
         description.isMixdown = true
         description.isPrivate = true
@@ -236,7 +263,7 @@ final class SystemAudioCapture: @unchecked Sendable {
 
         try OatcakeRecorder.check(AudioDeviceStart(deviceID, procID), "start aggregate device")
         self.format = format
-        startedAt = Date()
+        startedAt = HostMoment.now.date
     }
 
     func stop() {
@@ -388,7 +415,7 @@ final class MicCapture: @unchecked Sendable {
         let target = devices.first { $0.uid == wanted } ?? devices.first { $0.id == fallback }
         let changed = procID != nil && (inputFormat(deviceID) != format || target?.uid != device?.uid)
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
-                                        lastBuffer: track.lastArrival, now: Date()) else { return false }
+                                        lastBuffer: track.lastArrival, now: HostMoment.now.date) else { return false }
         restart(on: target)
         return true
     }
@@ -432,7 +459,7 @@ final class MicCapture: @unchecked Sendable {
         procID = proc
         self.format = format
         device = target
-        startedAt = Date()
+        startedAt = HostMoment.now.date
     }
 
     func stop() {
@@ -799,7 +826,7 @@ let powerWatch = PowerWatch(queue: powerQueue) { @Sendable [micTrack, systemTrac
     pauseIfSlept()
     let start = RecordingStart(mic: micTrack.writer, system: systemTrack.writer)
     let clock = micTrack.writer.clock
-    writeJSON(RecorderStatus(state: .recording, elapsed: start.elapsed(by: clock, at: Date()),
+    writeJSON(RecorderStatus(state: .recording, elapsed: start.elapsed(by: clock, at: HostMoment.now.date),
                              micLevel: Double(micTrack.writer.takePeak()), systemLevel: Double(systemTrack.writer.takePeak()),
                              micDevice: mic.device.map { MicChoice(uid: $0.uid, name: $0.name) },
                              micOffset: start.micOffset, systemOffset: start.systemOffset, startedAt: start.startedAt.map { iso.string(from: $0) },
@@ -819,7 +846,7 @@ statusTimer.setEventHandler { MainActor.assumeIsolated {
     // Oatcake quitting stops the recorder itself; the ten minutes are for an Oatcake that crashed and wasn't opened again.
     let seen = RecorderSurroundings(folderExists: folderExists(), writeFailure: micTrack.writer.failure ?? systemTrack.writer.failure,
                                     ownerIsRunning: ownerIsRunning(), freeSpace: freeSpaceByNow())
-    switch watch.look(at: seen) {
+    switch watch.look(at: seen, now: HostMoment.now.date) {
     case .carryOn:
         break
     case .abandon:

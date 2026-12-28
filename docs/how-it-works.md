@@ -421,7 +421,9 @@ A calendar call's [category](#categories) is chosen in the same box, and starts 
 meeting's.
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
-everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
+everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. On macOS 26
+and later, what Oatcake itself plays (an earlier meeting you listen to during the call) is left out; through
+speakers rather than headphones, your microphone can still pick it up. The call's screen has its title in the toolbar, with its folder
 under it, and **Ask** at the toolbar's other end. The recording's state and clock, **Transcript**, **Pause** and **Stop** end where the
 [live transcript](#live-transcript)'s column starts, or just before **Ask** when the transcript isn't beside the notes. In a window too
 narrow for that, they follow the title. The call's [brief](#1-record), if one was written before it on
@@ -470,13 +472,16 @@ or in Settings › General: "Same as Mac" follows System Settings › Sound; a c
 then the Mac's input until it's back. Changing mic mid-call carries on recording, with the switch
 filled with silence so your track stays lined up with the call. The call audio is watched the same
 way: if it stops arriving or its format changes (headphones connected), it's started again, with
-the gap filled with silence. A change of format on the same
+the gap filled with silence. A device that starts over by itself, for either track, has the time
+that took filled too, once the track is a tenth of a second behind. A change of format on the same
 device, for either track (a Bluetooth headset going over to its call mode, a new sample rate), is
 acted on the moment macOS reports it, and audio that doesn't fit the format a track was started
 with is left out as silence rather than recorded garbled. When the Mac is too busy for a
 moment to take the audio (it skips a cycle of the sound hardware while the disk is hard at work,
 say), what it missed is filled with silence too, exactly as long, so neither track falls behind the
-other. The recorder takes the audio from the sound hardware without waiting on anything: it only
+other. Changing the Mac's date or time during a call moves nothing in the recording: its times are
+counted by a clock that can't be set, and only the meeting's start and end are by the Mac's own.
+The recorder takes the audio from the sound hardware without waiting on anything: it only
 copies it into memory set aside for it, and converts and saves it a moment later, so a slow disk
 holds up the saving, not the recording. That memory holds several seconds of audio; should the disk
 stall for longer than that, what there was no room for is filled with silence as well, and the
