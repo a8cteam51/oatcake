@@ -27,6 +27,8 @@ public final class RecordingPlayback: NSObject, AVAudioPlayerDelegate {
 
     public private(set) var failure: Failure?
     private var player: AVAudioPlayer?
+    /// The file `player` has open, as it was then.
+    private var opened: FileStamp?
 
     public override init() { super.init() }
 
@@ -51,6 +53,22 @@ public final class RecordingPlayback: NSObject, AVAudioPlayerDelegate {
         _ = open(url)
     }
 
+    /// Another file has taken the open one's place at `url`: more of the call has been put on its end
+    /// (Carry On Recording). It's opened instead, from the same moment, and goes on playing if it was.
+    /// One that can't be opened leaves the player as it was, with the file it has.
+    public func reopenIfReplaced(_ url: URL) {
+        guard let old = player, let now = FileStamp(url), now != opened,
+              let audio = try? AVAudioPlayer(contentsOf: url), audio.duration.isFinite, audio.duration > 0 else { return }
+        refreshPosition()
+        old.stop()
+        audio.delegate = self
+        player = audio
+        opened = now
+        duration = audio.duration
+        seek(to: elapsed)
+        if isPlaying, !audio.play() { fail(.playbackFailed) }
+    }
+
     /// Checks the file is still there, and loads it if it isn't loaded yet. False, with `failure`
     /// set, when it can't be played.
     private func open(_ url: URL) -> Bool {
@@ -58,10 +76,12 @@ public final class RecordingPlayback: NSObject, AVAudioPlayerDelegate {
             let file = try FileManager.default.attributesOfItem(atPath: url.path)
             guard file[.type] as? FileAttributeType == .typeRegular else { fail(.unreadableFile); return false }
             if player == nil {
+                let stamp = FileStamp(url)
                 let audio = try AVAudioPlayer(contentsOf: url)
                 guard audio.duration.isFinite, audio.duration > 0 else { fail(.unreadableFile); return false }
                 audio.delegate = self
                 player = audio
+                opened = stamp
                 duration = audio.duration
             }
             return true

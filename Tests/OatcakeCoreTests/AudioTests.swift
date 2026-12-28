@@ -67,6 +67,54 @@ import Testing
         #expect(player.failure == nil && !player.isPlaying && player.duration == 0 && player.elapsed == 0)
     }
 
+    /// More of a call put on the end of its meeting's audio (Carry On Recording) takes the file's place:
+    /// a player that has the meeting open goes on with the longer one, from where it was.
+    @MainActor @Test func playerFollowsAudioThatIsReplaced() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-player-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("audio.m4a")
+        func record(_ seconds: Int) throws { try Data(count: 2 * sampleRate * seconds).write(to: dir.appendingPathComponent("mic.pcm")) }
+        try record(5)
+        try exportAudio(recording: dir, to: file)
+        let player = RecordingPlayback()
+        defer { player.stop() }
+        // Nothing open yet: that's for prepare or Play.
+        player.reopenIfReplaced(file)
+        #expect(player.duration == 0 && player.failure == nil)
+
+        player.prepare(file)
+        player.seek(to: 3)
+        // The same file: left alone.
+        player.reopenIfReplaced(file)
+        #expect(abs(player.duration - 5) < 0.25 && player.elapsed == 3)
+
+        try record(4)
+        try appendAudio(recording: dir, to: file, at: 6)
+        player.reopenIfReplaced(file)
+        #expect(abs(player.duration - 10) < 0.25 && !player.isPlaying && player.failure == nil)
+        player.refreshPosition()
+        #expect(abs(player.elapsed - 3) < 0.15)
+
+        // Playing, it goes on playing from the same place.
+        player.toggle(file)
+        try record(4)
+        try appendAudio(recording: dir, to: file, at: 11)
+        player.reopenIfReplaced(file)
+        #expect(player.isPlaying && abs(player.duration - 15) < 0.25)
+        player.refreshPosition()
+        #expect(player.elapsed >= 2.85 && player.elapsed < 6)
+        player.toggle(file)
+
+        // A file that can't be played, or that has gone, leaves what's open as it was.
+        let before = player.elapsed
+        try Data("not audio".utf8).write(to: file, options: .atomic)
+        player.reopenIfReplaced(file)
+        try FileManager.default.removeItem(at: file)
+        player.reopenIfReplaced(file)
+        #expect(player.failure == nil && player.elapsed == before && abs(player.duration - 15) < 0.25)
+    }
+
     /// Keeping a call's audio fails out loud, and leaves nothing half-written behind.
     @Test func keptAudioFailures() throws {
         let fm = FileManager.default

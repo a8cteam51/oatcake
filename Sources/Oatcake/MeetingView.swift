@@ -306,6 +306,8 @@ struct MeetingView: View {
             switch read {
             case .success(let (m, audio, transcript)):
                 recordingAudio = audio
+                // The same path can be a longer file now: a part carried on has been put on its end.
+                if let audio { playback.reopenIfReplaced(audio) }
                 let typed = model.edits.texts(in: path)
                 let onDisk: [FileKey: String] = [.summary: m.summary, .transcript: m.transcript, .notes: m.notes, .todos: m.todo, .draft: m.draft]
                 files = Dictionary(uniqueKeysWithValues: FileKey.allCases.map { ($0, typed[$0.file] ?? onDisk[$0] ?? "") })
