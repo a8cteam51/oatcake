@@ -307,8 +307,8 @@ import Testing
     }
 
     /// A file that can't be read at all (its permissions, say) can't be copied either, and nor can one
-    /// in a folder nothing can be added to: the notice doesn't say it was kept, and says what changing
-    /// a setting may do.
+    /// in a folder nothing can be added to: the notice doesn't say it was kept, and says that changes
+    /// to settings aren't saved over it.
     @Test func settingsThatCannotBeCopied() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-config-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -318,7 +318,7 @@ import Testing
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
         let locked = Config.loadWithProblem(file: file)
         #expect(locked.config.myName == Config.defaults().myName && !FileManager.default.fileExists(atPath: kept.path))
-        #expect(locked.problem == "Oatcake couldn’t read its settings (config.json), so it has started with the ones it comes with. It couldn’t keep a copy of the file, so changing a setting may save over it, and your Meetings folder may need choosing again in Settings › Storage.")
+        #expect(locked.problem == "Oatcake couldn’t read its settings (config.json), so it has started with the ones it comes with. It couldn’t keep a copy of the file, so it has left it as it is and won’t save changes to settings over it, and your Meetings folder may need choosing again in Settings › Storage.")
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
         try #"{"myName":"John Doe","keepAudio":"yes"}"#.write(to: file, atomically: true, encoding: .utf8)
@@ -326,7 +326,57 @@ import Testing
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
         let some = Config.loadWithProblem(file: file)
         #expect(some.config.myName == "John Doe" && !FileManager.default.fileExists(atPath: kept.path))
-        #expect(some.problem == "Oatcake couldn’t read some of its settings in config.json (keepAudio), so it has started without what it couldn’t read. It couldn’t keep a copy of the file, so changing a setting may save over it.")
+        #expect(some.problem == "Oatcake couldn’t read some of its settings in config.json (keepAudio), so it has started without what it couldn’t read. It couldn’t keep a copy of the file, so it has left it as it is and won’t save changes to settings over it.")
+    }
+
+    /// Settings that can't be read or copied aren't saved over, whoever saves: the change is refused,
+    /// saying why. Nor are they once they can be read, by a copy of Oatcake that opened without them:
+    /// what it would write is the settings it comes with. Opened again, or with the file moved away, it saves.
+    @Test func settingsThatCannotBeReadAreNotSavedOver() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-config-\(UUID().uuidString)")
+        let file = dir.appendingPathComponent("config.json")
+        func permissions(_ mode: Int, _ url: URL) throws { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path) }
+        defer { try? permissions(0o755, dir); try? FileManager.default.removeItem(at: dir) }
+        #expect(!Config.isUnreadable(file))
+        try with(Config.defaults()) { $0.myName = "John Doe"; $0.jargon = ["Akismet"] }.save(to: file)
+        let before = try Data(contentsOf: file)
+        #expect(!Config.isUnreadable(file))
+        try permissions(0o000, file)
+        #expect(Config.isUnreadable(file))
+        let opened = Config.loadWithProblem(file: file).config
+        let changed = with(opened) { $0.keepAudio.toggle() }
+        let refused = OatcakeError("Oatcake couldn’t read config.json, in its data folder, so it has left it as it is. Fix the file, or move it out of that folder to start afresh.")
+        #expect(throws: refused) { try changed.save(to: file, openedWithout: true) }
+        #expect(throws: refused) { try changed.save(to: file) }
+
+        try permissions(0o644, file)
+        #expect(try Data(contentsOf: file) == before && FileManager.default.contentsOfDirectory(atPath: dir.path) == ["config.json"])
+        #expect(throws: OatcakeError("Oatcake can read config.json now, but opened without the settings in it, so it has left it as it is. Quit Oatcake and open it again to use them.")) {
+            try changed.save(to: file, openedWithout: true)
+        }
+        #expect(try Data(contentsOf: file) == before)
+        // Opened again.
+        try with(Config.loadWithProblem(file: file).config) { $0.keepAudio = true }.save(to: file)
+        let saved = Config.loadWithProblem(file: file)
+        #expect(saved.problem == nil && saved.config.jargon == ["Akismet"] && saved.config.keepAudio)
+        // Moved away, to start afresh.
+        try FileManager.default.removeItem(at: file)
+        try changed.save(to: file, openedWithout: true)
+        #expect(Config.loadWithProblem(file: file).config == changed)
+
+        // One that reads but isn't settings is kept beside the new one; one with nowhere to be kept isn't replaced.
+        let kept = dir.appendingPathComponent("config.unreadable.json")
+        try "{ not settings".write(to: file, atomically: true, encoding: .utf8)
+        try changed.save(to: file)
+        #expect(readText(kept) == "{ not settings" && Config.loadWithProblem(file: file).config == changed)
+        try FileManager.default.removeItem(at: kept)
+        for text in ["{ not settings", #"{"myName":"John Doe","keepAudio":"yes"}"#] {
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            try permissions(0o555, dir)
+            #expect(throws: refused) { try changed.save(to: file) }
+            try permissions(0o755, dir)
+            #expect(readText(file) == text)
+        }
     }
 
     /// A setting that's there and can't be read (a value of the wrong kind, or null where there has to
@@ -411,6 +461,35 @@ import Testing
         #expect(SpeechModels.nemotronKnows(SpeechModels.language("ar"), withoutHindi) && !SpeechModels.nemotronKnows(SpeechModels.language("hi"), withoutHindi))
         #expect(!SpeechModels.nemotronKnows(SpeechModels.language("hi"), try metadata(#"{"auto":101,"hi-IN":101}"#)))
         #expect(!SpeechModels.nemotronKnows(SpeechModels.language("hi"), NemotronMultilingualStreamingConfig()))
+    }
+
+    /// The models every call needs, for finding speech and telling voices apart, count as downloaded
+    /// only with every file that's opened: a load that fails leaves their folders with nothing in
+    /// them, and a download that stopped part-way leaves some of the files.
+    @Test func sharedModelFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-speech-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(!SpeechModels.sharedModelsExist(in: root))
+        let voices = "speaker-diarization-coreml/speaker-diarization"
+        for folder in ["Models/silero-vad", voices] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        #expect(!SpeechModels.sharedModelsExist(in: root))
+        let models = ["Models/silero-vad/silero-vad-unified-256ms-v6.2.1"] + ["Segmentation", "FBank", "Embedding", "PldaRho"].map { "\(voices)/\($0)" }
+        let files = models.flatMap { model in ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(model).mlmodelc/\($0)" } } + ["\(voices)/plda-parameters.json"]
+        for file in files {
+            #expect(!SpeechModels.sharedModelsExist(in: root))
+            let url = root.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        #expect(SpeechModels.sharedModelsExist(in: root))
+        for file in files {
+            let url = root.appendingPathComponent(file), aside = root.appendingPathComponent("aside")
+            try FileManager.default.moveItem(at: url, to: aside)
+            #expect(!SpeechModels.sharedModelsExist(in: root), "Without \(file)")
+            try FileManager.default.moveItem(at: aside, to: url)
+        }
     }
 
     /// Nemotron counts as downloaded only with every file it opens: a download that stopped

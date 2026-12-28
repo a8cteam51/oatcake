@@ -460,6 +460,11 @@ import Testing
         // As the app lists them: the first of each name.
         let listed = [all[0], all[1], all[3], all[5]]
         #expect(attendeeEmails(listed, among: all) == ["John Smith": "john.smith@example.com", "Joe Bloggs": "joe@example.com"])
+        // Two spellings of one name, as photos have it (personKey), are that name with two addresses;
+        // under one address, they're one person with it.
+        let spelt = [person("José Smith", "jose@example.com"), person("Jose Smith", "jose.smith@example.org"), person("Jane Doé", "jd@example.com"),
+                     person("Jane Doe (Acme)", "JD@example.com")]
+        #expect(attendeeEmails(spelt, among: spelt) == ["Jane Doé": "jd@example.com", "Jane Doe (Acme)": "JD@example.com"])
         // Named by their Gravatar profile, as someone else on the invite is.
         let bare = [person("Jane Smith", "jane.smith@example.com"), person(nil, "js@example.org")]
         #expect(attendeeEmails([bare[0]], among: bare, names: ["js@example.org": "Jane Smith"]).isEmpty)
