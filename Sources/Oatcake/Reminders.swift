@@ -186,9 +186,24 @@ enum Reminders {
 
     /// A call has been processed and waits in Who's who. No sound: it can wait until you're back.
     @MainActor static func readyToCheck(_ title: String, id: String) {
+        waiting("Ready to check who’s who", "“\(title)” is waiting under Who’s who.", id: id)
+    }
+
+    /// A call that was to be saved by itself couldn't be. Why is in the note at the bottom of the window,
+    /// which stays until it's clicked: an error can name files, which a notification needn't show.
+    @MainActor static func couldntSave(_ title: String, id: String) {
+        waiting("Oatcake couldn’t save a call", "“\(title)” couldn’t be saved by itself. It’s waiting under Who’s who.", id: id)
+    }
+
+    /// A call that was to be saved by itself had no speech in it, so it waits to be looked at.
+    @MainActor static func noSpeechFound(_ title: String, id: String) {
+        waiting("No speech was found in a call", "“\(title)” wasn’t saved by itself. It’s waiting under Who’s who.", id: id)
+    }
+
+    @MainActor private static func waiting(_ heading: String, _ body: String, id: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Ready to check who’s who"
-        content.body = "“\(title)” is waiting under Who’s who."
+        content.title = heading
+        content.body = body
         post(content, id: readyPrefix + id)
     }
 
@@ -197,7 +212,7 @@ enum Reminders {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [readyPrefix + id])
     }
 
-    /// The recording a "ready to check who's who" notification is about, from the notification's identifier.
+    /// The recording a notification that one is waiting under Who's who is about, from the notification's identifier.
     static func recording(readyToCheck notification: String) -> String? {
         notification.hasPrefix(readyPrefix) ? String(notification.dropFirst(readyPrefix.count)) : nil
     }

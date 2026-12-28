@@ -766,7 +766,8 @@ suggested from the conversation by the summary model, quoting the words that gav
 [Saving without Who's who](#saving-without-whos-who)). The recording waits under
 Who's who, transcribing, with its step (1–5), and the Dock icon's badge counts the recordings
 ready to check and any that failed.
-When one is ready for Who's who and Oatcake isn't in front, a notification says so. A
+When one is ready for Who's who and Oatcake isn't in front, a notification says so, as one does when
+a call that was to be [saved by itself](#saving-without-whos-who) couldn't be. A
 failure shows the reason, with **Try again** and **Discard…** (and says when trying again won't help); **Discard…** is in the toolbar while
 it's being transcribed and on Who's who as well, and in the menu you get by Control-clicking the
 recording in the sidebar. A call that starts being saved as a meeting while **Discard…** is asking
@@ -859,7 +860,8 @@ from the named transcript. **Keep these names…** keeps the names it has, once 
 that its voice clips are deleted. If a call can't be saved by
 itself (the [Meetings folder](meetings-folder.md#where-it-is) isn't there, say), it waits here as
 usual, with a note saying why, and so does one with audio in which no speech was found (so it
-can be checked, and its audio isn't deleted). Quit while names are being suggested, and they're
+can be checked, and its audio isn't deleted). When Oatcake isn't in front, a notification says it's
+waiting too. Quit while names are being suggested, and they're
 suggested again (and the call saved) when Oatcake next opens.
 
 ## 4. Save

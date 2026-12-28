@@ -264,9 +264,9 @@ final class Jobs {
         // Settings › General › After a call: saved now, rather than waiting under Needs review. Left to
         // wait, it's saved now too when there's nobody in it to name. Still counted as being analysed
         // meanwhile, so Who's who can't open and save it a second time.
-        var saved = false
+        var save = SaveByItself.none
         if outcome?.done == true, Recordings.get(id) != nil, !Task.isCancelled {
-            if !review { await autoSave(id) } else { saved = await saveIfEveryoneKnown(id) }
+            save = review ? await saveIfEveryoneKnown(id) : await autoSave(id)
         }
         if outcome?.done == true { Recordings.lastStepDone(rec) }
         analysing.remove(id)
@@ -279,17 +279,27 @@ final class Jobs {
         }
         if let outcome { apply(id, outcome) }
         // Waiting under Needs review. Away from Oatcake (its window closed, say) the Dock badge may
-        // not be there to see, so it's said.
-        if outcome?.done == true, review, !saved, !NSApp.isActive { Reminders.readyToCheck(rec.title, id: id) }
+        // not be there to see, nor the note that a call couldn't be saved by itself, so it's said.
+        guard outcome?.done == true, !NSApp.isActive else { return }
+        switch save {
+        case .saved: break
+        case .failed: Reminders.couldntSave(rec.title, id: id)
+        case .noSpeech: Reminders.noSpeechFound(rec.title, id: id)
+        case .none: if review { Reminders.readyToCheck(rec.title, id: id) }
+        }
     }
+
+    /// What became of saving a call by itself once it was transcribed: it wasn't to be (`none`), it
+    /// was saved, or it waits under Who's who because it couldn't be or had no speech in it.
+    private enum SaveByItself { case none, saved, failed, noSpeech }
 
     /// After a call left to wait for Who's who: a call whose voices are all accounted for
     /// (everyoneAccountedFor) is saved now, as Who's who saves it when it's opened and saved as it is,
     /// so its voices are remembered and its summary is written. It's said as a call saved by itself is.
-    /// Returns whether it was saved; one that can't be waits under Who's who as usual, and says why.
-    private func saveIfEveryoneKnown(_ id: String) async -> Bool {
+    /// One that can't be saved waits under Who's who as usual, and says why.
+    private func saveIfEveryoneKnown(_ id: String) async -> SaveByItself {
         guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec),
-              let decisions = everyoneAccountedFor(analysis, myName: config.myName) else { return false }
+              let decisions = everyoneAccountedFor(analysis, myName: config.myName) else { return .none }
         let folder = rec.folder ?? ""
         do {
             let (path, addedTo) = try await saveRecording(rec, decisions: decisions, folder: folder, title: rec.title)
@@ -298,25 +308,25 @@ final class Jobs {
             refresh()
             // Watching it being processed: on to the meeting, where its summary arrives.
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: .summary))) }
-            return true
+            return .saved
         } catch {
             toast(rec.regenerates != nil ? "Couldn’t put the new transcript into “\(rec.title)”: \(error.localizedDescription) It’s waiting under Who’s who."
                   : "Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
-            return false
+            return .failed
         }
     }
 
     /// Saves a processed recording as a meeting without stopping at who's who: a voice Oatcake
     /// recognised under that person's name, the rest as "Voice 1"… They can be named later from the
     /// meeting. If it can't be saved, it waits under Needs review as usual.
-    private func autoSave(_ id: String) async {
-        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec) else { return }
+    private func autoSave(_ id: String) async -> SaveByItself {
+        guard let rec = Recordings.get(id), rec.state == .processed, let analysis = try? loadAnalysis(rec) else { return .none }
         // Nothing heard in a call that has audio (a very quiet microphone, a track that couldn't be
         // transcribed): saved, it would have an empty transcript, and with Keep call audio off its
         // tracks would go and it couldn't be analysed again.
         if analysis.lines.isEmpty, Recordings.audioSeconds(rec) > 5 {
             toast("Couldn’t save “\(rec.title)” by itself: no speech was found in its audio. It’s waiting under Who’s who.", isError: true)
-            return
+            return .noSpeech
         }
         let folder = rec.folder ?? ""
         let withSummary = config.afterCall == .saveWithSummary
@@ -350,8 +360,10 @@ final class Jobs {
             refresh()
             // Watching it being processed: on to the meeting.
             if app.selection() == .job(id) { app.select(.meeting(path, jump: Jump(tab: withSummary ? .summary : .transcript))) }
+            return .saved
         } catch {
             toast("Couldn’t save “\(rec.title)” by itself: \(error.localizedDescription) It’s waiting under Who’s who.", isError: true)
+            return .failed
         }
     }
 
