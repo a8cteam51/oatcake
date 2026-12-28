@@ -329,7 +329,7 @@ final class Jobs {
             defer { saving -= 1; savingRecordings.remove(id) }
             // It isn't one to discard now: a question about that is taken back.
             if let question = discardQuestions.removeValue(forKey: id) { app.withdraw(question) }
-            let (path, into) = try await offTaskThreads {
+            let (savedAt, into) = try await offTaskThreads {
                 Result {
                     let path = try saveMeeting(config, rec, decisions: suggestedDecisions(analysis), folder: folder, title: rec.title, unchecked: true)
                     let into = carriedOnInto(rec.id, in: path, meetingsRoot: config.meetingsRoot)
@@ -338,6 +338,7 @@ final class Jobs {
                     return (path, into)
                 }
             }.get()
+            let path = whereItIs(rec, savedAt: savedAt)
             reviewDrafts.removeValue(forKey: id)
             callSaved(id, path, into?.at ?? 0)
             if withSummary { writeSummary(path, carriedOn: into != nil ? CarriedOnJob(part: id) : nil) }
@@ -355,6 +356,15 @@ final class Jobs {
         }
     }
 
+    /// Where the meeting `rec` has just been saved into is now: at `path`, unless it was renamed or
+    /// moved while the save finished, and then what comes next (its summary, the screen it's shown on)
+    /// would be started where there's nothing. Asked on the main thread, where Oatcake renames
+    /// meetings, so nothing moves it before that's under way, and follows it from there (JobBook). It
+    /// reads one file, unless the meeting did move: then it's looked for through the Meetings folder.
+    private func whereItIs(_ rec: Recording, savedAt path: String) -> String {
+        Recordings.meetingPath(of: rec.id, near: path, meetingsRoot: config.meetingsRoot) ?? path
+    }
+
     /// Names the voices of a meeting saved without checking: its transcript and meeting.json are
     /// written again in place, and the new names are put into its summary and to-dos. Returns its path.
     func updateMeeting(_ rec: Recording, decisions: [String: Decision]) async throws -> String {
@@ -369,7 +379,7 @@ final class Jobs {
         }
         // Also before the save: a summary finished while the meeting is written would keep the old names.
         staleSummaries.formUnion(summaryJobs.filter { $0.value == path }.map(\.key))
-        let (saved, leftOut, hasSummary, ownSection) = try await offTaskThreads {
+        let (savedAt, leftOut, hasSummary, ownSection) = try await offTaskThreads {
             Result {
                 // Asked before saving: after it, what the voices were saved as is no longer on record.
                 let leftOut = leavesOutSavedVoice(rec, decisions)
@@ -384,6 +394,7 @@ final class Jobs {
                 return (saved, leftOut, files.map { !$0.summary.trimmed.isEmpty } ?? false, own)
             }
         }.get()
+        let saved = whereItIs(rec, savedAt: savedAt)
         // A summary of it that's still being written was asked for with the old names.
         let writing = summaryJobs.filter { $0.value == saved }.map(\.key)
         staleSummaries.formUnion(writing)
@@ -558,8 +569,10 @@ final class Jobs {
             }
         }
         // By the path it has now: it may have been renamed or moved while it was saved.
-        if let held, let meeting = book.held.removeValue(forKey: held) { summarising.remove(meeting) }
-        let (path, into, hadDraft) = try saved.get()
+        let meeting = held.flatMap { book.held.removeValue(forKey: $0) }
+        if let meeting { summarising.remove(meeting) }
+        let (savedAt, into, hadDraft) = try saved.get()
+        let path = meeting ?? whereItIs(rec, savedAt: savedAt)
         reviewDrafts[rec.id]?.edited = false
         Reminders.withdrawReadyToCheck(rec.id)
         callSaved(rec.id, path, into?.at ?? 0)
