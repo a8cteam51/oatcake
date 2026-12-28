@@ -16,7 +16,7 @@ or later (`xcode-select --install`). Xcode itself isn't needed.
 
 ```sh
 swift build          # debug build of everything
-swift test           # the core's tests
+Scripts/test.sh      # the core's tests
 Scripts/bundle.sh    # build/Oatcake.app, with the recorder and llama.cpp inside
 ```
 
@@ -26,13 +26,14 @@ and voiceprints: start it with `OATCAKE_DATA_DIR` pointing at another folder, an
 Meetings folder in its Settings. A development copy shares an installed Oatcake's bundle ID, so
 leave its notification buttons alone: a click can reach the installed copy.
 
-If `swift test` fails with "plugin for module 'TestingMacros' not found", the build folder may be
-stale: run `rm -rf .build` and try again. With only the Command Line Tools 27.2, it can also need
-to be told where the plugin is:
+Run the tests with `Scripts/test.sh`, not `swift test`. It's what the Test workflow runs: it gives
+the tests a data folder of their own, so none can reach your own Oatcake's, runs them one at a time,
+and stops them after five minutes, saying where they're stuck. It takes `swift test`'s options, so
+`Scripts/test.sh --filter ParseTests` runs one file's.
 
-```sh
-swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
-```
+If it fails with "plugin for module 'TestingMacros' not found", the build folder may be stale: run
+`rm -rf .build` and try again. (With only the Command Line Tools, Swift can also need to be told where
+that plugin is, which the script does.)
 
 ## Making a change
 
