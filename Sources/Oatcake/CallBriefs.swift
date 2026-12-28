@@ -72,6 +72,18 @@ final class CallBriefs {
         }
     }
 
+    /// A folder or meeting has been renamed or moved (`remap`): each brief is still its folder's, and
+    /// says which meetings it was written from where they are now.
+    func moved(_ remap: (String) -> String) {
+        briefs = briefs.mapValues { brief in
+            var brief = brief
+            brief.folder = remap(brief.folder)
+            brief.suggested = remap(brief.suggested)
+            brief.sources = brief.sources.map(remap)
+            return brief
+        }
+    }
+
     /// Forgets a call's brief, and stops one that's being written.
     func forget(_ event: String?) {
         let key = PrepNotes.key(event)

@@ -56,8 +56,8 @@ public struct RelatedPassage: Equatable, Sendable {
 /// An earlier meeting shown during a call.
 public struct RelatedCard: Equatable, Sendable, Identifiable {
     public var id: String { path }
-    public let path: String
-    public let title: String
+    public internal(set) var path: String
+    public internal(set) var title: String
     /// Seconds into the call it was shown at.
     public let at: Double
     public let closeness: Double
@@ -98,6 +98,23 @@ public struct RelatedCards: Equatable, Sendable {
 
     public mutating func dismiss(_ path: String) {
         shown.removeAll { $0.path == path }
+    }
+
+    /// A folder or meeting has been renamed or moved (`remap`): the cards open their meetings where they
+    /// are now, and one already offered isn't offered again there.
+    public mutating func moved(_ remap: (String) -> String) {
+        for i in shown.indices { shown[i].path = remap(shown[i].path) }
+        offered = offered.map(remap)
+    }
+
+    /// The Meetings folder has been read again: a card has its meeting's title as it is in `tree`, and
+    /// goes if its meeting was in the tree before (`previous`) and isn't in this one. One in neither
+    /// has just been renamed, and the read that has it is on its way.
+    public mutating func follow(_ tree: TreeNode, previous: TreeNode?) {
+        shown.removeAll { tree.find($0.path) == nil && previous?.find($0.path) != nil }
+        for i in shown.indices {
+            if let node = tree.find(shown[i].path) { shown[i].title = meetingTitle(node) }
+        }
     }
 }
 

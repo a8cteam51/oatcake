@@ -1158,13 +1158,19 @@ final class RecordingController {
         guard let (meetings, nodes) = relatedLibrary(), await meaning.isAvailable, await meaning.index.count > 0 else { return }
         let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, recording: live.id, among: nodes).union(related.offered)
         let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, embed: { try await lookout.embed($0) })
+        // Not one that was renamed, or went to the Trash, while it was looked for: it wouldn't open.
         guard let card = try? await finder.find(window, among: nodes, excluding: leftOut, at: now),
-              self.live?.id == id, relatedLookout === lookout else { return }
+              self.live?.id == id, relatedLookout === lookout, relatedLibrary()?.nodes.contains(where: { $0.path == card.path }) == true else { return }
         related.show(card)
     }
 
     /// The card is dismissed: it goes, and its meeting isn't offered again this call.
     func dismissRelated(_ path: String) { related.dismiss(path) }
+
+    /// The cards follow their meetings when they're renamed or moved (RelatedCards.moved), and what's
+    /// in the Meetings folder each time it's read (RelatedCards.follow).
+    func relatedMoved(_ remap: (String) -> String) { related.moved(remap) }
+    func relatedFollow(_ tree: TreeNode, previous: TreeNode?) { if !related.shown.isEmpty { related.follow(tree, previous: previous) } }
 
     /// The call being recorded as far as it has got, for Ask: the live transcript as its pane shows
     /// it (none when it's turned off) and the notes as typed. Nil without a call, or for one that

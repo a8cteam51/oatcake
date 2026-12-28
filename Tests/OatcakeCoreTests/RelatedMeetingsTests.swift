@@ -57,6 +57,38 @@ import Testing
         #expect(cards.shown.map(\.path) == ["B"])
     }
 
+    /// A meeting renamed or moved during the call keeps its card, which opens it where it is now, and
+    /// isn't offered again there. One that's gone takes its card with it.
+    @Test func cardsFollowTheirMeetings() {
+        func tree(_ meetings: [(path: String, title: String)]) -> TreeNode {
+            var root = TreeNode(name: "Meetings", path: "", kind: .folder)
+            root.children = meetings.map { path, title in
+                var node = TreeNode(name: path, path: path, kind: .meeting)
+                node.title = title
+                return node
+            }
+            return root
+        }
+        var cards = RelatedCards()
+        cards.show(RelatedCard(path: "Budget", title: "Budget", at: 10, closeness: 0.9))
+        cards.show(RelatedCard(path: "Venue", title: "Venue", at: 200, closeness: 0.9))
+        let before = tree([("Budget", "Budget"), ("Venue", "Venue")])
+
+        cards.moved { remapped($0, from: "Budget", to: "Budget 2027") }
+        #expect(cards.shown.map(\.path) == ["Venue", "Budget 2027"] && cards.offered == ["Budget 2027", "Venue"])
+        // Not in the tree yet, as its read is on its way: left.
+        cards.follow(before, previous: before)
+        #expect(cards.shown.map(\.title) == ["Venue", "Budget"])
+        let renamed = tree([("Budget 2027", "Budget 2027"), ("Venue", "Venue")])
+        cards.follow(renamed, previous: before)
+        #expect(cards.shown.map(\.title) == ["Venue", "Budget 2027"])
+        cards.show(RelatedCard(path: "Budget 2027", title: "Budget 2027", at: 400, closeness: 0.9))
+        #expect(cards.shown.count == 2 && cards.shown.first?.path == "Venue")
+
+        cards.follow(tree([("Budget 2027", "Budget 2027")]), previous: renamed)
+        #expect(cards.shown.map(\.path) == ["Budget 2027"] && cards.offered.contains("Venue"))
+    }
+
     /// The meeting the words match best, of those not left out; none when no meeting has any of them.
     @Test func bestByWords() {
         let scores = ["A": 2.0, "B": 3.5, "C": 3.5, "D": 0]

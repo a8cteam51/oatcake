@@ -312,6 +312,9 @@ final class AppModel {
     let updater = Updater()
     let ask = AskChat()
     let briefs = CallBriefs()
+    /// The renames and moves followed since launch (`follow`), in order, for a screen that keeps a path
+    /// of its own: Record a call follows each that comes while it's open.
+    private(set) var renames: [Renamed] = []
     /// Photos and profiles from Gravatar for the people with an email address, for Avatar and a person's page:
     /// empty while Settings › People has Gravatar off.
     let photos = PersonPhotos()
@@ -728,6 +731,7 @@ final class AppModel {
         let gone = { (path: String) in previous?.find(path) != nil && tree.find(path) == nil }
         if gone(folder) { folder = nearestFolder(folder, in: tree) }
         if let meeting = lastMeeting, gone(meeting) { lastMeeting = nil }
+        recording.relatedFollow(tree, previous: previous)
         if case .meeting(let path, _) = selection, gone(path) { selection = .folder }
         keepGroup()
     }
@@ -920,8 +924,9 @@ final class AppModel {
     /// What's kept by path follows a folder or meeting that now lives at `to`, renamed or moved in
     /// Oatcake (`moved`) or outside it, as macOS told (`read`): the open meeting and what's typed in it,
     /// the folder listed, the summaries and drafts being written and Who's who's screens, the call being
-    /// recorded, and Ask. Nothing here writes: the calls' own records (Recordings.folderMoved, in the
-    /// data folder) are followed by the caller.
+    /// recorded and the cards on its screen, briefs, the folder chosen on Record a call, and Ask.
+    /// Nothing here writes: the calls' own records (Recordings.folderMoved, in the data folder) are
+    /// followed by the caller.
     private func follow(from: String, to: String) {
         let remap = { (p: String) in remapped(p, from: from, to: to) }
         folder = remap(folder)
@@ -931,6 +936,9 @@ final class AppModel {
         if let folder = recording.live?.folder { recording.live?.folder = remap(folder) }
         if case .folder(let asked) = ask.scope { ask.scope = .folder(remap(asked)) }
         ask.moved(remap)
+        briefs.moved(remap)
+        recording.relatedMoved(remap)
+        renames.append(Renamed(from: from, to: to))
         if case .meeting(let p, let jump) = selection { selection = .meeting(remap(p), jump: jump) }
     }
 

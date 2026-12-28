@@ -611,7 +611,8 @@ as Ask ranks meetings by their words. That meeting is shown only if it's close i
 was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
 name with the call, or one only on the same sort of subject, isn't. One the index hasn't read yet
 can't be shown. At most one comes every two minutes and two are shown at once, a third taking the
-place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. The
+place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. A card
+follows its meeting when that's renamed or moved, and goes if it's deleted or moved to the Trash. The
 meetings the call's brief was written from are left out, as they're on the screen already, and so
 is the meeting a call carries on. Nothing is looked for while the recording is paused, while
 nothing has been said in the last minute, or when nothing new has been said since the last look.
@@ -1185,8 +1186,8 @@ why. Finder and the app stay in step: a folder or meeting renamed or moved, in O
 Finder, takes along what Oatcake is doing with it.
 The folder listed and an open meeting stay open where they went, with
 anything typed in it; a summary, draft or to-dos being written for a meeting are written where it
-is now; a call being recorded, transcribed or checked for a folder is saved where the folder is
-now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
+is now; a call being recorded, transcribed or checked for a folder, or about to be on **Record a
+call**, is saved where the folder is now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
 that's as long as it stays in the Meetings folder. Moved out of it, or deleted, a folder or meeting
 that's open gives way to the nearest folder that's still there, a summary or draft being written
 for it isn't written, and a call for it is saved in a folder made again under the old name. The
