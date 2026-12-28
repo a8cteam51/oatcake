@@ -314,10 +314,7 @@ struct ReviewView: View {
     }
 
     /// People on the call's calendar invite who haven't been given a voice yet, as quick picks.
-    private var invited: [String] {
-        let used = Set(voices.values.filter { !$0.leftOut }.map { $0.name.trimmed.lowercased() })
-        return (rec.attendees ?? []).filter { !used.contains($0.lowercased()) }
-    }
+    private var invited: [String] { draft.unnamed(of: rec.attendees ?? []) }
 
     /// Everyone named here, you first and then by talking time: the order their colours are given in.
     private func names(_ analysis: Analysis) -> [String] {
