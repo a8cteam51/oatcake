@@ -679,6 +679,25 @@ import Testing
         #expect(saved.todo == "- [ ] Send them the plan — Andrea Doe — [00:00]\n")
     }
 
+    /// A to-do's time past the last line of the transcript is one the model made up: it's left out and
+    /// the to-do stays. One within the call stays as it is, whether or not a line starts at it.
+    @Test func todoTimesPastTheCallAreLeftOut() async throws {
+        let transcript = "**[00:00] John Doe:** Morning.\n\n**[29:10] Jane Doe:** I will send the deck.\n"
+        let todos = ["- [ ] Send the deck — Jane Doe — [29:10]", "- [ ] Book the room — [12:34]", "- [ ] Call the venue — John Doe — due Friday — [45:00]", "- [ ] Plan [45:00] slots"]
+        #expect(todosWithinCall(todos, transcript) == [todos[0], todos[1], "- [ ] Call the venue — John Doe — due Friday", todos[3]])
+        // No times to go by (some imports): any the model gives is made up.
+        #expect(todosWithinCall([todos[0]], "Morning. I will send the deck.") == ["- [ ] Send the deck — Jane Doe"])
+
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .transcript, transcript)
+        let server = try await StandIn.model { _ in #"{"todos":[{"task":"Send the deck","owner":"Jane Doe","due":null,"at":"45:00"}]}"# }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        #expect(try await draftSummary(config, meeting: rel, only: .todos).todo == "- [ ] Send the deck — Jane Doe\n")
+    }
+
     @Test func summaryPieces() {
         // Anything before the first heading goes, and a code fence around the lot.
         #expect(summaryBody("Sure!\n\n## Launch\n- Done.\n") == "## Launch\n- Done.")

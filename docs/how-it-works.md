@@ -907,7 +907,8 @@ A summary says where its points come from:
   a line of the transcript starts at it. One that isn't a line's is taken out and its point stays:
   it's never moved to a line nearby. A model that gives no times leaves a summary without them,
   and a transcript without times (some imports) isn't asked for any. A time you type into a
-  summary yourself is left as you typed it.
+  summary yourself is left as you typed it. A to-do's time is taken out when it's past the last
+  line of the transcript, and the to-do stays.
 - **Your notes are shown as yours.** When the summary is written, Oatcake copies `notes.md` as it
   is then, word for word, to the end of `summary.md` under a **Your notes** heading. The model
   doesn't write that section, and one it writes under that heading itself is dropped. A meeting
