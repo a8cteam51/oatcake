@@ -799,7 +799,7 @@ voice in it is told apart, yours included. So does a saved meeting's audio when 
 
 ## 3. Review (Who's who)
 
-Change the title or the folder it's saved in if you want to. One card per voice: play its clips
+Change the title (the field at the top) or the folder it's saved in if you want to. One card per voice: play its clips
 (the first words said in each are under it, so voices can be told apart without sound),
 confirm or type the name, or pick one of the people on the call's calendar invite (each is offered
 until they've been given a voice) (with where the suggestion came from: named by you during the

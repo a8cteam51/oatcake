@@ -409,6 +409,13 @@ struct ReviewView: View {
                     TextField("Title", text: Binding(get: { draft.title }, set: { draft.title = $0 }), prompt: Text(rec.title))
                         .textFieldStyle(.plain)
                         .font(.system(size: 22, weight: .bold))
+                        // Edged as the app's other fields are, or it reads as a heading. The edge is
+                        // outside the words, which stay in line with those under them.
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.line))
+                        .padding(.horizontal, -7)
+                        .padding(.vertical, 2)
                         .help("The meeting’s title")
                     Text(recordingMeta(rec)).foregroundStyle(.secondary)
                     Text("Check who’s who before saving. Names label the transcript, and Oatcake remembers these voices next time.")
