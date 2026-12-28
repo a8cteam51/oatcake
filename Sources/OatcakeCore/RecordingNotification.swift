@@ -6,7 +6,7 @@ public enum RecordingNotification: String, Sendable {
     case started = "recording-"
     /// "Recording paused", after the Mac slept.
     case pausedBySleep = "slept-"
-    /// "Ready to check who's who".
+    /// "Ready to check who's who", or that a call couldn't be saved by itself: it's waiting under Who's who.
     case readyToCheck = "review-"
 
     /// The identifier of this notification about a recording.

@@ -375,28 +375,35 @@ public enum Recordings {
     public static func lastStepDone(_ rec: Recording) { try? FileManager.default.removeItem(at: rec.dir.appendingPathComponent(lastStepFile)) }
 
     public static func list(recordings: URL = Paths.recordings) -> [Recording] {
-        let fm = FileManager.default
-        guard let ids = try? fm.contentsOfDirectory(atPath: recordings.path) else { return [] }
-        return ids.sorted().reversed().compactMap { id -> Recording? in
-            let dir = recordings.appendingPathComponent(id, isDirectory: true)
-            // A file still being imported isn't a recording until it's whole.
-            guard !isUnfinishedImport(id) else { return nil }
-            // One damaged file shouldn't hide every other recording.
-            guard let call = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json")) else { return nil }
-            let has = { fm.exists(dir.appendingPathComponent($0)) }
-            let state: Recording.State = has("saved.json") ? .saved : has("analysis.json") ? .processed : has(RecorderFile.meta) ? .recorded : .recording
-            let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
-            return Recording(id: id, dir: dir, title: call.title, folder: call.folder, summaryTemplate: call.summaryTemplate,
-                             category: call.category, series: call.series,
-                             eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
-                             startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
-                             endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
-                             severalOnMic: call.severalOnMic, carriesOn: call.carriesOn, regenerates: call.regenerates,
-                             asrModel: call.asrModel, asrLanguage: call.asrLanguage)
-        }
+        guard let ids = try? FileManager.default.contentsOfDirectory(atPath: recordings.path) else { return [] }
+        // One damaged file shouldn't hide every other recording.
+        return ids.sorted().reversed().compactMap { read($0, in: recordings) }
     }
 
-    public static func get(_ id: String, recordings: URL = Paths.recordings) -> Recording? { list(recordings: recordings).first { $0.id == id } }
+    /// The recording `id`, as its own folder says it is now. The other folders aren't looked in: there
+    /// can be hundreds, of calls saved without checking who's who, and this is asked on the main thread.
+    public static func get(_ id: String, recordings: URL = Paths.recordings) -> Recording? {
+        // A folder in the recordings folder, by its name: never a path out of it, or that folder itself.
+        guard !id.isEmpty, !id.contains("/"), id != ".", id != ".." else { return nil }
+        return read(id, in: recordings)
+    }
+
+    /// The recording in the folder called `id`; nil when there's none there, or its call.json can't be read.
+    private static func read(_ id: String, in recordings: URL) -> Recording? {
+        let dir = recordings.appendingPathComponent(id, isDirectory: true)
+        // A file still being imported isn't a recording until it's whole.
+        guard !isUnfinishedImport(id), let call = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json")) else { return nil }
+        let has = { FileManager.default.exists(dir.appendingPathComponent($0)) }
+        let state: Recording.State = has("saved.json") ? .saved : has("analysis.json") ? .processed : has(RecorderFile.meta) ? .recorded : .recording
+        let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
+        return Recording(id: id, dir: dir, title: call.title, folder: call.folder, summaryTemplate: call.summaryTemplate,
+                         category: call.category, series: call.series,
+                         eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
+                         startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
+                         endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
+                         severalOnMic: call.severalOnMic, carriesOn: call.carriesOn, regenerates: call.regenerates,
+                         asrModel: call.asrModel, asrLanguage: call.asrLanguage)
+    }
 
     /// Recording IDs are their start time, e.g. 2026-11-05T22-35-10-123Z. Anything else is refused.
     static func dir(_ id: String, recordings: URL = Paths.recordings) throws -> URL {
@@ -511,10 +518,13 @@ public enum Recordings {
      * Clears away the working folders of recordings that have been saved as meetings. One whose audio
      * was kept (Keep call audio) first has it written into its meeting's folder as audio.m4a, so it's
      * with the meeting and goes to the Trash with it; if that can't be written, the folder stays to be
-     * tried again, and what went wrong is returned to be said. One whose meeting has gone (to the
-     * Trash, say) goes too, so its meeting isn't searched for through the whole Meetings folder every
-     * time: to the Trash if it still holds audio, deleted if not. Slow for kept audio, so it's run in
+     * tried again, and what went wrong is returned to be said. Slow for kept audio, so it's run in
      * the background: at launch and after each save.
+     *
+     * With `clearGone`, one whose meeting has gone (to the Trash, say) goes too, so its meeting isn't
+     * searched for through the whole Meetings folder every time: to the Trash if it still holds audio,
+     * deleted if not. That's for launch alone: until Oatcake quits, Undo can put the meeting back, with
+     * its voices still to be named or its audio still to be put into it.
      *
      * Nothing is cleared away while the Meetings folder isn't there (moved, or on a drive that isn't
      * plugged in). And a meeting that can't be found counts as gone only from a folder that holds
@@ -523,7 +533,7 @@ public enum Recordings {
      * that meeting went.
      */
     @discardableResult
-    public static func tidySaved(meetingsRoot: URL, recordings: URL = Paths.recordings,
+    public static func tidySaved(meetingsRoot: URL, recordings: URL = Paths.recordings, clearGone: Bool = true,
                                  trash: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [String] {
         let fm = FileManager.default
         guard fm.isDirectory(meetingsRoot) else { return [] }
@@ -551,7 +561,7 @@ public enum Recordings {
             guard let meeting = savedMeeting(id, saved.meeting, under: meetingsRoot) else {
                 // Audio that never reached its meeting is the only copy, so it goes to the Trash, where
                 // it can still be got back, rather than being deleted.
-                if hasGone(savedIn: dir) {
+                if clearGone, hasGone(savedIn: dir) {
                     if hasTracks { trash(dir) } else { try? fm.removeItem(at: dir) }
                 }
                 continue
@@ -577,6 +587,7 @@ public enum Recordings {
                     do {
                         try appendAudio(recording: dir, to: audio, at: part.at)
                     } catch {
+                        if !fm.exists(meeting) { continue }
                         let title = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json"))?.title ?? id
                         problems.append("The call audio of “\(title)” after it carried on couldn’t be added to its meeting’s: \(error.localizedDescription)")
                         continue
@@ -585,6 +596,9 @@ public enum Recordings {
                     do {
                         try exportAudio(recording: dir, to: audio)
                     } catch {
+                        // Moved, or put in the Trash, while it was written: not a fault to say. The tracks
+                        // stay here, for wherever the meeting is next time.
+                        if !fm.exists(meeting) { continue }
                         let title = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json"))?.title ?? id
                         problems.append("The call audio of “\(title)” couldn’t be kept with its meeting: \(error.localizedDescription)")
                         continue

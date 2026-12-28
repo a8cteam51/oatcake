@@ -18,6 +18,9 @@ struct CallBrief {
     /// The earlier meetings `text` was written from (their paths, newest first), for its label where
     /// they aren't looked for again: the call's screen.
     var sources: [String] = []
+    /// The renames and moves since it was asked for, while it's still being written: it's written with
+    /// where its meetings were then.
+    fileprivate var moves: [(String) -> String] = []
 }
 
 /// The briefs written on Record a call, for as long as the app is open: one being written carries on
@@ -51,24 +54,47 @@ final class CallBriefs {
         let kept = briefs[key].flatMap { $0.folder == folder ? $0 : nil }
         let brief = CallBrief(folder: folder, suggested: suggested, text: kept?.text, sources: kept?.sources ?? [])
         briefs[key] = brief
+        let id = brief.id
         tasks[key] = Task {
             do {
                 // The first brief may find the model still on its way.
                 try await downloads.ensureModel()
                 let asking = ModelJob(doing: "writing a brief") { wait in
-                    Task { @MainActor in if self.briefs[key]?.id == brief.id { self.briefs[key]?.waitingForModel = wait != .over } }
+                    Task { @MainActor in if self.briefs[key]?.id == id { self.briefs[key]?.waitingForModel = wait != .over } }
                 }
                 let text = try await ModelJob.$current.withValue(asking) {
                     try await callBrief(config, from: earlier, category: category, invitees: invitees, meetings: meetings)
                 }
                 // Which meetings it was written from, as callBrief chose them: read from their files, so
                 // off the main thread.
-                let sources = await offTaskThreads { briefSources(meetings, earlier: earlier, inCategory: category?.meetings ?? []) }
-                finish(key, brief.id) { $0.text = text; $0.sources = sources }
+                let moves = briefs[key]?.id == id ? briefs[key]?.moves ?? [] : []
+                let now = { (paths: [String]) in paths.map { moves.reduce($0) { $1($0) } } }
+                let from = now(earlier), inCategory = now(category?.meetings ?? [])
+                let sources = await offTaskThreads { briefSources(meetings, earlier: from, inCategory: inCategory) }
+                finish(key, id) {
+                    $0.text = $0.moves.reduce(text) { movedLinks($0, $1) }
+                    // Those since the sources were looked for.
+                    let since = $0.moves.dropFirst(moves.count)
+                    $0.sources = sources.map { since.reduce($0) { $1($0) } }
+                }
             } catch {
                 let message = error.localizedDescription
-                finish(key, brief.id) { $0.error = message }
+                finish(key, id) { $0.error = message }
             }
+        }
+    }
+
+    /// A folder or meeting has been renamed or moved (`remap`): each brief is still its folder's, and
+    /// says which meetings it was written from, and links to them, where they are now.
+    func moved(_ remap: @escaping (String) -> String) {
+        briefs = briefs.mapValues { brief in
+            var brief = brief
+            brief.folder = remap(brief.folder)
+            brief.suggested = remap(brief.suggested)
+            brief.sources = brief.sources.map(remap)
+            brief.text = brief.text.map { movedLinks($0, remap) }
+            if brief.writing { brief.moves.append(remap) }
+            return brief
         }
     }
 
@@ -85,6 +111,7 @@ final class CallBriefs {
         guard var brief = briefs[key], brief.id == id else { return }
         change(&brief)
         brief.writing = false
+        brief.moves = []
         briefs[key] = brief
         tasks[key] = nil
     }

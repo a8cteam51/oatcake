@@ -19,6 +19,42 @@ public enum MenuBarContent: Codable, Equatable, Sendable {
     /// Timed events that haven't ended, soonest first.
     case upcoming([CalendarEvent])
 
+    /// The call called `title`, as its recorder says it's doing (`status`). Only once audio has arrived
+    /// is it being recorded: until then `elapsed` is nil, and the item says it's starting. nil for a
+    /// recorder that has just stopped or failed: whether it had recorded anything isn't in its status,
+    /// so the item stays as it was for the moment until Oatcake has followed that.
+    public static func call(_ title: String, _ status: RecorderStatus, asking: Bool) -> MenuBarContent? {
+        guard status.state == .starting || status.state == .recording else { return nil }
+        return .recording(title: title, elapsed: status.state == .recording ? status.elapsed ?? 0 : nil, paused: status.paused == true, asking: asking ? true : nil)
+    }
+
+    /// How the item shows a call: its symbol, the words beside it, its help, what VoiceOver says, and
+    /// its menu's first line.
+    public struct CallShown: Equatable, Sendable {
+        public var symbol: String
+        public var title: String
+        public var help: String
+        public var spoken: String
+        public var menu: String
+    }
+
+    /// As it shows the call called `name`.
+    public static func shown(call name: String, elapsed: Double?, paused: Bool) -> CallShown {
+        guard let elapsed else {
+            // The symbol the call's own screen has for "Not recording yet", in the menu bar's own colour.
+            return CallShown(symbol: "circle.dashed", title: " Starting…", help: "Oatcake is starting to record “\(name)”",
+                             spoken: "Oatcake, starting to record", menu: "Starting to record “\(name)”")
+        }
+        if paused {
+            // The word, not only a symbol: a recording left paused by mistake records nothing more.
+            return CallShown(symbol: "pause.circle.fill", title: " Paused " + clock(elapsed), help: "Oatcake has paused recording “\(name)”",
+                             spoken: "Oatcake, recording paused after \(longDuration(elapsed))", menu: "Paused “\(name)” · \(clock(elapsed))")
+        }
+        // What it shows is said too, in words a clock's digits wouldn't be read as.
+        return CallShown(symbol: "record.circle.fill", title: " " + clock(elapsed), help: "Oatcake is recording “\(name)”",
+                         spoken: "Oatcake, recording for \(longDuration(elapsed))", menu: "Recording “\(name)” · \(clock(elapsed))")
+    }
+
     /// The whole seconds left in a countdown that ends at `endsAt`, as the menu bar item shows them:
     /// rounded up, so it starts at the countdown's full length and shows 1 through its last second.
     /// 0 once it's up, until Oatcake's next look at the microphone records the call (NoticedCall).

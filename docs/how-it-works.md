@@ -612,7 +612,8 @@ as Ask ranks meetings by their words (its to-dos' words too, unless **Collect to
 That meeting is shown only if it's close in meaning to what was said as well (a cosine of 0.803 or more, higher than search's): a meeting that only shares a
 name with the call, or one only on the same sort of subject, isn't. One the index hasn't read yet
 can't be shown. At most one comes every two minutes and two are shown at once, a third taking the
-place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. The
+place of the oldest; each meeting comes once a call, so one dismissed doesn't come back. A card
+follows its meeting when that's renamed or moved, and goes if it's deleted or moved to the Trash. The
 meetings the call's brief was written from are left out, as they're on the screen already, and so
 is the meeting a call carries on. Nothing is looked for while the recording is paused, while
 nothing has been said in the last minute, or when nothing new has been said since the last look.
@@ -722,9 +723,10 @@ Audio (`Sources/OatcakeCore/CallDetector.swift`); it doesn't listen until a reco
 ### The menu bar
 
 While a call is being recorded the menu bar shows its running time, with **Pause Recording** and
-**Stop Recording…** (which asks first) in its menu. Before any audio has arrived, it does what
-**Cancel** does on the call's screen: it throws the recording away, asking first if the call has
-notes. While it's paused, the red dot gives way to a
+**Stop Recording…** (which asks first) in its menu. Before any audio has arrived, it says
+**Starting…** with a dashed ring in place of the red dot, as nothing is being recorded yet, and
+**Stop Recording…** does what **Cancel** does on the call's screen: it throws the recording away,
+asking first if the call has notes. While it's paused, the red dot gives way to a
 pause sign and the word **Paused**, beside the time recorded so far, and the menu has **Resume
 Recording**. Until the recorder has done what you chose, the menu says **Pausing…** or
 **Resuming…**, greyed out. While a call is counted down to (**Record unless I say no**), it shows
@@ -776,7 +778,8 @@ suggested from the conversation by the summary model, quoting the words that gav
 [Saving without Who's who](#saving-without-whos-who)). The recording waits under
 Who's who, transcribing, with its step (1–5), and the Dock icon's badge counts the recordings
 ready to check and any that failed.
-When one is ready for Who's who and Oatcake isn't in front, a notification says so. A
+When one is ready for Who's who and Oatcake isn't in front, a notification says so, as one does when
+a call that was to be [saved by itself](#saving-without-whos-who) couldn't be. A
 failure shows the reason, with **Try again** and **Discard…** (and says when trying again won't help); **Discard…** is in the toolbar while
 it's being transcribed and on Who's who as well, and in the menu you get by Control-clicking the
 recording in the sidebar. A call that starts being saved as a meeting while **Discard…** is asking
@@ -878,7 +881,8 @@ from the named transcript. **Keep these names…** keeps the names it has, once 
 that its voice clips are deleted. If a call can't be saved by
 itself (the [Meetings folder](meetings-folder.md#where-it-is) isn't there, say), it waits here as
 usual, with a note saying why, and so does one with audio in which no speech was found (so it
-can be checked, and its audio isn't deleted). Quit while names are being suggested, and they're
+can be checked, and its audio isn't deleted). When Oatcake isn't in front, a notification says it's
+waiting too. Quit while names are being suggested, and they're
 suggested again (and the call saved) when Oatcake next opens.
 
 ## 4. Save
@@ -1194,7 +1198,8 @@ the same commands as its **⋯** menu, among them **Rename…**, **Move To**, **
 **Move to Trash**; right-click several for **Move 3 Meetings To**, **Show in Finder** or **Move 3
 Meetings to Trash…** (with however many are selected), which asks first.
 ⌘⌫ (File › Move to Trash) moves the meetings selected in the list to the Trash (asking first for
-several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved. Renaming a meeting changes its title (in
+several) and opens the next one, as in Mail, and ⌘Z puts back what was just moved, with **Check
+who's who…** still there for one saved without checking. Renaming a meeting changes its title (in
 `meeting.json`) and its folder's name, which keeps its date. A title too long for a folder's name
 is cut short there and kept whole in `meeting.json`. If another folder there has the new name
 already, only the title changes. Dragged out of Oatcake, a meeting is
@@ -1209,8 +1214,8 @@ why. Finder and the app stay in step: a folder or meeting renamed or moved, in O
 Finder, takes along what Oatcake is doing with it.
 The folder listed and an open meeting stay open where they went, with
 anything typed in it; a summary, draft or to-dos being written for a meeting are written where it
-is now; a call being recorded, transcribed or checked for a folder is saved where the folder is
-now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
+is now; a call being recorded, transcribed or checked for a folder, or about to be on **Record a
+call**, is saved where the folder is now, rather than making the old one again; and Ask keeps the folder it was set to. In Finder,
 that's as long as it stays in the Meetings folder. Moved out of it, or deleted, a folder or meeting
 that's open gives way to the nearest folder that's still there, a summary or draft being written
 for it isn't written, and a call for it is saved in a folder made again under the old name. The

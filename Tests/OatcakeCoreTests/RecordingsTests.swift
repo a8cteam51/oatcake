@@ -110,6 +110,87 @@ import Testing
         #expect(trashed == ["r1"])
     }
 
+    /// Move to Trash can be undone for as long as Oatcake is open, so the working folder of a meeting
+    /// that has gone is only cleared away at launch (`clearGone`): put back, the meeting can still have
+    /// its voices named, and audio that hadn't reached it yet still does.
+    @Test func aMeetingPutBackFromTheTrashFindsItsWorkingFolder() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-tidy-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings"), bin = tmp.appendingPathComponent("Trash")
+        for dir in [recordings, root, bin] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        func meeting(_ name: String, _ id: String) throws -> URL {
+            let dir = root.appendingPathComponent(name)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try #"{"title":"Call","recording":"\#(id)"}"#.write(to: dir.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+            return dir
+        }
+        _ = try meeting("Another", "r9")
+        // Saved without checking who's who; and one whose kept audio is still to go into its meeting.
+        let unchecked = try make("r1", in: recordings, files: ["analysis.json": "{}", "saved.json": try encodeJSON(SavedInfo(meeting: "One", unchecked: true))])
+        let withAudio = try make("r2", in: recordings, files: ["saved.json": try encodeJSON(SavedInfo(meeting: "Two"))])
+        try Data(count: 2 * sampleRate * 3).write(to: withAudio.appendingPathComponent("mic.pcm"))
+        let one = try meeting("One", "r1"), two = try meeting("Two", "r2")
+        // What's left of an export the Trash cut short.
+        let leftover = ".\(UUID().uuidString.prefix(12)).audio.m4a"
+        try Data([1]).write(to: two.appendingPathComponent(leftover))
+
+        var trashed: [String] = []
+        func tidy(clearGone: Bool) -> [String] {
+            Recordings.tidySaved(meetingsRoot: root, recordings: recordings, clearGone: clearGone) { trashed.append($0.lastPathComponent) }
+        }
+        try fm.moveItem(at: one, to: bin.appendingPathComponent("One"))
+        try fm.moveItem(at: two, to: bin.appendingPathComponent("Two"))
+        // Another call saved meanwhile clears up after itself, and leaves these.
+        #expect(tidy(clearGone: false).isEmpty)
+        #expect(fm.exists(unchecked.appendingPathComponent("analysis.json")) && fm.exists(withAudio.appendingPathComponent("mic.pcm")) && trashed.isEmpty)
+
+        // Undo.
+        try fm.moveItem(at: bin.appendingPathComponent("One"), to: one)
+        try fm.moveItem(at: bin.appendingPathComponent("Two"), to: two)
+        #expect(tidy(clearGone: false).isEmpty)
+        #expect(Recordings.unchecked(recordings: recordings).map(\.id) == ["r1"])
+        #expect(try fm.contentsOfDirectory(atPath: two.path).sorted() == ["audio.m4a", "meeting.json"])
+        #expect(!fm.exists(withAudio))
+
+        // Still in the Trash at the next launch: there's no undoing it from Oatcake, and it goes.
+        try fm.moveItem(at: one, to: bin.appendingPathComponent("One"))
+        #expect(tidy(clearGone: true).isEmpty && !fm.exists(unchecked))
+    }
+
+    /// A meeting put in the Trash while its audio is being written into it isn't an error to say: the
+    /// audio stays in the recording's working folder, for the meeting if it's put back.
+    @Test func audioWhoseMeetingGoesWhileItsWrittenIsKept() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oatcake-tidy-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmp) }
+        let recordings = tmp.appendingPathComponent("recordings"), root = tmp.appendingPathComponent("Meetings"), bin = tmp.appendingPathComponent("Two")
+        let two = root.appendingPathComponent("Two")
+        try fm.createDirectory(at: two, withIntermediateDirectories: true)
+        try #"{"title":"Call","recording":"r2"}"#.write(to: two.appendingPathComponent("meeting.json"), atomically: true, encoding: .utf8)
+        let dir = try make("r2", in: recordings, files: ["saved.json": try encodeJSON(SavedInfo(meeting: "Two"))])
+        // Five minutes, which takes long enough to write for the meeting to go meanwhile.
+        try Data(count: 2 * sampleRate * 300).write(to: dir.appendingPathComponent("mic.pcm"))
+
+        // The meeting goes as soon as its audio has begun to be written.
+        let moved = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            let deadline = Date().addingTimeInterval(30)
+            while Date() < deadline, (try? fm.contentsOfDirectory(atPath: two.path))?.contains(where: { $0.hasSuffix(".audio.m4a") }) != true { usleep(1000) }
+            try? fm.moveItem(at: two, to: bin)
+            moved.signal()
+        }
+        let problems = Recordings.tidySaved(meetingsRoot: root, recordings: recordings, clearGone: false)
+        moved.wait()
+        #expect(problems.isEmpty)
+        #expect(fm.exists(dir.appendingPathComponent("mic.pcm")))
+        // Put back, it has its audio, and nothing half-written beside it.
+        try fm.moveItem(at: bin, to: two)
+        #expect(Recordings.tidySaved(meetingsRoot: root, recordings: recordings, clearGone: false).isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: two.path).sorted() == ["audio.m4a", "meeting.json"])
+        #expect(!fm.exists(dir))
+    }
+
     /// A recordings folder for a test, and a recording's folder in it holding the files named.
     private func folder() throws -> URL {
         let recordings = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-recordings-\(UUID().uuidString)")
@@ -211,6 +292,29 @@ import Testing
         // Only the folder changes: the rest of what call.json says stays.
         let moved = try #require(Recordings.get("2026-11-10T14-00-00-000Z", recordings: recordings))
         #expect(moved.title == "Weekly sync" && moved.eventId == "e1" && moved.attendees == ["Jane"] && moved.state == .recording)
+    }
+
+    /// One recording is read from its own folder, each time as it is then, and is what the list has for
+    /// it. Nothing but a folder in the recordings folder is one.
+    @Test func oneRecordingIsReadFromItsOwnFolder() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let id = "2026-11-10T14-00-00-000Z"
+        let dir = try make(id, in: recordings)
+        _ = try make("2026-11-11T14-00-00-000Z", in: recordings, title: "Another")
+        #expect(Recordings.get(id, recordings: recordings) == Recordings.list(recordings: recordings).last)
+        #expect(Recordings.get(id, recordings: recordings)?.state == .recording)
+        // Changed since by the helper that analyses it, then gone.
+        try "{}".write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+        #expect(Recordings.get(id, recordings: recordings)?.state == .processed)
+        try Recordings.discard(id, recordings: recordings)
+        #expect(Recordings.get(id, recordings: recordings) == nil)
+        // A call.json where no recording's is: in the recordings folder itself.
+        try encodeJSON(CallInfo(title: "Stray", startedAt: "2026-11-10T14:00:00.000Z")).write(to: recordings.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
+        let inside = recordings.lastPathComponent
+        for bad in ["", ".", "..", "../\(inside)", "2026-11-11T14-00-00-000Z/", "2026-11-11T14-00-00-000Z/.."] {
+            #expect(Recordings.get(bad, recordings: recordings) == nil)
+        }
     }
 
     /// Notes are kept by the recording's ID, which is only ever its start time: nothing else names a folder.

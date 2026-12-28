@@ -142,6 +142,14 @@ struct NewRecordingView: View {
         .task(id: briefKey) { await loadBriefSources() }
         .onChange(of: model.library.change) { old, new in if new.touchesBrief(read: briefRead, since: old) { briefChanges += 1 } }
         .onChange(of: folder) { if ready { forgetBriefForAnotherFolder() } }
+        // The folder chosen is renamed or moved: the call still goes in it, not in a new one with its old
+        // name. (The brief follows by itself, so it's still this folder's.)
+        .onChange(of: model.renames.count) { seen, _ in
+            for rename in model.renames.dropFirst(seen) {
+                folder = remapped(folder, from: rename.from, to: rename.to)
+                suggested = remapped(suggested, from: rename.from, to: rename.to)
+            }
+        }
         // VoiceOver hears nothing of a brief arriving unless it's told.
         .onChange(of: brief?.writing) { was, writing in
             guard was == true, writing == false, let brief else { return }

@@ -1,9 +1,9 @@
 // The menu bar item. While a call is being recorded it shows the running time, with Pause (or
 // Resume) and Stop in its menu (Stop asks first, in Oatcake's window, as the window's own Stop
-// does; until audio has arrived it's the window's Cancel); paused, it says so in place of the red
-// dot. While a call is counted down to (Record unless I say no), it shows the seconds left, with
-// Don't Record at the top of its menu. Otherwise, it shows Oatcake's icon, with the time until
-// your next call if enabled in Settings › Calendars.
+// does). Until audio has arrived it says it's starting, with no red dot, and Stop is the window's
+// Cancel; paused, it says so in place of the red dot. While a call is counted down to (Record unless
+// I say no), it shows the seconds left, with Don't Record at the top of its menu. Otherwise, it shows
+// Oatcake's icon, with the time until your next call if enabled in Settings › Calendars.
 //
 // It's drawn by a helper: Oatcake's own program run a second time (with --menu-bar) as a
 // menu-bar-only app. macOS doesn't draw a Dock app's menu bar menu over another app's full-screen
@@ -177,14 +177,9 @@ final class StatusItem: NSObject, NSMenuDelegate {
         switch content {
         case .idle:
             (symbol, title, tip, accessibilityLabel) = ("oatcake", "", "Oatcake", "Oatcake")
-        case .recording(let name, let elapsed, true, _):
-            // The word, not only a symbol: a recording left paused by mistake records nothing more.
-            (symbol, title, tip, accessibilityLabel) = ("pause.circle.fill", " Paused" + (elapsed.map { " " + clock($0) } ?? ""),
-                                                       "Oatcake has paused recording “\(name)”", "Oatcake, recording paused" + (elapsed.map { " after \(longDuration($0))" } ?? ""))
-        case .recording(let name, let elapsed, false, _):
-            // What it shows is said too, in words a clock's digits wouldn't be read as.
-            (symbol, title, tip, accessibilityLabel) = ("record.circle.fill", elapsed.map { " " + clock($0) } ?? "",
-                                                       "Oatcake is recording “\(name)”", "Oatcake, recording" + (elapsed.map { " for \(longDuration($0))" } ?? ""))
+        case .recording(let name, let elapsed, let paused, _):
+            let shown = MenuBarContent.shown(call: name, elapsed: elapsed, paused: paused)
+            (symbol, title, tip, accessibilityLabel) = (shown.symbol, shown.title, shown.help, shown.spoken)
         case .countdown(let endsAt, _, let event):
             // Words with the seconds, as Paused has: a number alone would read as a recording's time.
             let left = Double(MenuBarContent.secondsLeft(until: endsAt, at: Date()))
@@ -204,15 +199,16 @@ final class StatusItem: NSObject, NSMenuDelegate {
         if button.title != title { button.title = title }
         if button.toolTip != tip { button.toolTip = tip }
         if self.symbol != symbol {
-            // Recording: a red dot. About to record: a red ring, the dot to come. Paused: a pause sign
-            // in the menu bar's own colour, as red would say it's recording. Otherwise Oatcake's own
-            // oatcake, beside the time until the next call.
+            // Recording: a red dot. About to record: a red ring, the dot to come. Starting (no audio has
+            // arrived yet) and paused: a dashed ring and a pause sign in the menu bar's own colour, as
+            // red would say it's recording. Otherwise Oatcake's own oatcake, beside the time until the
+            // next call.
             let recordingDot = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol == "record.circle" ? "About to record" : "Recording")?
                 .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
             recordingDot?.isTemplate = false
-            let pauseSign = NSImage(systemSymbolName: symbol, accessibilityDescription: "Paused")
-            pauseSign?.isTemplate = true
-            button.image = symbol == "oatcake" ? oatcakeGlyph : symbol == "pause.circle.fill" ? pauseSign : recordingDot
+            let plain = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol == "circle.dashed" ? "Starting" : "Paused")
+            plain?.isTemplate = true
+            button.image = symbol == "oatcake" ? oatcakeGlyph : ["pause.circle.fill", "circle.dashed"].contains(symbol) ? plain : recordingDot
             self.symbol = symbol
         }
         if button.accessibilityLabel() != accessibilityLabel { button.setAccessibilityLabel(accessibilityLabel) }
@@ -246,7 +242,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
         }
         switch content {
         case .recording(let name, let elapsed, let paused, let asking):
-            add("\(paused ? "Paused" : "Recording") “\(name)”\(elapsed.map { " · \(clock($0))" } ?? "")", nil)
+            add(MenuBarContent.shown(call: name, elapsed: elapsed, paused: paused).menu, nil)
             // Once audio is arriving, as in the window: before that there's nothing to pause. While the
             // recorder is still doing what was asked, it says so, greyed out, as the window's button does.
             if elapsed != nil {

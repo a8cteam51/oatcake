@@ -812,6 +812,8 @@ final class RecordingController {
         if let live { saveLiveNotes(live.id) }
         stopLiveTranscript()
         for rec in active.values {
+            Reminders.withdrawRecordingStarted(rec.id)
+            Reminders.withdrawPausedBySleep(rec.id)
             // One that hasn't got going yet is told no when it asks, rather than left to start after Oatcake has gone.
             if !Recordings.isRunning(rec) { Recordings.cancelStart(rec) }
             Recordings.stop(rec)
@@ -822,8 +824,10 @@ final class RecordingController {
             let couldntBeRecorded = rec.id == live?.id ? recorderFailure != nil : true
             if couldntBeRecorded, !Recordings.hasAudio(rec) { try? Recordings.discard(rec.id) }
         }
+        if stoppingAt != nil { Reminders.withdrawStopWarning() }
         ModelServer.stopLeftover()
         ModelServer.stopLeftover(name: ModelServer.embeddingName)
+        if !active.isEmpty { Reminders.waitUntilWithdrawn() }
     }
 
     /// A call that couldn't be recorded isn't one that's being recorded: it holds up nothing.
@@ -1129,6 +1133,9 @@ final class RecordingController {
             liveHelper = nil
             liveTranscriptFor = nil
             liveRun = nil
+            // With nothing more to read there's nothing more to look for, and search by meaning's server
+            // would be kept running for it until the call ends.
+            stopRelated()
             guard live?.id == rec.id, result?.status != 0 else { return }
             let why = (result?.stdout ?? "").split(separator: "\n").reversed()
                 .compactMap { try? JSONDecoder().decode(LiveEvent.self, from: Data($0.utf8)) }.first { $0.error != nil }?.error
@@ -1178,13 +1185,19 @@ final class RecordingController {
         let leftOut = relatedLeftOut(briefSources: briefSources(live), carriesOn: live.carriesOn, recording: live.id, among: nodes).union(related.offered)
         let finder = RelatedFinder(meetings: meetings, index: meaning.index, counted: lookout.counted, todos: config.todosEnabled,
                                    embed: { try await lookout.embed($0) })
+        // Not one that was renamed, or went to the Trash, while it was looked for: it wouldn't open.
         guard let card = try? await finder.find(window, among: nodes, excluding: leftOut, at: now),
-              self.live?.id == id, relatedLookout === lookout else { return }
+              self.live?.id == id, relatedLookout === lookout, relatedLibrary()?.nodes.contains(where: { $0.path == card.path }) == true else { return }
         related.show(card)
     }
 
     /// The card is dismissed: it goes, and its meeting isn't offered again this call.
     func dismissRelated(_ path: String) { related.dismiss(path) }
+
+    /// The cards follow their meetings when they're renamed or moved (RelatedCards.moved), and what's
+    /// in the Meetings folder each time it's read (RelatedCards.follow).
+    func relatedMoved(_ remap: (String) -> String) { related.moved(remap) }
+    func relatedFollow(_ tree: TreeNode, previous: TreeNode?) { if !related.shown.isEmpty { related.follow(tree, previous: previous) } }
 
     /// The call being recorded as far as it has got, for Ask: the live transcript as its pane shows
     /// it (none when it's turned off) and the notes as typed. Nil without a call, or for one that
@@ -1217,15 +1230,14 @@ final class RecordingController {
 
     // MARK: - Menu bar
 
-    /// The menu bar shows the call being recorded (with Stop); otherwise the countdown to recording one
+    /// The menu bar shows the call being recorded, or starting to be (with Stop); otherwise the countdown to recording one
     /// (with Don't Record); otherwise, with a calendar connected and the setting on, the time until
     /// the next call; otherwise, with Run in the background on, just Oatcake's icon, so that Oatcake
     /// can be reopened with its window closed.
     func updateMenuBar() {
         // A call that couldn't be recorded isn't shown as one that is.
         if let live, recorderFailure == nil {
-            menuBar.show(.recording(title: live.title, elapsed: status.state == .recording ? status.elapsed ?? 0 : nil, paused: paused,
-                                    asking: pauseAsk != nil ? true : nil))
+            if let shown = MenuBarContent.call(live.title, status, asking: pauseAsk != nil) { menuBar.show(shown) }
         } else if noticedCall.countingDown, let countdownShown {
             // Whatever the settings say about the item, as for a recording: it's a way to say no that a
             // Focus or a shared screen doesn't hold back, as they can the notification.

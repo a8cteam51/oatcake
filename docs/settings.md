@@ -398,7 +398,8 @@ without the switch.
   A meeting's kept audio is what [Regenerate Transcript…](how-it-works.md#regenerate-the-transcript)
   transcribes again; a meeting saved with this off can't have its transcript regenerated.
   If it can't be written there, Oatcake says why and tries again after the next save or launch. A
-  meeting deleted before its audio was written sends that audio to the Trash.
+  meeting deleted before its audio was written sends that audio to the Trash the next time Oatcake
+  opens; put back with **Undo** before then, it has its audio written into it.
 
 ### When a meeting is saved
 

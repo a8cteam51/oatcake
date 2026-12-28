@@ -107,7 +107,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 - Voices recognised from earlier calls by their fingerprints, and names suggested from the
   conversation for the rest. [Process](how-it-works.md#2-process)
 - Recordings transcribed in the background, one at a time: a notification when one is ready for
-  Who's who and Oatcake isn't in front, the Dock icon's badge counting those ready and any that
+  Who's who, or couldn't be saved by itself, and Oatcake isn't in front, the Dock icon's badge counting those ready and any that
   failed, and **Try again** or **Discard…** for one that failed. [Process](how-it-works.md#2-process)
 - Who's who: play each voice's clips, name it (or pick someone from the invite), merge voices,
   mark one as several people, or leave out one that isn't part of the call.
