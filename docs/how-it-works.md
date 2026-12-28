@@ -320,7 +320,7 @@ the window (an error's note goes when you press it) and says when an answer in A
 Record a call, Home or a call's screen is ready or a
 [related meeting](#related-meetings-during-a-call) turns up during a call, and the menu bar item
 says the time until the next call, how long a call has been recorded, that its recording is
-paused, or how long until a call is recorded.
+paused, or how long until a call is recorded. In search it reads out the result ↑ or ↓ chooses.
 
 By default, closing the window keeps Oatcake running in the background, checking for calls and
 sending reminders. It stops appearing as a running app in the Dock and stays in the menu bar.

@@ -71,6 +71,8 @@ struct MeetingListView: View {
                     }
                 }
                 .listStyle(.plain)
+                // Named, as the sidebar's list is: VoiceOver had nothing to tell the two apart by.
+                .accessibilityLabel("Meetings")
                 // Right-clicking a selected meeting acts on every selected one; any other, on just that one.
                 .contextMenu(forSelectionType: String.self) { paths in
                     let nodes = rows.filter { paths.contains($0.path) }

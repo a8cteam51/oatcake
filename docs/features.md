@@ -286,7 +286,7 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 
 - VoiceOver: headings, a name for every button and note line, the notes at the bottom of the
   window read out, a word when an answer in Ask or a brief is ready or a related meeting is shown
-  during a call, and the menu bar item's countdown. [The window](how-it-works.md#the-window)
+  during a call, the search result ↑ and ↓ choose, and the menu bar item's countdown. [The window](how-it-works.md#the-window)
 - Reduce motion and Increase contrast followed, errors told from warnings by their symbol as well
   as their colour, and Bigger Text for lists, to-dos and transcripts as well as what you read.
   [The window](how-it-works.md#the-window)
