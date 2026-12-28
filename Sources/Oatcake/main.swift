@@ -25,11 +25,15 @@ if let flag = CommandLine.arguments.firstIndex(of: HelperMode.analyse), flag + 1
             post(AnalysisProgress(done: true))
             exit(0)
         } catch {
-            post(AnalysisProgress(error: error.localizedDescription, failure: analysisFailure(error)))
+            let failure = analysisFailure(error)
+            post(AnalysisProgress(error: error.localizedDescription, failure: failure))
+            // The load it gave up on is still stuck in this process, and what exit() runs on the way out
+            // could wait for it: Oatcake hears what went wrong only once this has gone.
+            if failure == .modelsStuck { _exit(1) }
             exit(1)
         }
     }
-    dispatchMain()
+    withExtendedLifetime(parentCheck) { dispatchMain() }
 } else if let flag = CommandLine.arguments.firstIndex(of: HelperMode.live), flag + 1 < CommandLine.arguments.count {
     // The live transcript of a recording still being made: one JSON line per finished stretch of speech.
     let dir = URL(fileURLWithPath: CommandLine.arguments[flag + 1], isDirectory: true)

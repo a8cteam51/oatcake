@@ -15,6 +15,7 @@ private func explain(_ failure: AnalysisFailure?) -> String {
     case .missingAudio: "Some of its audio files are missing. Trying again won’t fix this. Discard this call to clear it."
     case .speechModels: "The speech models couldn’t be loaded. Check your internet connection, then try again."
     case .proxy: "A proxy on this Mac stopped the speech models downloading. Download them in Settings › Models, then try again."
+    case .modelsStuck: "The speech models didn’t finish loading, so Oatcake stopped waiting for them. The recording’s audio is safe. Try again; if the same thing happens, restart your Mac, then try once more."
     case .helperStopped: "Transcribing stopped unexpectedly. Try again."
     case .other, nil: "Oatcake couldn’t finish transcribing this call. Its audio is safe. Try again; if it fails twice, Details says what went wrong."
     }
@@ -24,7 +25,7 @@ private func explain(_ failure: AnalysisFailure?) -> String {
 private func canRetry(_ failure: AnalysisFailure?) -> Bool {
     switch failure {
     case .unreadableRecording, .missingAudio: false
-    case .speechModels, .proxy, .helperStopped, .other, nil: true
+    case .speechModels, .proxy, .modelsStuck, .helperStopped, .other, nil: true
     }
 }
 

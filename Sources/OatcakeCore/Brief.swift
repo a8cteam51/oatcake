@@ -249,7 +249,7 @@ public func callBrief(_ config: Config, from earlier: [String], category: (name:
     let system = ChatMessage("system", briefSystem(config, another: !others.isEmpty))
     let tail = "Today is \(longDate(now)).\nWrite the brief."
     let room = replyRoom(config.llm)
-    let fixed = LocalModels.tokens(in: system.content + tail) + room + 300
+    let fixed = windowTokens(for: system.content + tail, reply: room, spare: 300)
     // The room is shared out between the meetings as Ask shares it between the other meetings it finds.
     let largest = largestContext(config.llm)
     let each = max(1_000, min(otherMeetingsTokens(largest), largest - fixed)) / sources.count

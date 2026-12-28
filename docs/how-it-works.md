@@ -755,7 +755,10 @@ voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerpr
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the
 speech models), the others waiting their turn; the helper stops when Oatcake
-quits, and the analysis starts again from the beginning next time. A track that can't be read
+quits, and the analysis starts again from the beginning next time. Loading the models takes
+seconds, or minutes the first time on an older Mac; if they still aren't loaded after an hour with
+nothing more of them arriving, the analysis stops and says so, with **Try again**, and the call's
+audio is kept. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
 dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is
 split into voices too. Voices you named in the live transcript get those names (a voice takes the name given to
@@ -1294,7 +1297,8 @@ when the new name is the old one spelt out ("John" → "John Smith") and the voi
 their other calls (the People page renames a person for the calls that follow; meetings already
 saved keep the name they have). A name changed only in its capitals or accents ("José Doe" →
 "Jose Doe") is the same person: all their fingerprints go under the new spelling, which is the one
-Oatcake suggests from then on. A meeting saved without checking
+Oatcake suggests from then on. It's greyed out while the meeting's summary, to-dos or draft for
+sharing is being written, which would come back with the old names. A meeting saved without checking
 who's who has **Check who's who…** instead.
 
 ### Carry on recording

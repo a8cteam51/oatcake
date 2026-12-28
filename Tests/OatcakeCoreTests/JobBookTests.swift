@@ -151,4 +151,29 @@ import Testing
         #expect(book.meetingNow(summary, else: meeting) == meeting)
         #expect(book.meetingNow(UUID(), else: meeting) == meeting)
     }
+
+    /// A summary of the whole meeting is of the parts whose own summaries aren't still to come: those
+    /// waiting at its end are left to theirs, or they'd be summarised twice. One waiting before a part
+    /// that isn't is still taken in, or the part after it would be left out of every summary.
+    @Test func aWholeSummaryLeavesOutThePartsWaiting() {
+        let parts = ["rec-1", "rec-2", "rec-3"], other = "Team/2026-11-06 0900 Planning"
+        let book = JobBook()
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: nil) == 3)
+        // The first summary failed, or Regenerate Summary was chosen, while the later parts wait.
+        book.carriedOnWaiting = [(meeting, .init(part: "rec-3")), (other, .init(part: "rec-1"))]
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: nil) == 2)
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: .summary) == 2)
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: .todos) == 2)
+        book.carriedOnWaiting = [(meeting, .init(part: "rec-2")), (meeting, .init(part: "rec-3"))]
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: nil) == 1)
+        book.carriedOnWaiting = [(meeting, .init(part: "rec-2"))]
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: nil) == 3)
+        // One waiting only for its summary to be written again: its to-dos have nobody else to list them.
+        book.carriedOnWaiting = [(meeting, .init(part: "rec-3", only: .summary))]
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: .summary) == 2)
+        #expect(book.partsToSummarise(of: parts, at: meeting, only: .todos) == 3)
+        // Never none: a meeting whose recordings aren't known is one part.
+        #expect(book.partsToSummarise(of: [], at: meeting, only: nil) == 1)
+        #expect(book.partsToSummarise(of: ["rec-3"], at: meeting, only: .summary) == 1)
+    }
 }

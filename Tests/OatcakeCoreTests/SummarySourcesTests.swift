@@ -240,4 +240,31 @@ import Testing
         }
         #expect(same.requests.count == 2)
     }
+
+    /// A change to a summary leaves the reply its room and 200 to spare with everything it sends
+    /// counted, the system message too, however nearly the call fills the window: here calls a few
+    /// words longer each time, from one given whole to one too long for that. The system message
+    /// wasn't counted, so the longest given whole took it out of the spare.
+    @Test func changeCountsTheSystemMessage() async throws {
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "2026-11-09 1000 Planning"
+        try meetings.write(rel, .summary, "## Plan\n- Agreed.\n", meta: #"{"title":"Planning","participants":["Jane Doe"]}"#)
+        let server = try await StandIn.model { _ in "## Plan\n- Agreed.\n" }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        let window = 16_384
+        config.llm.own.context = window
+        var whole = Set<Bool>()
+        let turns = (0..<39).map { "**[\(clock(Double($0) * 60))] Jane Doe:** " + String(repeating: "plan ", count: 120) }
+        for words in stride(from: 0, to: 400, by: 10) {
+            try meetings.write(rel, .transcript, (turns + ["**[39:00] Jane Doe:** Agreed." + String(repeating: " plan", count: words)]).joined(separator: "\n\n") + "\n")
+            whole.insert(try await changeSummary(config, meeting: rel, request: "Shorter").wholeTranscript)
+            let (system, user) = try #require(server.requests.last).messages
+            // The words over the transcript come out of the 200.
+            let heading = LocalModels.tokens(in: String(user[try #require(user.range(of: "Transcript (")).lowerBound...].prefix { $0 != "\n" }))
+            #expect(windowTokens(for: system, user, reply: replyTokens) <= window + heading + 5, "\(words) words")
+        }
+        #expect(whole == [true, false])
+    }
 }

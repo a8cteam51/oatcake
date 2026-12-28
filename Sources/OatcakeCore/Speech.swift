@@ -288,6 +288,22 @@ public enum SpeechModels {
         return [speech, root.appendingPathComponent("Models/silero-vad"), diarizerDirectory].reduce(0) { $0 + bytes(in: $1) }
     }
 
+    /**
+     * How long the analysis helper goes on loading the speech models with nothing more of them
+     * arriving, in seconds, before it's taken to be stuck: an hour. Core ML says nothing while it
+     * works, so slow and stuck look the same, and a slow load must never be cut off. The first one
+     * after a download or an update compiles the models for the Neural Engine: 16 seconds for Nemotron,
+     * the largest, on an M5 Max (#188), and where the Neural Engine won't take a model it's done on the
+     * CPU, which took up to 6 and a half minutes on an M2 Pro (FluidAudio #1141). The hour is nine
+     * times that, for an older Mac with a call's live transcript loading them too. A download that's
+     * slow doesn't run into it, as what arrives starts the hour again, and one that stalls is
+     * FluidAudio's to end.
+     */
+    static let loadLimit: TimeInterval = 60 * 60
+
+    /// How much of the speech models is on this Mac, with what has arrived of a file still on its way.
+    static func bytesOnDisk() -> Int64 { bytes(in: root) }
+
     private static func bytes(in folder: URL) -> Int64 {
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
         var total: Int64 = 0

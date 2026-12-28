@@ -134,6 +134,8 @@ public enum AnalysisFailure: String, Codable, Sendable {
     case speechModels
     /// A proxy on this Mac stopped the speech models downloading (isProxyFailure).
     case proxy
+    /// The speech models were still loading long after a load that works is done (SpeechModels.loadLimit).
+    case modelsStuck
     /// The helper process went without saying why (the app's own finding, not the helper's).
     case helperStopped
     case other
@@ -159,8 +161,47 @@ public func analysisFailure(_ error: Error) -> AnalysisFailure {
 private func during<T>(_ failure: AnalysisFailure, _ work: () async throws -> T) async throws -> T {
     do {
         return try await work()
+    } catch let known as AnalysisError {
+        throw known
     } catch {
         throw AnalysisError(failure: failure == .speechModels && isProxyFailure(error) ? .proxy : failure, underlying: error)
+    }
+}
+
+/**
+ * What `work` gives, unless it's still at it `limit` seconds after `progress` last changed (or it
+ * began): then it's given up on (modelsStuck). For loading the speech models, which can stick inside
+ * Core ML, where cancelling doesn't reach and the thread it's on never comes back. So the limit is
+ * kept on a queue of its own, and `work` isn't waited for once it's up: only for a helper process,
+ * which ends then and takes it along. `progress` is looked at `every` so many seconds. Time the Mac
+ * spends asleep doesn't count.
+ */
+func givingUp<T>(after limit: TimeInterval, every: TimeInterval, unlessChanging progress: @escaping @Sendable () -> Int64,
+                 _ work: @escaping @Sendable () async throws -> sending T) async throws -> sending T {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+        // Whichever is first, the work or the limit, takes it, and the other finds it gone.
+        let waiting = Locked<CheckedContinuation<T, Error>?>(continuation)
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "oatcake.load-time-limit"))
+        let last = Locked((progress: progress(), at: DispatchTime.now()))
+        timer.setEventHandler {
+            let now = progress()
+            guard now == last.value.progress else { return last.value = (now, .now()) }
+            guard DispatchTime.now() >= last.value.at + limit else { return }
+            timer.cancel()
+            waiting.take()?.resume(throwing: AnalysisError(failure: .modelsStuck, underlying: OatcakeError(
+                "The speech models still weren’t loaded after \(longDuration(limit)) with nothing more of them arriving, so the analysis was stopped.")))
+        }
+        timer.schedule(deadline: .now() + every, repeating: every)
+        timer.resume()
+        Task {
+            do {
+                let result = try await work()
+                waiting.take()?.resume(returning: result)
+            } catch {
+                waiting.take()?.resume(throwing: error)
+            }
+            timer.cancel()
+        }
     }
 }
 
@@ -231,7 +272,9 @@ public func analyse(_ dir: URL, config: Config = Config.load(), voiceprints file
 
     report(.init(stage: SpeechModels.needsDownload(config.asrModel, jargon: config.jargon) ? .downloadingModels : .loadingModels))
     let (transcriber, diarizer) = try await during(.speechModels) {
-        (try await SpeechModels.loadTranscriber(config.asrModel, language: config.asrLanguage, jargon: config.jargon), try await SpeechModels.loadDiarizer())
+        try await givingUp(after: SpeechModels.loadLimit, every: 30, unlessChanging: SpeechModels.bytesOnDisk) {
+            (try await SpeechModels.loadTranscriber(config.asrModel, language: config.asrLanguage, jargon: config.jargon), try await SpeechModels.loadDiarizer())
+        }
     }
 
     // With several people on the microphone, its voices are told apart too, as part of its step.
@@ -569,7 +612,7 @@ private func namesFromTranscript(_ config: Config, title: String, lines: [Line],
         """
     // People say who they are early on: a call too long for the model keeps its start.
     let reply = replyRoom(config.llm)
-    let room = largestContext(config.llm) - LocalModels.tokens(in: head + task) - reply - 200
+    let room = largestContext(config.llm) - windowTokens(for: namesSystem, head + task, reply: reply)
     var said: [String] = []
     var spoken: [String] = []
     var used = 0
@@ -582,7 +625,7 @@ private func namesFromTranscript(_ config: Config, title: String, lines: [Line],
     }
     let transcript = said.joined(separator: "\n")
     let prompt = "\(head)\n\nTranscript:\n\(transcript)\n\n\(task)"
-    let answer = try await withModel(config.llm, tokens: LocalModels.tokens(in: prompt) + reply + 200) { model, _ in
+    let answer = try await withModel(config.llm, tokens: windowTokens(for: namesSystem, prompt, reply: reply)) { model, _ in
         try await model.complete([ChatMessage("system", namesSystem), ChatMessage("user", prompt)], schema: namesSchema, think: config.llm.reasoning.names, maxTokens: reply)
     }
     // Checked against the words alone: a name that's only there as someone else's label wasn't said.
