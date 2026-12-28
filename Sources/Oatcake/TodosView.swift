@@ -388,7 +388,7 @@ struct TodosView: View {
         HStack(spacing: 10) {
             Image(systemName: "pencil").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 24)
                 .accessibilityHidden(true)
-            TextField("To-do", text: $edited, prompt: Text("Send the deck - Jane - due Fri, Nov 6"))
+            TextField("To-do", text: $edited, prompt: Text("Send the deck - Jane - due \(exampleDue())"))
                 .textFieldStyle(.plain)
                 .focused($editFocused)
                 .onAppear { editFocused = true }
@@ -419,7 +419,7 @@ struct TodosView: View {
                 .textFieldStyle(.plain)
                 .font(.scaled(.body, textScale))
                 .focused($addFocused)
-                .help("Yours unless you name someone: Send the deck - Jane - due Fri, Nov 6")
+                .help("Yours unless you name someone: Send the deck - Jane - due \(exampleDue())")
                 .onSubmit(add)
         }
     }

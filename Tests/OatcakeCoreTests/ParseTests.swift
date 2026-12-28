@@ -90,6 +90,18 @@ import Testing
         #expect(try #require(problem(again.replacingOccurrences(of: "[x]", with: "[ ]"))).contains("in Oatcake"))
     }
 
+    /// The due date in the examples of a to-do to type: always one that's read as a date, a week away,
+    /// on any day of the year, on your own list and in a meeting that day.
+    @Test func exampleDueDates() throws {
+        let start = try #require(gregorian.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12)))
+        #expect(exampleDue(now: start) == "8 Jan")
+        for day in 0..<731 {
+            let now = try #require(gregorian.date(byAdding: .day, value: day, to: start))
+            let due = exampleDue(now: now)
+            #expect(dueDate(due, meetingDate: now) == gregorian.date(byAdding: .day, value: 7, to: gregorian.startOfDay(for: now)), "\(due)")
+        }
+    }
+
     /// A line added to the notes after the call, by another app: at the end, marked "[added]" where a
     /// time would be, so it isn't taken for a prep note.
     @Test func addedNotes() {

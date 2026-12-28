@@ -176,7 +176,7 @@ private let todoFormat = try! NSRegularExpression(pattern: #"^\s*[-*]\s+\[( |x|X
 private let lonelyStamp = try! NSRegularExpression(pattern: #"^\[\#(stampPattern)\]$"#)
 
 /**
- * "- [ ] Task — Owner — due Fri, Oct 30 — [12:34]" (owner, due date and time optional). Only the
+ * "- [ ] Task — Owner — due 30 Oct — [12:34]" (owner, due date and time optional). Only the
  * last piece that isn't the due date or the time is the owner: a task can have a spaced dash of its
  * own ("Compare A — B pricing — John"), and that part stays in the task.
  */
@@ -248,7 +248,7 @@ public func editTodo(_ markdown: String, _ todo: Todo, to body: String?) -> Stri
     return lines.joined(separator: "\n")
 }
 
-/// A to-do as it would be typed to make it again: "Send the deck - Jane - due Fri, Nov 6", for editing it.
+/// A to-do as it would be typed to make it again: "Send the deck - Jane - due 6 Nov", for editing it.
 public func typedForm(_ todo: Todo) -> String {
     [todo.text, todo.owner, todo.due.isEmpty ? "" : "due \(todo.due)", todo.stamp.isEmpty ? "" : "[\(todo.stamp)]"]
         .filter { !$0.isEmpty }.joined(separator: " - ")
@@ -256,8 +256,8 @@ public func typedForm(_ todo: Todo) -> String {
 
 /**
  * A typed to-do in todo.md's form. " - " and " -- " count as the separator (an em dash is awkward
- * to type), and `owner` fills in when none is given: "Send the deck - due Fri, Nov 6" with owner
- * "John" becomes "Send the deck — John — due Fri, Nov 6". As in parseTodos, only the last piece that
+ * to type), and `owner` fills in when none is given: "Send the deck - due 6 Nov" with owner
+ * "John" becomes "Send the deck — John — due 6 Nov". As in parseTodos, only the last piece that
  * isn't a field is the owner: "Send the deck - draft two - Jane" keeps "Send the deck - draft two".
  */
 public func typedTodo(_ text: String, owner: String? = nil) -> String {
@@ -273,6 +273,18 @@ public func typedTodo(_ text: String, owner: String? = nil) -> String {
     for i in pieces.indices.dropFirst() where !isField(pieces[i]) && i != named { task += parts[2 * i - 1] + pieces[i] }
     let who = named.map { pieces[$0] } ?? owner.flatMap { $0.isEmpty ? nil : $0 }
     return ([task] + (who.map { [$0] } ?? []) + pieces.filter(isField)).joined(separator: " — ")
+}
+
+/**
+ * A due date for the examples of a to-do to type: a week from `now` ("8 Jan"), so it isn't one that's
+ * gone by, and always one dueDate reads. A date rather than "Friday": your own list has no meeting to
+ * count from, so a day's name there is always the next one, and the to-do is never overdue.
+ */
+public func exampleDue(now: Date = Date()) -> String {
+    let due = gregorian.date(byAdding: .day, value: 7, to: now) ?? now
+    // In dueDate's month names, whatever this Mac's language.
+    return due.formatted(Date.VerbatimFormatStyle(format: "\(day: .defaultDigits) \(month: .abbreviated)", locale: Locale(identifier: "en_US_POSIX"),
+                                                  timeZone: gregorian.timeZone, calendar: gregorian))
 }
 
 /// todo.md with a new open to-do at the end.

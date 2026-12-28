@@ -196,7 +196,7 @@ public final class MCPServer {
                   "done": "true to tick it off, false to untick it."],
                  changes: true, idempotent: true),
             tool("add_todo", "Add an open to-do at the end of a meeting's to-dos or Oatcake's own list. Only when the user asks.",
-                 ["path": list, "text": "One line. An owner and a due date can follow after dashes: Send the deck - Jane Doe - due Fri, Nov 6. On Oatcake's own list, a to-do that names nobody is the user's."],
+                 ["path": list, "text": "One line. An owner and a due date can follow after dashes: Send the deck - Jane Doe - due Friday. A day's name counts from the day of the meeting (on Oatcake's own list, it's always the next one), so give any other day as its day and month. On Oatcake's own list, a to-do that names nobody is the user's."],
                  changes: true),
             tool("add_note", "Add a line at the end of a saved meeting's notes (the user's own notes, not the transcript), marked as added after the call. Only when the user asks.",
                  ["path": "The meeting's library-relative path.", "text": "One line."], changes: true),

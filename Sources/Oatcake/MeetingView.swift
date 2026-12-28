@@ -871,7 +871,7 @@ struct MeetingView: View {
                             .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.line))
                             .overlay(alignment: .topLeading) {
                                 if key == .todos && (files[key] ?? "").isEmpty {
-                                    Text("- [ ] What to do — Owner — due Fri, Oct 30 — [12:34]")
+                                    Text("- [ ] What to do — Owner — due \(exampleDue()) — [12:34]")
                                         .font(.system(size: 12.5 * scale, design: .monospaced)).foregroundStyle(.tertiary)
                                         .padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                                 }
