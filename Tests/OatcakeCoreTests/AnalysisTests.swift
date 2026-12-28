@@ -340,6 +340,45 @@ import Testing
         let line = try JSONEncoder().encode(AnalysisProgress(error: "stopped", failure: .proxy))
         #expect(try JSONDecoder().decode(AnalysisProgress.self, from: line).failure == .proxy)
     }
+
+    /// A load that never comes back is given up on, and said as that. It holds its thread, as a load
+    /// stuck in Core ML would, and pays no attention to being cancelled.
+    @Test func aLoadThatNeverReturnsIsGivenUpOn() async throws {
+        let never = DispatchSemaphore(value: 0)
+        // Let go once the test is over, so the tests after it have the thread back.
+        defer { never.signal() }
+        @Sendable func hold() -> Int {
+            never.wait()
+            return 0
+        }
+        do {
+            _ = try await givingUp(after: 0.3, every: 0.05, unlessChanging: { 0 }) { hold() }
+            Issue.record("It was waited for")
+        } catch {
+            #expect(analysisFailure(error) == .modelsStuck)
+            #expect(error.localizedDescription.contains("still weren’t loaded"))
+        }
+    }
+
+    /// A load that's only slow isn't: one that takes longer than the limit goes on for as long as more
+    /// of the models keeps arriving. What the work gives, or throws, comes back as it is.
+    @Test func aSlowLoadIsWaitedFor() async throws {
+        let arrived = Locked<Int64>(0)
+        let loaded = try await givingUp(after: 0.5, every: 0.02, unlessChanging: { arrived.value }) {
+            for _ in 0..<40 {
+                try await Task.sleep(for: .milliseconds(30))
+                arrived.value += 1
+            }
+            return "loaded"
+        }
+        #expect(loaded == "loaded")
+        #expect(try await givingUp(after: 60, every: 30, unlessChanging: { 0 }) { 7 } == 7)
+        await #expect(throws: OatcakeError("Not on this Mac.")) {
+            try await givingUp(after: 60, every: 30, unlessChanging: { 0 }) { () -> Int in throw OatcakeError("Not on this Mac.") }
+        }
+        // Several times the longest first load reported for a model Oatcake has (6 and a half minutes).
+        #expect(SpeechModels.loadLimit >= 8 * 6.5 * 60)
+    }
 }
 
 /// Shaped like FluidAudio's DownloadError, which the tests don't import.

@@ -755,7 +755,10 @@ voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerpr
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the
 speech models), the others waiting their turn; the helper stops when Oatcake
-quits, and the analysis starts again from the beginning next time. A track that can't be read
+quits, and the analysis starts again from the beginning next time. Loading the models takes
+seconds, or minutes the first time on an older Mac; if they still aren't loaded after an hour with
+nothing more of them arriving, the analysis stops and says so, with **Try again**, and the call's
+audio is kept. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
 dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is
 split into voices too. Voices you named in the live transcript get those names (a voice takes the name given to
