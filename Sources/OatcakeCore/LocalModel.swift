@@ -581,7 +581,7 @@ public final class ModelDownload: NSObject, URLSessionDataDelegate, @unchecked S
             continuation?.resume(throwing: failure)
         } else if let error {
             let stopped = (error as? URLError)?.code == .cancelled
-            continuation?.resume(throwing: stopped ? CancellationError() as Error : OatcakeError("The download of \(title) stopped: \(error.localizedDescription) It carries on from where it got to when you try again."))
+            continuation?.resume(throwing: stopped ? CancellationError() as Error : OatcakeError("The download of \(title) stopped: \(error.localizedDescription) It carries on from where it got to when you try again.", cause: error))
         } else if received != source.bytes {
             continuation?.resume(throwing: OatcakeError("The download of \(title) stopped early. It carries on from where it got to when you try again."))
         } else {
@@ -766,7 +766,7 @@ public actor ModelServer {
                 return running.chat
             }
             if let process, !process.isRunning {
-                logFailure(.models, "Running a model's server: it had stopped by itself", exitStatus(process.terminationStatus), once: name == Self.embeddingName)
+                logFailure(.models, "Running a model's server: it had stopped by itself", exitStatus(of: process), once: name == Self.embeddingName)
             }
             loading()
             return try await start(model, context: context)
@@ -875,7 +875,7 @@ public actor ModelServer {
             guard server.isRunning else {
                 let tail = said().trimmed.suffix(400)
                 process = nil
-                throw OatcakeError("The language model couldn’t start. \(tail.isEmpty ? "" : "llama.cpp said: …\(tail)")", cause: exitStatus(server.terminationStatus))
+                throw OatcakeError("The language model couldn’t start. \(tail.isEmpty ? "" : "llama.cpp said: …\(tail)")", cause: exitStatus(of: server))
             }
             // Another program that took the port in the moment after freePort() gave it up answers
             // too, even before llama.cpp has tried for it. So the answer counts only once llama.cpp

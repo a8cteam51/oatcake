@@ -84,7 +84,7 @@ final class MenuBarItem {
             Task { @MainActor in
                 // Unless it was stopped on purpose and another has started since.
                 guard let self, self.helper === ended else { return }
-                logFailure(.app, "Showing the menu bar item: its helper stopped", exitStatus(ended.terminationStatus), once: true)
+                logFailure(.app, "Showing the menu bar item: its helper stopped", exitStatus(of: ended), once: true)
                 self.stopHelper()
             }
         }

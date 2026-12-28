@@ -77,4 +77,18 @@ import Testing
         #expect(orLog(.files, "Counting") { 3 } == 3)
         #expect(orLog(.files, "Counting") { () throws -> Int in throw OatcakeError("No") } == nil)
     }
+
+    /// A program that crashed isn't told as one that gave its signal's number as its status.
+    @Test func signalsAreTold() throws {
+        func ended(_ script: String) throws -> Int {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", script]
+            try process.run()
+            process.waitUntilExit()
+            return exitStatus(of: process).code
+        }
+        #expect(try ended("exit 9") == 9)
+        #expect(try ended("kill -9 $$") == -9)
+    }
 }

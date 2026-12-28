@@ -68,7 +68,7 @@ public func runCapturing(_ executable: String, _ arguments: [String], timeout: T
     let name = URL(fileURLWithPath: executable).lastPathComponent
     if stopped.value { throw OatcakeError("\(name) took too long and was stopped.") }
     guard process.terminationStatus == 0 else {
-        let cause = exitStatus(process.terminationStatus)
+        let cause = exitStatus(of: process)
         let message = String(decoding: errors, as: UTF8.self).trimmed
         throw OatcakeError(message.isEmpty ? "\(name) exited \(process.terminationStatus)" : message, cause: cause)
     }

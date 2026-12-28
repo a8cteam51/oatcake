@@ -140,8 +140,8 @@ public enum Update {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) { more.yield(data) }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            if error != nil, !answered {
-                more.finish(throwing: OatcakeError("Couldn't download the update. Check your connection and try again."))
+            if let error, !answered {
+                more.finish(throwing: OatcakeError("Couldn't download the update. Check your connection and try again.", cause: error))
             } else {
                 more.finish(throwing: error)
             }

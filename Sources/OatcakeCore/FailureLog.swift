@@ -51,6 +51,11 @@ public func orLog<T>(_ area: FailureArea, _ doing: StaticString, once: Bool = fa
 /// How a program ended, as an error to log: its exit status, or minus the signal that stopped it.
 public func exitStatus(_ status: Int32) -> NSError { NSError(domain: "exit status", code: Int(status)) }
 
+/// The same of a program that has ended: Process gives a signal's number with nothing to tell it from a status.
+public func exitStatus(of process: Process) -> NSError {
+    exitStatus(process.terminationReason == .uncaughtSignal ? -process.terminationStatus : process.terminationStatus)
+}
+
 /// A server's answer that wasn't the one wanted, as an error to log.
 func httpStatus(_ status: Int) -> NSError { NSError(domain: "HTTP status", code: status) }
 
