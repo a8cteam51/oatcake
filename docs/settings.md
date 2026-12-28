@@ -339,8 +339,8 @@ without the switch.
   written, and the To-dos page (the sidebar's row and Home's column), each meeting's checklist,
   Regenerate to-dos and the to-do settings (**Add my to-dos to Reminders** among them, which
   keeps its setting but sends nothing) are hidden; Copy, Share, search, Ask, a brief on Record a
-  call and [other apps](#other-apps-local-mcp-server) leave to-dos out. Each meeting's
-  `todo.md` is left as it is, so turning it back on brings them back. The summary still doesn't
+  call, related meetings during a call and [other apps](#other-apps-local-mcp-server) leave to-dos
+  out. Each meeting's `todo.md` is left as it is, so turning it back on brings them back. The summary still doesn't
   list action items (Summary instructions say so), so with this off they aren't kept anywhere
   unless you change those instructions.
 - **Add my to-dos to Reminders** (off to start with): the to-dos that are yours (owned by your
