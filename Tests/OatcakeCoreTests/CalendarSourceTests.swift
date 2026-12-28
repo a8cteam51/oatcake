@@ -196,22 +196,26 @@ struct CalendarSourceTests {
 
         var caches = try opened()
         #expect(reminded(caches) == ["All hands", "Dentist"])
+        #expect(caches.isAwaitingFetch)
         // The fetch comes in: the sync has moved to the afternoon.
         caches.receive(CalendarCache(checkedAt: "2026-11-18T09:56:01Z", updatedAt: "2026-11-18T09:56:01Z", events: [event("Weekly sync, moved", at: "14:00"), allHands]),
                        from: work.fetchID)
         #expect(reminded(caches) == ["All hands", "Dentist"])
+        #expect(!caches.isAwaitingFetch)
 
         // Offline: the fetch fails, keeping yesterday's events, and they're reminded of.
         caches = try opened()
         caches.receive(CalendarCache(checkedAt: "2026-11-18T09:56:01Z", updatedAt: "2026-11-17T17:00:00Z", error: "this Mac isn’t connected to the internet",
                                      failures: 1, events: [sync, allHands]), from: work.fetchID)
         #expect(reminded(caches) == ["All hands", "Dentist", "Weekly sync"])
+        #expect(!caches.isAwaitingFetch)
 
         // Fetched within the hour, as after an update opens Oatcake again: nothing waits.
         try CalendarCache(checkedAt: "2026-11-18T09:40:00Z", updatedAt: "2026-11-18T09:40:00Z", events: [sync, allHands]).save(to: work.cacheFile(in: root))
         var reopened = CalendarFeedCaches()
         reopened.setSources([work, personal], in: root, now: now)
         #expect(reminded(reopened) == ["All hands", "Dentist", "Weekly sync"])
+        #expect(!reopened.isAwaitingFetch)
     }
 
     @Test func seriesIgnoreSurvivesAMergedStandaloneCopy() throws {

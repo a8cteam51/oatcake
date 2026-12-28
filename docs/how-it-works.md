@@ -660,7 +660,11 @@ When a calling app or a browser has been using your microphone for a few seconds
 being recorded (a call whose recorder never started isn't), Oatcake does what **When a call
 starts** in Settings › General says. To start with, a notification offers **Start recording**
 (under the calendar event happening now, or starting in the next ten minutes, if there is one: of
-two that overlap, the one that started last, so a call inside a day-long block is the call). The
+two that overlap, the one that started last, so a call inside a day-long block is the call). Just
+after Oatcake opens, a calendar that's due to be fetched again (one last fetched more than an hour
+ago, say) may still have a moved or cancelled call at its old time, so the offer waits up to about
+four seconds for that fetch, then goes by the last fetched events; starting a recording yourself
+never waits. The
 offer is taken back once a recording starts, or once the calling app has let go of the microphone
 for 15 seconds; **Start recording** pressed after its call is over (from Notification Centre, or
 after Oatcake was quit) opens Record a call instead of recording whatever is on then. With
@@ -669,7 +673,9 @@ notification says **Oatcake will start recording in 10 seconds**, with **Don't r
 it, and nothing is recorded or written. The menu bar item counts the seconds down too, with
 **Don't Record** at the top of its menu, which does the same ([The menu bar](#the-menu-bar)):
 Oatcake draws it, so it's there when a Focus, or a screen being shared, holds the notification
-back. Otherwise, once the 10 seconds are up, at Oatcake's next
+back. The countdown doesn't wait for a calendar that's still being fetched, so nothing is recorded
+later for it: until the fetch is in, or has been waited for, the countdown doesn't name the event;
+the menu bar's menu and the recording do once it's known. Otherwise, once the 10 seconds are up, at Oatcake's next
 look at the microphone (a couple of seconds at most), the call is recorded as **Start recording**
 would record it, without Oatcake coming in front of it. The calling app letting go of the
 microphone first, or a recording started another way (Record a call, a reminder), calls the
@@ -693,7 +699,8 @@ for full screen. If that's how you take calls, **Offer to record** is the settin
 records unasked ([Security](security.md)). A call during a calendar event you've
 ignored, or left out as not a call ([Calendars](settings.md#calendars)), is never counted down
 to: it's offered instead, and so is one during an event that has been recorded already, which may
-be the call you've just stopped, joined again. Each call is offered or counted down to once:
+be the call you've just stopped, joined again. (A countdown started before a calendar's fetch was in
+isn't taken back if the fetch says so.) Each call is offered or counted down to once:
 stopping a recording part-way through a call, or pressing **Don't record**, doesn't bring the
 offer or the countdown back, and nor does the calling app letting go of the microphone for less
 than 15 seconds (a change of microphone, say). After a countdown called off by the app letting
