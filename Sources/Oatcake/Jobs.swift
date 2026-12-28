@@ -716,14 +716,15 @@ final class Jobs {
                 }
                 var previous = later == nil ? try partNow() : nil
                 // How many parts the meeting has now: one carried on after this gets a summary of its
-                // own, so this one isn't of it. And for a part, whether there's a summary before it to
-                // carry on from: if not (it was never written, or has been emptied), the whole
-                // meeting's is written instead.
+                // own, so this one isn't of it, and nor is it of those waiting for theirs already. And
+                // for a part, whether there's a summary before it to carry on from: if not (it was never
+                // written, or has been emptied), the whole meeting's is written instead.
                 let (root, asked) = (config.meetingsRoot, book.meetingNow(job, else: path))
-                let (parts, nothingBefore) = await offTaskThreads {
+                let (recordings, nothingBefore) = await offTaskThreads {
                     let files = try? Meetings(root: root).read(asked)
-                    return (max(1, files?.meta.recordings.count ?? 1), files.map { withoutYourNotes($0.summary).trimmed.isEmpty } ?? false)
+                    return (files?.meta.recordings ?? [], files.map { withoutYourNotes($0.summary).trimmed.isEmpty } ?? false)
                 }
+                let parts = book.partsToSummarise(of: recordings, at: book.meetingNow(job, else: path), only: part)
                 var later = later
                 if later?.only == nil, nothingBefore {
                     later = nil
