@@ -114,6 +114,10 @@ public struct MeetingMeta: Codable, Equatable, Sendable {
     /// Seconds recorded, for a call that was paused or carried on: its end minus its start counts the
     /// time paused, or between the parts. nil for any other meeting, whose length is that.
     public var length: Double?
+    /// Where the recording was paused, in seconds into the meeting, for a call that was: each track's
+    /// own, so one pause can be here twice, a moment apart. A regenerated transcript starts a new
+    /// paragraph there, as the first one did: the meeting's audio has nothing in it to say so.
+    public var pauses: [Double]?
     /// The later parts of a call carried on (Carry On Recording), in order.
     public var carriedOn: [CarriedOnPart]?
     /// Saved from an audio or video file rather than recorded. Imports saved before Carry On Recording came don’t say.

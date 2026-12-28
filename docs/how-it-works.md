@@ -495,7 +495,8 @@ and the call's screen, the sidebar and the menu bar item say **Paused** (the cal
 what's said after Resume follows straight on from what was said before, in both tracks at the same place, so they stay lined up. Every time in the
 transcript, the chapters, your notes and the player is a time in the recording, not on the clock,
 and a meeting's length under its title is the time recorded. Nothing marks where a pause was, but
-the saved transcript starts a new paragraph there. (One stretch of speech that the speech model
+the saved transcript starts a new paragraph there, and still does when it's
+[regenerated](#regenerate-the-transcript). (One stretch of speech that the speech model
 heard as one line across a pause stays one line.)
 
 A Mac that sleeps during a recording (its lid closed, say) pauses it, as if you'd chosen **Pause**
@@ -1073,8 +1074,10 @@ fingerprint match.
 Saving replaces `transcript.md` in the same meeting, wherever it has been moved to and whatever
 it's called now. A meeting [recorded in parts](#carry-on-recording) stays in parts: each part's
 lines are replaced, its `*Carried on at …*` line stays, and a part in which nothing was heard this
-time keeps the lines it had. The summary, to-dos, chapters and draft are emptied at that moment,
-so nothing written from the old transcript is shown as if it were current, and the summary and
+time keeps the lines it had. A new paragraph starts wherever the call was paused, as before; a
+meeting saved before Oatcake kept its pauses in `meeting.json` doesn't say where, so one person's
+words either side of a pause can be one paragraph. The summary, to-dos, chapters and
+draft are emptied at that moment, so nothing written from the old transcript is shown as if it were current, and the summary and
 to-dos are written again with the meeting's own template, as after any save. The draft is written
 again once the summary is. If the summary can't be written, the Summary tab says **No summary
 yet** and why, with **Write summary**; the draft is then asked for again with

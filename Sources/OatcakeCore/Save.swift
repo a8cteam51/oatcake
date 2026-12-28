@@ -268,7 +268,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     let named = analysis.lines.compactMap { line -> Line? in
         nameOf(line.speaker).map { Line(speaker: $0, start: line.start, end: line.end, text: line.text) }
     }
-    let paragraphs = mergeRuns(named, pauses: recordingPauses(rec.dir))
+    let pauses = recordingPauses(rec.dir)
+    let paragraphs = mergeRuns(named, pauses: pauses)
     let text = transcriptText(paragraphs, from: at)
     let startedAt = keptPart?.startedAt ?? analysis.startedAt
     if regenerating {
@@ -313,6 +314,8 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
                 meta["endedAt"] = analysis.endedAt
                 meta["length"] = ((at + (length ?? paragraphs.last?.end ?? 0)) * 1000).rounded() / 1000
                 meta["participants"] = participants
+                // On the meeting's clock, after those of the parts before it.
+                if !pauses.isEmpty { meta["pauses"] = (meta["pauses"] as? [Any] ?? []) + pauses.map { (($0 + at) * 1000).rounded() / 1000 } }
             }
         } else {
             // Naming a part's voices later, or a transcript regenerated: only its people change. Where
@@ -350,7 +353,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         // A call that was paused ran longer by the clock than was recorded: how long it is, under its
         // title, is what was recorded. Saved again (naming voices later) after its tracks have gone, the
         // length it was saved with stays.
-        let length = recordingPauses(rec.dir).isEmpty ? nil
+        let length = pauses.isEmpty ? nil
             : recordedLength(rec.dir) ?? (try? readMeetingJSON(out, in: config.meetingsRoot))?.meta.length
         var meta = MeetingMeta()
         meta.title = title
@@ -362,6 +365,7 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
         meta.calendarIDs = rec.calendarIDs
         meta.series = rec.series
         meta.length = length
+        meta.pauses = pauses.isEmpty ? kept?.pauses : pauses
         // Naming its voices later: the meeting keeps the tags it was given meanwhile, and those suggested.
         meta.tags = kept?.tags
         meta.suggestedTags = kept?.suggestedTags
@@ -746,10 +750,12 @@ func mergeRuns(_ lines: [Line], pauses: [Double] = []) -> [Line] {
 }
 
 /// Where a recording was paused, in seconds from its start (each track's pauses moved by where that
-/// track starts). None for one that never was, or whose meta.json can't be read.
+/// track starts), in order, to the millisecond, as meeting.json keeps them. None for one that never
+/// was, or whose meta.json can't be read.
 func recordingPauses(_ dir: URL) -> [Double] {
     guard let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta)) else { return [] }
-    return (meta.micPauses ?? []).map { $0 + meta.micOffset } + (meta.systemPauses ?? []).map { $0 + meta.systemOffset }
+    let pauses = (meta.micPauses ?? []).map { $0 + meta.micOffset } + (meta.systemPauses ?? []).map { $0 + meta.systemOffset }
+    return Set(pauses.map { ($0 * 1000).rounded() / 1000 }).sorted()
 }
 
 /// "- [12:34] point", "- point" for a prep note written before the call, or "- [added] point" for one
