@@ -229,8 +229,8 @@ Someone's email address comes from a calendar invite, when you confirm their voi
 [Who's who](#3-review-whos-who) under the name the invite has for them (or a call is saved under it
 because [every voice in it was known](#when-everyone-is-known)), or from **Add Email…**,
 and a later invite with a different address replaces it. An invite that lists their name under two
-different addresses gives neither. An address the invite has no name for, which is theirs only by
-the name on its Gravatar profile, is given to someone who has none, and doesn't replace one they
+different addresses, however each is spelt, gives neither. An address the invite has no name for,
+which is theirs only by the name on its Gravatar profile, is given to someone who has none, and doesn't replace one they
 have. It's kept with their fingerprints in `voiceprints.json`, and never in a meeting. Renaming
 someone keeps it; merging keeps the address of the person merged into, or takes the other's if they
 have none.
@@ -814,10 +814,10 @@ into you back on a card of its own. Until a recorded call is saved, your card al
 people are on this microphone**, which transcribes it again.
 
 When the call came from a calendar event and you confirm a voice under the name the invite has for
-someone (picked from the invite or typed; capitals and spaces around it don't matter), that
-person also gets the invite's email address for them, as long as Oatcake has a fingerprint for
-them (from this call or an earlier one). It's kept with their fingerprints and nowhere else: not
-in the meeting, and never given to the language model. A later call whose invite has a different
+someone (picked from the invite or typed; capitals, accents, the spaces around it and a note in
+brackets after it don't matter), that person also gets the invite's email address for them, as long
+as Oatcake has a fingerprint for them (from this call or an earlier one). It's kept with
+their fingerprints and nowhere else: not in the meeting, and never given to the language model. A later call whose invite has a different
 address for them replaces it.
 The [People](#people) page shows it and can change or remove it, and it's what **Show photos and
 profiles from Gravatar** in [Settings › People](settings.md#people) looks them up by (on to start

@@ -760,6 +760,19 @@ import Testing
         #expect(emails()["jane doe"] == "Jane.Doe@example.com")
         try saveMeeting(config, later, decisions: decisions, folder: "", data: tmp)
         #expect(emails() == ["jane doe": "jane@example.org", "Joe Bloggs": nil, "Jane Smith": "jane.smith@example.com", "John Doe": nil])
+
+        // Spelt otherwise than on the invite, with other accents or a note in brackets, it's still the
+        // person invited. An invite with two addresses for one name, however it's spelt (a call
+        // recorded before those were left out has both), gives neither, and one name given to two
+        // voices on the call doesn't say whose the address is.
+        func given(_ day: String, _ invite: [String: String], _ a: String, _ b: String = "Joe Bloggs") throws -> [String?] {
+            try saveMeeting(config, try recording("2026-11-\(day)T14-00-00-000Z", invite: invite), decisions: ["A": .name(a), "B": .name(b)], folder: "", data: tmp)
+            return [emails()[a] ?? nil, emails()[b] ?? nil]
+        }
+        #expect(try given("14", ["José Doe": "jose@example.com"], "Jose Doe") == ["jose@example.com", nil])
+        #expect(try given("15", ["Richard Roe": "richard.roe@example.com"], "Richard Roe (Acme)") == ["richard.roe@example.com", nil])
+        #expect(try given("16", ["Jöhn Smith": "js@example.com", "John Smith": "js@example.org"], "John Smith") == [nil, nil])
+        #expect(try given("17", ["Jane Roe": "jane.roe@example.com"], "Jane Roe", "Jane Roe (Acme)") == [nil, nil])
     }
 
     /// A voice named in other capitals or accents than Oatcake knows that person by, or with space

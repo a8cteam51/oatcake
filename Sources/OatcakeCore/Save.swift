@@ -454,16 +454,20 @@ public func saveMeeting(_ config: Config, _ rec: Recording, decisions: [String: 
     }
     // A voice confirmed under the name the invite has for someone gives that person the invite's
     // address for them. Only a name that was checked (as for fingerprints), never you, and compared
-    // as Who's who's quick picks are: whatever the case and the space around it.
+    // as attendeeEmails compares them (personKey). None for a name with two addresses, or one that two
+    // people on the call were given ("Jane Doe" and "Jane Doe (Acme)"): whose it is can't be told.
     if !unchecked, let invited = rec.attendeeEmails, !invited.isEmpty {
-        var byName: [String: String] = [:]
-        for (name, address) in invited.sorted(by: { $0.key < $1.key }) {
-            if let email = inviteEmail(address), byName[name.trimmed.lowercased()] == nil { byName[name.trimmed.lowercased()] = email }
+        var byName: [String: Set<String>] = [:]
+        for (name, address) in invited {
+            if let email = inviteEmail(address), byName[personKey(name)]?.contains(where: { $0.lowercased() == email.lowercased() }) != true {
+                byName[personKey(name), default: []].insert(email)
+            }
         }
+        let confirmed = Dictionary(grouping: Set(analysis.speakers.compactMap { rememberedName($0.id) }), by: personKey)
         var emails: [String: String] = [:]
-        for s in analysis.speakers {
-            guard let name = rememberedName(s.id), name.lowercased() != myName.lowercased() else { continue }
-            emails[name] = byName[name.lowercased()]
+        for (person, names) in confirmed where person != personKey(myName) && Set(names.map(voiceKey)).count == 1 {
+            guard let addresses = byName[person], addresses.count == 1 else { continue }
+            for name in names { emails[name] = addresses.first }
         }
         try addVoiceEmails(emails, file: voiceprints)
     }
