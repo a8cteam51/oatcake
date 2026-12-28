@@ -961,6 +961,8 @@ final class AppModel {
         briefs.moved(remap)
         recording.relatedMoved(remap)
         renames.append(Renamed(from: from, to: to))
+        // Its view is made again under the new path, and its tabs are still where they were left.
+        if let place = meetingPlace { meetingPlace?.path = remap(place.path) }
         if case .meeting(let p, let jump) = selection { selection = .meeting(remap(p), jump: jump) }
     }
 
