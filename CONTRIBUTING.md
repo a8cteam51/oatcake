@@ -28,8 +28,8 @@ leave its notification buttons alone: a click can reach the installed copy.
 
 Run the tests with `Scripts/test.sh`, not `swift test`. It's what the Test workflow runs: it gives
 the tests a data folder of their own, so none can reach your own Oatcake's, runs them one at a time,
-and stops them after five minutes, saying where they're stuck. It takes `swift test`'s options, so
-`Scripts/test.sh --filter ParseTests` runs one file's.
+and stops them after five minutes, saying where they're stuck. It takes `swift test`'s `--filter`
+and `--skip`, so `Scripts/test.sh --filter ParseTests` runs one file's.
 
 If it fails with "plugin for module 'TestingMacros' not found", the build folder may be stale: run
 `rm -rf .build` and try again. (With only the Command Line Tools, Swift can also need to be told where

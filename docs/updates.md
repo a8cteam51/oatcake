@@ -33,7 +33,7 @@ For the last two it offers the install line instead. An update that can't finish
 you had: if Oatcake hasn't quit two minutes after you chose to install, the update is given up,
 and if the new copy can't be moved into place, the old one is put back and opened. Should that fail
 too (something else has just taken its place, say), it's kept beside it as **Oatcake (old copy)** and
-opened from there; install Oatcake again to put it right. `update.log` in Oatcake's data folder says
+opened from there; install Oatcake again to put it right, then delete the old copy. `update.log` in Oatcake's data folder says
 which happened. Oatcake also remembers the newest release it
 has been offered, and treats a feed that later names an older one as an error rather than as
 "up to date".

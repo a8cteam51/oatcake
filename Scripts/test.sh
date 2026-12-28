@@ -2,7 +2,7 @@
 # Runs the core's tests (Tests/OatcakeCoreTests), as the Test and Release workflows do.
 #
 #   Scripts/test.sh                       every test
-#   Scripts/test.sh --filter ParseTests   some of them (any of swift test's options)
+#   Scripts/test.sh --filter ParseTests   some of them (swift test's --filter and --skip)
 #
 # Use this rather than `swift test`:
 #   - The tests get a data folder of their own, deleted afterwards. Anything a test reaches through a
