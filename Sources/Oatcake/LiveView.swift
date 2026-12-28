@@ -991,9 +991,28 @@ private struct NoteField: View {
             .accessibilityLabel(line.prep ? "Prep note" : line.at.map { "Note at \(clock($0))" } ?? "New note")
             .focused(editing.focus, equals: focusValue)
             .onSubmit { editing.returnPressed(on: line) }
-            .onKeyPress(.upArrow) { editing.move(from: line, by: -1) }
-            .onKeyPress(.downArrow) { editing.move(from: line, by: 1) }
+            .onKeyPress(.upArrow) { caretIsOnEdgeLine(up: true) ? editing.move(from: line, by: -1) : .ignored }
+            .onKeyPress(.downArrow) { caretIsOnEdgeLine(up: false) ? editing.move(from: line, by: 1) : .ignored }
             .onKeyPress(.delete) { editing.removeIfEmpty(line) }
+    }
+
+    /// Whether the caret is on the first line the note is drawn on (`up`), or the last: only from there
+    /// does an arrow leave the note, and from any other line it moves within it, as in any text. Where
+    /// the lines are drawn can't be told, it's as if there were one.
+    private func caretIsOnEdgeLine(up: Bool) -> Bool {
+        guard wraps, let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return true }
+        let selection = editor.selectedRange()
+        func middle(_ range: NSRange) -> CGFloat { editor.firstRect(forCharacterRange: range, actualRange: nil).midY }
+        // The arrows go from the selection's own edge.
+        var caret = NSRange(location: up ? selection.location : NSMaxRange(selection), length: 0)
+        // Where a line wraps, one place in the text is both the end of a line and the start of the next.
+        // At the end of the upper one (after ⌘→, or a selection up to there) it's the letter before it
+        // that says which line that is.
+        if caret.location > 0, selection.length == 0 ? editor.selectionAffinity == .upstream : !up {
+            caret = NSRange(location: caret.location - 1, length: 1)
+        }
+        let edge = NSRange(location: up ? 0 : (editor.string as NSString).length, length: 0)
+        return abs(middle(caret) - middle(edge)) < 4
     }
 }
 
