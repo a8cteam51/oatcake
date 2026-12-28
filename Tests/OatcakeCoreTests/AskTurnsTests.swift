@@ -57,6 +57,24 @@ import Testing
         #expect(again?.answerNow(link(sync)) == link(sync))
     }
 
+    /// A question that waited for the model is asked about where its meetings are once it's here: the
+    /// moves made meanwhile are in that already, and a meeting that has taken an old name since keeps
+    /// the links to it.
+    @Test func movesDuringTheWaitCountOnce() {
+        let link = { (path: String) in "[12:34](\(meetingHref(path))#12:34)" }
+        let renamed = "Team/2026-11-05 1400 Sync"
+        var turns = [turn("Who?"), turn("When?")]
+        turns.moved { remapped($0, from: sync, to: renamed) }
+        #expect(turns.beginReading(turns[0].id) == .meetings(beside: renamed, scope: .folder("Team")))
+        // Read after the move: a link to the old name is to the meeting that has it now.
+        #expect(turns[0].answerNow(link(sync)) == link(sync))
+        // One still waiting isn't touched, and a move while it's being read counts.
+        #expect(turns[1].answerNow(link(sync)) == link(renamed))
+        turns.moved { remapped($0, from: "Team", to: "Clients/Team") }
+        #expect(turns[0].answerNow(link(renamed)) == link("Clients/\(renamed)"))
+        #expect(turns.beginReading(UUID()) == nil)
+    }
+
     /// Try again asks the same question where it is, without adding it twice, and with only what came
     /// before it as the conversation so far.
     @Test func askedAgain() throws {

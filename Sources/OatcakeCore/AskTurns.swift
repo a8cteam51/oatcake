@@ -57,6 +57,15 @@ extension [AskTurn] {
         return self[i]
     }
 
+    /// The model is here for the question `id`: what to read for it, where that is by now, which has
+    /// the moves made while it waited. Only what moves from here on is left for its answer's links:
+    /// another meeting may have an old name since. nil for a question that has gone.
+    public mutating func beginReading(_ id: UUID) -> AskSubject? {
+        guard let i = firstIndex(where: { $0.id == id }) else { return nil }
+        self[i].moves = []
+        return self[i].about
+    }
+
     /// A meeting or folder has been renamed or moved: `remap` gives a path's new place. The links in
     /// the answers go there, those in the one on its way will (answerNow), and Try again asks about it there.
     public mutating func moved(_ remap: @escaping (String) -> String) {
