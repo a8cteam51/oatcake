@@ -1,5 +1,5 @@
 // Records a meeting as two tracks: the microphone (you) and everything the Mac
-// plays (everyone else), captured with a Core Audio process tap.
+// plays but Oatcake itself (everyone else), captured with a Core Audio process tap.
 //
 // Usage: oatcake-recorder --out <dir> --ask <socket>   record until SIGINT or SIGTERM
 //        oatcake-recorder --list-inputs               print the input devices as JSON
@@ -135,7 +135,8 @@ extension ChunkProducer {
     }
 }
 
-/// Everything the Mac plays, via a global process tap on an aggregate device.
+/// Everything the Mac plays, via a global process tap on an aggregate device. On macOS 26 and later
+/// what Oatcake plays (a past meeting, listened to during a call) is left out.
 /// Checked once a second, as the microphone is: it's started again when its audio stops arriving
 /// or its format changes (headphones connected), with the time that took filled with silence, so the
 /// call stays lined up with your track. (A sleep pauses the recording, so nothing is filled for it:
@@ -149,6 +150,7 @@ final class SystemAudioCapture: @unchecked Sendable {
     private var startedAt = Date.distantPast
     private var watches: [PropertyWatch] = []
     private var lastNoticed = Date.distantPast
+    private var leavingOutOatcake = true
 
     init(track: Track) { self.track = track }
 
@@ -158,6 +160,7 @@ final class SystemAudioCapture: @unchecked Sendable {
         let changed = procID != nil && tapFormat() != format
         guard CaptureCheck.needsRestart(running: procID != nil, changed: changed, startedAt: startedAt,
                                         lastBuffer: track.lastArrival, now: HostMoment.now.date) else { return false }
+        leavingOutOatcake = CaptureCheck.leavesOutOatcake(leavingOutOatcake, running: procID != nil, changed: changed, heard: track.lastArrival != nil)
         stop()
         do {
             try start()
@@ -183,11 +186,35 @@ final class SystemAudioCapture: @unchecked Sendable {
     }
 
     func start() throws {
+        do {
+            try startTap()
+        } catch where leavingOutOatcake {
+            // Whatever went wrong, it's tried without leaving anything out, and stays so if that's what helps.
+            leavingOutOatcake = false
+            stop()
+            do {
+                try startTap()
+            } catch {
+                leavingOutOatcake = true
+                throw error
+            }
+        }
+    }
+
+    private func startTap() throws {
         let description = CATapDescription()
         description.name = "oatcake-recorder"
         description.uuid = UUID()
-        description.processes = []  // exclusive + empty = every process
+        description.processes = []  // exclusive + empty = every process, but those named below
         description.isExclusive = true
+        // By name rather than by its process: Oatcake can quit and be opened again during a call, has no
+        // audio process until it plays something, and gives its number up to the next app when it goes,
+        // which would then be left out in its place. macOS follows the name through all of that. Before
+        // macOS 26 there's no naming it, and what it plays is recorded.
+        if leavingOutOatcake, #available(macOS 26.0, *) {
+            description.bundleIDs = [ProgramName.appBundle]
+            description.isProcessRestoreEnabled = true
+        }
         description.isMono = true
         description.isMixdown = true
         description.isPrivate = true

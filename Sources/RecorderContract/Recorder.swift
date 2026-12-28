@@ -11,6 +11,8 @@ import IOKit.pwr_mgt
 public enum ProgramName {
     public static let app = "Oatcake"
     public static let recorder = "oatcake-recorder"
+    /// Oatcake's bundle identifier, which macOS knows the sound it plays by.
+    public static let appBundle = "local.oatcake"
 }
 
 /// Whether a process ID is a running copy of the program whose path ends with `name`: a pid file
@@ -317,6 +319,13 @@ public enum CaptureCheck {
         guard running else { return true }
         let lastSign = max(startedAt.addingTimeInterval(3), lastBuffer ?? .distantPast)
         return changed || now.timeIntervalSince(lastSign) > 2
+    }
+
+    /// Whether the call audio, about to be started again, still leaves out what Oatcake plays. Not once a
+    /// start that did has given no buffers at all, not even silent ones: leaving it out is worth less than
+    /// the call, so in case that's why, the next start takes everything the Mac plays.
+    public static func leavesOutOatcake(_ leavingOut: Bool, running: Bool, changed: Bool, heard: Bool) -> Bool {
+        leavingOut && (!running || changed || heard)
     }
 
     /**

@@ -421,7 +421,9 @@ A calendar call's [category](#categories) is chosen in the same box, and starts 
 meeting's.
 
 Your microphone is recorded as you (unless [several people are on it](#several-people-on-the-microphone));
-everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. The call's screen has its title in the toolbar, with its folder
+everything the Mac plays (Zoom, Meet, Slack, anything) is recorded as the other people. On macOS 26
+and later, what Oatcake itself plays (an earlier meeting you listen to during the call) is left out; through
+speakers rather than headphones, your microphone can still pick it up. The call's screen has its title in the toolbar, with its folder
 under it, and **Ask** at the toolbar's other end. The recording's state and clock, **Transcript**, **Pause** and **Stop** end where the
 [live transcript](#live-transcript)'s column starts, or just before **Ask** when the transcript isn't beside the notes. In a window too
 narrow for that, they follow the title. The call's [brief](#1-record), if one was written before it on

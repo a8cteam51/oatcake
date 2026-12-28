@@ -6,7 +6,8 @@ Everything Oatcake does today, with a link to where each is described. Planned w
 ## Recording
 
 - Records your microphone as you and everything the Mac plays (Zoom, Meet, Slack, a browser) as
-  the other people, through a small helper app that only records for Oatcake.
+  the other people, through a small helper app that only records for Oatcake. What Oatcake itself
+  plays is left out on macOS 26 and later.
   [Record](how-it-works.md#1-record)
 - Notes during the call, typed one point at a time into a field at the bottom of the call's
   screen and stacking up above it, each stamped with the time you started typing it and editable

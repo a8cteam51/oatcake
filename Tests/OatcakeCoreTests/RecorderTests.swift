@@ -327,6 +327,26 @@ import Testing
         #expect(CaptureCheck.needsRestart(running: true, changed: false, startedAt: start, lastBuffer: at(60), now: at(360)))
     }
 
+    /// What Oatcake plays is left out of the call audio for as long as that gives any audio: a start
+    /// that gave none is followed by one that takes everything, for the rest of the recording. A change
+    /// of format before the first audio, or a start that failed, isn't a sign of anything.
+    @Test func oatcakesOwnSoundIsLeftOutUnlessThatsSilent() {
+        func still(_ leavingOut: Bool = true, running: Bool = true, changed: Bool = false, heard: Bool) -> Bool {
+            CaptureCheck.leavesOutOatcake(leavingOut, running: running, changed: changed, heard: heard)
+        }
+        #expect(still(heard: true) && still(changed: true, heard: false) && still(running: false, heard: false))
+        #expect(!still(heard: false))
+        #expect(!still(false, heard: true) && !still(false, running: false, heard: false))
+    }
+
+    /// The name the recorder leaves Oatcake's sound out by is the one Oatcake is built with.
+    @Test func oatcakeIsKnownByItsBundle() throws {
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let plist = try Data(contentsOf: repository.appendingPathComponent("Resources/Oatcake-Info.plist"))
+        let info = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
+        #expect(info?["CFBundleIdentifier"] as? String == ProgramName.appBundle)
+    }
+
     /// A change of format that Core Audio reports (or a buffer that doesn't fit) is looked at straight
     /// away, but a capture that's just been started again for one waits for its once-a-second check,
     /// so a device that changes each time it's started can't keep it starting over.
