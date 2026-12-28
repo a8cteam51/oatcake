@@ -314,7 +314,8 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - A due date that isn't a day (`ASAP`, `Nov 31`), or whose year is a century or more from the
   meeting's, is kept as the words it is: the to-do has no day to be grouped by or reminded on.
 - A to-do is found by its task, owner, due date and time, to tick it, wherever its line has moved
-  to. If two say the same and neither is on its line any more, neither is ticked. Lines that aren't
+  to. If two say the same and neither is on its line any more, neither is ticked. An app
+  [adding over MCP](settings.md#other-apps-local-mcp-server) finds one by its task and owner. Lines that aren't
   to-dos, such as headings, are left as they are.
 - The Meetings folder's own `todo.md` is written the same way. It has no meeting, so its due dates
   count from today.

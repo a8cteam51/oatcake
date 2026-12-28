@@ -54,12 +54,13 @@ public final class MCPServer {
         }
     }
 
-    /// Each tool's arguments, in order, every one of them required.
+    /// Each tool's arguments, in order, every one of them required but those in `optional`.
     private static let arguments: [String: [(String, Kind)]] = [
         "browse_meetings": [], "search_meetings": [("query", .string)], "read_meeting": [("path", .string)], "list_todos": [],
-        "tick_todo": [("path", .string), ("text", .string), ("done", .boolean)], "add_todo": [("path", .string), ("text", .string)],
+        "tick_todo": [("path", .string), ("text", .string), ("owner", .string), ("done", .boolean)], "add_todo": [("path", .string), ("text", .string)],
         "add_note": [("path", .string), ("text", .string)], "list_upcoming_calls": [], "add_prep_notes": [("event", .string), ("notes", .string)],
     ]
+    private static let optional: [String: Set<String>] = ["tick_todo": ["owner"]]
     /// The tools that come with "Let other apps add to my meetings", listed and answered only while it's
     /// on. Listing upcoming calls is one: it's there to choose a call to add prep to, and the calendar
     /// isn't part of what reading meetings lets an app see.
@@ -174,7 +175,8 @@ public final class MCPServer {
             properties[key] = said[key].map { ["type": kind.rawValue, "description": $0] } ?? ["type": kind.rawValue]
         }
         var schema: [String: Any] = ["type": "object", "additionalProperties": false, "properties": properties]
-        if !args.isEmpty { schema["required"] = args.map(\.0) }
+        let required = args.map(\.0).filter { optional[name]?.contains($0) != true }
+        if !required.isEmpty { schema["required"] = required }
         let annotations: [String: Any] = changes
             ? ["readOnlyHint": false, "destructiveHint": false, "idempotentHint": idempotent, "openWorldHint": false]
             : ["readOnlyHint": true, "openWorldHint": false]
@@ -188,8 +190,10 @@ public final class MCPServer {
             tool("search_meetings", "Find meetings containing all words in the query, across titles and meeting documents. Each has its path, title, start time and any tags and category."),
             tool("read_meeting", "Read a saved meeting's summary, transcript, notes and to-dos by its library-relative path."),
             tool("list_todos", "List open and completed to-dos, including Oatcake's standalone list."),
-            tool("tick_todo", "Tick a to-do off, or untick it, in a meeting's to-dos or Oatcake's own list. Only when the user asks.",
-                 ["path": list, "text": "The to-do's text, exactly as list_todos gives it.", "done": "true to tick it off, false to untick it."],
+            tool("tick_todo", "Tick a to-do off, or untick it, in a meeting's to-dos or Oatcake's own list. If more than one to-do matches, nothing is changed and the error lists them: ask the user which one they mean. Only when the user asks.",
+                 ["path": list, "text": "The to-do's text, exactly as list_todos gives it.",
+                  "owner": "Whose to-do it is, as list_todos gives it (\"\" for one with no owner). Only needed when several to-dos there have the same text.",
+                  "done": "true to tick it off, false to untick it."],
                  changes: true, idempotent: true),
             tool("add_todo", "Add an open to-do at the end of a meeting's to-dos or Oatcake's own list. Only when the user asks.",
                  ["path": list, "text": "One line. An owner and a due date can follow after dashes: Send the deck - Jane Doe - due Fri, Nov 6. On Oatcake's own list, a to-do that names nobody is the user's."],
@@ -238,7 +242,8 @@ public final class MCPServer {
                 return reply("error", ["code": -32602, "message": "Tool arguments must be an object"])
             }
             let args = params["arguments"] as? [String: Any] ?? [:]
-            guard Set(args.keys) == Set(spec.map(\.0)), spec.allSatisfy({ key, kind in kind.holds(args[key]) }) else {
+            guard Set(args.keys).isSubset(of: spec.map(\.0)),
+                  spec.allSatisfy({ key, kind in kind.holds(args[key]) || (args[key] == nil && Self.optional[name]?.contains(key) == true) }) else {
                 return reply("error", ["code": -32602, "message": "Invalid tool arguments"])
             }
             return reply("result", toolResult(name, args))

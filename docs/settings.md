@@ -512,7 +512,10 @@ the switch. Turn it on for an app you'd trust with that, and check what it adds.
 Each change goes through the same saving as the window's: the file is read as it is at that
 moment and written back in one step, so a change never lands on top of one made meanwhile (see
 [Changes from other apps](how-it-works.md#changes-from-other-apps)). A to-do is found by its text,
-as `list_todos` gives it. One added to your own list is yours unless it names someone, as on the
+as `list_todos` gives it. When several in that list have the same text, none is ticked or unticked:
+the app is told which they are (owner, due date and whether each is ticked), so it can ask you, and
+calls `tick_todo` again with the `owner`. Two of one person's with the same text can only be told
+apart in Oatcake, unless they're the same in every way and only one is still to be ticked. One added to your own list is yours unless it names someone, as on the
 To-dos page, and with [Collect to-dos](#to-dos) off none can be added or ticked. A line added to
 a meeting's notes has no time in the call. Upcoming calls are the ones Upcoming lists that haven't
 started yet (through the end of tomorrow, without those you ignore), read from what Oatcake last
