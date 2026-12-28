@@ -53,14 +53,15 @@ main() {
     signed_by_oatcake() {
         /usr/bin/codesign --verify --deep --strict -R "=identifier \"$2\" and $CERTIFICATE" "$1" 2>/dev/null
     }
-    # True when Oatcake's program is running as $1. Its helpers have the same name, so they're told
+    # True when Oatcake's program is running as $1, for the person installing: what anyone else signed
+    # in to this Mac has open is others_use's to look at. Its helpers have the same name, so they're told
     # apart by the flag they were started with (Sources/Oatcake/main.swift): "work" is one
     # transcribing a call (--analyse, --live), and "mcp" one an app that reads your meetings started
     # (--mcp). Quitting Oatcake doesn't end that, and needn't: it runs on from the old copy while
     # the app is replaced, as it does when Oatcake updates itself. "app" is Oatcake itself, with its
     # menu bar item's helper (--menu-bar), which leaves when it does.
     running() {
-        for pid in $(/usr/bin/pgrep -x Oatcake); do
+        for pid in $(/usr/bin/pgrep -U "$(id -u)" -x Oatcake); do
             case " $(/bin/ps -ww -o args= -p "$pid") " in
                 "  ") continue ;; # gone since pgrep saw it
                 *" --analyse "* | *" --live "*) kind=work ;;
@@ -68,6 +69,23 @@ main() {
                 *) kind=app ;;
             esac
             [ "$kind" != "$1" ] || return 0
+        done
+        return 1
+    }
+    # True when someone else signed in to this Mac is using the copy in $DEST, the one to be replaced:
+    # Oatcake, its recorder, or a helper transcribing a call. A copy of their own, in their own
+    # Applications folder, is no business of this one. As above, --mcp can run on from the old copy.
+    others_use() {
+        REAL_DEST="$(cd "$DEST_DIR" && pwd -P)/Oatcake.app"
+        for pid in $(/usr/bin/pgrep -x 'Oatcake|oatcake-recorder'); do
+            owner="$(/bin/ps -o uid= -p "$pid" | tr -d ' ')"
+            [ -n "$owner" ] && [ "$owner" != "$(id -u)" ] || continue
+            case "$(/bin/ps -ww -o comm= -p "$pid")" in
+                "$DEST"/* | "$REAL_DEST"/*) ;;
+                /* | "") continue ;; # another copy, or gone since pgrep saw it
+            esac
+            case " $(/bin/ps -ww -o args= -p "$pid") " in *" --mcp "*) continue ;; esac
+            return 0
         done
         return 1
     }
@@ -171,7 +189,10 @@ main() {
     # curl doesn't set the quarantine flag, but clear it in case the zip arrived another way.
     /usr/bin/xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 
-    if /usr/bin/pgrep -xq oatcake-recorder; then
+    if others_use; then
+        die "someone else signed in to this Mac is using the Oatcake in $DEST_DIR. Ask them to quit it, then run the installer again."
+    fi
+    if /usr/bin/pgrep -U "$(id -u)" -xq oatcake-recorder; then
         die "Oatcake is recording a call. Stop the recording, then run the installer again."
     fi
     if running work; then
