@@ -1197,15 +1197,14 @@ final class RecordingController {
 
     // MARK: - Menu bar
 
-    /// The menu bar shows the call being recorded (with Stop); otherwise the countdown to recording one
+    /// The menu bar shows the call being recorded, or starting to be (with Stop); otherwise the countdown to recording one
     /// (with Don't Record); otherwise, with a calendar connected and the setting on, the time until
     /// the next call; otherwise, with Run in the background on, just Oatcake's icon, so that Oatcake
     /// can be reopened with its window closed.
     func updateMenuBar() {
         // A call that couldn't be recorded isn't shown as one that is.
         if let live, recorderFailure == nil {
-            menuBar.show(.recording(title: live.title, elapsed: status.state == .recording ? status.elapsed ?? 0 : nil, paused: paused,
-                                    asking: pauseAsk != nil ? true : nil))
+            if let shown = MenuBarContent.call(live.title, status, asking: pauseAsk != nil) { menuBar.show(shown) }
         } else if noticedCall.countingDown, let countdownShown {
             // Whatever the settings say about the item, as for a recording: it's a way to say no that a
             // Focus or a shared screen doesn't hold back, as they can the notification.

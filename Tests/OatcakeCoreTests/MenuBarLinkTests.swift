@@ -41,6 +41,30 @@ import Testing
         #expect(buffer.add(Data("one\ntwo".utf8)) == ["one"] && buffer.finish() == "two" && buffer.finish() == nil)
     }
 
+    /// The item says a call is being recorded, with the red dot, only while its recorder says audio is
+    /// arriving. Before that it's starting, as the call's own screen says it isn't recording yet.
+    @Test func aCallIsRecordedOnceAudioArrives() {
+        func shown(_ status: RecorderStatus) -> MenuBarContent.CallShown? {
+            guard case .recording(let name, let elapsed, let paused, _) = MenuBarContent.call("Weekly sync", status, asking: false) else { return nil }
+            return MenuBarContent.shown(call: name, elapsed: elapsed, paused: paused)
+        }
+        #expect(shown(RecorderStatus(state: .starting))
+                == .init(symbol: "circle.dashed", title: " Starting…", help: "Oatcake is starting to record “Weekly sync”", spoken: "Oatcake, starting to record",
+                         menu: "Starting to record “Weekly sync”"))
+        #expect(shown(RecorderStatus(state: .recording))
+                == .init(symbol: "record.circle.fill", title: " 00:00", help: "Oatcake is recording “Weekly sync”", spoken: "Oatcake, recording for 0 seconds",
+                         menu: "Recording “Weekly sync” · 00:00"))
+        #expect(shown(RecorderStatus(state: .recording, elapsed: 754))?.title == " 12:34")
+        #expect(shown(RecorderStatus(state: .recording, elapsed: 754, paused: true))
+                == .init(symbol: "pause.circle.fill", title: " Paused 12:34", help: "Oatcake has paused recording “Weekly sync”",
+                         spoken: "Oatcake, recording paused after 12 minutes", menu: "Paused “Weekly sync” · 12:34"))
+        // Just stopped, or failed: its status doesn't say whether it had recorded anything.
+        #expect(MenuBarContent.call("Weekly sync", RecorderStatus(state: .stopped), asking: false) == nil)
+        #expect(MenuBarContent.call("Weekly sync", RecorderStatus(state: .error, error: "The disk is full."), asking: false) == nil)
+        #expect(MenuBarContent.call("Weekly sync", RecorderStatus(state: .recording, elapsed: 754), asking: true)
+                == .recording(title: "Weekly sync", elapsed: 754, paused: false, asking: true))
+    }
+
     /// The seconds the menu bar item counts down to recording: whole ones, rounded up, so it starts at
     /// the countdown's full length, shows 1 through its last second, and 0 once it's up, until
     /// Oatcake's next look at the microphone records the call.
