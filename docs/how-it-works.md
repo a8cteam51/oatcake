@@ -1288,7 +1288,8 @@ when the new name is the old one spelt out ("John" → "John Smith") and the voi
 their other calls (the People page renames a person for the calls that follow; meetings already
 saved keep the name they have). A name changed only in its capitals or accents ("José Doe" →
 "Jose Doe") is the same person: all their fingerprints go under the new spelling, which is the one
-Oatcake suggests from then on. A meeting saved without checking
+Oatcake suggests from then on. It's greyed out while the meeting's summary, to-dos or draft for
+sharing is being written, which would come back with the old names. A meeting saved without checking
 who's who has **Check who's who…** instead.
 
 ### Carry on recording
