@@ -65,6 +65,26 @@ import Testing
         #expect(ask(socket, about: other.path) == RecorderGate.no)
     }
 
+    /// A recorder that asks within a minute is told yes; a yes nobody collected by then has lapsed, so
+    /// whatever asks about that folder later is told no.
+    @Test func aYesNobodyCollectsLapses() throws {
+        let folder = URL(fileURLWithPath: "/tmp/oatcake-door-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let time = Locked(Date(timeIntervalSince1970: 1_800_000_000))
+        let door = RecorderDoor(directory: folder, now: { time.value })
+        let mine = folder.appendingPathComponent("2026-11-14T10-00-00-000Z")
+        let socket = try door.expect(mine)
+        time.value += 59
+        #expect(ask(socket, about: mine.path) == RecorderGate.yes)
+        _ = try door.expect(mine)
+        time.value += 61
+        #expect(ask(socket, about: mine.path) == RecorderGate.no)
+        // Asked for again, it's good for another minute.
+        _ = try door.expect(mine)
+        #expect(ask(socket, about: mine.path) == RecorderGate.yes)
+    }
+
     @Test func filesBothProgramsRead() throws {
         // mic.json says "the Mac's input" with a null, not by leaving the key out.
         #expect(String(decoding: try JSONEncoder().encode(MicRequest(uid: nil)), as: UTF8.self) == #"{"uid":null}"#)
