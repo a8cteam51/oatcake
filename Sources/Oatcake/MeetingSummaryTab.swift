@@ -47,8 +47,10 @@ extension MeetingView {
                                 if !detail.isEmpty { Text(detail.joined(separator: " · ")).foregroundStyle(.secondary) }
                                 if !t.stamp.isEmpty { Chip(text: t.stamp) { jumpTo(t.stamp) } }
                             }
+                            .font(.scaled(.caption1, scale))
                         }
                     }
+                    .font(.scaled(.body, scale))
                 }
                 HStack(spacing: 10) {
                     // A plus, not a lighter circle, to tell it from a to-do's own circle: light enough for that
@@ -57,7 +59,8 @@ extension MeetingView {
                         .accessibilityHidden(true)
                     TextField("Add a to-do, then Return", text: $newTodo)
                         .textFieldStyle(.plain)
-                        .help("Add an owner or due date with dashes: Send the deck - Jane - due Fri, Nov 6")
+                        .font(.scaled(.body, scale))
+                        .help("Add an owner or due date with dashes: Send the deck - Jane - due \(exampleDue())")
                         .onSubmit {
                             guard !newTodo.trimmed.isEmpty else { return }
                             let typed = typedTodo(newTodo)
