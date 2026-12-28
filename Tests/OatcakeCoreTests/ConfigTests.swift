@@ -463,6 +463,35 @@ import Testing
         #expect(!SpeechModels.nemotronKnows(SpeechModels.language("hi"), NemotronMultilingualStreamingConfig()))
     }
 
+    /// The models every call needs, for finding speech and telling voices apart, count as downloaded
+    /// only with every file that's opened: a load that fails leaves their folders with nothing in
+    /// them, and a download that stopped part-way leaves some of the files.
+    @Test func sharedModelFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("oatcake-speech-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(!SpeechModels.sharedModelsExist(in: root))
+        let voices = "speaker-diarization-coreml/speaker-diarization"
+        for folder in ["Models/silero-vad", voices] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        #expect(!SpeechModels.sharedModelsExist(in: root))
+        let models = ["Models/silero-vad/silero-vad-unified-256ms-v6.2.1"] + ["Segmentation", "FBank", "Embedding", "PldaRho"].map { "\(voices)/\($0)" }
+        let files = models.flatMap { model in ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(model).mlmodelc/\($0)" } } + ["\(voices)/plda-parameters.json"]
+        for file in files {
+            #expect(!SpeechModels.sharedModelsExist(in: root))
+            let url = root.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        #expect(SpeechModels.sharedModelsExist(in: root))
+        for file in files {
+            let url = root.appendingPathComponent(file), aside = root.appendingPathComponent("aside")
+            try FileManager.default.moveItem(at: url, to: aside)
+            #expect(!SpeechModels.sharedModelsExist(in: root), "Without \(file)")
+            try FileManager.default.moveItem(at: aside, to: url)
+        }
+    }
+
     /// Nemotron counts as downloaded only with every file it opens: a download that stopped
     /// part-way is carried on, not taken for the whole.
     @Test func nemotronFiles() throws {

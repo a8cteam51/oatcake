@@ -101,10 +101,23 @@ public enum SpeechModels {
         case .senseVoice: SenseVoiceModels.modelsExist(at: senseVoiceDirectory)
         case .nemotron: nemotronModelsExist(at: nemotronBuild)
         }
-        return !speech
-            || !FileManager.default.exists(root.appendingPathComponent("Models/silero-vad"))
-            || !FileManager.default.exists(diarizerDirectory)
+        return !speech || !sharedModelsExist(in: root)
             || hearsJargon(key, jargon) && !CtcModels.modelsExist(at: jargonDirectory)
+    }
+
+    /// The files a Core ML model can't be opened without. Each is only there under its own name once it
+    /// has all arrived (FluidAudio downloads to a name beside it).
+    private static func files(of model: String) -> [String] { ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(model)/\($0)" } }
+
+    /// Whether the whole of the models every call needs is in `root`: the one that finds speech, and
+    /// those that tell voices apart, which FluidAudio keeps in a folder of theirs inside the one it's
+    /// given. Their folders alone aren't enough: a load that failed leaves them empty.
+    static func sharedModelsExist(in root: URL) -> Bool {
+        let speech = "Models/\(Repo.vad.folderName)/"
+        let voices = "\(diarizerDirectory.lastPathComponent)/\(Repo.diarizer.folderName)/"
+        return (ModelNames.VAD.requiredModels.map { speech + $0 } + ModelNames.OfflineDiarizer.requiredModels.map { voices + $0 })
+            .flatMap { $0.hasSuffix(".mlmodelc") ? files(of: $0) : [$0] }
+            .allSatisfy { FileManager.default.exists(root.appendingPathComponent($0)) }
     }
 
     /// The jargon to listen for: each term once, however its capitals were typed. Not one of fewer
@@ -196,7 +209,7 @@ public enum SpeechModels {
     static let nemotronFiles: [String] = {
         let names = ModelNames.NemotronMultilingualStreaming.self
         let models = [names.encoderV2File, names.decoderFile, names.jointFile, "decoder_joint.mlmodelc"]
-        return [names.metadata, names.tokenizer] + models.flatMap { model in ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(model)/\($0)" } }
+        return [names.metadata, names.tokenizer] + models.flatMap(files)
     }()
 
     /// Whether the whole of Nemotron's build is in `directory`. A file is only there under its own
