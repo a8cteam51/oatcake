@@ -68,7 +68,13 @@ struct SidebarView: View {
             if let live = model.recording.live { LiveRow(rec: live).tag(SidebarItem.live) }
             Label("Home", systemImage: "house").tag(SidebarItem.home)
             if model.config.todosEnabled { todosRow.tag(SidebarItem.todos) }
-            Label("People", systemImage: "person.2").tag(SidebarItem.people)
+            Label("People", systemImage: "person.2")
+                // Highlighted on a person's page too, where the list takes a click on it for no change:
+                // it goes to People from there.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { if case .person = model.selection { model.selection = .people } })
+                .tag(SidebarItem.people)
                 .help("Everyone in your meetings, and the voices Oatcake recognises")
             if model.calendar.hasCalendars { upcoming }
             // `pending` rather than `list`, which has a row for each of them: `list` reads their
@@ -212,13 +218,14 @@ struct SidebarView: View {
         case .home, nil: .home
         case .live: .live
         case .todos: .todos
-        case .people: .people
+        // A person's page is one of People's.
+        case .people, .person: .people
         case .job(let id): .job(id)
         // A tag's or a category's meetings are listed: its row, whichever of them is open.
         case .meeting where model.group != nil, .folder where model.group != nil: model.group.map(SidebarItem.group)
         case .meeting(let path, _) where parentOf(path).isEmpty: .meeting(path)
         case .meeting, .folder: .folder(model.folder)
-        case .new, .person: nil
+        case .new: nil
         }
     }
 
@@ -668,6 +675,9 @@ private struct FolderRow: View {
             return true
         } isTargeted: { dropTarget = $0 ? node.path : (dropTarget == node.path ? nil : dropTarget) }
         .contextMenu {
+            // As an empty folder's page has. During a call there's nothing to start.
+            Button("Record Here") { model.recordHere(node.path) }.disabled(model.recording.live != nil)
+            Divider()
             Button("Rename…") { draft = node.name; renaming = node }
             Button("New Folder Inside…") { draft = ""; newFolderIn = node.path }
             Button("Show in Finder") { model.library.reveal(node.path) }

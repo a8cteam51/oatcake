@@ -72,14 +72,16 @@ rest of the window to themselves beside the sidebar, with their own name as the 
 One toolbar runs
 across the top: over the meeting list, the folder's name, how many meetings it has, and the search
 button; over the screen on the right, its own controls, what it is at the left and what can be
-done at the right. What doesn't fit goes in the toolbar's » menu. The window can be as narrow as
+done at the right. What doesn't fit goes in the toolbar's » menu; over a meeting, Search goes first,
+then Ask, and the tabs and **⋯** last (from macOS 26.1). The window can be as narrow as
 720 points, about half a laptop's screen. **View › Hide Sidebar** (⌃⌘S), or the button beside the
 window's buttons, hides the sidebar. With the meeting list showing in a window too narrow for the
 sidebar as well, the sidebar makes way, as in Mail, and comes back when the window is wider; show
 it to have it anyway. [Ask](#5-ask) opens as a column down the right of the window, the window's
 full height, with its own part of the toolbar. Beside a meeting or a folder's page in a window too
 narrow for the sidebar, the meeting list, the meeting and Ask (about 1,400 points with the columns
-at their usual widths), the meeting list folds away while Ask is open and comes back when it closes,
+at their usual widths), the meeting list folds away while Ask is open, its search button moving to the
+toolbar over the meeting or the folder's page, and comes back when it closes,
 leaving the meeting where you were reading, with Find and a playing recording as they were (in
 **Edit**, a long file's box starts again at the top: where you were inside it isn't kept); in
 one too narrow even for the sidebar, Ask and the meeting (or Home, or a call's screen) beside it,
@@ -318,7 +320,7 @@ the window (an error's note goes when you press it) and says when an answer in A
 Record a call, Home or a call's screen is ready or a
 [related meeting](#related-meetings-during-a-call) turns up during a call, and the menu bar item
 says the time until the next call, how long a call has been recorded, that its recording is
-paused, or how long until a call is recorded.
+paused, or how long until a call is recorded. In search it reads out the result ↑ or ↓ chooses.
 
 By default, closing the window keeps Oatcake running in the background, checking for calls and
 sending reminders. It stops appearing as a running app in the Dock and stays in the menu bar.
@@ -797,7 +799,7 @@ voice in it is told apart, yours included. So does a saved meeting's audio when 
 
 ## 3. Review (Who's who)
 
-Change the title or the folder it's saved in if you want to. One card per voice: play its clips
+Change the title (the field at the top) or the folder it's saved in if you want to. One card per voice: play its clips
 (the first words said in each are under it, so voices can be told apart without sound),
 confirm or type the name, or pick one of the people on the call's calendar invite (each is offered
 until they've been given a voice) (with where the suggestion came from: named by you during the
@@ -975,10 +977,13 @@ and My notes (⌘1–⌘3), and Draft (⌘4) in a meeting that has a [draft for 
 laid out (**Read**) or as editable Markdown (**Edit**) from the switch at the top right of the tab (saved as you type;
 Summary shows `todo.md` and `summary.md`). In **Edit**, the file's box fills the window below the title, and
 a long file scrolls inside it; on Summary, the to-dos' box grows with its to-dos up to eight lines, then
-scrolls. In a window too short for them, the page scrolls. In **Read**, a summary or draft is one piece of text: a
+scrolls. In a window too short for them, the page scrolls. Each tab opens at its top the first time, and
+where you left it after that for as long as the meeting stays open. In **Read**, a summary or draft is one piece of text: a
 selection can run across its paragraphs, headings, lists and tables, and copies with its
 formatting. A line of the transcript that isn't something someone said at a time (one you added in
-**Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s). If the file changes while you type (its summary
+**Edit**, say) shows as plain text where it is, and so does a line of your notes that isn't a point (a heading there shows as one, without its `#`s).
+Click a note's time to go to that moment in the transcript; in a meeting whose transcript is missing or
+has no times, it's plain text. If the file changes while you type (its summary
 arrives, or it's edited in another app), Oatcake doesn't save over it: it shows the file as it is
 now and keeps what you typed beside it, as `summary (your version).md` and so on, and says so.
 Everything else that can be done to the meeting is in
@@ -1205,7 +1210,7 @@ is cut short there and kept whole in `meeting.json`. If another folder there has
 already, only the title changes. Dragged out of Oatcake, a meeting is
 its folder (into Finder or a mail, say), or its summary where only text goes.
 Folders can hold folders. Click the arrow next to a folder's name, or press → and ←, to show or hide
-its subfolders. Right-click a folder for **New Folder Inside…**, **Rename…** (or press Return),
+its subfolders. Right-click a folder for **Record Here** (Record a call, with that folder chosen), **New Folder Inside…**, **Rename…** (or press Return),
 **Show in Finder**, **Apply Category to All Meetings** ([Categories](#categories)) or **Move to
 Trash** (or ⌘⌫, which asks first if it holds meetings). A folder
 that can't be created or renamed (another already has the name, say), or a meeting that can't be

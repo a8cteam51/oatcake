@@ -176,4 +176,20 @@ import Testing
         #expect(book.partsToSummarise(of: [], at: meeting, only: nil) == 1)
         #expect(book.partsToSummarise(of: ["rec-3"], at: meeting, only: .summary) == 1)
     }
+
+    /// Who's who offers the people on the invite until a voice that will be saved under their name has
+    /// it: a name left on a voice since merged, marked as several people or left out holds nobody back.
+    @Test func invitedUntilNamed() {
+        let invited = ["Jane Doe", "John Smith", "Joe Bloggs", "Richard Roe"]
+        func offered(_ voices: [String: ReviewDraft.Voice]) -> [String] {
+            ReviewDraft(title: "Planning", folder: "", voices: voices).unnamed(of: invited)
+        }
+        #expect(offered(["1": .init(name: " jane doe "), "2": .init(name: "")]) == ["John Smith", "Joe Bloggs", "Richard Roe"])
+        #expect(offered(["1": .init(name: "Jane Doe", leftOut: true)]) == invited)
+        #expect(offered(["1": .init(name: "Jane Doe", mixed: true)]) == invited)
+        // Merged into a voice with no name yet, and into yours.
+        #expect(offered(["1": .init(name: "Jane Doe", into: "2"), "2": .init(name: ""), "3": .init(name: "John Smith", into: me)]) == invited)
+        // The voice it was merged into has the name.
+        #expect(offered(["1": .init(name: "Jane Doe", into: "2"), "2": .init(name: "Jane Doe")]) == ["John Smith", "Joe Bloggs", "Richard Roe"])
+    }
 }

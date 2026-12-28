@@ -40,6 +40,14 @@ public struct ReviewDraft: Equatable, Sendable {
         self.voices = voices
         self.edited = edited
     }
+
+    /// Those of `invited`, the people on the call's calendar invite, who haven't been given a voice yet.
+    /// A voice that's been merged, marked as several people's or left out keeps the name it had, for
+    /// if that's undone, but nothing is saved under it.
+    public func unnamed(of invited: [String]) -> [String] {
+        let used = Set(voices.values.filter { $0.into == nil && !$0.mixed && !$0.leftOut }.map { $0.name.trimmed.lowercased() })
+        return invited.filter { !used.contains($0.lowercased()) }
+    }
 }
 
 /**

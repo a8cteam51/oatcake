@@ -35,7 +35,7 @@ extension SettingsView {
             }
             Toggle(isOn: bind(\.liveVoices)) {
                 Text("Name voices during the call")
-                Text("Names the people Oatcake knows by voice in the live transcript, and lets you click a line to say who said it. Who’s who starts from the names you give. Turned off, a call uses about 180 MB less memory and a little less CPU.")
+                Text("Names the people Oatcake knows by voice in the live transcript, and lets you click a line to say who said it. Who’s who starts from the names you give. Turned off, a call uses about 180 MB less memory and a little less CPU. Needs Live transcript.")
             }
             .disabled(!config.liveTranscript)
             relatedMeetingsSwitch
@@ -84,11 +84,11 @@ extension SettingsView {
         Toggle(isOn: bind(\.relatedMeetings)) {
             Text("Related meetings during the call")
             if modelHere {
-                Text("When what’s being said matches an earlier meeting closely, shows it at the top of your notes with the part that matches: at most one every two minutes, and each meeting once a call. Found on your Mac from the live transcript.")
+                Text("When what’s being said matches an earlier meeting closely, shows it at the top of your notes with the part that matches: at most one every two minutes, and each meeting once a call. Found on your Mac. Needs Live transcript and search by meaning.")
             } else if model.downloads.chosenModel == nil {
-                Text("Needs search by meaning, which comes with Oatcake’s own language models.")
+                Text("Needs Live transcript and search by meaning, which comes with Oatcake’s own language models.")
             } else {
-                Text("Needs \(embedding.title) (\(embedding.downloadSize)), search by meaning’s model. It downloads by itself once the language model is here, or you can download it now in Settings › Models.")
+                Text("Needs Live transcript and \(embedding.title) (\(embedding.downloadSize)), search by meaning’s model. It downloads by itself once the language model is here, or you can download it now in Settings › Models.")
             }
         }
         .disabled(!model.config.liveTranscript || !modelHere)

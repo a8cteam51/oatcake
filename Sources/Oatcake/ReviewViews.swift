@@ -314,10 +314,7 @@ struct ReviewView: View {
     }
 
     /// People on the call's calendar invite who haven't been given a voice yet, as quick picks.
-    private var invited: [String] {
-        let used = Set(voices.values.filter { !$0.leftOut }.map { $0.name.trimmed.lowercased() })
-        return (rec.attendees ?? []).filter { !used.contains($0.lowercased()) }
-    }
+    private var invited: [String] { draft.unnamed(of: rec.attendees ?? []) }
 
     /// Everyone named here, you first and then by talking time: the order their colours are given in.
     private func names(_ analysis: Analysis) -> [String] {
@@ -412,6 +409,13 @@ struct ReviewView: View {
                     TextField("Title", text: Binding(get: { draft.title }, set: { draft.title = $0 }), prompt: Text(rec.title))
                         .textFieldStyle(.plain)
                         .font(.system(size: 22, weight: .bold))
+                        // Edged as the app's other fields are, or it reads as a heading. The edge is
+                        // outside the words, which stay in line with those under them.
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.line))
+                        .padding(.horizontal, -7)
+                        .padding(.vertical, 2)
                         .help("The meeting’s title")
                     Text(recordingMeta(rec)).foregroundStyle(.secondary)
                     Text("Check who’s who before saving. Names label the transcript, and Oatcake remembers these voices next time.")

@@ -189,7 +189,13 @@ struct SearchOverlay: View {
     private func move(_ by: Int) {
         let all = allRows
         guard !all.isEmpty else { return }
-        model.search.chosen = all[min(max(chosen + by, 0), all.count - 1)].path
+        let m = all[min(max(chosen + by, 0), all.count - 1)]
+        model.search.chosen = m.path
+        // The keyboard stays in the field, so VoiceOver hears nothing of the choice unless it's told.
+        // Ahead of what it's saying: the row before this one, when several are gone past.
+        let parent = parentOf(m.path)
+        announce([meetingTitle(m), parent.isEmpty ? nil : folderPath(parent), meetingDate(m).map { compactDate($0) }].compactMap { $0 }.joined(separator: ", "),
+                 priority: .high)
     }
 
     /// What a meeting is found by, besides its text. On two lines, so a phrase is found in the title

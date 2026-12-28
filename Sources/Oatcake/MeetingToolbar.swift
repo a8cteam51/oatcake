@@ -6,15 +6,16 @@ extension MeetingView {
 
     /// Over the meeting: the tabs at the left; at the right, how saving is going, while there's
     /// something to say, Ask while it's closed, and one menu with everything that can be done to the
-    /// meeting. (.navigation would put the tabs over the meeting list.)
+    /// meeting. (.navigation would put the tabs over the meeting list.) In a window too narrow for all
+    /// of it, Search over the list goes into the » menu first, then Ask, and the tabs and More last.
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
         // The tabs are a new toolbar item when the draft's tab comes or goes. Changed in place, the
         // item kept the width of three when Draft for Sharing… added the fourth as its sheet closed,
         // and the four were squeezed into it until the draft was written.
         if showsDraftTab {
-            ToolbarItem(placement: .automatic) { tabPicker }
+            ToolbarItem(placement: .automatic) { tabPicker }.leavesToolbar(first: false)
         } else {
-            ToolbarItem(placement: .automatic) { tabPicker }
+            ToolbarItem(placement: .automatic) { tabPicker }.leavesToolbar(first: false)
         }
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         // How saving is going stays up here, in sight wherever the note is scrolled to. Words, not a
@@ -30,6 +31,11 @@ extension MeetingView {
                 .toolbarStatusPadding()
             }
             .withoutCapsule()
+        }
+        // The meeting list has folded away for Ask, and its search button with it.
+        if !model.listShown {
+            ToolbarItem(placement: .automatic) { SearchButton() }.leavesToolbar(first: true)
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
         }
         // While Ask is open, the toggle over its column closes it instead. A button of its own, not
         // one glass capsule shared with ⋯.
@@ -49,6 +55,7 @@ extension MeetingView {
             .accessibilityLabel("More")
             .help("Draft for sharing, regenerate, rename people, copy, share, rename, move, show in Finder or move to the Trash")
         }
+        .leavesToolbar(first: false)
     }
 
     /// The meeting's menu: the same commands as the Meeting menu and its right-click menus.

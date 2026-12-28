@@ -142,6 +142,8 @@ struct NewRecordingView: View {
         .task(id: briefKey) { await loadBriefSources() }
         .onChange(of: model.library.change) { old, new in if new.touchesBrief(read: briefRead, since: old) { briefChanges += 1 } }
         .onChange(of: folder) { if ready { forgetBriefForAnotherFolder() } }
+        // Record Here chosen in the sidebar while this is open. For an event, it's made again instead.
+        .onChange(of: model.recordHereAsked) { if ready, event == nil { folder = model.folder } }
         // The folder chosen is renamed or moved: the call still goes in it, not in a new one with its old
         // name. (The brief follows by itself, so it's still this folder's.)
         .onChange(of: model.renames.count) { seen, _ in
