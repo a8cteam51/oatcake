@@ -93,6 +93,19 @@ func checkedTimes(_ summary: String, in transcript: String, keeping kept: Set<Do
     }.joined(separator: "\n")
 }
 
+private let todoTime = try! NSRegularExpression(pattern: " — \\[(\(stampForm))\\]$")
+
+/// The to-dos the model wrote (todoLines), without a time past the last line of the transcript: the
+/// call had ended, so nothing was agreed then. The to-do stays. A time within the call is kept even
+/// when no line starts at it, as it opens the transcript at the line before.
+func todosWithinCall(_ todos: [String], _ transcript: String) -> [String] {
+    let last = parseTranscript(transcript).map(\.at).max() ?? -1
+    return todos.map { line in
+        guard let time = firstMatch(todoTime, line), let stamp = time[1], seconds(stamp) > last else { return line }
+        return String(line.dropLast(" — [\(stamp)]".count))
+    }
+}
+
 // MARK: - A summary without its times
 
 /// A time as it's taken out of a summary: in brackets, several in one pair ("[12:34–15:00]",

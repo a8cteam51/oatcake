@@ -294,7 +294,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 ### To-dos
 
 ```markdown
-- [ ] Send Acme the revised deck — Jane Smith — due Fri, Nov 6 — [12:34]
+- [ ] Send Acme the revised deck — Jane Smith — due Fri, 6 Nov — [12:34]
 - [x] Book the room for the review — John Doe — [00:09]
 - [ ] Check the March date with Acme — Voice 2 — due Friday
 - [ ] Compare A — B pricing — Jane Smith
@@ -306,7 +306,7 @@ them is left as it is, and passed over by whatever looks for that kind of line.
   its owner, `due` and when, and the time in the transcript it was agreed at, in square brackets.
 - The owner is the last piece that isn't the due date or the time, so a task can have a spaced
   dash of its own: `Compare A — B pricing` is Jane Smith's.
-- The due date is what was said: a date (`Fri, Nov 6`) or a day (`Friday`, `tomorrow`, `end of the
+- The due date is what was said: a date (`Fri, 6 Nov`, or `Fri, Nov 6`) or a day (`Friday`, `tomorrow`, `end of the
   week`), counted from the day of the meeting. A date with no year is in the meeting's year, or the
   next year when that would put it more than 60 days before the meeting.
 - A date in numbers is read year first (`2026-11-06`) or month first (`11/6/2026`, `11/6`).
@@ -314,7 +314,8 @@ them is left as it is, and passed over by whatever looks for that kind of line.
 - A due date that isn't a day (`ASAP`, `Nov 31`), or whose year is a century or more from the
   meeting's, is kept as the words it is: the to-do has no day to be grouped by or reminded on.
 - A to-do is found by its task, owner, due date and time, to tick it, wherever its line has moved
-  to. If two say the same and neither is on its line any more, neither is ticked. Lines that aren't
+  to. If two say the same and neither is on its line any more, neither is ticked. An app
+  [adding over MCP](settings.md#other-apps-local-mcp-server) finds one by its task and owner. Lines that aren't
   to-dos, such as headings, are left as they are.
 - The Meetings folder's own `todo.md` is written the same way. It has no meeting, so its due dates
   count from today.

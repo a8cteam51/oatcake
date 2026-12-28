@@ -631,6 +631,21 @@ import Testing
         #expect(join.tokens == sent + replyTokens + 200)
     }
 
+    /// One sum for every request's share of the window, coming to what each one's own did: a summary's
+    /// and the joining of its parts' (the system message and the prompt, 200 to spare), and Ask's, a
+    /// question's during a call and a brief's (their fixed texts as one, 300). A draft for sharing, a
+    /// change to a summary and the names for voices left out their system message, and come to that
+    /// much more.
+    @Test func windowsShareIsWhatItWas() {
+        let tokens = LocalModels.tokens(in:)
+        let system = "You write meeting notes from a call's transcript.", prompt = String(repeating: "We went through the plan. ", count: 41)
+        for room in [replyTokens, 16_384, 32_768] {
+            #expect(windowTokens(for: system, prompt, reply: room) == tokens(system) + tokens(prompt) + room + 200)
+            #expect(windowTokens(for: system + prompt, reply: room, spare: 300) == tokens(system + prompt) + room + 300)
+            #expect(windowTokens(for: system, prompt, reply: room) - (tokens(prompt) + room + 200) == tokens(system))
+        }
+    }
+
     /// To-dos turned off: only the summary is asked for, and the meeting's todo.md is left as it was.
     @Test func noTodosWhenTurnedOff() async throws {
         let meetings = TestMeetings()
@@ -677,6 +692,25 @@ import Testing
         let saved = try Meetings(root: meetings.root).read(rel)
         #expect(saved.summary == neutral && draft == neutral && answer == neutral.trimmed)
         #expect(saved.todo == "- [ ] Send them the plan — Andrea Doe — [00:00]\n")
+    }
+
+    /// A to-do's time past the last line of the transcript is one the model made up: it's left out and
+    /// the to-do stays. One within the call stays as it is, whether or not a line starts at it.
+    @Test func todoTimesPastTheCallAreLeftOut() async throws {
+        let transcript = "**[00:00] John Doe:** Morning.\n\n**[29:10] Jane Doe:** I will send the deck.\n"
+        let todos = ["- [ ] Send the deck — Jane Doe — [29:10]", "- [ ] Book the room — [12:34]", "- [ ] Call the venue — John Doe — due Friday — [45:00]", "- [ ] Plan [45:00] slots"]
+        #expect(todosWithinCall(todos, transcript) == [todos[0], todos[1], "- [ ] Call the venue — John Doe — due Friday", todos[3]])
+        // No times to go by (some imports): any the model gives is made up.
+        #expect(todosWithinCall([todos[0]], "Morning. I will send the deck.") == ["- [ ] Send the deck — Jane Doe"])
+
+        let meetings = TestMeetings()
+        defer { meetings.remove() }
+        let rel = "Team/2026-11-09 1000 Weekly sync"
+        try meetings.write(rel, .transcript, transcript)
+        let server = try await StandIn.model { _ in #"{"todos":[{"task":"Send the deck","owner":"Jane Doe","due":null,"at":"45:00"}]}"# }
+        var config = server.config
+        config.outputDir = meetings.root.path
+        #expect(try await draftSummary(config, meeting: rel, only: .todos).todo == "- [ ] Send the deck — Jane Doe\n")
     }
 
     @Test func summaryPieces() {

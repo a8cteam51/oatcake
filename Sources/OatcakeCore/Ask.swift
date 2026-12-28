@@ -210,7 +210,7 @@ public func ask(_ config: Config, meeting rel: String?, question: String, histor
     let routing = rel == nil ? libraryRouteTask : routeTask
     let largest = largestContext(config.llm)
     let room = replyRoom(config.llm)
-    let fixed = LocalModels.tokens(in: system.content + tail + routing) + room + 300
+    let fixed = windowTokens(for: system.content + tail + routing, reply: room, spare: 300)
     let open = if let rel, let files {
         openMeetingText(config, rel, files, question: question, tokens: max(1_000, largest - fixed))
     } else { "" }

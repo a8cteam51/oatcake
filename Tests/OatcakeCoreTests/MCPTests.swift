@@ -321,7 +321,9 @@ struct MCPTests {
         let tick = try #require(tools.first { $0["name"] as? String == "tick_todo" })
         #expect((tick["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == false)
         #expect((tick["annotations"] as? [String: Any])?["destructiveHint"] as? Bool == false)
-        #expect(((tick["inputSchema"] as? [String: Any])?["required"] as? [String]) == ["path", "text", "done"])
+        let schema = try #require(tick["inputSchema"] as? [String: Any])
+        #expect(schema["required"] as? [String] == ["path", "text", "done"])
+        #expect((schema["properties"] as? [String: Any])?.keys.sorted() == ["done", "owner", "path", "text"])
         let upcoming = try #require(tools.first { $0["name"] as? String == "list_upcoming_calls" })
         #expect((upcoming["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
 
@@ -391,7 +393,10 @@ struct MCPTests {
             call(1, "tick_todo", #"{"path":"","text":"Read notes","done":"true"}"#),
             call(2, "tick_todo", #"{"path":"","text":"Read notes","done":1}"#),
             call(3, "add_todo", #"{"path":"","text":"Call the venue","owner":"Jane Doe"}"#),
+            call(4, "tick_todo", #"{"path":"","text":"Read notes","done":true,"owner":1}"#),
+            call(5, "tick_todo", #"{"path":"","done":true,"owner":"Jane Doe"}"#),
         ])
+        #expect(malformed.count == 5)
         #expect(malformed.allSatisfy { $0.contains("-32602") })
 
         // With Collect to-dos off, to-dos can't be added or ticked either; notes still can.
@@ -401,6 +406,26 @@ struct MCPTests {
                                        call(3, "add_note", #"{"path":"Projects/Launch","text":"Still a note"}"#)])
         #expect(try failed(off[0]) && text(off[0]).contains("Collect to-dos") && failed(off[1]) && !failed(off[2]))
         #expect(library.read("todo.md", in: library.root) == "- [ ] Read notes\n- [ ] Call the venue — Joe Bloggs\n")
+    }
+
+    /// Two people's to-dos with the same words: tick_todo ticks neither and lists them, and with the
+    /// owner it ticks that one, once however often it's asked.
+    @Test func ticksTheOneWithTheOwner() throws {
+        let library = try Library()
+        defer { library.remove() }
+        let config = library.config(writes: true, approved: try MCPServer.RootIdentity.approve(library.root))
+        let server = MCPServer(loadConfig: { config }, data: library.data)
+        let before = "- [ ] Send the deck — Jane Smith — due Friday\n- [ ] Send the deck — John Doe\n"
+        try library.write("todo.md", before, in: library.meeting)
+        let asked = try session(server, [call(1, "tick_todo", #"{"path":"Projects/Launch","text":"Send the deck","done":true}"#)])[0]
+        #expect(try failed(asked) && text(asked).contains("owner: Jane Smith; due: Friday") && text(asked).contains("owner: John Doe"))
+        #expect(library.read("todo.md", in: library.meeting) == before)
+
+        let johns = call(2, "tick_todo", #"{"path":"Projects/Launch","text":"Send the deck","done":true,"owner":"John Doe"}"#)
+        let nobodys = call(3, "tick_todo", #"{"path":"Projects/Launch","text":"Send the deck","done":true,"owner":"Joe Bloggs"}"#)
+        let lines = try session(server, [johns, johns, nobodys])
+        #expect(try !failed(lines[0]) && !failed(lines[1]) && failed(lines[2]) && text(lines[2]).contains("Joe Bloggs"))
+        #expect(library.read("todo.md", in: library.meeting) == before.replacingOccurrences(of: "[ ] Send the deck — John", with: "[x] Send the deck — John"))
     }
 
     /// A meeting's file that's there and can't be read isn't taken for an empty one: an app's to-do,

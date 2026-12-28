@@ -226,6 +226,22 @@ import Testing
         #expect(people(in: nil, voices: voices, items: [], myName: "John Doe").map(\.name) == ["Jane Doe", "Jane Doe (Acme)", "Mary Major"])
     }
 
+    /// The To-dos page's menu of owners has each person once, however their to-dos spell them, and
+    /// choosing one lists every to-do of theirs.
+    @Test func todoOwnersAreEachListedOnce() throws {
+        let (folder, _, _) = try library()
+        defer { folder.remove() }
+        try folder.write("2026-11-13 0900 Review", .todo, "- [ ] Check the draft — José Smith\n- [ ] Sign it — Jane Doe (Acme)\n- [ ] Nobody’s\n",
+                         meta: #"{"title":"Review","startedAt":"2026-11-13T09:00:00.000Z","participants":[]}"#)
+        try "- [ ] Chase the invoice — JANE DOE\n- [ ] Call back — jose smith\n- [ ] Pay it — Richard Roe\n".write(to: folder.root.appendingPathComponent("todo.md"), atomically: true, encoding: .utf8)
+        let items = allTodoItems(Meetings(root: folder.root).allTodos())
+        // As the newest meeting writes them, without a note in brackets, your own list last. Not you ("John").
+        let owners = todoOwners(items, besides: "John Doe")
+        #expect(owners == ["jane": "Jane", "jane doe": "Jane Doe", "joe bloggs": "Joe Bloggs", "jose smith": "José Smith", "richard roe": "Richard Roe"])
+        #expect(items.filter { owns("Jane Doe", todoOwnedBy: $0.todo.owner, myName: "John Doe") }.count == 5)
+        #expect(todoOwners([], besides: "John Doe").isEmpty)
+    }
+
     @Test func todosAreListedEarliestDueFirst() {
         let newer = MeetingTodos(path: "b", title: "B", startedAt: parseISO("2026-11-12T09:00:00.000Z"), todo: "")
         let older = MeetingTodos(path: "a", title: "A", startedAt: parseISO("2026-11-05T09:00:00.000Z"), todo: "")

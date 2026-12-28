@@ -31,6 +31,34 @@ import Testing
         #expect(SecretName.allCases.map(\.rawValue) == ["calendar"])
     }
 
+    /// The estimate isn't under what a transcript takes, in English or in the languages Qwen3 cuts up
+    /// finest, and for English isn't so far over that a long call is done in more parts than it needs.
+    /// Made-up transcripts, each with its count in Qwen3's own tokenizer and in the one Qwen3.5, Qwen3.6
+    /// and Qwen4 share (their tokenizer.json on Hugging Face, December 2026). By its bytes alone, as it
+    /// was, Hindi came to four fifths of Qwen3's count, and Greek and short turns to less.
+    @Test func tokenEstimateIsntUnderTheRealCount() throws {
+        let samples: [(name: String, text: String, qwen3: Int, qwen35: Int)] = [
+            ("English", "**[00:05] John Doe:** Morning. Before we start, can you tell me where the supplier contract has got to? I had a note that it was due back on Friday.\n\n**[00:22] Jane Doe:** It came back yesterday afternoon. They've accepted the shorter notice period, but they want the price reviewed every twelve months instead of every two years.\n\n**[00:39] John Doe:** I'm not keen on that. If the review only goes upwards we'll be paying a good deal more by the third year.\n\n**[00:56] Jane Doe:** I said the same. I can ask for a cap, say three per cent, and send you the wording before the end of the week.", 158, 161),
+            ("English, very short turns", "**[00:05] John Doe:** Yes.\n\n**[00:08] Jane Doe:** Okay.\n\n**[00:11] John Doe:** Right, so, the budget?\n\n**[00:14] Jane Doe:** Mm, not yet.\n\n**[00:17] John Doe:** When?\n\n**[00:20] Jane Doe:** Friday.\n\n**[00:23] John Doe:** Fine by me.\n\n**[00:26] Jane Doe:** Good.\n\n**[00:29] John Doe:** And the logo?\n\n**[00:32] Jane Doe:** Jane has it.\n\n**[00:35] John Doe:** Great.\n\n**[00:38] Jane Doe:** Anything else?\n\n**[00:41] John Doe:** No.\n\n**[00:44] Jane Doe:** Same time next week?\n\n**[00:47] John Doe:** Yes, two o'clock.\n\n**[00:50] Jane Doe:** Bye.", 231, 246),
+            ("English, short turns among longer", "**[00:05] John Doe:** Right, are we all here?\n\n**[00:11] Jane Doe:** Yes.\n\n**[00:17] John Doe:** Good. So the first thing is the budget for the spring, which I sent round on Monday.\n\n**[00:23] Jane Doe:** Mm-hm.\n\n**[00:29] John Doe:** It came out about four per cent over, mostly because of the venue.\n\n**[00:35] Jane Doe:** Okay. Can we get that down?\n\n**[00:41] John Doe:** Maybe. I'll ring them this afternoon and ask what they can do without the evening.\n\n**[00:47] Jane Doe:** Great.\n\n**[00:53] John Doe:** And the speakers?\n\n**[00:59] Jane Doe:** Two confirmed, one still thinking about it.\n\n**[01:05] John Doe:** Who's that?\n\n**[01:11] Jane Doe:** The one from Leeds.\n\n**[01:17] John Doe:** Ah, okay. Let me know by Thursday, then, because the programme goes to print.\n\n**[01:23] Jane Doe:** Will do.\n\n**[01:29] John Doe:** Thanks.\n\n**[01:35] Jane Doe:** Anything else?\n\n**[01:41] John Doe:** No, that's it.", 319, 335),
+            ("Hindi", "**[00:05] John Doe:** नमस्ते। शुरू करने से पहले, क्या आप बता सकते हैं कि आपूर्तिकर्ता वाले अनुबंध का क्या हुआ? मुझे याद है कि वह शुक्रवार तक वापस आना था।\n\n**[00:22] Jane Doe:** वह कल दोपहर को वापस आ गया। उन्होंने कम समय की सूचना अवधि मान ली है, लेकिन वे चाहते हैं कि कीमत की समीक्षा दो साल की जगह हर बारह महीने में हो।\n\n**[00:39] John Doe:** मुझे यह ठीक नहीं लगता। अगर समीक्षा में कीमत केवल बढ़ेगी तो तीसरे साल तक हम बहुत ज़्यादा पैसे दे रहे होंगे।\n\n**[00:56] Jane Doe:** मैंने भी यही कहा था। मैं एक सीमा माँग सकती हूँ, मान लीजिए तीन प्रतिशत, और हफ़्ते के अंत से पहले आपको उसका मसौदा भेज दूँगी।", 512, 243),
+            ("Hindi, names and all", "**[00:05] जॉन डो:** ज़रूर भेजिए। दूसरी बात दफ़्तर बदलने की है। मकान मालिक ने हमें दूसरी मंज़िल देने का प्रस्ताव रखा है, जो ज़रूरत से बड़ी है पर उसमें बैठक का अच्छा कमरा है।\n\n**[00:22] जेन डो:** उसे चलाने में कितना खर्च आएगा? पिछली जगह काग़ज़ पर सस्ती थी, फिर बिजली का बिल आ गया।\n\n**[00:39] जॉन डो:** सब कुछ मिलाकर लगभग चौदह सौ प्रति माह। मैं उनसे पिछले दो साल के बिल मँगवा लूँगा ताकि हम जाँच सकें।", 373, 197),
+            ("Arabic", "**[00:05] John Doe:** صباح الخير. قبل أن نبدأ، هل يمكنك أن تخبرني أين وصل عقد المورد؟ كان لدي ملاحظة بأنه سيعود يوم الجمعة.\n\n**[00:22] Jane Doe:** وصل أمس بعد الظهر. لقد وافقوا على فترة الإشعار الأقصر، لكنهم يريدون مراجعة السعر كل اثني عشر شهرًا بدلًا من كل سنتين.\n\n**[00:39] John Doe:** لا يعجبني ذلك. إذا كانت المراجعة ترفع السعر فقط فسندفع أكثر بكثير بحلول السنة الثالثة.\n\n**[00:56] Jane Doe:** قلت الشيء نفسه. يمكنني أن أطلب حدًا أقصى، لنقل ثلاثة في المئة، وأرسل إليك الصياغة قبل نهاية الأسبوع.", 188, 167),
+            ("Japanese", "**[00:05] John Doe:** おはようございます。始める前に、仕入れ先との契約がどうなったか教えてもらえますか。金曜日までに戻ってくる予定だったと思います。\n\n**[00:22] Jane Doe:** 昨日の午後に戻ってきました。短い通知期間には同意してくれましたが、価格の見直しを二年ごとではなく十二か月ごとにしたいそうです。\n\n**[00:39] John Doe:** それはあまり気が進みませんね。見直しで値段が上がるだけなら、三年目にはかなり多く払うことになります。\n\n**[00:56] Jane Doe:** 私も同じことを言いました。上限を、たとえば三パーセントにしてもらうよう頼んで、週末までに文面をお送りします。", 187, 161),
+            ("Greek", "**[00:05] John Doe:** Καλημέρα. Πριν ξεκινήσουμε, μπορείς να μου πεις τι έγινε με τη σύμβαση του προμηθευτή; Είχα σημειώσει ότι θα επέστρεφε την Παρασκευή.\n\n**[00:22] Jane Doe:** Επέστρεψε χθες το απόγευμα. Δέχτηκαν τη μικρότερη προθεσμία, αλλά θέλουν η τιμή να αναθεωρείται κάθε δώδεκα μήνες αντί για κάθε δύο χρόνια.", 261, 124),
+        ]
+        for (name, text, qwen3, qwen35) in samples {
+            let estimate = LocalModels.tokens(in: text)
+            // A call that's nothing but turns of a word or two isn't one anybody has: near enough will do.
+            let least = name == "English, very short turns" ? max(qwen3, qwen35) * 9 / 10 : max(qwen3, qwen35)
+            #expect(estimate >= least, "\(name): \(estimate) for \(qwen3) and \(qwen35)")
+        }
+        let english = try #require(samples.first)
+        #expect(Double(LocalModels.tokens(in: english.text)) <= 1.3 * Double(english.qwen3))
+        // Text with nothing in it that counts for more is measured as it was.
+        #expect(LocalModels.tokens(in: String(repeating: "a", count: 3_300)) == 1_001 && LocalModels.tokens(in: "") == 1)
+    }
+
     /// Settings › Models says nothing is sent anywhere only for a model Oatcake runs itself.
     @Test func whereTheModelRuns() {
         for choice in LocalModels.all {

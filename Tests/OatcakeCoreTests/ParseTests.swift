@@ -36,14 +36,80 @@ import Testing
         #expect(addTodo("", "Two") == "- [ ] Two\n")
     }
 
-    /// A to-do ticked over MCP, known only by its text: the first that isn't so already, so asking
-    /// twice doesn't tick it back. Unchanged when every one is so already, nil when there's none.
-    @Test func markedTodos() {
-        let md = "- [x] Send the deck — Jane\n- [ ] Send the deck\n- [ ] Book room\n"
-        #expect(markTodo(md, text: "Send the deck", done: true) == "- [x] Send the deck — Jane\n- [x] Send the deck\n- [ ] Book room\n")
-        #expect(markTodo(md, text: "Send the deck", done: false) == "- [ ] Send the deck — Jane\n- [ ] Send the deck\n- [ ] Book room\n")
-        #expect(markTodo("- [x] Book room\n", text: "Book room", done: true) == "- [x] Book room\n")
-        #expect(markTodo(md, text: "Send the", done: true) == nil && markTodo("", text: "Book room", done: true) == nil)
+    /// A to-do ticked over MCP, known by its text and, if given, its owner. Asking twice doesn't tick
+    /// it back, and nil when there's none.
+    @Test func markedTodos() throws {
+        let md = "- [ ] Send the deck — Jane Smith\n- [ ] Send the deck — John Doe\n- [ ] Send the deck\n- [ ] Book room\n"
+        #expect(try markTodo(md, text: "Book room", done: true) == md.replacingOccurrences(of: "[ ] Book", with: "[x] Book"))
+        #expect(try markTodo("- [x] Book room\n", text: "Book room", done: true) == "- [x] Book room\n")
+        #expect(try markTodo("- [x] Book room\n", text: "Book room", done: false) == "- [ ] Book room\n")
+        #expect(try markTodo(md, text: "Send the", done: true) == nil && markTodo("", text: "Book room", done: true) == nil)
+
+        // Whose it is tells them apart, however it's spelt; "" is the one that's nobody's.
+        let johns = try #require(try markTodo(md, text: "Send the deck", owner: "John Doe", done: true))
+        #expect(johns == md.replacingOccurrences(of: "[ ] Send the deck — John", with: "[x] Send the deck — John"))
+        #expect(try markTodo(johns, text: "Send the deck", owner: "John Doe", done: true) == johns)
+        #expect(try markTodo(md, text: "Send the deck", owner: "john doe", done: true) == johns)
+        #expect(try markTodo(md, text: "Send the deck", owner: "", done: true) == md.replacingOccurrences(of: "[ ] Send the deck\n", with: "[x] Send the deck\n"))
+        #expect(try markTodo(md, text: "Send the deck", owner: "Joe Bloggs", done: true) == nil)
+        // As it's written first: a note in brackets can be all that tells two owners apart.
+        let noted = "- [ ] Send the deck — Jane Doe\n- [ ] Send the deck — Jane Doe (Acme)\n"
+        #expect(try markTodo(noted, text: "Send the deck", owner: "Jane Doe (Acme)", done: true) == "- [ ] Send the deck — Jane Doe\n- [x] Send the deck — Jane Doe (Acme)\n")
+    }
+
+    /// Several to-dos that `tick_todo` can't tell apart: none is ticked and they're listed, unless
+    /// there's no choice to make.
+    @Test func markedTodosAskWhichOne() throws {
+        func problem(_ md: String, owner: String? = nil, done: Bool = true) -> String? {
+            do { _ = try markTodo(md, text: "Send the deck", owner: owner, done: done); return nil } catch { return error.localizedDescription }
+        }
+        // One of them ticked already doesn't mean the other was meant.
+        let md = "- [x] Send the deck — Jane Smith — due Friday\n- [ ] Send the deck — John Doe\n- [ ] Send the deck\n"
+        let asked = try #require(problem(md))
+        #expect(asked.contains("nothing was ticked") && asked.contains("give its owner"))
+        #expect(asked.contains("""
+            - Send the deck; owner: Jane Smith; due: Friday; ticked
+            - Send the deck; owner: John Doe; no due date; open
+            - Send the deck; no owner; no due date; open
+            """))
+        #expect(try #require(problem(md, done: false)).contains("nothing was unticked"))
+        // One person's, due on two days: their owner doesn't tell them apart, so it isn't asked for.
+        let twice = "- [ ] Send the deck — Jane Smith — due Friday\n- [ ] Send the deck — Jane Smith — due 6 Nov\n"
+        let same = try #require(problem(twice, owner: "Jane Smith"))
+        #expect(same.contains("due: 6 Nov") && !same.contains("give its owner") && same.contains("in Oatcake"))
+        // Every one is as asked already: nothing to do, and nothing to ask.
+        let done = "- [x] Send the deck — Jane Smith\n- [x] Send the deck — John Doe\n"
+        #expect(try markTodo(done, text: "Send the deck", done: true) == done)
+
+        // The same in every field: a done one beside it (the same thing to do as last month) leaves
+        // one to tick, and asked again there's none.
+        let again = "- [x] Send the deck — John Doe\n- [ ] Send the deck — John Doe\n"
+        let ticked = "- [x] Send the deck — John Doe\n- [x] Send the deck — John Doe\n"
+        #expect(try markTodo(again, text: "Send the deck", done: true) == ticked && markTodo(ticked, text: "Send the deck", done: true) == ticked)
+        // Two of them still open: ticking one would tick the other when asked again.
+        #expect(try #require(problem(again.replacingOccurrences(of: "[x]", with: "[ ]"))).contains("in Oatcake"))
+    }
+
+    /// Whether a to-do is ticked in its file now, for saying what a tick did: ⌘Z is given the to-do as
+    /// it was before the tick.
+    @Test func tickedNow() throws {
+        let md = "- [ ] Book room\n- [ ] Send the deck — Jane\n", todo = parseTodos(md)[1]
+        let ticked = try #require(toggleTodo(md, todo))
+        #expect(isTicked(ticked, todo) == true)
+        #expect(isTicked(try #require(toggleTodo(ticked, todo)), todo) == false)
+        #expect(isTicked("- [ ] Book room\n", todo) == nil)
+    }
+
+    /// The due date in the examples of a to-do to type: always one that's read as a date, a week away,
+    /// on any day of the year, on your own list and in a meeting that day.
+    @Test func exampleDueDates() throws {
+        let start = try #require(gregorian.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12)))
+        #expect(exampleDue(now: start) == "8 Jan")
+        for day in 0..<731 {
+            let now = try #require(gregorian.date(byAdding: .day, value: day, to: start))
+            let due = exampleDue(now: now)
+            #expect(dueDate(due, meetingDate: now) == gregorian.date(byAdding: .day, value: 7, to: gregorian.startOfDay(for: now)), "\(due)")
+        }
     }
 
     /// A line added to the notes after the call, by another app: at the end, marked "[added]" where a

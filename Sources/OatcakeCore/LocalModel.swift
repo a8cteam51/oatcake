@@ -232,11 +232,32 @@ public enum LocalModels {
     /// The smallest window that holds a prompt of this many tokens and its reply.
     public static func context(forTokens tokens: Int) -> Int { contexts.first { $0 >= tokens } ?? contexts.last! }
 
-    /// A rough count of the tokens in a text: English runs at about four characters a token, other
-    /// languages at fewer, so this errs on the high side.
-    public static func tokens(in text: String) -> Int { text.utf8.count * 10 / bytesPerTenTokens + 1 }
+    /**
+     * A rough count of the tokens in a text, meant to err on the high side: a request bigger than its
+     * estimate can have its reply cut short. By its bytes, 3.3 to a token, which is high for English
+     * (about four characters a token), Arabic, Russian, Chinese, Japanese and Korean. What Qwen's
+     * tokenizers cut finer counts for more: a digit and a square bracket are a token each, and the blank
+     * line between two turns is one, which adds up when the turns are short, as each starts with its
+     * "[12:34]"; and with Qwen3's, so is nearly every Greek letter, and each sign of Hindi's script is a
+     * little over one. The counts are in
+     * tokenEstimateIsntUnderTheRealCount. It's still low for some languages written in accented Latin
+     * letters: Czech, Finnish and Lithuanian come to about three quarters of Qwen3's count.
+     */
+    public static func tokens(in text: String) -> Int {
+        // In tenths of a byte's worth, so an ordinary text comes to what its bytes alone do.
+        var size = 0
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x30...0x39, 0x5B, 0x5D, 0x0370...0x03FF: size += bytesPerTenTokens
+            case 0x0A: size += bytesPerTenTokens / 2
+            case 0x0900...0x097F: size += 40
+            default: size += 10 * UTF8.width(scalar)
+            }
+        }
+        return size / bytesPerTenTokens + 1
+    }
 
-    /// About how much text that many tokens is, by the same measure.
+    /// About how much text that many tokens is, by the bytes alone.
     static func bytes(forTokens tokens: Int) -> Int { tokens * bytesPerTenTokens / 10 }
 
     /// 3.3 bytes of text to a token.

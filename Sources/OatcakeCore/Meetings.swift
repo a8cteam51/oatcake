@@ -560,9 +560,10 @@ public final class Meetings: @unchecked Sendable {
     }
 
     /// Ticks or unticks the to-do `text` in a meeting's todo.md ("" is the Meetings folder's own),
-    /// read afresh (markTodo). False when no to-do there has that text: nothing was written.
-    func markTodo(_ rel: String, text: String, done: Bool) throws -> Bool {
-        try update(rel, .todo) { OatcakeCore.markTodo($0, text: text, done: done) }
+    /// read afresh (markTodo). False when no to-do there has that text (and `owner`), and an error
+    /// when several do: nothing was written.
+    func markTodo(_ rel: String, text: String, owner: String?, done: Bool) throws -> Bool {
+        try update(rel, .todo) { try OatcakeCore.markTodo($0, text: text, owner: owner, done: done) }
     }
 
     /// Adds a line to the end of a meeting's notes.md, read afresh, so typing in the window that's

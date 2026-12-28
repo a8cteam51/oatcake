@@ -119,13 +119,13 @@ import Testing
         #expect(todos.map(\.text) == ["Send Acme the revised deck", "Book the room for the review", "Check the March date with Acme",
                                       "Compare A — B pricing", "Write up the launch plan"])
         #expect(todos.map(\.owner) == ["Jane Smith", "John Doe", "Voice 2", "Jane Smith", ""])
-        #expect(todos.map(\.due) == ["Fri, Nov 6", "", "Friday", "", ""])
+        #expect(todos.map(\.due) == ["Fri, 6 Nov", "", "Friday", "", ""])
         #expect(todos.map(\.stamp) == ["12:34", "00:09", "", "", ""])
         #expect(todos.map(\.done) == [false, true, false, false, false])
         // Counted from the day of the meeting, Thursday 5 November 2026: both are the Friday after.
         let met = parseISO("2026-11-05T14:00:02.682Z")
         let friday = gregorian.date(from: DateComponents(year: 2026, month: 11, day: 6))
-        #expect(dueDate("Fri, Nov 6", meetingDate: met) == friday && dueDate("Friday", meetingDate: met) == friday)
+        #expect(dueDate("Fri, 6 Nov", meetingDate: met) == friday && dueDate("Fri, Nov 6", meetingDate: met) == friday && dueDate("Friday", meetingDate: met) == friday)
 
         let notesFile = try example("### Notes")
         let notes = parseNotes(notesFile)

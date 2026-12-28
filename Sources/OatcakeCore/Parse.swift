@@ -176,7 +176,7 @@ private let todoFormat = try! NSRegularExpression(pattern: #"^\s*[-*]\s+\[( |x|X
 private let lonelyStamp = try! NSRegularExpression(pattern: #"^\[\#(stampPattern)\]$"#)
 
 /**
- * "- [ ] Task — Owner — due Fri, Oct 30 — [12:34]" (owner, due date and time optional). Only the
+ * "- [ ] Task — Owner — due 30 Oct — [12:34]" (owner, due date and time optional). Only the
  * last piece that isn't the due date or the time is the owner: a task can have a spaced dash of its
  * own ("Compare A — B pricing — John"), and that part stays in the task.
  */
@@ -234,6 +234,10 @@ private func sameTodo(_ a: Todo, _ b: Todo) -> Bool {
     a.text == b.text && a.owner == b.owner && a.due == b.due && a.stamp == b.stamp
 }
 
+/// Whether `todo` (found as toggleTodo finds it) is ticked in todo.md. nil when it can't be told which
+/// to-do that is any more.
+public func isTicked(_ markdown: String, _ todo: Todo) -> Bool? { findTodo(markdown, todo)?.done }
+
 /// todo.md with `todo` (found as toggleTodo finds it) written as `body` instead, its tick kept, or
 /// taken out when `body` is nil. nil when it can't be told which to-do that is any more.
 public func editTodo(_ markdown: String, _ todo: Todo, to body: String?) -> String? {
@@ -248,7 +252,7 @@ public func editTodo(_ markdown: String, _ todo: Todo, to body: String?) -> Stri
     return lines.joined(separator: "\n")
 }
 
-/// A to-do as it would be typed to make it again: "Send the deck - Jane - due Fri, Nov 6", for editing it.
+/// A to-do as it would be typed to make it again: "Send the deck - Jane - due 6 Nov", for editing it.
 public func typedForm(_ todo: Todo) -> String {
     [todo.text, todo.owner, todo.due.isEmpty ? "" : "due \(todo.due)", todo.stamp.isEmpty ? "" : "[\(todo.stamp)]"]
         .filter { !$0.isEmpty }.joined(separator: " - ")
@@ -256,8 +260,8 @@ public func typedForm(_ todo: Todo) -> String {
 
 /**
  * A typed to-do in todo.md's form. " - " and " -- " count as the separator (an em dash is awkward
- * to type), and `owner` fills in when none is given: "Send the deck - due Fri, Nov 6" with owner
- * "John" becomes "Send the deck — John — due Fri, Nov 6". As in parseTodos, only the last piece that
+ * to type), and `owner` fills in when none is given: "Send the deck - due 6 Nov" with owner
+ * "John" becomes "Send the deck — John — due 6 Nov". As in parseTodos, only the last piece that
  * isn't a field is the owner: "Send the deck - draft two - Jane" keeps "Send the deck - draft two".
  */
 public func typedTodo(_ text: String, owner: String? = nil) -> String {
@@ -275,6 +279,18 @@ public func typedTodo(_ text: String, owner: String? = nil) -> String {
     return ([task] + (who.map { [$0] } ?? []) + pieces.filter(isField)).joined(separator: " — ")
 }
 
+/**
+ * A due date for the examples of a to-do to type: a week from `now` ("8 Jan"), so it isn't one that's
+ * gone by, and always one dueDate reads. A date rather than "Friday": your own list has no meeting to
+ * count from, so a day's name there is always the next one, and the to-do is never overdue.
+ */
+public func exampleDue(now: Date = Date()) -> String {
+    let due = gregorian.date(byAdding: .day, value: 7, to: now) ?? now
+    // In dueDate's month names, whatever this Mac's language.
+    return due.formatted(Date.VerbatimFormatStyle(format: "\(day: .defaultDigits) \(month: .abbreviated)", locale: Locale(identifier: "en_US_POSIX"),
+                                                  timeZone: gregorian.timeZone, calendar: gregorian))
+}
+
 /// todo.md with a new open to-do at the end.
 public func addTodo(_ markdown: String, _ text: String) -> String {
     let base = markdown.replacingOccurrences(of: #"\s*$"#, with: "", options: .regularExpression)
@@ -282,14 +298,34 @@ public func addTodo(_ markdown: String, _ text: String) -> String {
 }
 
 /**
- * todo.md with the to-do `text` ticked (`done`) or unticked, for an app that knows a to-do only by
- * its text (list_todos over MCP). Of several with that text, the first that isn't so already: asked
- * twice, the second tick is a no-op rather than an untick. nil when no to-do has that text.
+ * todo.md with the to-do `text` ticked (`done`) or unticked, for an app that knows a to-do by what
+ * list_todos gives over MCP: its text and, when several have that, its `owner` ("" for nobody's). As
+ * it's written there if one is, and otherwise however it's spelt. Asked twice, the second tick is a
+ * no-op rather than an untick or another to-do's tick. nil when no to-do has that text (and owner).
+ *
+ * When several do, it throws, listing them, rather than choose: one of them ticked already doesn't
+ * mean another was meant. But not when there's nothing to choose: every one is as asked already, or
+ * they're the same in all that list_todos gives and only one of them isn't.
  */
-func markTodo(_ markdown: String, text: String, done: Bool) -> String? {
-    let named = parseTodos(markdown).filter { $0.text == text }
-    guard !named.isEmpty else { return nil }
-    return named.first { $0.done != done }.map { toggleTodo(markdown, line: $0.line) } ?? markdown
+func markTodo(_ markdown: String, text: String, owner: String? = nil, done: Bool) throws -> String? {
+    var found = parseTodos(markdown).filter { $0.text == text }
+    if let owner {
+        let exact = found.filter { $0.owner == owner }
+        found = exact.isEmpty ? found.filter { personKey($0.owner) == personKey(owner) } : exact
+    }
+    guard !found.isEmpty else { return nil }
+    let left = found.filter { $0.done != done }
+    if left.isEmpty { return markdown }
+    let alike = found.allSatisfy { $0.owner == found[0].owner && $0.due == found[0].due }
+    if left.count == 1, alike { return toggleTodo(markdown, line: left[0].line) }
+    let listed = found.map { todo in
+        "- \(todo.text); \(todo.owner.isEmpty ? "no owner" : "owner: \(todo.owner)"); \(todo.due.isEmpty ? "no due date" : "due: \(todo.due)"); \(todo.done ? "ticked" : "open")"
+    }
+    let verb = done ? "tick" : "untick"
+    let next = Set(found.map(\.owner)).count > 1
+        ? "Ask the user which one they mean, then give its owner as it’s written here (\"\" for no owner)."
+        : "Their owner doesn’t tell them apart, so the user has to \(verb) the one they mean in Oatcake."
+    throw OatcakeError("More than one to-do matches, so nothing was \(verb)ed:\n\(listed.joined(separator: "\n"))\n\(next)")
 }
 
 /// notes.md with a new line at the end, marked "[added]" where a time would be: an app adding to the

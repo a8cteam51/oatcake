@@ -757,7 +757,10 @@ voices by FluidAudio's batch diariser (pyannote segmentation, WeSpeaker fingerpr
 clustering). It runs as a helper process (`Oatcake --analyse`), so a problem there can't take the
 window or a recording in progress with it. Recordings are analysed one at a time (each loads the
 speech models), the others waiting their turn; the helper stops when Oatcake
-quits, and the analysis starts again from the beginning next time. A track that can't be read
+quits, and the analysis starts again from the beginning next time. Loading the models takes
+seconds, or minutes the first time on an older Mac; if they still aren't loaded after an hour with
+nothing more of them arriving, the analysis stops and says so, with **Try again**, and the call's
+audio is kept. A track that can't be read
 stops the analysis, rather than counting as silence. Mic lines that repeat the call audio (speaker echo) are
 dropped. With [several people on the microphone](#several-people-on-the-microphone), its track is
 split into voices too. Voices you named in the live transcript get those names (a voice takes the name given to
@@ -911,7 +914,8 @@ A summary says where its points come from:
   a line of the transcript starts at it. One that isn't a line's is taken out and its point stays:
   it's never moved to a line nearby. A model that gives no times leaves a summary without them,
   and a transcript without times (some imports) isn't asked for any. A time you type into a
-  summary yourself is left as you typed it.
+  summary yourself is left as you typed it. A to-do's time is taken out when it's past the last
+  line of the transcript, and the to-do stays.
 - **Your notes are shown as yours.** When the summary is written, Oatcake copies `notes.md` as it
   is then, word for word, to the end of `summary.md` under a **Your notes** heading. The model
   doesn't write that section, and one it writes under that heading itself is dropped. A meeting
@@ -1125,19 +1129,24 @@ renames them in the draft too.
 
 ### To-dos
 
-Tick to-dos off in place, and ⌘Z ticks one back; a due date can be a date ("Fri, Oct 30", or in
+Tick to-dos off in place, and ⌘Z ticks one back; a due date can be a date ("30 October" or "Fri, Oct 30", or in
 numbers "2026-10-30" or, month first, "10/30/2026") or a
 day as it was said ("Friday", "tomorrow", "end of the week"), counted from the day of the meeting;
 a to-do's time (on the line under it, after its owner and due date) jumps to that moment in the
 transcript. **To-dos** at the top of the sidebar gathers every meeting's to-dos (open and overdue
 counts beside it): Open / Done / All, grouped by due date, folder or owner, and everyone's, yours
-("Mine" is your name from Settings) or one person's. It keeps those choices while Oatcake is open.
+("Mine" is your name from Settings) or one person's, however their to-dos spell the name. The line
+over the list counts what's under the one of Open, Done and All you've chosen. It keeps those
+choices while Oatcake is open.
 Click a to-do's owner there for [that person's page](#the-window).
 Ticking one there updates that meeting's `todo.md`, and under Open it leaves the list a moment
 later, once its tick and line have been seen (⌘Z brings it back, and it's under Done too). Add a to-do under a meeting's Summary and it goes in that
 meeting's `todo.md`; add one on the To-dos page and it goes in the Meetings folder's own
-`todo.md`, owned by you unless you name someone. Type owner and due date after dashes, as the
-page says under the field: `Send the deck - Jane - due Fri, Nov 6`. Only the last piece that isn't
+`todo.md`, owned by you unless you name someone (under Open or All: Done has no field to add one, as
+it would be open; if one person's to-dos are listed and the new one isn't theirs, everyone's are
+listed again, so it's in sight). Type owner and due date after dashes: `Send the deck - Jane - due Friday`.
+In your own list, give a date for a day that matters, as the example under the field does: with no
+meeting to count from, "Friday" there is always the next one. Only the last piece that isn't
 a due date is the owner, so a task can have a dash of its own (`Compare A - B pricing - Jane`).
 Right-click one of your own list's to-dos to **Edit** it in place (Return saves, Escape doesn't)
 or **Delete** it. If you keep your tasks in the Reminders app,
@@ -1293,7 +1302,8 @@ when the new name is the old one spelt out ("John" → "John Smith") and the voi
 their other calls (the People page renames a person for the calls that follow; meetings already
 saved keep the name they have). A name changed only in its capitals or accents ("José Doe" →
 "Jose Doe") is the same person: all their fingerprints go under the new spelling, which is the one
-Oatcake suggests from then on. A meeting saved without checking
+Oatcake suggests from then on. It's greyed out while the meeting's summary, to-dos or draft for
+sharing is being written, which would come back with the old names. A meeting saved without checking
 who's who has **Check who's who…** instead.
 
 ### Carry on recording

@@ -142,6 +142,14 @@ final class Locked<Value: Sendable>: @unchecked Sendable {
         get { lock.withLock { stored } }
         set { lock.withLock { stored = newValue } }
     }
+
+    /// What was there, leaving nothing: of several that ask, one gets it.
+    func take<Held>() -> Held? where Value == Held? {
+        lock.withLock {
+            defer { stored = nil }
+            return stored
+        }
+    }
 }
 
 /// The process ID a file holds, when that process is still running and is `name` (isRunning, which
