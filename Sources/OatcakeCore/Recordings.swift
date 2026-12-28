@@ -375,28 +375,35 @@ public enum Recordings {
     public static func lastStepDone(_ rec: Recording) { try? FileManager.default.removeItem(at: rec.dir.appendingPathComponent(lastStepFile)) }
 
     public static func list(recordings: URL = Paths.recordings) -> [Recording] {
-        let fm = FileManager.default
-        guard let ids = try? fm.contentsOfDirectory(atPath: recordings.path) else { return [] }
-        return ids.sorted().reversed().compactMap { id -> Recording? in
-            let dir = recordings.appendingPathComponent(id, isDirectory: true)
-            // A file still being imported isn't a recording until it's whole.
-            guard !isUnfinishedImport(id) else { return nil }
-            // One damaged file shouldn't hide every other recording.
-            guard let call = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json")) else { return nil }
-            let has = { fm.exists(dir.appendingPathComponent($0)) }
-            let state: Recording.State = has("saved.json") ? .saved : has("analysis.json") ? .processed : has(RecorderFile.meta) ? .recorded : .recording
-            let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
-            return Recording(id: id, dir: dir, title: call.title, folder: call.folder, summaryTemplate: call.summaryTemplate,
-                             category: call.category, series: call.series,
-                             eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
-                             startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
-                             endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
-                             severalOnMic: call.severalOnMic, carriesOn: call.carriesOn, regenerates: call.regenerates,
-                             asrModel: call.asrModel, asrLanguage: call.asrLanguage)
-        }
+        guard let ids = try? FileManager.default.contentsOfDirectory(atPath: recordings.path) else { return [] }
+        // One damaged file shouldn't hide every other recording.
+        return ids.sorted().reversed().compactMap { read($0, in: recordings) }
     }
 
-    public static func get(_ id: String, recordings: URL = Paths.recordings) -> Recording? { list(recordings: recordings).first { $0.id == id } }
+    /// The recording `id`, as its own folder says it is now. The other folders aren't looked in: there
+    /// can be hundreds, of calls saved without checking who's who, and this is asked on the main thread.
+    public static func get(_ id: String, recordings: URL = Paths.recordings) -> Recording? {
+        // A folder in the recordings folder, by its name: never a path out of it, or that folder itself.
+        guard !id.isEmpty, !id.contains("/"), id != ".", id != ".." else { return nil }
+        return read(id, in: recordings)
+    }
+
+    /// The recording in the folder called `id`; nil when there's none there, or its call.json can't be read.
+    private static func read(_ id: String, in recordings: URL) -> Recording? {
+        let dir = recordings.appendingPathComponent(id, isDirectory: true)
+        // A file still being imported isn't a recording until it's whole.
+        guard !isUnfinishedImport(id), let call = tryJSON(CallInfo.self, dir.appendingPathComponent("call.json")) else { return nil }
+        let has = { FileManager.default.exists(dir.appendingPathComponent($0)) }
+        let state: Recording.State = has("saved.json") ? .saved : has("analysis.json") ? .processed : has(RecorderFile.meta) ? .recorded : .recording
+        let meta = tryJSON(RecorderMeta.self, dir.appendingPathComponent(RecorderFile.meta))
+        return Recording(id: id, dir: dir, title: call.title, folder: call.folder, summaryTemplate: call.summaryTemplate,
+                         category: call.category, series: call.series,
+                         eventId: call.eventId, attendees: call.attendees, attendeeEmails: call.attendeeEmails, calendarIDs: call.calendarIDs,
+                         startedAt: meta.flatMap { parseISO($0.startedAt) } ?? parseISO(call.startedAt) ?? Date(),
+                         endedAt: meta.flatMap { parseISO($0.endedAt) }, state: state, imported: call.imported,
+                         severalOnMic: call.severalOnMic, carriesOn: call.carriesOn, regenerates: call.regenerates,
+                         asrModel: call.asrModel, asrLanguage: call.asrLanguage)
+    }
 
     /// Recording IDs are their start time, e.g. 2026-11-05T22-35-10-123Z. Anything else is refused.
     static func dir(_ id: String, recordings: URL = Paths.recordings) throws -> URL {

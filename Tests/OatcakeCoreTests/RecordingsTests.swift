@@ -294,6 +294,29 @@ import Testing
         #expect(moved.title == "Weekly sync" && moved.eventId == "e1" && moved.attendees == ["Jane"] && moved.state == .recording)
     }
 
+    /// One recording is read from its own folder, each time as it is then, and is what the list has for
+    /// it. Nothing but a folder in the recordings folder is one.
+    @Test func oneRecordingIsReadFromItsOwnFolder() throws {
+        let recordings = try folder()
+        defer { try? FileManager.default.removeItem(at: recordings) }
+        let id = "2026-11-10T14-00-00-000Z"
+        let dir = try make(id, in: recordings)
+        _ = try make("2026-11-11T14-00-00-000Z", in: recordings, title: "Another")
+        #expect(Recordings.get(id, recordings: recordings) == Recordings.list(recordings: recordings).last)
+        #expect(Recordings.get(id, recordings: recordings)?.state == .recording)
+        // Changed since by the helper that analyses it, then gone.
+        try "{}".write(to: dir.appendingPathComponent("analysis.json"), atomically: true, encoding: .utf8)
+        #expect(Recordings.get(id, recordings: recordings)?.state == .processed)
+        try Recordings.discard(id, recordings: recordings)
+        #expect(Recordings.get(id, recordings: recordings) == nil)
+        // A call.json where no recording's is: in the recordings folder itself.
+        try encodeJSON(CallInfo(title: "Stray", startedAt: "2026-11-10T14:00:00.000Z")).write(to: recordings.appendingPathComponent("call.json"), atomically: true, encoding: .utf8)
+        let inside = recordings.lastPathComponent
+        for bad in ["", ".", "..", "../\(inside)", "2026-11-11T14-00-00-000Z/", "2026-11-11T14-00-00-000Z/.."] {
+            #expect(Recordings.get(bad, recordings: recordings) == nil)
+        }
+    }
+
     /// Notes are kept by the recording's ID, which is only ever its start time: nothing else names a folder.
     @Test func notesAndIds() throws {
         let recordings = try folder()
