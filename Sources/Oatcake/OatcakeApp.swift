@@ -719,6 +719,8 @@ struct DetailView: View {
                                 ToolbarItem(placement: .automatic) { AskButton() }
                             } else {
                                 EmptyPaneToolbar()
+                                // The list folded away for Ask took its search button with it.
+                                if !model.listShown { ToolbarItem(placement: .automatic) { SearchButton() } }
                             }
                         }
                     if model.listShown {

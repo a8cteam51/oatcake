@@ -96,12 +96,9 @@ struct MeetingListView: View {
         // Search, over the list: it opens over the window and finds meetings anywhere. A button
         // rather than a field, which didn't fit beside the folder's name with the sidebar hidden.
         .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button { if model.searching { model.searching = false } else { model.searchMeetings() } } label: {
-                    Label("Search", systemImage: "magnifyingglass")
-                }
-                    .help("Search every meeting’s title, folder, summary, to-dos, notes and transcript (⌥⌘F)")
-            }
+            // The first into the » menu in a window too narrow for the toolbar: Edit › Search Meetings
+            // has it too.
+            ToolbarItem(placement: .automatic) { SearchButton() }.leavesToolbar(first: true)
         }
         // A meeting opened from elsewhere (the sidebar, a search, a reminder) ends a selection of several.
         .onChange(of: selectedPath) { picked = [] }
@@ -117,6 +114,19 @@ struct MeetingListView: View {
     private func selected(in listed: Set<String>) -> Set<String> {
         let several = picked.intersection(listed)
         return several.count > 1 ? several : Set([selectedPath].compactMap { $0 })
+    }
+}
+
+/// Opens search, as ⌥⌘F does: over the meeting list, and in the toolbar of the meeting or the folder's
+/// page while the list is folded away for Ask, which would take the only one with it.
+struct SearchButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button { if model.searching { model.searching = false } else { model.searchMeetings() } } label: {
+            Label("Search", systemImage: "magnifyingglass")
+        }
+        .help("Search every meeting’s title, folder, summary, to-dos, notes and transcript (⌥⌘F)")
     }
 }
 

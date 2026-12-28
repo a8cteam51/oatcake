@@ -72,14 +72,16 @@ rest of the window to themselves beside the sidebar, with their own name as the 
 One toolbar runs
 across the top: over the meeting list, the folder's name, how many meetings it has, and the search
 button; over the screen on the right, its own controls, what it is at the left and what can be
-done at the right. What doesn't fit goes in the toolbar's » menu. The window can be as narrow as
+done at the right. What doesn't fit goes in the toolbar's » menu; over a meeting, Search goes first,
+then Ask, and the tabs and **⋯** last (from macOS 26.1). The window can be as narrow as
 720 points, about half a laptop's screen. **View › Hide Sidebar** (⌃⌘S), or the button beside the
 window's buttons, hides the sidebar. With the meeting list showing in a window too narrow for the
 sidebar as well, the sidebar makes way, as in Mail, and comes back when the window is wider; show
 it to have it anyway. [Ask](#5-ask) opens as a column down the right of the window, the window's
 full height, with its own part of the toolbar. Beside a meeting or a folder's page in a window too
 narrow for the sidebar, the meeting list, the meeting and Ask (about 1,400 points with the columns
-at their usual widths), the meeting list folds away while Ask is open and comes back when it closes,
+at their usual widths), the meeting list folds away while Ask is open, its search button moving to the
+toolbar over the meeting or the folder's page, and comes back when it closes,
 leaving the meeting where you were reading, with Find and a playing recording as they were (in
 **Edit**, a long file's box starts again at the top: where you were inside it isn't kept); in
 one too narrow even for the sidebar, Ask and the meeting (or Home, or a call's screen) beside it,
