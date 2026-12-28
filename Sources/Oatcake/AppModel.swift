@@ -341,6 +341,9 @@ final class AppModel {
     private(set) var mcpAddingOffNotSaved = false
     /// Why the settings couldn't be read at launch, until it has been shown.
     private var configProblem: String?
+    /// config.json was there and couldn't be read at all as Oatcake opened, so these aren't your settings:
+    /// they aren't saved over yours, even once they can be read (Config.save).
+    private var openedWithoutSettings: Bool
     private var timers: [Timer] = []
     private var toastTask: Task<Void, Never>?
     /// A read of the Meetings folder is under way, and another has been asked for since it began.
@@ -359,6 +362,7 @@ final class AppModel {
         // nothing to set up. After this it's made only when it's chosen in Settings: one that has gone
         // missing is said, not made again empty (Meetings.isMissing).
         let firstRun = !FileManager.default.fileExists(atPath: Paths.config.path)
+        openedWithoutSettings = Config.isUnreadable()
         let (config, problem) = Config.loadWithProblem()
         if firstRun { try? FileManager.default.createDirectory(at: config.meetingsRoot, withIntermediateDirectories: true) }
         self.config = config
@@ -1046,12 +1050,14 @@ final class AppModel {
 
     // MARK: - Settings
 
-    func saveConfig(_ new: Config) {
+    /// False when they couldn't be saved, which it has said.
+    @discardableResult
+    func saveConfig(_ new: Config) -> Bool {
         // The Meetings folder only changes through the folder picker.
         var saved = new
         saved.outputDir = config.outputDir
         // A control that sets what it already shows (a picker redrawn, a field losing focus) changes nothing.
-        guard saved != config else { return }
+        guard saved != config else { return true }
         // Turning MCP on approves the Meetings folder as it is now: one put in its place later isn't read.
         let mcpChanged = saved.mcpEnabled != config.mcpEnabled
         saved.mcpApprovedRoot = mcpChanged
@@ -1063,7 +1069,7 @@ final class AppModel {
         let photosChanged = saved.gravatarPhotos != config.gravatarPhotos
         let todosTurnedOn = saved.todosEnabled && !config.todosEnabled
         config = saved
-        persistSettings(disablingMCP: (mcpChanged && !saved.mcpEnabled) || writesOff, disablingAdding: writesOff)
+        let written = persistSettings(disablingMCP: (mcpChanged && !saved.mcpEnabled) || writesOff, disablingAdding: writesOff)
         recording.settingsChanged(saved)
         // Turned on: Gravatar is asked. Turned off: whatever is still being asked is stopped, and what was fetched is deleted.
         if photosChanged { photos.refresh() }
@@ -1079,6 +1085,7 @@ final class AppModel {
                 library.anythingChanged()
             }
         }
+        return written
     }
 
     /// Upcoming's Ignore: this occurrence, or with `series` every occurrence of its recurring event, is
@@ -1087,10 +1094,12 @@ final class AppModel {
     /// forgotten as this is saved.
     func ignore(_ event: CalendarEvent, series: Bool) {
         guard let item = series ? IgnoredEvent.series(of: event) : .occurrence(event) else { return }
-        saveConfig(with(config) {
+        let saved = saveConfig(with(config) {
             $0.ignoredCalendarEvents = withoutEnded($0.ignoredCalendarEvents, now: Date()).filter { !$0.covers(item) } + [item]
             $0.pruneDismissedIgnoreSuggestions()
         })
+        // Not in place of the note that says why it couldn't be.
+        guard saved else { return }
         toast(series ? "Ignoring “\(event.title)” from now on" : "Ignoring “\(event.title)” on \(dayAndTime(event.startDate))")
     }
 
@@ -1113,16 +1122,21 @@ final class AppModel {
         persistSettings(disablingMCP: true)
     }
 
-    private func persistSettings(disablingMCP: Bool = false, disablingAdding: Bool = false, movingLibrary: Bool = false) {
+    /// False when they couldn't be saved, which it has said.
+    @discardableResult
+    private func persistSettings(disablingMCP: Bool = false, disablingAdding: Bool = false, movingLibrary: Bool = false) -> Bool {
         do {
-            try config.save()
+            try config.save(openedWithout: openedWithoutSettings)
+            openedWithoutSettings = false
             mcpOffNotSaved = false
             mcpAddingOffNotSaved = false
+            return true
         } catch {
             if disablingMCP { mcpOffNotSaved = true }
             if disablingAdding { mcpAddingOffNotSaved = true }
             let detail = movingLibrary ? ", so Oatcake will be back on the old folder next time" : ""
             toast("Couldn’t save your settings\(detail): \(error.localizedDescription)", isError: true)
+            return false
         }
     }
 

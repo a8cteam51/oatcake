@@ -229,8 +229,8 @@ Someone's email address comes from a calendar invite, when you confirm their voi
 [Who's who](#3-review-whos-who) under the name the invite has for them (or a call is saved under it
 because [every voice in it was known](#when-everyone-is-known)), or from **Add Email…**,
 and a later invite with a different address replaces it. An invite that lists their name under two
-different addresses gives neither. An address the invite has no name for, which is theirs only by
-the name on its Gravatar profile, is given to someone who has none, and doesn't replace one they
+different addresses, however each is spelt, gives neither. An address the invite has no name for,
+which is theirs only by the name on its Gravatar profile, is given to someone who has none, and doesn't replace one they
 have. It's kept with their fingerprints in `voiceprints.json`, and never in a meeting. Renaming
 someone keeps it; merging keeps the address of the person merged into, or takes the other's if they
 have none.
@@ -495,7 +495,8 @@ and the call's screen, the sidebar and the menu bar item say **Paused** (the cal
 what's said after Resume follows straight on from what was said before, in both tracks at the same place, so they stay lined up. Every time in the
 transcript, the chapters, your notes and the player is a time in the recording, not on the clock,
 and a meeting's length under its title is the time recorded. Nothing marks where a pause was, but
-the saved transcript starts a new paragraph there. (One stretch of speech that the speech model
+the saved transcript starts a new paragraph there, and still does when it's
+[regenerated](#regenerate-the-transcript). (One stretch of speech that the speech model
 heard as one line across a pause stays one line.)
 
 A Mac that sleeps during a recording (its lid closed, say) pauses it, as if you'd chosen **Pause**
@@ -808,6 +809,13 @@ accents ("jane doe" or "Jané Doe" for Jane Doe), the fingerprint is kept with t
 the meeting has the name as you typed it. With a note in brackets after it ("Jane Doe (Acme)")
 it's someone else of that name, whose voice is kept apart.
 
+A voice you named as two people during the call, each on at least two lines it said, starts with no
+name: its card says you named it as different people and offers each name to pick. It may be one of
+them, or both run together, which is what **Several People Share This Voice** is for. Saved without
+picking, it's "Voice 1" and so on, and no fingerprint is kept for either. Each line you put a
+name to counts once; the lines Oatcake then named by itself because they sounded the same don't count. A single line
+given another name is taken as a slip: the voice has the name most of its time was given.
+
 A recording imported from a file has no microphone track, so the card with your name has nothing
 in it and says so: your own voice is one of the other cards, to name like the rest or to merge
 into you. So is a meeting with [several people on the microphone](#several-people-on-the-microphone).
@@ -816,10 +824,10 @@ into you back on a card of its own. Until a recorded call is saved, your card al
 people are on this microphone**, which transcribes it again.
 
 When the call came from a calendar event and you confirm a voice under the name the invite has for
-someone (picked from the invite or typed; capitals and spaces around it don't matter), that
-person also gets the invite's email address for them, as long as Oatcake has a fingerprint for
-them (from this call or an earlier one). It's kept with their fingerprints and nowhere else: not
-in the meeting, and never given to the language model. A later call whose invite has a different
+someone (picked from the invite or typed; capitals, accents, the spaces around it and a note in
+brackets after it don't matter), that person also gets the invite's email address for them, as long
+as Oatcake has a fingerprint for them (from this call or an earlier one). It's kept with
+their fingerprints and nowhere else: not in the meeting, and never given to the language model. A later call whose invite has a different
 address for them replaces it.
 The [People](#people) page shows it and can change or remove it, and it's what **Show photos and
 profiles from Gravatar** in [Settings › People](settings.md#people) looks them up by (on to start
@@ -839,8 +847,9 @@ call saved by itself, and no notification says it's ready to check. A file you
 [imported](importing.md#an-audio-or-video-file) goes by the same rule, with nobody in it taken to be
 you but a voice recognised as you. A meeting's audio
 [transcribed again](#regenerate-the-transcript) goes by it too, with a voice named from the
-transcript it replaces counted as known. A name guessed from the conversation, or a match that isn't sure
-enough (to you as well), means the call waits here as usual. So does a call in which no voice was
+transcript it replaces counted as known. A name guessed from the conversation, a match that isn't sure
+enough (to you as well), or a voice you [named as two people](#3-review-whos-who) during the call,
+means the call waits here as usual. So does a call in which no voice was
 heard but yours, so that this screen's note that no other voices were heard is seen, and one in
 which no speech was found. So does one with **Several people are on this microphone** on and no
 call audio, when the only voice told apart is you, however sure the match: the voices in the room
@@ -853,7 +862,8 @@ saying why.
 Settings › General › **After a call** can save each call as soon as it's transcribed, instead of
 waiting here: **Save with a summary**, or **Save the transcript only** (no summary or to-dos).
 Voices you named during the call, and voices Oatcake is sure it recognises from before, keep their
-names (a closer match than this screen asks for, since nobody is looking), and every other voice is "Voice 1", "Voice 2"…, whatever the
+names (a closer match than this screen asks for, since nobody is looking), and every other voice, one
+you named as two people included, is "Voice 1", "Voice 2"…, whatever the
 model guessed from the conversation: a guess, or a match that wasn't sure enough, waits on the
 voice's card as a suggestion. **Save the transcript only** doesn't ask the model for names at all, so
 the call is saved as soon as it's transcribed and only a match that wasn't sure enough waits as a
@@ -1075,8 +1085,10 @@ fingerprint match.
 Saving replaces `transcript.md` in the same meeting, wherever it has been moved to and whatever
 it's called now. A meeting [recorded in parts](#carry-on-recording) stays in parts: each part's
 lines are replaced, its `*Carried on at …*` line stays, and a part in which nothing was heard this
-time keeps the lines it had. The summary, to-dos, chapters and draft are emptied at that moment,
-so nothing written from the old transcript is shown as if it were current, and the summary and
+time keeps the lines it had. A new paragraph starts wherever the call was paused, as before; a
+meeting saved before Oatcake kept its pauses in `meeting.json` doesn't say where, so one person's
+words either side of a pause can be one paragraph. The summary, to-dos, chapters and
+draft are emptied at that moment, so nothing written from the old transcript is shown as if it were current, and the summary and
 to-dos are written again with the meeting's own template, as after any save. The draft is written
 again once the summary is. If the summary can't be written, the Summary tab says **No summary
 yet** and why, with **Write summary**; the draft is then asked for again with

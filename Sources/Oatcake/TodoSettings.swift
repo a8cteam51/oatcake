@@ -115,7 +115,10 @@ struct RemindersSettingsRows: View {
     /// default until you choose another, and a list chosen before that has gone since is replaced.
     private func turn(_ on: Bool) {
         refused = false
-        guard on else { return model.saveConfig(with(model.config) { $0.todosToReminders = false }) }
+        guard on else {
+            model.saveConfig(with(model.config) { $0.todosToReminders = false })
+            return
+        }
         Task {
             guard await reminders.requestAccess() else {
                 refused = true
